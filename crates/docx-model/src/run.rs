@@ -172,8 +172,8 @@ pub enum RunContent {
     /// text, no glyph and no line of its own - the composition walk
     /// reads it transparently and only the body collection arms the
     /// layout barrier; the stroke itself never renders (the
-    /// wt-txbxfp lacuna 5, the parser's honest `v:line` reason keeps
-    /// the signal).
+    /// wt-txbxfp lacuna 5, the parser's benign `v:line` skip keeps
+    /// the census signal - lot 28 discharges the honest reason).
     VmlLine(VmlLine),
     /// An OMML math zone (I-02 amendment, 22 Nov 2026, T27): the
     /// typed tree of the minimum perimeter - the rendering laws

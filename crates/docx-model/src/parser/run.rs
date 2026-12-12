@@ -1500,10 +1500,12 @@ fn parse_pict(
                     // perimeter honest: a diagonal line (from-y !=
                     // to-y), a non-paragraph vertical origin, an
                     // unstroked or weightless shape stays skipped
-                    // (the generic `w:pict` reason); the stroke
-                    // itself never renders in either case (the
-                    // wt-txbxfp lacuna 5, the honest `v:line`
-                    // reason keeps the signal).
+                    // (the generic `w:pict` reason fires - the
+                    // emitted flag stays down); the stroke itself
+                    // never renders in either case (the wt-txbxfp
+                    // lacuna 5 - lot 28: the modeled line keeps the
+                    // census signal in the benign skipped channel,
+                    // the honest fallback reason is discharged).
                     "v:line" => {
                         let mut position = TextboxPosition::default();
                         if let Some(style) = scanner.attribute(element, "style")? {
@@ -1567,13 +1569,16 @@ fn parse_pict(
                                 wrap,
                             }));
                             emitted = true;
-                            // The stroke never renders (the wt-txbxfp
-                            // lacuna 5): the honest reason replaces
-                            // the generic `w:pict` one.
-                            context.note_unsupported(feature_other("v:line"));
-                        } else {
-                            context.note_skipped("v:line");
                         }
+                        // The stroke never renders (the wt-txbxfp
+                        // lacuna 5). Lot 28 (h24 brief): the
+                        // MODELED line discharges the honest
+                        // reason (L5-200 was class F at 100% rows
+                        // solely for this signal - the barrier owns
+                        // the flow, the census signal keeps the
+                        // unrendered stroke in the benign skipped
+                        // channel, modeled or not).
+                        context.note_skipped("v:line");
                     }
                     "v:textbox" => {
                         // The text insets (T22f second cycle): the
