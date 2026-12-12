@@ -12,14 +12,20 @@
 //! table exit (task T28s-bis stadio 2b, I-06 amendment - ratifica
 //! differita alla revisione di serie). The law: the paragraph
 //! following a table reserves the departing row's effective bottom
-//! band (the engine aggregate, `TableRowFlow.border_bottom_tw`)
-//! INSTEAD of the departing table's table-level bottom - the
+//! band INSTEAD of the departing table's table-level bottom - the
 //! ancestors of a nested departure keep their table-level pile
 //! (declared, zero instances). Measured by the T28s-bis probe
 //! `exit-borders.txt`: flipping the last row's cell bottoms
 //! sz 4 -> 8 moves the following paragraph by the full 10 tw; the
 //! real REN3 outer (table `none` + cell sz 4) reserved 10 tw less
 //! than the golden master.
+//!
+//! G3 errata (law L-EXIT-CELLS, lotto 27 - `exit_cells_band.rs`):
+//! the SEED of that band reads the departing row's cells' effective
+//! bottoms (`cells_bottom_tw`), not this aggregate - the fixtures
+//! here set the two equal so every value below is unchanged (the
+//! exposure shape, a cell `nil` or weaker `single` under a thicker
+//! table side, belongs to the amending suite).
 //!
 //! The fixture arithmetic is the tables.rs one: A=200, D=100,
 //! single=300, bt=10, single-line baseline 1210, content top 1010.
