@@ -38,10 +38,11 @@
 //! completion - zero instances in the whole park).
 //!
 //! Everything still outside the vocabulary - alpha on grayscale
-//! (colortype 4), 16-bit depth, an interlaced truecolor PNG (the
-//! passthrough channel cannot carry it, T28x-b declared lacuna), a
-//! lying IHDR beyond the size guard - is an honest rejection: the
-//! caller reports a `Feature::Other` reason, never a panic.
+//! (colortype 4), 16-bit depth, a lying IHDR beyond the size guard -
+//! is an honest rejection: the caller reports a `Feature::Other`
+//! reason, never a panic. The interlaced truecolor PNG (the T28x-b
+//! declared lacuna) decodes since law INTERLACE-CT23 (G3 lot 30,
+//! the image-deficit family).
 
 /// The IHDR facts and the pixel payload of one PNG (T19; T28e adds
 /// the split planes).
@@ -186,11 +187,13 @@ fn parse_jpeg(bytes: &[u8]) -> Result<JpegImage, String> {
 /// The pixel payload of one parsed PNG (the engine-side mirror of
 /// the I-07 amendment, T28e).
 pub(crate) enum PngPixels {
-    /// Color type 2: the IDAT chunks concatenated, verbatim (the
-    /// T19 passthrough law).
+    /// A NON-interlaced color type 2: the IDAT chunks concatenated,
+    /// verbatim (the T19 passthrough law). The interlaced form decodes
+    /// (law INTERLACE-CT23) into the split planes below.
     PassthroughIdat(Vec<u8>),
-    /// Color types 0, 3 and 6: the decoded raw RGB rows and the alpha
-    /// plane (`None` when uniformly 255).
+    /// The interlaced color type 2 and the color types 0, 3 and 6:
+    /// the decoded raw RGB rows and the alpha plane (`None` when
+    /// uniformly 255, always for the alpha-less channels).
     SplitPlanes {
         rgb: Vec<u8>,
         alpha: Option<Vec<u8>>,
@@ -204,13 +207,14 @@ pub(crate) enum PngPixels {
 /// it is a bomb.
 const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Reads one PNG (T19 law 5.6, T28e laws L1/L2, PNG-ADAM7-CT0/CT3):
-/// the signature, then the chunk walk - IHDR carries the dimensions
-/// and the channel facts, IDAT accumulates verbatim, `PLTE`/`tRNS`
-/// feed the palette channel, everything else is skipped. Color type
-/// 2 passes through (T19); color types 0, 3 and 6 decode into split
-/// planes (T28e, L-PPAL and the Adam7 extensions). The error string
-/// starts with `png` and names the channel: it becomes the
+/// Reads one PNG (T19 law 5.6, T28e laws L1/L2, PNG-ADAM7-CT0/CT3,
+/// INTERLACE-CT23): the signature, then the chunk walk - IHDR carries
+/// the dimensions and the channel facts, IDAT accumulates verbatim,
+/// `PLTE`/`tRNS` feed the palette channel, everything else is skipped.
+/// A flat color type 2 passes through (T19); the interlaced color
+/// type 2 and the color types 0, 3 and 6 decode into split planes
+/// (INTERLACE-CT23, T28e, L-PPAL and the Adam7 extensions). The error
+/// string starts with `png` and names the channel: it becomes the
 /// `Feature::Other` payload.
 pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
@@ -295,18 +299,19 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     } else if depth != 8 {
         return Err(format!("png: bit depth {depth}"));
     }
-    if interlace != 0 && !matches!(color_type, 0 | 3 | 6) {
-        // The passthrough channel cannot carry interlaced data
-        // (declared lacuna, T28x-b): every decoded channel does - the
-        // RGBA walk of T28x-b and, since law PNG-ADAM7-CT0/CT3, the
-        // palette and grayscale twins.
-        return Err("png: interlaced".to_string());
-    }
+    // Every admissible color type (0/2/3/6) decodes its interlaced
+    // form now: the RGBA walk of T28x-b, the palette and grayscale
+    // twins of PNG-ADAM7-CT0/CT3 and, since law INTERLACE-CT23, the
+    // truecolor channel - no interlace rejection arm remains.
     if idat.is_empty() {
         return Err("png: no IDAT".to_string());
     }
     let pixels = if color_type == 2 {
-        PngPixels::PassthroughIdat(idat)
+        if interlace == 0 {
+            PngPixels::PassthroughIdat(idat)
+        } else {
+            decode_rgb_adam7(width, height, &idat)?
+        }
     } else if color_type == 6 {
         if interlace == 0 {
             decode_rgba(width, height, &idat)?
@@ -718,6 +723,68 @@ fn decode_rgba_adam7(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, 
         rgb,
         alpha: if opaque { None } else { Some(alpha) },
     })
+}
+
+/// The interlaced truecolor decode (law INTERLACE-CT23, G3 lot 30,
+/// the 1387 x 778 figures of the scientific-summary portators
+/// L5-217/218/221/222/223): the RGB twin of the T28x-b walk - the
+/// IDAT inflates ONCE, each Adam7 pass unfilters on its own reduced
+/// scanlines at `bpp = 3` (the filter unit of a truecolor channel is
+/// one pixel, three bytes, RFC 2083 §5), and the clean triples
+/// scatter into the full-resolution plane. Colortype 2 carries no
+/// alpha. The expected size (summed over the seven passes) is
+/// checked against the guard BEFORE the inflate - a lying IHDR must
+/// reject, never allocate.
+fn decode_rgb_adam7(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, String> {
+    let w = width as usize;
+    let h = height as usize;
+    let mut expected = 0u64;
+    for &(x0, y0, dx, dy) in &ADAM7 {
+        let (pw, ph) = pass_size(w, h, x0, y0, dx, dy);
+        if pw > 0 && ph > 0 {
+            expected += (ph * (1 + pw * 3)) as u64;
+        }
+    }
+    if expected > MAX_DECODED_BYTES {
+        return Err("png: image data too large".to_string());
+    }
+    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    let mut raw = Vec::with_capacity(expected as usize);
+    use std::io::Read;
+    inflater
+        .read_to_end(&mut raw)
+        .map_err(|_| "png: corrupt IDAT".to_string())?;
+    if raw.len() != expected as usize {
+        return Err("png: truncated image data".to_string());
+    }
+    let mut rgb = vec![0u8; w * h * 3];
+    let mut cursor = 0usize;
+    for &(x0, y0, dx, dy) in &ADAM7 {
+        let (pw, ph) = pass_size(w, h, x0, y0, dx, dy);
+        if pw == 0 || ph == 0 {
+            continue;
+        }
+        let stride = pw * 3;
+        let mut prev = vec![0u8; stride];
+        for j in 0..ph {
+            let filter = raw[cursor];
+            if filter > 4 {
+                return Err("png: unknown row filter".to_string());
+            }
+            cursor += 1;
+            let row = &mut raw[cursor..cursor + stride];
+            cursor += stride;
+            unfilter_row(filter, row, &prev, 3);
+            let y = y0 + j * dy;
+            let base = y * w;
+            for i in 0..pw {
+                let x = x0 + i * dx;
+                rgb[base * 3 + x * 3..base * 3 + x * 3 + 3].copy_from_slice(&row[i * 3..i * 3 + 3]);
+            }
+            prev.copy_from_slice(row);
+        }
+    }
+    Ok(PngPixels::SplitPlanes { rgb, alpha: None })
 }
 
 /// The reduced dimensions of one Adam7 pass (zero when the pass
