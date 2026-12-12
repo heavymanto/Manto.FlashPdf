@@ -113,6 +113,10 @@ fn run_text(run: &Run, text: &mut String) {
             // G3 (law L-SDT-ROOM): the boundary marker carries no
             // text - it only records the sdt edge in the run stream.
             RunContent::SdtEdge { .. } => {}
+            // G3 (law L-VLINE-WRAP, lotto 25): the stroke is pure
+            // drawing (and never renders, the wt-txbxfp lacuna 5) -
+            // the channel reads nothing.
+            RunContent::VmlLine(_) => {}
         }
     }
 }

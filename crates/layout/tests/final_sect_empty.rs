@@ -130,6 +130,7 @@ fn document(
         float_push: Vec::new(),
         mark_only,
         spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections,

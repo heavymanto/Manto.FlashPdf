@@ -25,7 +25,7 @@ use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
     BreakKind, CheckBox, Color, FieldRef, FootnoteId, PositionalTab, PtabAlignment, PtabRelative,
     Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle,
-    VertAlign,
+    VertAlign, VmlLine,
 };
 use crate::{
     AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, RelativeFrom, WrapKind,
@@ -1486,6 +1486,100 @@ fn parse_pict(
                             frames.push(VmlFrame::Group(group));
                         }
                     }
+                    // G3 (law L-VLINE-WRAP, lotto 25, verbale
+                    // `TMP\g3\wt-vline-anchor\verbale.md`): the
+                    // `v:line` half of the topAndBottom barrier -
+                    // the declared lacuna 1 of the L-TXBX-FOOTPRINT
+                    // delivery (lotto 18). The law: a HORIZONTAL,
+                    // paragraph-relative, stroked `v:line` carrying
+                    // `w10:wrap type="topAndBottom"` is a barrier
+                    // whose region is the STROKE BOX
+                    // `[host_top + y - w/2, host_top + y + w/2]`
+                    // (the wrap distances 0 on every censused
+                    // instance). The parse keeps the measured
+                    // perimeter honest: a diagonal line (from-y !=
+                    // to-y), a non-paragraph vertical origin, an
+                    // unstroked or weightless shape stays skipped
+                    // (the generic `w:pict` reason fires - the
+                    // emitted flag stays down); the stroke itself
+                    // never renders in either case (the wt-txbxfp
+                    // lacuna 5 - lot 28: the modeled line keeps the
+                    // census signal in the benign skipped channel,
+                    // the honest fallback reason is discharged).
+                    "v:line" => {
+                        let mut position = TextboxPosition::default();
+                        if let Some(style) = scanner.attribute(element, "style")? {
+                            parse_vml_style(&style, &mut position);
+                        }
+                        let from = scanner.attribute(element, "from")?;
+                        let to = scanner.attribute(element, "to")?;
+                        let stroked = scanner
+                            .attribute(element, "stroked")?
+                            .is_some_and(|s| s == "t" || s == "true");
+                        let weight = scanner
+                            .attribute(element, "strokeweight")?
+                            .map(|ref w| parse_vml_measure(w))
+                            .unwrap_or(0);
+                        let measurable = stroked
+                            && weight > 0
+                            && position.v_relative == TextboxRelative::Text
+                            && vml_coord_y(from.as_deref())
+                                .zip(vml_coord_y(to.as_deref()))
+                                .is_some_and(|(y0, y1)| y0 == y1);
+                        let mut wrap = false;
+                        if !element_empty {
+                            // The subtree stays live: the `w10:wrap`
+                            // child arms the barrier (the element
+                            // WINS over the style keyword, the W1
+                            // probe of the textbox twin).
+                            let line_depth = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                match event {
+                                    Event::Start(ref child) | Event::Empty(ref child) => {
+                                        let child_empty = matches!(event, Event::Empty(_));
+                                        if child.name().as_ref() == "w10:wrap" {
+                                            let wrap_type = scanner.attribute(child, "type")?;
+                                            if wrap_type.as_deref() == Some("topAndBottom") {
+                                                wrap = true;
+                                            } else {
+                                                context.note_skipped("w10:wrap");
+                                            }
+                                        } else {
+                                            context.note_skipped(child.name().as_ref());
+                                        }
+                                        scanner.skip_content(child_empty)?;
+                                    }
+                                    Event::End(_) if scanner.depth < line_depth => {
+                                        break;
+                                    }
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
+                        if measurable {
+                            let y = vml_coord_y(from.as_deref())
+                                .zip(vml_coord_y(to.as_deref()))
+                                .expect("the measurable check read both")
+                                .0;
+                            run.content.push(RunContent::VmlLine(VmlLine {
+                                region_top_tw: y - weight / 2,
+                                region_height_tw: weight,
+                                wrap,
+                            }));
+                            emitted = true;
+                        }
+                        // The stroke never renders (the wt-txbxfp
+                        // lacuna 5). Lot 28 (h24 brief): the
+                        // MODELED line discharges the honest
+                        // reason (L5-200 was class F at 100% rows
+                        // solely for this signal - the barrier owns
+                        // the flow, the census signal keeps the
+                        // unrendered stroke in the benign skipped
+                        // channel, modeled or not).
+                        context.note_skipped("v:line");
+                    }
                     "v:textbox" => {
                         // The text insets (T22f second cycle): the
                         // wrap width and the line origins live
@@ -2831,6 +2925,13 @@ fn parse_vml_style(style: &str, position: &mut TextboxPosition) {
             }
         }
     }
+}
+
+/// The y of a VML coordinate pair ("72pt,20pt"), `None` when the
+/// raw value is absent or carries no comma (G3, law L-VLINE-WRAP).
+fn vml_coord_y(raw: Option<&str>) -> Option<i32> {
+    let (_, y) = raw?.trim().split_once(',')?;
+    Some(parse_vml_measure(y))
 }
 
 /// Parse VML color string (e.g., "#F2F2F2" or "red")

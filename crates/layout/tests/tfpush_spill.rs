@@ -179,6 +179,7 @@ fn doc(t: TableFlow) -> Document {
         float_push: vec![1],
         mark_only: Vec::new(),
         spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],

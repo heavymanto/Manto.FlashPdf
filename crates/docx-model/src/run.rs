@@ -165,6 +165,16 @@ pub enum RunContent {
     /// The textbox contains its own paragraphs with independent
     /// formatting, positioned absolutely via the VML shape attributes.
     Textbox(Textbox),
+    /// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale
+    /// `TMP\g3\wt-vline-anchor\verbale.md`): the stroke-box barrier
+    /// of the topAndBottom wrap, the declared lacuna 1 of the
+    /// L-TXBX-FOOTPRINT delivery (lotto 18). The content carries no
+    /// text, no glyph and no line of its own - the composition walk
+    /// reads it transparently and only the body collection arms the
+    /// layout barrier; the stroke itself never renders (the
+    /// wt-txbxfp lacuna 5, the parser's benign `v:line` skip keeps
+    /// the census signal - lot 28 discharges the honest reason).
+    VmlLine(VmlLine),
     /// An OMML math zone (I-02 amendment, 22 Nov 2026, T27): the
     /// typed tree of the minimum perimeter - the rendering laws
     /// live in R-16 and land in T27b/T27c; until then the zone
@@ -411,4 +421,31 @@ pub struct Textbox {
     pub stroke: Option<Color>,
     /// Border stroke width in twips.
     pub stroke_width_tw: i32,
+}
+
+/// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale
+/// `TMP\g3\wt-vline-anchor\verbale.md`): the `v:line` half of the
+/// topAndBottom barrier - the declared lacuna 1 of the
+/// L-TXBX-FOOTPRINT delivery (lotto 18). The law (the wt-txbxfp L1
+/// probe, re-measured on the L5-200 carrier at the lotto 22 passo
+/// 0): a horizontal, paragraph-relative, stroked `v:line` with
+/// `w10:wrap type="topAndBottom"` is a barrier whose region is the
+/// STROKE BOX `[host_top + y - w/2, host_top + y + w/2]` (the
+/// from-y in pt, the strokeweight in pt, the wrap distances 0 on
+/// every censused instance) - the same N2-1 machine the textbox
+/// joined, one `Barrier` entry with `offset = y - w/2`, `height =
+/// w`, `dist 0`. The stroke itself never renders (the wt-txbxfp
+/// lacuna 5); without the wrap element the line is no barrier (the
+/// IMGWRAP boundary twin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmlLine {
+    /// The stroke box top, twips from the anchor paragraph's
+    /// line-box top: the from-y minus half the strokeweight.
+    pub region_top_tw: i32,
+    /// The stroke box height, twips: the strokeweight.
+    pub region_height_tw: i32,
+    /// Whether the `w10:wrap type="topAndBottom"` child arms the
+    /// barrier (every other wrap type, and the wrap's absence,
+    /// keeps the line inert - the IMGWRAP family's boundary).
+    pub wrap: bool,
 }

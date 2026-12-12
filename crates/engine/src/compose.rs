@@ -2534,6 +2534,11 @@ pub(crate) fn compose_document(
     let mut all_textboxes: Vec<layout::Textbox> = Vec::new();
     // T22e: composed lines for each textbox (parallel to all_textboxes)
     let mut all_textbox_lines: Vec<Vec<TextboxLine>> = Vec::new();
+    // G3 (law L-VLINE-WRAP, lotto 25): the `v:line` stroke-box
+    // barriers - the wrapped, paragraph-relative lines the layout
+    // arms on their anchor paragraph's flow (the L-WPS3 textbox's
+    // twin in the N2-1 machine).
+    let mut all_vml_lines: Vec<layout::VmlLineBarrier> = Vec::new();
     // The document flow (I-06 amendment, T17d): one block per
     // paragraph and per composed table, in walk order. A table
     // without a grid composes to `None` and emits no block - the
@@ -3193,6 +3198,14 @@ pub(crate) fn compose_document(
             // this paragraph - a shape anchored in it makes the
             // paragraph content-carrying for the mark-only test below.
             let textbox_mark = all_textboxes.len();
+            // G3 (law L-VLINE-WRAP, lotto 25): collect this
+            // paragraph's wrapped `v:line` barriers (the recursive
+            // scan mirrors the segment walk's hyperlink descent;
+            // the run content itself is transparent to the walk -
+            // no chunk, no segment, no line). The barriers key the
+            // anchor paragraph's flow, in document order.
+            let vline_mark = all_vml_lines.len();
+            collect_vml_line_barriers(&paragraph.runs, paragraphs.len(), &mut all_vml_lines);
             // T30e: intern the image chunks of a tab flow before the
             // machinery runs (the tab path owns the interning the
             // ordinary image segments do in their own branch).
@@ -4134,6 +4147,7 @@ pub(crate) fn compose_document(
             // layout skipped would strand them).
             let para_carries_content = !anchored_images.is_empty()
                 || all_textboxes.len() > textbox_mark
+                || all_vml_lines.len() > vline_mark
                 || placed_lines.iter().any(|line| {
                     !line.runs.is_empty()
                         || !line.images.is_empty()
@@ -4502,6 +4516,9 @@ pub(crate) fn compose_document(
             blocks,
             anchored_images: all_anchored_images.clone(),
             textboxes: all_textboxes,
+            // G3 (law L-VLINE-WRAP, lotto 25): the `v:line`
+            // stroke-box barriers (the L-WPS3 textbox's twin).
+            vml_lines: all_vml_lines,
             // C3c (G3, law L-TFPUSH): the paragraphs the walker
             // anchors below a preceding top-level float's exit.
             float_push,
@@ -11166,6 +11183,38 @@ impl<'a> Segment<'a> {
             after_line_break: false,
             image: None,
             math: None,
+        }
+    }
+}
+
+/// G3 (law L-VLINE-WRAP, lotto 25, verbale
+/// `TMP\g3\wt-vline-anchor\verbale.md`): collect the wrapped
+/// `v:line` stroke-box barriers of one paragraph's runs - the
+/// recursive scan mirrors the segment walk's hyperlink descent (the
+/// run content itself is transparent to the walk: no chunk, no
+/// segment, no line). Only the WRAPPED lines arm the barrier (the
+/// IMGWRAP boundary twin); the parse already keeps every other
+/// shape outside the vocabulary, so no honest reason fires here.
+fn collect_vml_line_barriers(
+    runs: &[docx_model::Run],
+    paragraph_index: usize,
+    out: &mut Vec<layout::VmlLineBarrier>,
+) {
+    for run in runs {
+        for content in &run.content {
+            match content {
+                docx_model::RunContent::VmlLine(line) if line.wrap => {
+                    out.push(layout::VmlLineBarrier {
+                        paragraph_index,
+                        region_top_tw: line.region_top_tw,
+                        region_height_tw: line.region_height_tw,
+                    });
+                }
+                docx_model::RunContent::Hyperlink(hyperlink) => {
+                    collect_vml_line_barriers(&hyperlink.runs, paragraph_index, out);
+                }
+                _ => {}
+            }
         }
     }
 }

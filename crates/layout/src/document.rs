@@ -395,6 +395,26 @@ pub struct Textbox {
     pub lines: Vec<LineFlow>,
 }
 
+/// A `v:line` stroke-box barrier (G3, law L-VLINE-WRAP, lotto 25,
+/// verbale `TMP\g3\wt-vline-anchor\verbale.md`): the `v:line` half
+/// of the topAndBottom wrap, the L-WPS3 textbox's twin in the
+/// N2-1/L-W5 barrier machine. The region is the STROKE BOX
+/// `[host_top + y - w/2, host_top + y + w/2]` (the from-y, the
+/// strokeweight, the wrap distances 0 on every censused instance);
+/// the engine collects one entry per wrapped, paragraph-relative
+/// line and the layout arms it on the anchor paragraph's flow. The
+/// stroke itself never renders (the wt-txbxfp lacuna 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmlLineBarrier {
+    /// The anchor paragraph's index into `Document::paragraphs`.
+    pub paragraph_index: usize,
+    /// The stroke box top, twips from the anchor paragraph's
+    /// line-box top: the from-y minus half the strokeweight.
+    pub region_top_tw: i32,
+    /// The stroke box height, twips: the strokeweight.
+    pub region_height_tw: i32,
+}
+
 /// The layout input (I-06): sections, paragraphs and tables,
 /// already composed from I-02/I-03/I-05.
 #[derive(Debug, Clone)]
@@ -421,6 +441,12 @@ pub struct Document {
     /// VML textboxes from `w:pict` (T22e): collected by engine,
     /// positioned by paginate.
     pub textboxes: Vec<Textbox>,
+    /// The `v:line` stroke-box barriers (G3, law L-VLINE-WRAP):
+    /// collected by the engine from the wrapped, paragraph-relative
+    /// `v:line` shapes, armed by the paginator's N2-1 barrier
+    /// machine (the L-WPS3 textbox's twin). Empty keeps the
+    /// pre-law behavior.
+    pub vml_lines: Vec<VmlLineBarrier>,
     /// The paragraphs that anchor BELOW a preceding top-level
     /// float's footprint (C3c, G3, law L-TFPUSH): the engine marks
     /// the FIRST paragraph with content after a floating table -
@@ -3327,6 +3353,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 },
             );
         }
+    }
+    // G3 (law L-VLINE-WRAP, lotto 25): the `v:line` half of the
+    // topAndBottom barrier - the L-WPS3 textbox's twin. The region
+    // is the STROKE BOX `[host_top + y - w/2, host_top + y + w/2]`
+    // (the wrap distances 0 on every censused instance), the
+    // vertical origin always the anchor paragraph (the parse keeps
+    // every other axis outside the vocabulary); nothing of the line
+    // renders, so no natural-top map entry follows the push.
+    for line_barrier in &doc.vml_lines {
+        // The first wrapped line of a paragraph wins (the image and
+        // textbox loops' `!contains_key` guard, the entry form -
+        // clippy::map_entry).
+        barriers
+            .entry(line_barrier.paragraph_index)
+            .or_insert_with(|| Barrier {
+                image_index: None,
+                textbox_index: None,
+                v_origin: BarrierOrigin::Paragraph,
+                offset_tw: line_barrier.region_top_tw,
+                height_tw: line_barrier.region_height_tw,
+                dist_t_tw: 0,
+                dist_b_tw: 0,
+            });
     }
     let mut active_barrier: Option<(i32, i32)> = None;
     let mut barrier_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();

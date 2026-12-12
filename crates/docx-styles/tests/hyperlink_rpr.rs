@@ -101,7 +101,10 @@ fn paragraph(document: &Document, index: usize) -> &Paragraph {
 }
 
 /// The first run inside the first hyperlink of paragraph `index`.
-fn hyperlink_run<'a>(document: &'a Document, index: usize) -> &'a Run {
+// (gate fix: elide the lifetimes - the rust-1.99 clippy
+// needless_lifetimes fires on the lotto's c8cd95a form, a
+// pre-existing lint on the integration HEAD, not this law's diff.)
+fn hyperlink_run(document: &Document, index: usize) -> &Run {
     let paragraph = paragraph(document, index);
     for run in &paragraph.runs {
         for content in &run.content {
