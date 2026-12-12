@@ -4933,7 +4933,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     if let (Some(f), Some(anchor)) = (top_float, y_page_anchor) {
                         let body_tw = frame.text_bottom_tw - frame.text_top_tw;
                         let translated = anchor + body_tw;
-                        let limit = translated.min(f.page_height_tw).max(area_bottom);
+                        let capped = translated.min(f.page_height_tw);
+                        // The translated knife (the pitch sweep,
+                        // `step7_strokes.txt`): the row's declared
+                        // box PLUS its own bottom band must stay
+                        // STRICTLY below the translated limit - the
+                        // probe row with `box + band == tblpY + body`
+                        // moves (the only reachable knife grid:
+                        // 320 + 310 x 44 = body + 10), where the
+                        // ordinary bottom compares the box alone,
+                        // inclusive (the rowfit_decl pin - two
+                        // measured knives, two compares). Below the
+                        // area bottom the ordinary law keeps
+                        // governing (the floor arm).
+                        let limit = if capped > area_bottom {
+                            capped - doc.tables[ti].rows[active].border_bottom_tw - 1
+                        } else {
+                            area_bottom
+                        };
                         fit_bottom = fit_bottom.max(limit);
                     }
                     if !doc.notes.refs.is_empty() || !cell_flows.is_empty() {

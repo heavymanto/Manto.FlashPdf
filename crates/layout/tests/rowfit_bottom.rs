@@ -167,11 +167,13 @@ fn float(y_tw: i32, page_h: i32) -> TopFloat {
 }
 
 /// The main arm: text area 1000..5040 (body 4040), page height 7000,
-/// `tblpY` 3000 - the translated limit is 7040, so the twelfth row
-/// (content bottom 3000 + 310 + 310*11 = 6720) stays on page 1 FAR
-/// below the 5040 text bottom, and the thirteenth (7030) moves: it
-/// fits the translated area only up to `fit - 10` = 7030 exclusive of
-/// the band. The pre-law paginator cuts at 5030: six rows.
+/// `tblpY` 3000 - the translated limit is 7040 and the knife reads
+/// the declared box PLUS its own bottom band STRICTLY below it
+/// (`box + band < tblpY + body`): the twelfth row (box bottom
+/// 3000 + 320 + 310*11 = 6720) stays on page 1 FAR below the 5040
+/// text bottom, and the thirteenth (box 7030 + band 10 >= 7040 - 1)
+/// moves - a twip-level knife edge. The pre-law paginator cuts at
+/// 5030: six rows.
 #[test]
 fn page_float_rows_fit_the_translated_body_area() {
     let pages = run(&doc(table(20, float(3000, 7000)), 1000, 5040));
@@ -200,10 +202,10 @@ fn page_float_rows_fit_the_translated_body_area() {
 
 /// The cap: the same geometry with `tblpY` 3070 - the translated limit
 /// 7110 exceeds the 7000 page height, so the limit CAPS at the page
-/// bottom. The thirteenth row (content bottom 3070 + 310 + 310*12 =
-/// 7100) fits the UNCAPPED translated area (band arithmetic: 7100 <=
-/// 7110 - 10) but not the capped one - it must move. A no-cap reading
-/// keeps 13 rows; the pre-law paginator keeps 6.
+/// bottom. The thirteenth row (box bottom 3070 + 320 + 310*12 = 7100,
+/// band 10) fits the UNCAPPED translated area but not the capped one
+/// - it must move. A no-cap reading keeps 13 rows; the pre-law
+/// paginator keeps 6.
 #[test]
 fn page_float_limit_caps_at_the_page_bottom() {
     let pages = run(&doc(table(20, float(3070, 7000)), 1000, 5040));
