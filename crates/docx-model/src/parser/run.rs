@@ -2662,9 +2662,8 @@ fn parse_alternate_content(
                         // `v:imagedata` members render nothing (LO
                         // renders exactly the Choice's pic: L5-170,
                         // 17 couples, 19 usi).
-                        if ink_wrapper {
-                            scanner.skip_content(element_empty)?;
-                        } else if classification
+                        if ink_wrapper
+                            || classification
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.wrap != AnchorWrap::None)
