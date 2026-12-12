@@ -149,6 +149,7 @@ fn negative_indent_reference_keeps_its_note_on_the_page() {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame(1)],
         notes: Notes {
@@ -217,6 +218,7 @@ fn negative_indent_lines_keep_their_column_dispatch() {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame(2)],
         notes: Notes {

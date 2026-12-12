@@ -415,6 +415,47 @@ pub struct VmlLineBarrier {
     pub region_height_tw: i32,
 }
 
+/// A painted VML freeform with resolved position (G3, lotto 30, law
+/// L-VMFREEFORM): the anchored polygon the engine normalized - the
+/// box is ANCHOR-relative (the L-VMLRECT chain), the subpaths are
+/// box-relative integer twip offsets, and the paginator places them
+/// page-absolute exactly like the textboxes (the same
+/// `resolve_horizontal`/`resolve_vertical` law). Pure output: a
+/// freeform never concurs to the fit (zero flow consumption, the
+/// measured law).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Freeform {
+    /// The anchor-relative box (the relatives, the offsets and the
+    /// size, already through the group transform when a member).
+    pub position: docx_model::TextboxPosition,
+    /// The anchor paragraph's index into `Document::paragraphs`.
+    pub paragraph_index: usize,
+    /// The section index (for the page geometry).
+    pub section_index: usize,
+    /// The subpaths, points as (x, y) offsets from the box top-left
+    /// in twips, in path order.
+    pub subpaths: Vec<Vec<(i32, i32)>>,
+    /// Whether each subpath closed with `x`.
+    pub subpaths_closed: Vec<bool>,
+    /// The fill color; `None` when the fill dropped or the shape is
+    /// unfilled.
+    pub fill: Option<docx_model::Color>,
+    /// The stroke color; `None` when unstroked.
+    pub stroke: Option<docx_model::Color>,
+    /// The stroke width in twips (the quantized strokeweight).
+    pub stroke_width_tw: i32,
+    /// Resolved absolute X coordinate (from page left, in twips).
+    /// Set by `assign_freeforms` during pagination.
+    pub x_tw: i32,
+    /// Resolved absolute Y coordinate (top-down from page top, in
+    /// twips). Set by `assign_freeforms` during pagination.
+    pub y_tw: i32,
+    /// The box width in twips.
+    pub width_tw: i32,
+    /// The box height in twips.
+    pub height_tw: i32,
+}
+
 /// The layout input (I-06): sections, paragraphs and tables,
 /// already composed from I-02/I-03/I-05.
 #[derive(Debug, Clone)]
@@ -447,6 +488,12 @@ pub struct Document {
     /// machine (the L-WPS3 textbox's twin). Empty keeps the
     /// pre-law behavior.
     pub vml_lines: Vec<VmlLineBarrier>,
+    /// The painted VML freeforms (G3, lotto 30, law L-VMFREEFORM):
+    /// collected by the engine (the anchor-relative boxes and the
+    /// box-relative polygons, z-sorted stably), placed by the
+    /// paginator exactly like the textboxes. Pure output: they
+    /// never concur to the fit.
+    pub freeforms: Vec<Freeform>,
     /// The paragraphs that anchor BELOW a preceding top-level
     /// float's footprint (C3c, G3, law L-TFPUSH): the engine marks
     /// the FIRST paragraph with content after a floating table -
@@ -1559,6 +1606,7 @@ fn close_page(
         endnote_separator,
         anchored_images: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
     });
     *first_page_of_section = false;
     // T22a: the next page opens at column 1.
@@ -3045,6 +3093,74 @@ fn assign_textboxes(
             }
 
             pages[page_idx].textboxes.push(tb);
+        }
+    }
+}
+
+/// Assign the painted VML freeforms to their pages (G3, lotto 30,
+/// law L-VMFREEFORM): the textbox twin - the box resolves through
+/// the same `resolve_horizontal`/`resolve_vertical` law, the
+/// Text-relative vertical origin reads the anchor paragraph's first
+/// line BOX TOP (L-ANCHOR-TXBX, the measured carrier shape).
+fn assign_freeforms(pages: &mut [Page], doc: &Document) {
+    let para_to_page = paragraph_start_pages(pages);
+    let mut by_page: std::collections::HashMap<usize, Vec<Freeform>> =
+        std::collections::HashMap::new();
+    for freeform in &doc.freeforms {
+        if let Some(&page_idx) = para_to_page.get(&freeform.paragraph_index) {
+            by_page.entry(page_idx).or_default().push(freeform.clone());
+        }
+        // A paragraph the walk never placed (a cell, a note) drops
+        // its freeform - the engine walk owns the honest reason
+        // there (the census: zero parseable instances in the park).
+    }
+    for (page_idx, freeforms) in by_page {
+        let page = &mut pages[page_idx];
+        let frame = &doc.sections[page.section];
+        for mut freeform in freeforms {
+            freeform.width_tw = freeform.position.width_tw;
+            freeform.height_tw = freeform.position.height_tw;
+            let h_axis = docx_model::AnchorAxis {
+                relative_from: match freeform.position.h_relative {
+                    docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
+                    docx_model::TextboxRelative::Margin => docx_model::RelativeFrom::Margin,
+                    docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
+                    docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
+                },
+                pos_or_align: match &freeform.position.h_align {
+                    Some(keyword) => docx_model::PosOrAlign::Align(keyword.clone()),
+                    None => docx_model::PosOrAlign::Offset(freeform.position.left_tw),
+                },
+            };
+            freeform.x_tw =
+                resolve_horizontal(&h_axis, frame, freeform.section_index, freeform.width_tw);
+            let origin_tw = if matches!(
+                freeform.position.v_relative,
+                docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
+            ) {
+                find_paragraph_box_top_on_page(&pages[page_idx], freeform.paragraph_index, frame)
+            } else {
+                find_paragraph_baseline_on_page(
+                    &pages[page_idx],
+                    doc,
+                    freeform.paragraph_index,
+                    frame,
+                )
+            };
+            let v_axis = docx_model::AnchorAxis {
+                relative_from: match freeform.position.v_relative {
+                    docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
+                    docx_model::TextboxRelative::Margin => docx_model::RelativeFrom::Margin,
+                    docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
+                    docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
+                },
+                pos_or_align: match &freeform.position.v_align {
+                    Some(keyword) => docx_model::PosOrAlign::Align(keyword.clone()),
+                    None => docx_model::PosOrAlign::Offset(freeform.position.top_tw),
+                },
+            };
+            freeform.y_tw = resolve_vertical(&v_axis, origin_tw, frame);
+            pages[page_idx].freeforms.push(freeform);
         }
     }
 }
@@ -6206,6 +6322,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 endnote_separator: None,
                 anchored_images: Vec::new(),
                 textboxes: Vec::new(),
+                freeforms: Vec::new(),
             });
         }
     }
@@ -6213,5 +6330,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     assign_anchored_images(&mut pages, doc, &barrier_tops);
     // T22e: assign VML textboxes to their pages
     assign_textboxes(&mut pages, doc, &textbox_tops);
+    // G3 (lotto 30, law L-VMFREEFORM): place the painted freeforms
+    // on their anchor paragraphs' pages - the textbox twin law.
+    assign_freeforms(&mut pages, doc);
     Ok(pages)
 }

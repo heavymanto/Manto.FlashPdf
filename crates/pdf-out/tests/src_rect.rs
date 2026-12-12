@@ -105,6 +105,7 @@ fn text_line(baseline: i32) -> RenderLine {
 fn page(lines: Vec<RenderLine>) -> RenderPage {
     RenderPage {
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         change_bars: Vec::new(),
         frame: None,
         anchored_images: Vec::new(),

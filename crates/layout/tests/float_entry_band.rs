@@ -148,6 +148,7 @@ fn doc(host_rows: Vec<TableRowFlow>, float_rows: Vec<TableRowFlow>, float: TopFl
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(0),

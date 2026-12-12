@@ -142,6 +142,7 @@ fn note_document(
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections,
         notes: Notes {
@@ -306,6 +307,7 @@ fn keepnext_chain_pulls_a_tall_trailing_paragraph() {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![two_column_frame()],
         notes: Notes::none(4),

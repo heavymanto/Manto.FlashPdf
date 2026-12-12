@@ -170,6 +170,7 @@ fn doc(tables: Vec<TableFlow>, paras: Vec<ParagraphFlow>) -> Document {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(n),

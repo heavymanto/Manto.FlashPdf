@@ -72,6 +72,7 @@ fn one_line_document() -> RenderDocument {
         rules: Vec::new(),
         tables: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         change_bars: Vec::new(),
         frame: None,

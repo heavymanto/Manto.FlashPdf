@@ -222,6 +222,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     let paragraphs = vec![vec![first, last], vec![pilcrow]];
     let page = Page {
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         index: 0,
         section: 0,
@@ -278,6 +279,7 @@ fn layout_document() -> LayoutDocument {
         mark_only: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
+        freeforms: Vec::new(),
         sections: vec![SectionFrame {
             text_top_tw: 1440,
             text_bottom_tw: 15398,
@@ -373,6 +375,7 @@ fn every_page_takes_the_size_of_its_section() {
     let (paragraphs, _page) = two_paragraph_page();
     let empty = Page {
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         index: 1,
         section: 1,

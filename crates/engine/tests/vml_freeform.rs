@@ -91,7 +91,9 @@ fn a_toplevel_freeform_places_page_absolute_and_discharges_the_reason() {
     // #0072bc; the painted shape is no fallback reason.
     let dir = TempDir::new("vmff-top");
     let composed = compose(
-        DocxSpec::a4(&["corpo"]).with_extra_body(PAGE_SHAPE).with_styles(&styles()),
+        DocxSpec::a4(&["corpo"])
+            .with_extra_body(PAGE_SHAPE)
+            .with_styles(&styles()),
         &dir,
     );
     assert_eq!(
@@ -102,8 +104,16 @@ fn a_toplevel_freeform_places_page_absolute_and_discharges_the_reason() {
     let page = &composed.document.pages[0];
     assert_eq!(page.freeforms.len(), 1, "one freeform on the page");
     let f = &page.freeforms[0];
-    assert_eq!(f.x_tw, Twips::new(567), "28.35pt -> 567 tw (mm100 round-trip)");
-    assert_eq!(f.y_tw, Twips::new(1134), "56.7pt -> 1134 tw (mm100 round-trip)");
+    assert_eq!(
+        f.x_tw,
+        Twips::new(567),
+        "28.35pt -> 567 tw (mm100 round-trip)"
+    );
+    assert_eq!(
+        f.y_tw,
+        Twips::new(1134),
+        "56.7pt -> 1134 tw (mm100 round-trip)"
+    );
     assert_eq!(f.width_tw, Twips::new(1760));
     assert_eq!(f.height_tw, Twips::new(709));
     assert_eq!(
@@ -134,7 +144,9 @@ fn a_group_member_transforms_into_the_anchor_space() {
     // (946,302)+675x954 - the golden's purple-circle f* bbox.
     let dir = TempDir::new("vmff-group");
     let composed = compose(
-        DocxSpec::a4(&["corpo"]).with_extra_body(GROUP_SHAPE).with_styles(&styles()),
+        DocxSpec::a4(&["corpo"])
+            .with_extra_body(GROUP_SHAPE)
+            .with_styles(&styles()),
         &dir,
     );
     assert_eq!(composed.decision, FallbackDecision::Convert);
@@ -210,7 +222,9 @@ fn a_header_freeform_renders_on_every_page_of_the_section() {
     let body: Vec<&str> = (0..150).map(|_| "corpo").collect();
     let dir = TempDir::new("vmff-hf");
     let composed = compose(
-        DocxSpec::a4(&body).with_styles(&styles()).with_header(&header),
+        DocxSpec::a4(&body)
+            .with_styles(&styles())
+            .with_header(&header),
         &dir,
     );
     assert_eq!(composed.decision, FallbackDecision::Convert);

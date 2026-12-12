@@ -115,6 +115,7 @@ fn document(frame: SectionFrame, paragraphs: Vec<ParagraphFlow>) -> Document {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame],
         notes: Notes::none(paragraphs.len()),

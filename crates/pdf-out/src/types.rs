@@ -64,6 +64,12 @@ pub struct RenderPage {
     /// VML textboxes from `w:pict` (T22e): absolute position,
     /// background fill, border stroke, and text content.
     pub textboxes: Vec<RenderTextbox>,
+    /// The painted VML freeforms (G3, lotto 30, law L-VMFREEFORM):
+    /// the anchored polygons with absolute position already
+    /// resolved by the layout - the fill is one even-odd statement
+    /// per shape, the stroke one statement per subpath (the
+    /// measured LibreOffice form).
+    pub freeforms: Vec<RenderFreeform>,
     /// The change bars (DOCX-NEW causa 19, law L-CHANGE-BAR): one
     /// 0.1 pt black vertical stroke per changed paragraph, at the
     /// text left minus 0.25 cm, spanning the paragraph's placed
@@ -144,6 +150,43 @@ pub struct RenderTextbox {
     /// relative to the textbox box (x_tw, y_tw are relative to
     /// the textbox top-left).
     pub lines: Vec<RenderLine>,
+}
+
+/// One painted VML freeform to draw (G3, lotto 30, law
+/// L-VMFREEFORM): the anchored polygon the layout resolved - here
+/// it is pure drawing in the measured LibreOffice form: the fill
+/// is ONE even-odd `f*` statement per shape (every subpath
+/// concatenated, each closed with `h`), the stroke is ONE `S` per
+/// subpath wrapped in its own `q <w> w 0 J 1 j` state (butt cap,
+/// round join, the quantized strokeweight).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderFreeform {
+    /// Left edge of the shape box, in twips from the page left.
+    pub x_tw: Twips,
+    /// Top edge of the shape box, in twips from the page top
+    /// (top-down).
+    pub y_tw: Twips,
+    /// Width of the shape box in twips.
+    pub width_tw: Twips,
+    /// Height of the shape box in twips.
+    pub height_tw: Twips,
+    /// The subpaths, points as (x, y) offsets from the box
+    /// top-left in twips, in path order.
+    pub subpaths: Vec<Vec<(Twips, Twips)>>,
+    /// Whether each subpath closed with `x` (the stroke closepath
+    /// rides every subpath regardless - the measured law).
+    pub subpaths_closed: Vec<bool>,
+    /// The fill color; `None` means no fill (dropped or unfilled).
+    pub fill: Option<Color>,
+    /// The stroke color; `None` means no stroke.
+    pub stroke: Option<Color>,
+    /// The stroke width in twips (the quantized strokeweight).
+    pub stroke_width_tw: Twips,
+    /// Whether the shape paints BEHIND the document text (a
+    /// negative z-index - the two L5-170 top-level shapes; the
+    /// placement itself is the declared lacuna of the verbale
+    /// §5.2).
+    pub behind_text: bool,
 }
 
 /// One pBdr bottom rule to draw (I-07 amendment, 12 Nov 2026):

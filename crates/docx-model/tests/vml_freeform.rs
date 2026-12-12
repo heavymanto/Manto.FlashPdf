@@ -113,7 +113,9 @@ fn painted_shape_parses_as_freeform_and_discharges_the_reason() {
     // The law: the bare painted shape emits `RunContent::VmlFreeform`
     // (the L5-200 banner, verbatim geometry) and the pict-level
     // honest reason is gone.
-    let document = parse_body(&format!(r#"<w:p><w:r><w:t>x</w:t></w:r><w:r>{BANNER}</w:r></w:p>"#));
+    let document = parse_body(&format!(
+        r#"<w:p><w:r><w:t>x</w:t></w:r><w:r>{BANNER}</w:r></w:p>"#
+    ));
     let freeforms = freeforms(&document);
     assert_eq!(freeforms.len(), 1, "the banner emits one freeform");
     assert!(
@@ -134,10 +136,15 @@ fn path_grammar_moves_lines_and_closes() {
     assert_eq!(f.subpaths.len(), 1, "one subpath");
     assert_eq!(
         f.subpaths[0],
-        vec![(100.0, 100.0), (200.0, 100.0), (220.0, 120.0), (200.0, 180.0)],
+        vec![
+            (100.0, 100.0),
+            (200.0, 100.0),
+            (220.0, 120.0),
+            (200.0, 180.0)
+        ],
         "m, l, r (relative) and l again - measured v-rline"
     );
-    assert_eq!(f.subpaths_closed[0], true, "the x closes the subpath");
+    assert!(f.subpaths_closed[0], "the x closes the subpath");
 }
 
 #[test]
@@ -157,7 +164,9 @@ fn empty_path_components_read_zero() {
 fn multi_subpath_paths_keep_every_subpath() {
     // The law: each `m` opens a new subpath (the banner's holes and
     // the member-5 seven-subpath icon, the v-* probes).
-    let document = parse_body(&banner_body("m0,0l10,0,10,10,0,10xm20,0l30,0,30,10,20,10xe"));
+    let document = parse_body(&banner_body(
+        "m0,0l10,0,10,10,0,10xm20,0l30,0,30,10,20,10xe",
+    ));
     let f = &freeforms(&document)[0];
     assert_eq!(f.subpaths.len(), 2, "two subpaths");
     assert_eq!(f.subpaths[0][0], (0.0, 0.0));
@@ -200,7 +209,10 @@ fn stroke_weight_quantizes_through_mm100_and_twips() {
         r##"stroked="true" strokeweight=".57pt" strokecolor="#000000""##,
     ));
     let f = &freeforms(&document)[0];
-    assert_eq!(f.stroke_width_tw, 11, ".57pt -> 20 (1/100mm) -> 11 tw = 0.55pt");
+    assert_eq!(
+        f.stroke_width_tw, 11,
+        ".57pt -> 20 (1/100mm) -> 11 tw = 0.55pt"
+    );
     let mm = parse_body(&banner_attrs(
         r##"stroked="true" strokeweight="1.0947mm" strokecolor="#000000""##,
     ));
@@ -247,15 +259,24 @@ fn group_members_keep_the_raw_geometry_and_the_transform() {
     let freeforms = freeforms(&document);
     assert_eq!(freeforms.len(), 1, "the group member emits its freeform");
     let f = &freeforms[0];
-    assert_eq!(f.position.left_tw, 945, "the member left in group-local units");
+    assert_eq!(
+        f.position.left_tw, 945,
+        "the member left in group-local units"
+    );
     assert_eq!(f.position.width_tw, 675);
     assert_eq!(f.coord_origin, (946.0, 302.0));
     assert_eq!(f.coord_size, (675.0, 954.0));
     // The group transform rides along: the L5-200 group anchors at
     // 28.346901 pt (567 tw after the mm100 round-trip), its coord
     // window opens at (567,68) and its scale is 1431/1431 = 1.
-    let group = f.group.as_ref().expect("the member carries the group transform");
-    assert_eq!(group.left_tw, 567, "the group anchor left, mm100 round-trip");
+    let group = f
+        .group
+        .as_ref()
+        .expect("the member carries the group transform");
+    assert_eq!(
+        group.left_tw, 567,
+        "the group anchor left, mm100 round-trip"
+    );
     assert_eq!(group.origin_x, 567.0);
     assert_eq!(group.scale_x, 1.0);
 }

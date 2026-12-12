@@ -288,6 +288,7 @@ pub fn compose_document(
             blocks,
             anchored_images: Vec::new(),
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             float_push: Vec::new(),
             mark_only: Vec::new(),
             spacing_sum: false,

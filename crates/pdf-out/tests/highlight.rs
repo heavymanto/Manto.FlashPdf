@@ -86,6 +86,7 @@ fn document(runs: Vec<PlacedRun>) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
             frame: None,
             anchored_images: Vec::new(),

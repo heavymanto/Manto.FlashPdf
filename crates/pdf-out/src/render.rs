@@ -20,15 +20,19 @@
 
 use std::collections::BTreeSet;
 
-use pdf_writer::types::{CidFontType, Predictor, SystemInfo, UnicodeCmap};
+use pdf_writer::types::{
+    CidFontType, LineCapStyle, LineJoinStyle, Predictor, SystemInfo, UnicodeCmap,
+};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, Str, TextStr};
 use subsetter::GlyphRemapper;
+
+use mantoconvert_units::Twips;
 
 use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
 use crate::revision::revision_mark_strokes;
 use crate::types::{
-    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImage, RenderImagePixels,
-    RenderImageXObject, RenderMath, RenderPage,
+    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderFreeform, RenderImage,
+    RenderImagePixels, RenderImageXObject, RenderMath, RenderPage,
 };
 use crate::underline::underline_geometry;
 
@@ -1145,6 +1149,16 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         }
     }
 
+    // The painted freeforms with a negative z-index (G3, lotto 30,
+    // law L-VMFREEFORM): behind the document text, the anchored
+    // images' channel (the placement of the two L5-170 carriers is
+    // the declared lacuna of the verbale §5.2).
+    for freeform in &page.freeforms {
+        if freeform.behind_text {
+            paint_freeform(&mut content, freeform, &ylaw, height);
+        }
+    }
+
     // The image XObjects (I-07 amendment, T19): one saved state per
     // image, `q w 0 0 h x y cm /ImN Do Q` - the unit square scaled
     // to the drawn box, its bottom on the line baseline, painted
@@ -1380,5 +1394,78 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         content.restore_state();
     }
 
+    // The painted freeforms above the text (G3, lotto 30, law
+    // L-VMFREEFORM): LAST in the stream, the measured golden order
+    // (the anchored shapes paint after every text object and every
+    // rule of the page).
+    for freeform in &page.freeforms {
+        if !freeform.behind_text {
+            paint_freeform(&mut content, freeform, &ylaw, height);
+        }
+    }
+
     content
+}
+
+/// Paint one freeform (G3, lotto 30, law L-VMFREEFORM, the measured
+/// LibreOffice form of the L5-200 golden): the fill first - ONE
+/// even-odd `f*` statement with every subpath concatenated, each
+/// closed with `h` (the banner's letters are holes of the same
+/// statement) - then one stroke statement per subpath, each in its
+/// own `q <w> w 0 J 1 j` state (butt cap, round join, the quantized
+/// strokeweight, the closepath riding every subpath).
+fn paint_freeform(content: &mut Content, freeform: &RenderFreeform, ylaw: &YLaw, height: f64) {
+    let box_x = freeform.x_tw.to_points();
+    let box_y = freeform.y_tw.to_points();
+    if let Some(fill) = freeform.fill {
+        content.set_fill_rgb(
+            color4(fill.r) as f32,
+            color4(fill.g) as f32,
+            color4(fill.b) as f32,
+        );
+        for subpath in &freeform.subpaths {
+            emit_freeform_subpath(content, subpath, box_x, box_y, ylaw, height);
+        }
+        content.fill_even_odd();
+    }
+    if let Some(stroke) = freeform.stroke {
+        content.set_stroke_rgb(
+            color4(stroke.r) as f32,
+            color4(stroke.g) as f32,
+            color4(stroke.b) as f32,
+        );
+        for subpath in &freeform.subpaths {
+            content.save_state();
+            content.set_line_width(round4(freeform.stroke_width_tw.to_points()) as f32);
+            content.set_line_cap(LineCapStyle::ButtCap);
+            content.set_line_join(LineJoinStyle::RoundJoin);
+            emit_freeform_subpath(content, subpath, box_x, box_y, ylaw, height);
+            content.stroke();
+            content.restore_state();
+        }
+    }
+}
+
+/// Emit one subpath of a freeform: the points as absolute page
+/// coordinates (the x twip-exact, the y through the T22h page law)
+/// and the closepath `h` (the fill statements carry it per
+/// subpath in the golden, the strokes always).
+fn emit_freeform_subpath(
+    content: &mut Content,
+    subpath: &[(Twips, Twips)],
+    box_x: f64,
+    box_y: f64,
+    ylaw: &YLaw,
+    height: f64,
+) {
+    for (index, &(dx, dy)) in subpath.iter().enumerate() {
+        let x = round4(box_x + dx.to_points());
+        let y = ylaw.y(height - round4(box_y + dy.to_points()));
+        if index == 0 {
+            content.move_to(x as f32, y as f32);
+        } else {
+            content.line_to(x as f32, y as f32);
+        }
+    }
+    content.close_path();
 }

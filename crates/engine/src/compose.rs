@@ -1370,6 +1370,53 @@ pub fn assemble_document(
                             .collect::<Vec<_>>()
                     }))
                     .collect(),
+                // G3 (lotto 30, law L-VMFREEFORM): the painted
+                // freeforms - the body's (placed by the layout, the
+                // textbox twin law) chained with the section's
+                // header/footer ones (page-absolute, the variant
+                // selection of the floats, L-HF-SLOT).
+                freeforms: page
+                    .freeforms
+                    .iter()
+                    .map(|freeform| pdf_out::RenderFreeform {
+                        x_tw: mantoconvert_units::Twips::new(freeform.x_tw),
+                        y_tw: mantoconvert_units::Twips::new(freeform.y_tw),
+                        width_tw: mantoconvert_units::Twips::new(freeform.width_tw),
+                        height_tw: mantoconvert_units::Twips::new(freeform.height_tw),
+                        subpaths: freeform
+                            .subpaths
+                            .iter()
+                            .map(|subpath| {
+                                subpath
+                                    .iter()
+                                    .map(|&(dx, dy)| {
+                                        (
+                                            mantoconvert_units::Twips::new(dx),
+                                            mantoconvert_units::Twips::new(dy),
+                                        )
+                                    })
+                                    .collect()
+                            })
+                            .collect(),
+                        subpaths_closed: freeform.subpaths_closed.clone(),
+                        fill: freeform.fill.map(|color| fill_color(Some(color))),
+                        stroke: freeform.stroke.map(|color| fill_color(Some(color))),
+                        stroke_width_tw: mantoconvert_units::Twips::new(freeform.stroke_width_tw),
+                        behind_text: freeform.position.z_index < 0,
+                    })
+                    .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
+                        let variant = page_hf_variant(
+                            section_hf,
+                            page_in_section[index] == 0,
+                            (index + 1) as u32,
+                        );
+                        section_hf
+                            .freeforms
+                            .iter()
+                            .filter(move |freeform| freeform.variant == variant)
+                            .map(|freeform| freeform.clone().into_render())
+                    }))
+                    .collect(),
             })
         })
         .collect::<Result<Vec<_>, EngineError>>()?;
@@ -2539,6 +2586,12 @@ pub(crate) fn compose_document(
     // arms on their anchor paragraph's flow (the L-WPS3 textbox's
     // twin in the N2-1 machine).
     let mut all_vml_lines: Vec<layout::VmlLineBarrier> = Vec::new();
+    // G3 (lotto 30, law L-VMFREEFORM): the painted freeforms - the
+    // anchor-relative boxes and box-relative polygons of the body
+    // walk, stably z-sorted at the end (the top-level shapes in
+    // ascending z, probe E; the group members keep their document
+    // order, probe D - they inherit the group's z).
+    let mut all_freeforms: Vec<layout::Freeform> = Vec::new();
     // The document flow (I-06 amendment, T17d): one block per
     // paragraph and per composed table, in walk order. A table
     // without a grid composes to `None` and emits no block - the
@@ -3206,6 +3259,17 @@ pub(crate) fn compose_document(
             // anchor paragraph's flow, in document order.
             let vline_mark = all_vml_lines.len();
             collect_vml_line_barriers(&paragraph.runs, paragraphs.len(), &mut all_vml_lines);
+            // G3 (lotto 30, law L-VMFREEFORM): collect this
+            // paragraph's painted freeforms (the recursive scan
+            // mirrors the barrier twin; the run content is
+            // transparent to the segment walk - zero flow
+            // consumption, the measured law).
+            collect_freeforms(
+                &paragraph.runs,
+                paragraphs.len(),
+                section_index,
+                &mut all_freeforms,
+            );
             // T30e: intern the image chunks of a tab flow before the
             // machinery runs (the tab path owns the interning the
             // ordinary image segments do in their own branch).
@@ -4317,6 +4381,7 @@ pub(crate) fn compose_document(
         };
         let mut section_floats: Vec<HfFloatingImage> = Vec::new();
         let mut section_textboxes: Vec<HfPartTextbox> = Vec::new();
+        let mut section_freeforms: Vec<HfFreeform> = Vec::new();
         let header = hf_slot(
             HfSlotVariant::Default,
             HfKind::Header,
@@ -4333,6 +4398,7 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let footer = hf_slot(
             HfSlotVariant::Default,
@@ -4350,6 +4416,7 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let first_header = hf_slot(
             HfSlotVariant::First,
@@ -4367,6 +4434,7 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let first_footer = hf_slot(
             HfSlotVariant::First,
@@ -4384,6 +4452,7 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let even_header = hf_slot(
             HfSlotVariant::Even,
@@ -4401,6 +4470,7 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let even_footer = hf_slot(
             HfSlotVariant::Even,
@@ -4418,6 +4488,7 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         // Law L5: the extents clamp the section's text area - the
         // DEFAULT pair on regular pages, the FIRST pair on the
@@ -4477,6 +4548,17 @@ pub(crate) fn compose_document(
                 textbox.height_tw,
             ))
         });
+        // G3 (lotto 30, law L-VMFREEFORM): the section's painted
+        // freeforms merge across the slots with the same dedup law.
+        let mut seen_freeforms = std::collections::HashSet::new();
+        section_freeforms.retain(|freeform| {
+            seen_freeforms.insert((
+                freeform.x_tw,
+                freeform.y_tw,
+                freeform.variant,
+                freeform.subpaths.len(),
+            ))
+        });
         hf.push(SectionHf {
             // L-SECTFIRST: the effective reading (see the frame
             // assignment above) - a continuous section never
@@ -4491,6 +4573,7 @@ pub(crate) fn compose_document(
             even_footer,
             floating_images: section_floats,
             textboxes: section_textboxes,
+            freeforms: section_freeforms,
         });
     }
 
@@ -4519,6 +4602,15 @@ pub(crate) fn compose_document(
             // G3 (law L-VLINE-WRAP, lotto 25): the `v:line`
             // stroke-box barriers (the L-WPS3 textbox's twin).
             vml_lines: all_vml_lines,
+            // G3 (lotto 30, law L-VMFREEFORM): the painted
+            // freeforms, stably z-sorted (probe E: the top-level
+            // shapes in ascending z; the members ride their group's
+            // z in document order, probe D).
+            freeforms: {
+                let mut freeforms = all_freeforms;
+                freeforms.sort_by_key(|freeform| freeform.position.z_index);
+                freeforms
+            },
             // C3c (G3, law L-TFPUSH): the paragraphs the walker
             // anchors below a preceding top-level float's exit.
             float_push,
@@ -4658,6 +4750,72 @@ pub enum HfSlotVariant {
     Even,
 }
 
+/// One painted VML freeform placed by a header/footer part (G3,
+/// lotto 30, law L-VMFREEFORM): the anchored polygon with
+/// page-absolute coordinates - the HfFloatingImage placement laws
+/// (H page/margin, V page or the header's paragraph rhythm), the
+/// same per-page slot selection as the part's own text (L-HF-SLOT).
+#[derive(Debug, Clone)]
+pub struct HfFreeform {
+    /// Absolute page x, in twips.
+    pub x_tw: i32,
+    /// Absolute page y (top-down), in twips.
+    pub y_tw: i32,
+    /// Box width, in twips.
+    pub width_tw: i32,
+    /// Box height, in twips.
+    pub height_tw: i32,
+    /// The subpaths, box-relative twip offsets.
+    pub subpaths: Vec<Vec<(i32, i32)>>,
+    /// Whether each subpath closed with `x`.
+    pub subpaths_closed: Vec<bool>,
+    /// The fill color.
+    pub fill: Option<docx_model::Color>,
+    /// The stroke color.
+    pub stroke: Option<docx_model::Color>,
+    /// The stroke width in twips.
+    pub stroke_width_tw: i32,
+    /// Whether the shape paints behind the text (a negative
+    /// z-index).
+    pub behind_text: bool,
+    /// Which slot variant the anchor's part composes for (G3, law
+    /// L-HF-SLOT): the freeform renders only on the pages that
+    /// carry that variant.
+    pub variant: HfSlotVariant,
+}
+
+impl HfFreeform {
+    /// The render shape of this placed freeform.
+    fn into_render(self) -> pdf_out::RenderFreeform {
+        pdf_out::RenderFreeform {
+            x_tw: mantoconvert_units::Twips::new(self.x_tw),
+            y_tw: mantoconvert_units::Twips::new(self.y_tw),
+            width_tw: mantoconvert_units::Twips::new(self.width_tw),
+            height_tw: mantoconvert_units::Twips::new(self.height_tw),
+            subpaths: self
+                .subpaths
+                .into_iter()
+                .map(|subpath| {
+                    subpath
+                        .into_iter()
+                        .map(|(dx, dy)| {
+                            (
+                                mantoconvert_units::Twips::new(dx),
+                                mantoconvert_units::Twips::new(dy),
+                            )
+                        })
+                        .collect()
+                })
+                .collect(),
+            subpaths_closed: self.subpaths_closed,
+            fill: self.fill.map(|color| fill_color(Some(color))),
+            stroke: self.stroke.map(|color| fill_color(Some(color))),
+            stroke_width_tw: mantoconvert_units::Twips::new(self.stroke_width_tw),
+            behind_text: self.behind_text,
+        }
+    }
+}
+
 /// The slot variant one page carries (G3, law L-HF-SLOT): the
 /// text's own T28d selection - the FIRST pair on the section's
 /// first page under `w:titlePg` (a missing first slot stays
@@ -4748,6 +4906,11 @@ pub struct SectionHf {
     /// merged, deduplicated union of the slots (the floating-images
     /// precedent).
     pub textboxes: Vec<HfPartTextbox>,
+    /// The painted VML freeforms of the section's header/footer
+    /// parts (G3, lotto 30, law L-VMFREEFORM): page-absolute
+    /// coordinates, the same variant selection as the floats, the
+    /// same deduplicated union of the slots.
+    pub freeforms: Vec<HfFreeform>,
     /// The first-page header slot (T28d): the section's own
     /// reference or the inherited one, per type like the default.
     pub first_header: HfSlot,
@@ -5533,6 +5696,7 @@ fn hf_slot(
     images: &mut ImageTable,
     floats: &mut Vec<HfFloatingImage>,
     textboxes: &mut Vec<HfPartTextbox>,
+    freeforms: &mut Vec<HfFreeform>,
 ) -> Result<HfSlot, EngineError> {
     let Some(name) = part_name else {
         return Ok(HfSlot::Static(Vec::new()));
@@ -5546,7 +5710,7 @@ fn hf_slot(
             .iter()
             .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        let (lines, part_floats, part_textboxes) = compose_hf_lines(
+        let (lines, part_floats, part_textboxes, part_freeforms) = compose_hf_lines(
             kind,
             Some(name),
             section_index,
@@ -5569,6 +5733,12 @@ fn hf_slot(
             floats.push(image);
         }
         textboxes.extend(part_textboxes);
+        // G3 (lotto 30, law L-VMFREEFORM): the painted freeforms
+        // carry the variant they compose for, the floats' law.
+        for mut freeform in part_freeforms {
+            freeform.variant = variant;
+            freeforms.push(freeform);
+        }
         return Ok(HfSlot::Static(lines));
     }
     // T20b: the representative composition fixes the clamp (law L5
@@ -5584,7 +5754,7 @@ fn hf_slot(
         page_fmt: section.page_num_fmt,
         total_pages: 1,
     };
-    let (lines, part_floats, part_textboxes) = compose_hf_lines(
+    let (lines, part_floats, part_textboxes, part_freeforms) = compose_hf_lines(
         kind,
         Some(name),
         section_index,
@@ -5609,6 +5779,12 @@ fn hf_slot(
         floats.push(image);
     }
     textboxes.extend(part_textboxes);
+    // G3 (lotto 30, law L-VMFREEFORM): the freeforms follow the
+    // floats' law - page-independent, variant-tagged.
+    for mut freeform in part_freeforms {
+        freeform.variant = variant;
+        freeforms.push(freeform);
+    }
     Ok(HfSlot::PerPage(PerPageHf {
         part: name.to_owned(),
         kind,
@@ -5681,7 +5857,7 @@ pub(crate) fn resolve_hf_pages(
                 // T28x-g: the per-page recomposition carries the
                 // same page-independent floats as the representative
                 // - already collected there, dropped here.
-                let (lines, _, _) = compose_hf_lines(
+                let (lines, _, _, _) = compose_hf_lines(
                     per_page.kind,
                     Some(&per_page.part),
                     section_index,
@@ -6097,7 +6273,12 @@ fn flatten_hf_table(
 
 /// The output of one part composition (DOCX-NEW causa 3c): the
 /// placed lines, the anchored images and the part textboxes.
-type HfPartOutput = (Vec<HfLine>, Vec<HfFloatingImage>, Vec<HfPartTextbox>);
+type HfPartOutput = (
+    Vec<HfLine>,
+    Vec<HfFloatingImage>,
+    Vec<HfPartTextbox>,
+    Vec<HfFreeform>,
+);
 
 #[allow(clippy::too_many_arguments)]
 // the composition consumes the
@@ -6120,10 +6301,10 @@ fn compose_hf_lines(
     images: &mut ImageTable,
 ) -> Result<HfPartOutput, EngineError> {
     let Some(name) = part_name else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     };
     let Some(part) = document.header_footer_parts.get(name) else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     };
     // T20b perimeter: a field in the part keeps it unrendered - the
     // parser already reported `Feature::Field` at this location, so
@@ -6133,7 +6314,7 @@ fn compose_hf_lines(
         .iter()
         .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     }
     // T21a: a fn/en reference inside a header/footer part renders
     // nothing and says so - but the rest of the lines still compose
@@ -6183,6 +6364,12 @@ fn compose_hf_lines(
     // during the walk, one (rhythm, box, v-offset) per anchor - the y
     // resolves on the anchor paragraph's top like the floats'.
     let mut textboxes_pending: Vec<(usize, HfPartTextbox, i32)> = Vec::new();
+    // G3 (lotto 30, law L-VMFREEFORM): the painted freeforms
+    // collected during the walk - the page-relative ones are final
+    // here, the paragraph-relative header ones wait for the rhythm
+    // (the floats' pattern).
+    let mut freeforms_page: Vec<HfFreeform> = Vec::new();
+    let mut freeforms_pending: Vec<(usize, HfFreeform, i32)> = Vec::new();
     // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating part
     // tables composed OUT of the stack, waiting for their anchor
     // paragraph - `(entries, tblpY)` pairs; the y resolves on the
@@ -6421,6 +6608,79 @@ fn compose_hf_lines(
         // line top below.
         for (entries, tblp_y) in float_tables_pending.drain(..) {
             float_tables.push((rhythm_index, entries, tblp_y));
+        }
+        // G3 (lotto 30, law L-VMFREEFORM): the part's painted
+        // freeforms collect here (before the segment walk's empty
+        // early return - a freeform-only paragraph still composes
+        // its pilcrow below, the v:line precedent). The placement
+        // laws mirror the anchored images' (T28x-g/L-HF-PAGEREL):
+        // H page is absolute, H margin/column the header's left
+        // margin, V page is absolute, V paragraph the header's
+        // rhythm - every other combination keeps the honest
+        // `v:shape` reason at the part name (declared lacuna, the
+        // floats' boundary twin).
+        let mut part_freeforms: Vec<docx_model::VmlFreeform> = Vec::new();
+        collect_part_freeforms(paragraph, &mut part_freeforms);
+        for freeform in part_freeforms {
+            let normalized = normalize_freeform(&freeform, 0, section_index);
+            let behind_text = normalized.position.z_index < 0;
+            let h_base = match normalized.position.h_relative {
+                docx_model::TextboxRelative::Page => Some(0),
+                docx_model::TextboxRelative::Margin | docx_model::TextboxRelative::Text
+                    if kind == HfKind::Header =>
+                {
+                    Some(page.margins.left.get())
+                }
+                _ => None,
+            };
+            let v_page = matches!(
+                normalized.position.v_relative,
+                docx_model::TextboxRelative::Page
+            );
+            let v_paragraph = kind == HfKind::Header
+                && matches!(
+                    normalized.position.v_relative,
+                    docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
+                );
+            let shape = HfFreeform {
+                x_tw: 0,
+                y_tw: 0,
+                width_tw: normalized.position.width_tw,
+                height_tw: normalized.position.height_tw,
+                subpaths: normalized.subpaths,
+                subpaths_closed: normalized.subpaths_closed,
+                fill: normalized.fill,
+                stroke: normalized.stroke,
+                stroke_width_tw: normalized.stroke_width_tw,
+                behind_text,
+                variant: HfSlotVariant::Default,
+            };
+            match (h_base, v_page, v_paragraph) {
+                (Some(base), true, _) => {
+                    freeforms_page.push(HfFreeform {
+                        x_tw: base + normalized.position.left_tw,
+                        y_tw: normalized.position.top_tw,
+                        ..shape
+                    });
+                }
+                (Some(base), false, true) => {
+                    freeforms_pending.push((
+                        rhythm_index,
+                        HfFreeform {
+                            x_tw: base + normalized.position.left_tw,
+                            ..shape
+                        },
+                        normalized.position.top_tw,
+                    ));
+                }
+                _ => {
+                    push_reason_once(
+                        fallback_reasons,
+                        Feature::Other("v:shape in header/footer".to_string()),
+                        name,
+                    );
+                }
+            }
         }
         let walk = Walk {
             paragraph,
@@ -6779,7 +7039,7 @@ fn compose_hf_lines(
         }
     }
     if stack.is_empty() {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     }
     // The R-04 rhythm across the stack (the cell law of
     // `cell_height`): within a paragraph `line_advance_tw`, across
@@ -7036,6 +7296,19 @@ fn compose_hf_lines(
                 Some(textbox)
             })
             .collect(),
+        {
+            // G3 (lotto 30, law L-VMFREEFORM): the page-relative
+            // freeforms join as-is; the paragraph-relative header
+            // ones resolve on their rhythm top (the floats' law).
+            let mut freeforms = freeforms_page;
+            freeforms.extend(freeforms_pending.into_iter().filter_map(
+                |(rhythm, mut freeform, v_off)| {
+                    freeform.y_tw = rhythm_top[rhythm]? + v_off;
+                    Some(freeform)
+                },
+            ));
+            freeforms
+        },
     ))
 }
 
@@ -11184,6 +11457,122 @@ impl<'a> Segment<'a> {
             image: None,
             math: None,
         }
+    }
+}
+
+/// G3 (lotto 30, law L-VMFREEFORM): the painted freeforms of one
+/// part paragraph's runs (the body collector's twin, borrowing the
+/// shapes for the part-level placement).
+fn collect_part_freeforms(
+    paragraph: &docx_model::Paragraph,
+    out: &mut Vec<docx_model::VmlFreeform>,
+) {
+    fn walk_runs(runs: &[docx_model::Run], out: &mut Vec<docx_model::VmlFreeform>) {
+        for run in runs {
+            for content in &run.content {
+                match content {
+                    docx_model::RunContent::VmlFreeform(freeform) => out.push(freeform.clone()),
+                    docx_model::RunContent::Hyperlink(hyperlink) => {
+                        walk_runs(&hyperlink.runs, out);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    walk_runs(&paragraph.runs, out);
+}
+
+/// G3 (lotto 30, law L-VMFREEFORM): collect the painted freeforms
+/// of one paragraph's runs - the recursive scan mirrors the barrier
+/// twin's hyperlink descent (the run content itself is transparent
+/// to the segment walk: no chunk, no segment, no line - the measured
+/// zero-flow-consumption law). Each shape normalizes onto its
+/// ANCHOR-RELATIVE box: the group members through the measured
+/// transform chain, the path points into box-relative integer twip
+/// offsets.
+fn collect_freeforms(
+    runs: &[docx_model::Run],
+    paragraph_index: usize,
+    section_index: usize,
+    out: &mut Vec<layout::Freeform>,
+) {
+    for run in runs {
+        for content in &run.content {
+            match content {
+                docx_model::RunContent::VmlFreeform(freeform) => {
+                    out.push(normalize_freeform(freeform, paragraph_index, section_index));
+                }
+                docx_model::RunContent::Hyperlink(hyperlink) => {
+                    collect_freeforms(&hyperlink.runs, paragraph_index, section_index, out);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Normalize one painted freeform onto its anchor-relative box (G3,
+/// lotto 30, law L-VMFREEFORM): the member geometry passes through
+/// the group transform (the measured L5-200 chain - the purple
+/// circle's box lands at page x 945, its path at 945..1619 tw), the
+/// path points normalize against the shape's own coordinate window
+/// into box-relative offsets, rounded once at the end.
+fn normalize_freeform(
+    freeform: &docx_model::VmlFreeform,
+    paragraph_index: usize,
+    section_index: usize,
+) -> layout::Freeform {
+    let mut position = freeform.position.clone();
+    let (scale_x, scale_y) = match &freeform.group {
+        Some(group) => {
+            position.left_tw = (f64::from(group.left_tw)
+                + (f64::from(position.left_tw) - group.origin_x) * group.scale_x)
+                .round() as i32;
+            position.top_tw = (f64::from(group.top_tw)
+                + (f64::from(position.top_tw) - group.origin_y) * group.scale_y)
+                .round() as i32;
+            position.width_tw = (f64::from(position.width_tw) * group.scale_x).round() as i32;
+            position.height_tw = (f64::from(position.height_tw) * group.scale_y).round() as i32;
+            (group.scale_x, group.scale_y)
+        }
+        None => (1.0, 1.0),
+    };
+    // The path points: the shape's coordinate window maps onto the
+    // box (the RAW member width for a member - the group scale then
+    // carries it into anchor twips), one rounding at the end.
+    let raw_width = f64::from(freeform.position.width_tw);
+    let raw_height = f64::from(freeform.position.height_tw);
+    let subpaths = freeform
+        .subpaths
+        .iter()
+        .map(|subpath| {
+            subpath
+                .iter()
+                .map(|&(x, y)| {
+                    let dx =
+                        (x - freeform.coord_origin.0) / freeform.coord_size.0 * raw_width * scale_x;
+                    let dy = (y - freeform.coord_origin.1) / freeform.coord_size.1
+                        * raw_height
+                        * scale_y;
+                    (dx.round() as i32, dy.round() as i32)
+                })
+                .collect()
+        })
+        .collect();
+    layout::Freeform {
+        position,
+        paragraph_index,
+        section_index,
+        subpaths,
+        subpaths_closed: freeform.subpaths_closed.clone(),
+        fill: freeform.fill,
+        stroke: freeform.stroke,
+        stroke_width_tw: freeform.stroke_width_tw,
+        x_tw: 0,
+        y_tw: 0,
+        width_tw: 0,
+        height_tw: 0,
     }
 }
 

@@ -141,6 +141,7 @@ fn document(body_lines: usize, col1_line: usize, col2_line: Option<usize>) -> Do
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -316,6 +317,7 @@ fn a_mid_paragraph_noting_line_places_on_the_committed_floor() {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -407,6 +409,7 @@ fn a_page_with_committed_notes_never_pairs_later_columns() {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -500,6 +503,7 @@ fn a_committed_note_lets_later_noting_lines_place() {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {

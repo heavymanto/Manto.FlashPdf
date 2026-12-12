@@ -79,6 +79,7 @@ fn textbox_document() -> RenderDocument {
                 }],
                 checkboxes: Vec::new(),
             }],
+            freeforms: Vec::new(),
             textboxes: vec![RenderTextbox {
                 x_tw: Twips::new(2880),
                 y_tw: Twips::new(9600),

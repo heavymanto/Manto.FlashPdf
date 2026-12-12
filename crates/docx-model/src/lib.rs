@@ -62,7 +62,7 @@ pub use parser::parse;
 pub use run::{
     BreakKind, CheckBox, Color, FieldRef, FootnoteId, Hyperlink, PositionalTab, PtabAlignment,
     PtabRelative, Revision, RevisionKind, Run, RunContent, RunProps, Textbox, TextboxPosition,
-    TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign,
+    TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform,
 };
 pub use table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
