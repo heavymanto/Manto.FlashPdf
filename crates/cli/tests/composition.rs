@@ -330,6 +330,8 @@ fn the_assembly_places_lines_by_page_and_section() {
             sections: Vec::new(),
             default_font: None,
         },
+        // L-PGBORDERS: no page frames in this probe.
+        &[],
     )
     .expect("the assembly succeeds");
 
@@ -399,6 +401,8 @@ fn every_page_takes_the_size_of_its_section() {
             sections: Vec::new(),
             default_font: None,
         },
+        // L-PGBORDERS: no page frames in this probe.
+        &[],
     )
     .expect("the assembly succeeds");
     assert_eq!(document.pages[0].width_tw, Twips::new(10000));
