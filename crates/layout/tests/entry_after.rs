@@ -177,6 +177,7 @@ fn doc(after: i32, after_auto: Option<bool>, rows: Vec<TableRowFlow>, entry: i32
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(1),

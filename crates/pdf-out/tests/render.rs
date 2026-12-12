@@ -47,6 +47,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
             frame: None,
             anchored_images: Vec::new(),

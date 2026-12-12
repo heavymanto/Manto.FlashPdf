@@ -110,6 +110,7 @@ fn revision_document(kind: RevisionMarkKind) -> RenderDocument {
             tables: Vec::new(),
             anchored_images: Vec::new(),
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
             frame: None,
         }],

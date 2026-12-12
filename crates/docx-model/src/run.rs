@@ -221,6 +221,20 @@ pub enum RunContent {
     /// its own R-02 metrics in the line box, the measured
     /// LibreOffice behaviour the transparent strip used to lose.
     SdtEdge { open: bool },
+    /// A painted VML freeform (G3, lotto 30, law L-VMFREEFORM,
+    /// verbale `TMP\g3\wt-checkbox-group\verbale.md` §2): a
+    /// `v:shape` whose `path` carries polygon ink (fill and/or
+    /// stroke) with no textbox and no `v:imagedata` (zero
+    /// coexistence in the whole park, the census) - the decorative
+    /// illustrations the lot-28 bisect isolated as L5-200's last
+    /// `Other(w:pict)` source. The shape is an ANCHORED polygon with
+    /// ZERO flow consumption: the parse keeps the path in the
+    /// shape's own coordinate space plus the box and (for a group
+    /// member) the group transform, the engine walk owns the
+    /// normalization and the placement. A declared color the
+    /// vocabulary cannot parse (the L5-230 theme syntax) keeps the
+    /// shape out - the honest `Other(w:pict)` reason stays.
+    VmlFreeform(VmlFreeform),
 }
 
 /// The state of one legacy form checkbox (G3, law L-FORMCHECK):
@@ -448,4 +462,72 @@ pub struct VmlLine {
     /// barrier (every other wrap type, and the wrap's absence,
     /// keeps the line inert - the IMGWRAP family's boundary).
     pub wrap: bool,
+}
+
+/// A painted VML freeform (G3, lotto 30, law L-VMFREEFORM): the
+/// polygon ink of a `v:shape` whose `path` the reference draws as
+/// one even-odd fill plus one stroke per subpath. The parse keeps
+/// everything RAW - the path points in the shape's own coordinate
+/// space, the box in the PARENT space (anchor twips for a top-level
+/// shape, raw group-local units for a member) and the group
+/// transform riding along - the engine walk owns the normalization
+/// (the measured L5-200 chain, verified to the twip on the golden).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VmlFreeform {
+    /// The subpaths, each a list of points in the shape's own
+    /// `coordorigin`/`coordsize` space, in path order.
+    pub subpaths: Vec<Vec<(f64, f64)>>,
+    /// Whether each subpath closed with `x` (the fill-drop
+    /// predicate and the stroke closepath read it).
+    pub subpaths_closed: Vec<bool>,
+    /// The fill color; `None` when the shape is unfilled or the
+    /// fill-drop predicate fired (a filled shape with >=2 subpaths
+    /// whose LAST subpath is not closed with `x`, or without the
+    /// trailing `e` - the measured member-5 matrix, 1/513 shapes).
+    pub fill: Option<Color>,
+    /// The stroke color; `None` when unstroked. A stroked shape
+    /// without `strokecolor` is BLACK (the Word default).
+    pub stroke: Option<Color>,
+    /// The stroke width in twips, quantized as measured (probe A):
+    /// the declared weight rounds to 1/100 mm, then to twips.
+    pub stroke_width_tw: i32,
+    /// The shape's `coordorigin` (the VML default is 0,0).
+    pub coord_origin: (f64, f64),
+    /// The shape's `coordsize` (the VML default is 1000x1000 -
+    /// 507 of the 513 censused shapes).
+    pub coord_size: (f64, f64),
+    /// The shape's box in the PARENT coordinate space: anchor
+    /// twips for a top-level shape, raw group-local units for a
+    /// member of a `v:group`.
+    pub position: TextboxPosition,
+    /// The parent-space to anchor mapping of the enclosing group
+    /// (`None` on a top-level shape: the parent space IS the anchor
+    /// space).
+    pub group: Option<VmlGroupTransform>,
+}
+
+/// The group transform of one painted member (G3, lotto 30, law
+/// L-VMFREEFORM): the `v:group`'s anchor box and coordinate window -
+/// a member point at group-local `x` lands at
+/// `left_tw + (x - origin_x) * scale_x` anchor twips. Measured on
+/// the L5-200 golden (the purple circle at page x 945..1619 tw, the
+/// member-2 box at 64.15/94.15 pt, both to the twip).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VmlGroupTransform {
+    /// The group's anchor box left, in twips - the style's
+    /// `margin-left` through the mm100 round-trip (28.346901 pt ->
+    /// 567 tw; plain rounding would say the same here but the
+    /// banner at 479.381012 pt lands at 9587 tw, not 9588).
+    pub left_tw: i32,
+    /// The group's anchor box top, in twips (the same law).
+    pub top_tw: i32,
+    /// The group's `coordorigin` x.
+    pub origin_x: f64,
+    /// The group's `coordorigin` y.
+    pub origin_y: f64,
+    /// The group's x scale: anchor box width (plain twip rounding)
+    /// over `coordsize` x.
+    pub scale_x: f64,
+    /// The group's y scale.
+    pub scale_y: f64,
 }

@@ -121,6 +121,7 @@ fn document(paragraphs: Vec<ParagraphFlow>, spacing_sum: bool) -> Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),

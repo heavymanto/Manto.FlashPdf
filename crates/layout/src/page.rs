@@ -17,7 +17,7 @@
 //! The pagination output (I-06): pages, placed lines and the
 //! pBdr bottom rules.
 
-use crate::document::{AnchoredImage, Textbox};
+use crate::document::{AnchoredImage, Freeform, Textbox};
 use docx_model::Color;
 
 /// A produced page (I-06): 0-based index, the section whose
@@ -68,6 +68,11 @@ pub struct Page {
     /// VML textboxes on this page (T22e): absolute position,
     /// background fill, optional border stroke, and text content.
     pub textboxes: Vec<Textbox>,
+    /// The painted VML freeforms on this page (G3, lotto 30, law
+    /// L-VMFREEFORM): absolute position already resolved by the
+    /// paginator (the textbox twin law). Pure output: never
+    /// concurs to the fit.
+    pub freeforms: Vec<Freeform>,
 }
 
 /// The rows of one table placed on a page (I-06 amendment, T17d):

@@ -42,6 +42,7 @@ fn document(frame: RenderPageFrame) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
             anchored_images: Vec::new(),
             frame: Some(frame),

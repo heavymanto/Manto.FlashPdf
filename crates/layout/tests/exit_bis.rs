@@ -165,6 +165,7 @@ fn doc(rule: LineRule, lead: i32) -> Document {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(1),

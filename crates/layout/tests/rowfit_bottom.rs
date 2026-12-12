@@ -156,6 +156,7 @@ fn doc(t: TableFlow, top: i32, bottom: i32) -> Document {
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame(top, bottom)],
         notes: Notes::none(0),
