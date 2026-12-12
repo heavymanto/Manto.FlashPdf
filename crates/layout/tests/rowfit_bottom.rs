@@ -194,9 +194,12 @@ fn float(y_tw: i32, page_h: i32) -> TopFloat {
 fn page_float_rows_fit_the_translated_body_area() {
     let pages = run(&doc(table(20, float(3000, 7000)), 1000, 5040));
     // Page 1 keeps the translated cut (12 rows); the continuation
-    // stints re-anchor at `tblpY` (the pinned y_page behavior) and
-    // cut at the ordinary text bottom (6 + 2 rows) - 3 pages.
-    assert_eq!(pages.len(), 3);
+    // stint anchors at the PLAIN AREA TOP (the L-TBLROW-CONT y_page
+    // extension, re-pinned: the pre-extension walk re-anchored it at
+    // `tblpY` 3000 and cut 6 + 2 over three pages) and cuts at the
+    // ordinary text bottom - the eight remaining rows all fit one
+    // resumed page - 2 pages.
+    assert_eq!(pages.len(), 2);
     let first = &pages[0].tables[0];
     assert_eq!(
         first.rows.len(),
@@ -229,7 +232,11 @@ fn page_float_rows_fit_the_translated_body_area() {
 #[test]
 fn page_float_limit_caps_at_the_page_bottom() {
     let pages = run(&doc(table(20, float(3070, 7000)), 1000, 5040));
-    assert_eq!(pages.len(), 3);
+    // Re-pinned with the L-TBLROW-CONT y_page extension: the
+    // continuation anchors at the plain area top, so the eight
+    // remaining rows fit one resumed page (the pre-extension stint
+    // re-anchored at `tblpY` 3070 and needed a third page).
+    assert_eq!(pages.len(), 2);
     let first = &pages[0].tables[0];
     assert_eq!(
         first.rows.len(),

@@ -4740,13 +4740,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // continuation page sat exactly 76 tw (3.80 pt)
                     // lower in our render; the same table with the
                     // tblpPr removed matches to 0.00, the vMerge /
-                    // vAlign / trHeight mutations are inert. The
-                    // law is measured on `vertAnchor="text"` ONLY -
-                    // the `y_page` branch keeps its page-absolute
-                    // re-anchor on every fresh page (the L2-042
-                    // golden's continuations, 47 -> 689 dy under the
-                    // blanket guard - the pre-law comment claiming
-                    // an area-top continuation there was wrong).
+                    // vAlign / trHeight mutations are inert.
+                    // G3 (law L-TBLROW-CONT y_page, the rowfit-bottom
+                    // follow-up 1, `TMP\g3\wt-ypage\`): the guard
+                    // covers EVERY anchor frame and EVERY resumed
+                    // stint - the fragment AND the repeated header
+                    // copy (`table_started` below; a copy always
+                    // leads a resumed stint). The passo 0 probes: a
+                    // page-anchored float's continuations anchor at
+                    // the TEXT AREA TOP (74.45, following the margin
+                    // at pgMar top 2000 -> 102.45, never the
+                    // physical page top), the same for `margin`, and
+                    // the header copy of a split float reads the same
+                    // area top for page and text anchors alike. The
+                    // pre-law comment claiming the L2-042 golden's
+                    // continuations keep the page-absolute re-anchor
+                    // was CONTRADICTED by the golden itself (its p2
+                    // rows sit at 72.18 while our render sat at
+                    // 171.23 = tblpY; `wt-tblrow\l2042_pitch.py`).
                     // G3 (law L-FLOAT-Y-ENTRY, `TMP\g3\wt-floaty\` -
                     // the ENTRY-BT lotto 22 unmasking on L4-169): a
                     // fresh text-anchored open ALSO consumes the
@@ -4764,10 +4775,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // nil+nil shape. A paragraph departure carries
                     // its own bottom border in the exit already (the
                     // R-04 errata term) - only a departing table row
-                    // brings the band. The `y_page` anchor stays
-                    // page-absolute and a reopened continuation
-                    // keeps the plain area top (L-TBLROW-CONT) - no
-                    // band on either arm.
+                    // brings the band. A resumed stint (fragment or
+                    // header copy, any anchor frame) never reads the
+                    // band - it anchors at the plain in-flow boundary
+                    // (L-TBLROW-CONT y_page).
                     let entry_band_tw = match &last {
                         Some(LastUnit::Cell { table, row, .. }) => {
                             doc.tables[*table].rows[*row].cells_bottom_tw
@@ -4775,7 +4786,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         _ => 0,
                     };
                     let b = match (top_float, e_prev) {
-                        (Some(f), None) if reopened && !f.y_page => b,
+                        // L-TBLROW-CONT (incl. the y_page extension):
+                        // `table_started` marks every resumed stint -
+                        // a continued fragment or a repeated header
+                        // copy (the queue only fills once the table
+                        // has placed rows, so a copy never reaches
+                        // this arm on the genuine opening page). The
+                        // stint anchors at the plain in-flow boundary
+                        // `b` whatever the anchor frame - the
+                        // `tblpY` shift and its page frame belong to
+                        // the genuine opening alone.
+                        (Some(_), None) if table_started => b,
                         (Some(f), None) if f.y_page => f.y_tw,
                         (Some(f), None) => b + f.y_tw + entry_band_tw,
                         _ => b,
