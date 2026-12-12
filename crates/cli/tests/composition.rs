@@ -277,6 +277,7 @@ fn layout_document() -> LayoutDocument {
         float_push: Vec::new(),
         mark_only: Vec::new(),
         spacing_sum: false,
+        vml_lines: Vec::new(),
         sections: vec![SectionFrame {
             text_top_tw: 1440,
             text_bottom_tw: 15398,

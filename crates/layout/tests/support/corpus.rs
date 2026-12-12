@@ -291,6 +291,7 @@ pub fn compose_document(
             float_push: Vec::new(),
             mark_only: Vec::new(),
             spacing_sum: false,
+            vml_lines: Vec::new(),
         },
         line_texts,
     }
