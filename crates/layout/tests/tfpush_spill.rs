@@ -232,13 +232,23 @@ fn the_flow_after_a_spilled_float_resumes_below_the_resumed_stint() {
     let pages = run(&doc(table(20, float(3000, 7000))));
     assert_eq!(pages.len(), 2, "the flow must not open a third page");
     let second = &pages[1].tables[0];
-    assert_eq!(second.rows.len(), 8, "the resumed stint carries the eight spilled rows");
+    assert_eq!(
+        second.rows.len(),
+        8,
+        "the resumed stint carries the eight spilled rows"
+    );
     assert_eq!(second.rows[0].row, 12);
-    assert_eq!(second.rows[0].top_tw, 1000, "the stint anchors at the area top (y_page)");
+    assert_eq!(
+        second.rows[0].top_tw, 1000,
+        "the stint anchors at the area top (y_page)"
+    );
     let last = second.rows.last().expect("the stint is not empty");
     assert_eq!(last.row, 19);
     let stint_bottom = last.top_tw + last.height_tw;
-    assert_eq!(stint_bottom, 3480, "fixture arithmetic: row 19 top 3170 + height 310");
+    assert_eq!(
+        stint_bottom, 3480,
+        "fixture arithmetic: row 19 top 3170 + height 310"
+    );
     // THE LAW: neither the empty paragraph nor the caption climbs
     // over the resumed stint (the L2-042 overlap, measure 64).
     let empty_top = line_top(&pages[1], 0);
@@ -256,8 +266,14 @@ fn the_flow_after_a_spilled_float_resumes_below_the_resumed_stint() {
     // The exact pins (the outgoing arithmetic): the empty line's
     // box top 3490 (the exit boundary + one ascent), the caption
     // chained at 3790.
-    assert_eq!(empty_top, 3490, "the empty line anchors at the stint exit + pile");
-    assert_eq!(caption_top, 3790, "the caption chains one R-04 boundary below the empty");
+    assert_eq!(
+        empty_top, 3490,
+        "the empty line anchors at the stint exit + pile"
+    );
+    assert_eq!(
+        caption_top, 3790,
+        "the caption chains one R-04 boundary below the empty"
+    );
 }
 
 /// The non-spill guard (pin, already the law): a float that NEVER
@@ -278,7 +294,10 @@ fn the_non_spilled_float_keeps_the_overlay_flow() {
     );
     let t = &pages[0].tables[0];
     let float_bottom = t.rows[3].top_tw + t.rows[3].height_tw;
-    assert_eq!(float_bottom, 3240, "fixture arithmetic: row 3 top 2930 + height 310");
+    assert_eq!(
+        float_bottom, 3240,
+        "fixture arithmetic: row 3 top 2930 + height 310"
+    );
     let caption_top = line_top(&pages[0], 1);
     assert_eq!(
         caption_top, 3250,
