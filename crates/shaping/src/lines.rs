@@ -40,20 +40,34 @@ struct Opportunity {
     /// T31t: after `!` or `?` - the mark rides the line, no
     /// threshold, `BreakKind::Punctuation`.
     punct: bool,
-    /// L-HYPHEN-CELL (G3 lotto 20, verbale `TMP\g3\diag-c10\verbale.md`
-    /// legge 3, probes `TMP\g3\hyphcell-impl\`): the hyphen follows a
-    /// contiguous NUMERIC CONTEXT - a maximal run of ASCII digits and
-    /// the measured numeric separators (`.` `/` `,` `;` `)`) holding
-    /// at least one digit. The reference breaks a date/version/
-    /// identifier token structurally: the opportunity after a
-    /// hyphen-digit exists (UAX#14 LB25 glues it here) and every
-    /// numeric-context hyphen - digit- or letter-followed - skips the
-    /// par. 4.3 threshold (the L4-126 portator '17/23-XI-1998;'
-    /// divides at slack 28.3 against `run('XI') + c` = 21.5; the
-    /// gate1/gate2 probes divide at slack 32.2/34.3). A separator run
-    /// without a digit, a letter anywhere in the run and '(' (not a
-    /// numeric separator) leave the glue and the gate standing.
-    numeric: bool,
+    /// A STRUCTURAL division: never subject to the R-03 par. 4.3
+    /// threshold, but only firing where a break is NEEDED (the
+    /// needed-guard: the word carrying the mark must overflow the
+    /// thread). Two members:
+    ///
+    /// - L-HYPHEN-CELL (G3 lotto 20, verbale
+    ///   `TMP\g3\diag-c10\verbale.md` legge 3, probes
+    ///   `TMP\g3\hyphcell-impl\`): the ASCII hyphen follows a
+    ///   contiguous NUMERIC CONTEXT - a maximal run of ASCII digits
+    ///   and the measured numeric separators (`.` `/` `,` `;` `)`)
+    ///   holding at least one digit. The reference breaks a
+    ///   date/version/identifier token structurally: the opportunity
+    ///   after a hyphen-digit exists (UAX#14 LB25 glues it here) and
+    ///   every numeric-context hyphen - digit- or letter-followed -
+    ///   skips the threshold (the L4-126 portator '17/23-XI-1998;'
+    ///   divides at slack 28.3 against `run('XI') + c` = 21.5; the
+    ///   gate1/gate2 probes divide at slack 32.2/34.3). A separator
+    ///   run without a digit, a letter anywhere in the run and '('
+    ///   (not a numeric separator) leave the glue and the gate
+    ///   standing.
+    /// - L-EN-DASH (G3 lotto 26, probes `TMP\g3\endash-impl\`): the
+    ///   EN DASH U+2013, in EVERY context - the numeric context is
+    ///   not needed ('ab–cd' and 'aaa–01' divide where the ASCII
+    ///   twins glue or gate), because UAX#14 classes it BA (not HY)
+    ///   and offers the post-dash position itself. The reference
+    ///   divides ungated at any slack (measured up to ~473 pt) and
+    ///   keeps the needed-guard ('20–29 ' and 'ab–cd ' stay whole).
+    structural: bool,
 }
 
 /// The detected paragraph-end NBSP glue tail (L-NBSPGLUE): where
@@ -299,23 +313,25 @@ impl ShapedText {
                     if piece > width_pt {
                         continue;
                     }
-                    // L-HYPHEN-CELL: a numeric-context hyphen is a
-                    // structural break - the threshold never reads it,
-                    // but it only fires where a break is NEEDED: the
-                    // word carrying the hyphen must overflow the
-                    // thread from the line start. A paragraph whose
-                    // only overflow is the trailing space run keeps
-                    // its token whole - the emergency fill is the
-                    // reference's rendering there (the L2-058 header
-                    // cell '20-29 ': golden and gated engine both keep
-                    // '20-29', the ungated division split it).
-                    if opportunity.numeric
+                    // L-HYPHEN-CELL / L-EN-DASH: a structural
+                    // division - the threshold never reads it, but it
+                    // only fires where a break is NEEDED: the word
+                    // carrying the mark must overflow the thread from
+                    // the line start. A paragraph whose only overflow
+                    // is the trailing space run keeps its token whole -
+                    // the emergency fill is the reference's rendering
+                    // there (the L2-058 header cell '20-29 ': golden
+                    // and gated engine both keep '20-29', the ungated
+                    // division split it; the '20–29 ' and 'ab–cd '
+                    // knife-edge probes hold for the en dash too).
+                    if opportunity.structural
                         && self.prefix[self.word_end_from(opportunity.pos)] - self.prefix[start]
                             <= width_pt
                     {
                         continue;
                     }
-                    if opportunity.numeric || self.hyphen_eligible(opportunity, width_pt - piece) {
+                    if opportunity.structural || self.hyphen_eligible(opportunity, width_pt - piece)
+                    {
                         chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision, false));
                         break;
                     }
@@ -851,7 +867,7 @@ impl ShapedText {
                     pos,
                     hyphen: false,
                     punct: false,
-                    numeric: false,
+                    structural: false,
                 }),
                 Some('-') => {
                     // G3 (lotto 19, law L-NOBREAKHYPHEN): the
@@ -879,9 +895,29 @@ impl ShapedText {
                         // L-HYPHEN-CELL: the letter-following hyphen
                         // of a numeric token ('17/23-xi…') skips the
                         // threshold too.
-                        numeric: self.numeric_context_before(pos),
+                        structural: self.numeric_context_before(pos),
                     })
                 }
+                // L-EN-DASH (G3 lotto 26): the EN DASH U+2013 is class
+                // BA, not HY - UAX#14 offers the post-dash position in
+                // every context (no LB25 `HY × NU` glue covers it), and
+                // the reference takes it structurally: ungated at any
+                // slack (probe3b divides 'a–mmm…' at ~473 pt of slack),
+                // no numeric context needed ('ab–cd', 'aaa–01' divide
+                // where the ASCII twins glue or gate), token-opening
+                // included ('zzz –' | '01…' beats the space break).
+                // Never a break BEFORE it (BA, not B2 - the dash rides
+                // the line down, 'mmmmmm–nnn' → '–nnn'); the EM DASH
+                // U+2014 (B2, breaks both sides) is a declared lacuna.
+                // The element's flagged hyphen never renders U+2013
+                // (L-NOBREAKHYPHEN emits U+002D), so no guard mirrors
+                // the ASCII branch here.
+                Some('\u{2013}') => out.push(Opportunity {
+                    pos,
+                    hyphen: true,
+                    punct: false,
+                    structural: true,
+                }),
                 // T31t (the 07725 garbage-box law): LibreOffice
                 // breaks mid-token after the exclam/question mark,
                 // the mark riding the line. N2-7a (errata of the
@@ -896,7 +932,7 @@ impl ShapedText {
                     pos,
                     hyphen: false,
                     punct: true,
-                    numeric: false,
+                    structural: false,
                 }),
                 _ => {}
             }
@@ -932,7 +968,7 @@ impl ShapedText {
                 pos,
                 hyphen: true,
                 punct: false,
-                numeric: true,
+                structural: true,
             });
         }
         // N2-7a: the `:`/`;` twins are ABROGATED - LibreOffice never
