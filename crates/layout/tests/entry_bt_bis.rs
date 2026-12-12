@@ -108,13 +108,18 @@ fn cell_para() -> CellParagraphFlow {
 }
 
 /// One single-line row: `bt` the boundary aggregate, `ct` the CELLS'
-/// top conflict (the law's quantity), an optional declared height.
+/// top conflict (the law's quantity), an optional declared height,
+/// an optional vAlign (the box-own seat's geometry).
 fn row(bt: i32, ct: i32, tr_height: Option<i32>) -> TableRowFlow {
+    row_va(bt, ct, tr_height, VAlign::Top)
+}
+
+fn row_va(bt: i32, ct: i32, tr_height: Option<i32>, v_align: VAlign) -> TableRowFlow {
     TableRowFlow {
         cells: vec![TableCellFlow {
             paragraphs: vec![cell_para()],
             blocks: Vec::new(),
-            v_align: VAlign::Top,
+            v_align,
             vmerge_host: false,
         }],
         tr_height: tr_height.map(|val| TrHeight {
@@ -125,9 +130,10 @@ fn row(bt: i32, ct: i32, tr_height: Option<i32>) -> TableRowFlow {
         cant_split: false,
         border_top_tw: bt,
         own_border_top_tw: bt,
+        cells_top_tw: ct,
+        cells_own_top_tw: ct,
         border_bottom_tw: 10,
         cells_bottom_tw: 10,
-        cells_top_tw: ct,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
@@ -250,10 +256,7 @@ fn the_opening_anchor_keeps_the_table_entry() {
     // 1210 even when its cells' conflict (5) sits below the entry
     // (10), and the interior row behind it still consumes its own
     // cells' 5.
-    let pages = run(&doc(
-        vec![row(10, 5, None), row(10, 5, None)],
-        10,
-    ));
+    let pages = run(&doc(vec![row(10, 5, None), row(10, 5, None)], 10));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0];
     assert_eq!(
@@ -261,6 +264,57 @@ fn the_opening_anchor_keeps_the_table_entry() {
         "the opening anchor keeps the table-level entry (ENTRY-BT)"
     );
     assert_eq!(placed.rows[1].lines[0].baseline_tw, 1515);
+}
+
+#[test]
+fn the_atleast_box_own_term_reads_the_cells() {
+    // The law's second seat: the atLeast declared box's OWN term of
+    // an interior row reads the CELLS' own effective top max (the
+    // seed-less twin of `own_border_top_tw`) - the L4-169 residual
+    // after the anchor fix: rows 2+ kept the flat +5 tw because the
+    // seeded own (10) inflated every box below the first row (the
+    // synprobe atLeast matrix: the pitch is `own + H + delta-bt`,
+    // LO 28.60 needs own 5). Row 0 opens at the entry (10): baseline
+    // 1210, box 10 + 1000 = 1010, boundary 2010. Row 1 anchors at
+    // the cells' conflict 5 (baseline 2215 - the first seat) and its
+    // box reads the cells' own 5: boundary 3015, row 2's baseline
+    // 3220 (the pre-own-law walk read the seeded 10: 3020/3225).
+    let pages = run(&doc(
+        vec![
+            row(10, 10, Some(1000)),
+            row(10, 5, Some(1000)),
+            row(10, 5, Some(1000)),
+        ],
+        10,
+    ));
+    assert_eq!(pages.len(), 1);
+    let placed = &pages[0].tables[0];
+    assert_eq!(placed.rows[0].lines[0].baseline_tw, 1210);
+    assert_eq!(placed.rows[1].lines[0].baseline_tw, 2215);
+    assert_eq!(
+        placed.rows[2].lines[0].baseline_tw, 3220,
+        "the interior atLeast box's own term reads the cells, not the side seed"
+    );
+}
+
+#[test]
+fn the_atleast_box_own_absent_cells_pin_the_inherited_side() {
+    // The corpus pin: absent cells inherit the boundary side, the
+    // seed-less own EQUALS the seeded aggregate - every box keeps
+    // its historical position (byte-identity on the certified
+    // corpus).
+    let pages = run(&doc(
+        vec![
+            row(10, 10, Some(1000)),
+            row(10, 10, Some(1000)),
+            row(10, 10, Some(1000)),
+        ],
+        10,
+    ));
+    assert_eq!(pages.len(), 1);
+    let placed = &pages[0].tables[0];
+    assert_eq!(placed.rows[1].lines[0].baseline_tw, 2220);
+    assert_eq!(placed.rows[2].lines[0].baseline_tw, 3230);
 }
 
 #[test]
@@ -272,11 +326,7 @@ fn a_reopened_fragment_keeps_the_boundary_aggregate() {
     // moves whole and reopens on page 2 at the area top: baseline
     // 1000 + aggregate 10 + A 200 = 1210, NOT the cells' 1205.
     let pages = run(&doc(
-        vec![
-            row(10, 10, None),
-            row(10, 5, Some(3500)),
-            row(10, 5, None),
-        ],
+        vec![row(10, 10, None), row(10, 5, Some(3500)), row(10, 5, None)],
         10,
     ));
     assert_eq!(pages.len(), 2);

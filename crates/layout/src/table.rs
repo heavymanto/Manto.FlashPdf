@@ -190,6 +190,20 @@ pub struct TableRowFlow {
     /// keep the aggregate (declared lacunae, the ENTRY-BT
     /// precedent).
     pub cells_top_tw: i32,
+    /// G3 (law L-ENTRY-BT-BIS, second seat): the max over columns
+    /// of the row's cells' OWN effective top borders - the
+    /// conflict-less, seed-less twin of `own_border_top_tw` (a
+    /// declared side verbatim with `nil` suppressing, an absent side
+    /// inheriting the boundary side the row faces). The INTERIOR
+    /// atLeast declared box's own term - `own + m_top + max(stack,
+    /// H) + m_bot` - reads this quantity (the L4-169 residual after
+    /// the anchor fix: the seeded own inflated every box below the
+    /// first row by the side-minus-conflict gap; the synprobe
+    /// atLeast matrix: the pitch is `own + H + delta-bt`, LO 28.60
+    /// needs the cells' 5). Equals `own_border_top_tw` whenever
+    /// every cell side is absent or at least as thick as the side
+    /// (the corpus, byte-immune).
+    pub cells_own_top_tw: i32,
     /// The row's OWN top filetto (L-EMPTYROW-H, G3): the same
     /// resolution WITHOUT the shared-edge conflict with the row
     /// above's bottoms (a `nil` own top is 0). The atLeast declared

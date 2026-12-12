@@ -106,12 +106,17 @@ fn borders(top: Option<i32>, bottom: Option<i32>) -> String {
     }
 }
 
-fn row(top: Option<i32>, bottom: Option<i32>, text: &str) -> String {
+fn row(top: Option<i32>, bottom: Option<i32>, text: &str, atleast: Option<i32>) -> String {
+    let trpr = match atleast {
+        Some(h) => format!(r#"<w:trPr><w:trHeight w:val="{h}"/></w:trPr>"#),
+        None => String::new(),
+    };
     format!(
         concat!(
-            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/>"#,
+            r#"<w:tr>{}<w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/>"#,
             r#"{}</w:tcPr>{}</w:tc></w:tr>"#,
         ),
+        trpr,
         borders(top, bottom),
         cell_p(text)
     )
@@ -149,13 +154,16 @@ fn compose_body(dir: &TempDir, body: &str) -> engine::Composed {
 /// The first two line pitches of the page (the table's three rows
 /// are the three lowest lines; the trailing body paragraph sits
 /// below the table and never enters the asserted deltas).
-fn interior_pitches(dir: &TempDir, sz: Option<i32>) -> Vec<i32> {
+/// `atleast`: an optional declared `w:trHeight` (atLeast) on every
+/// row - the box-own seat's geometry (the pitch there is
+/// `own + H + delta-bt`, the synprobe atLeast matrix).
+fn interior_pitches(dir: &TempDir, sz: Option<i32>, atleast: Option<i32>) -> Vec<i32> {
     let composed = compose_body(
         dir,
         &table(&[
-            row(None, sz, "uno"),
-            row(sz, sz, "due"),
-            row(sz, sz, "tre"),
+            row(None, sz, "uno", atleast),
+            row(sz, sz, "due", atleast),
+            row(sz, sz, "tre", atleast),
         ]),
     );
     let page = &composed.document.pages[0];
@@ -176,7 +184,7 @@ fn the_interior_pitch_consumes_the_cells_conflict() {
     // shape) the shared-edge conflict is 5 and the row pitch is
     // stack 220 + 5 = 225, not the aggregate's 230.
     let dir = TempDir::new("entrybtbis-thin");
-    let pitches = interior_pitches(&dir, Some(2));
+    let pitches = interior_pitches(&dir, Some(2), None);
     assert_eq!(
         &pitches[..2],
         &[225, 225],
@@ -190,7 +198,7 @@ fn absent_cells_pin_the_inherited_side() {
     // the boundary side and equals the aggregate (pitch 230, the
     // historical reading the certified corpus freezes).
     let dir = TempDir::new("entrybtbis-absent");
-    let pitches = interior_pitches(&dir, None);
+    let pitches = interior_pitches(&dir, None, None);
     assert_eq!(
         &pitches[..2],
         &[230, 230],
@@ -204,10 +212,41 @@ fn a_thicker_declared_conflict_wins_verbatim() {
     // wins verbatim - the conflict IS the consumption in both
     // readings (pitch 240, the synprobe thick parity).
     let dir = TempDir::new("entrybtbis-thick");
-    let pitches = interior_pitches(&dir, Some(8));
+    let pitches = interior_pitches(&dir, Some(8), None);
     assert_eq!(
         &pitches[..2],
         &[240, 240],
         "a thicker declared side wins verbatim (sz8 = 20 tw)"
+    );
+}
+
+#[test]
+fn the_atleast_pitch_reads_the_cells_own_term() {
+    // The law's second seat: under a declared atLeast height the
+    // row pitch is `own + H + delta-bt` (the box carries the OWN
+    // top filetto) - the own term reads the CELLS' own effective
+    // top max, seed-less. thin (sz2 cells under the insideH sz4):
+    // own 5 + 567 -> 572 (the seeded aggregate would read 577, the
+    // L4-169 residual +5 tw on every row below the first).
+    let dir = TempDir::new("entrybtbis-thin-atl");
+    let pitches = interior_pitches(&dir, Some(2), Some(567));
+    assert_eq!(
+        &pitches[..2],
+        &[572, 572],
+        "the atLeast box's own term reads the cells' own top max, not the side seed"
+    );
+}
+
+#[test]
+fn the_atleast_pitch_absent_cells_pin_the_inherited_side() {
+    // The corpus pin under the declared box: absent cells inherit
+    // the side - the seed-less own EQUALS the seeded aggregate
+    // (pitch 577, the historical reading).
+    let dir = TempDir::new("entrybtbis-absent-atl");
+    let pitches = interior_pitches(&dir, None, Some(567));
+    assert_eq!(
+        &pitches[..2],
+        &[577, 577],
+        "absent cells keep the inherited own (the aggregate reading under atLeast)"
     );
 }
