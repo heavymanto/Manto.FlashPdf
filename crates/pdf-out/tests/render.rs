@@ -48,6 +48,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),

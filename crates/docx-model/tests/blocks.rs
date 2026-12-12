@@ -380,6 +380,7 @@ fn full_document_assembles() {
             headers_footers: HeadersFooters::default(),
             title_page: false,
             columns: ColumnLayout::Single,
+            page_borders: None,
             footnote_num_restart: FootnoteNumRestart::Continuous,
             page_num_start: None,
             page_num_fmt: PageNumFmt::Decimal,

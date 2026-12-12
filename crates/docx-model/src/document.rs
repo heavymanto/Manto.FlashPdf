@@ -21,6 +21,7 @@
 use std::collections::BTreeMap;
 
 use crate::paragraph::Paragraph;
+use crate::run::Color;
 use crate::table::Table;
 use crate::unsupported::{SkippedElement, UnsupportedFeature};
 use mantoconvert_units::Twips;
@@ -155,6 +156,11 @@ pub struct Section {
     /// explicit unequal grid keeps its `Feature::MultiColumn`
     /// reason.
     pub columns: ColumnLayout,
+    /// The decorative page borders of `w:pgBorders` (h24, law
+    /// L-PGBORDERS): `None` leaves the section unframed. Only the
+    /// `single` style is modeled - any other non-nil style keeps
+    /// the honest `Feature::Other` reason.
+    pub page_borders: Option<PageBorders>,
     /// `w:footnotePr/w:numRestart` (T31s, I-02 amendment): how the
     /// note numbering restarts. `EachSection` is LibreOffice's
     /// per-CHAPTER restart - the counter resets at every Heading-1
@@ -186,6 +192,47 @@ pub struct Section {
     pub line_numbering: Option<LineNumbering>,
     /// The section body: paragraphs and tables, in order.
     pub body: Vec<Block>,
+}
+
+/// The decorative page borders of one section (I-02 amendment,
+/// h24 law L-PGBORDERS, `TMP/g3/pgborders/verbale-passo0.md`):
+/// the `w:pgBorders` element of `w:sectPr`. Only the `single`
+/// style is measured on the golden master; any other non-nil
+/// style keeps the element out of the vocabulary (the honest
+/// `Feature::Other` reason).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageBorders {
+    /// `w:offsetFrom`: `true` measures `w:space` from the text
+    /// margins (the ECMA default), `false` from the page edges.
+    /// The measured bands: page mode hugs the page edge with the
+    /// outer edge at `space`; text mode hugs the margin with the
+    /// inner edge at `space` outside it.
+    pub from_text: bool,
+    /// The four sides; `None` is an undeclared or explicitly
+    /// `nil` side (no stroke).
+    pub top: Option<PageBorderSide>,
+    pub left: Option<PageBorderSide>,
+    pub bottom: Option<PageBorderSide>,
+    pub right: Option<PageBorderSide>,
+}
+
+/// One side of the page border frame (I-02 amendment, h24): the
+/// `single` stroke of a `w:pgBorders` side, field-compatible
+/// with the pBdr `BorderBottom` law (T12c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageBorderSide {
+    /// `w:sz`, eighths of a point (the stroke thickness).
+    pub width_eighths: u8,
+    /// `w:space`, points (the offset from the page edge or the
+    /// text margin, per `offsetFrom`).
+    pub space_pt: u8,
+    /// `w:color` under the run-color law D7: `None` is the Word
+    /// default (black at drawing time).
+    pub color: Option<Color>,
+    /// `w:shadow`: the right/bottom sides shift inward by the
+    /// thickness and a black band occupies the vacated outer
+    /// ring (measured on the L4-98 carrier).
+    pub shadow: bool,
 }
 
 /// The line numbering of `w:lnNumType` (C3a, G3, law L-LN,

@@ -28,7 +28,7 @@ mod common;
 
 use common::{docx_bytes, wrap_body};
 use docx_model::parse;
-use docx_model::{Color, Document, Feature, PageBorderSide, PageBorders};
+use docx_model::{Color, Document, Feature, PageBorderSide};
 use ooxml_pkg::Package;
 
 fn parse_body(inner: &str) -> Document {
@@ -101,12 +101,10 @@ fn four_single_sides_enter_the_vocabulary() {
 fn missing_offset_from_defaults_to_text() {
     // The ECMA default of `w:offsetFrom` is `text` (the probe
     // `deft` renders identical to `text24`).
-    let document = parse_body(&format!(
-        r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr>{}"#,
-        format!(
-            r#"<w:pgBorders><w:top w:val="single" w:sz="4" w:space="0"/></w:pgBorders></w:sectPr>"#
-        ),
-    ));
+    let document = parse_body(
+        &(r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr>"#.to_string()
+            + r#"<w:pgBorders><w:top w:val="single" w:sz="4" w:space="0"/></w:pgBorders></w:sectPr>"#),
+    );
     let borders = document.sections[0]
         .page_borders
         .as_ref()
@@ -218,7 +216,13 @@ fn color_law_mirrors_pbdr() {
             + r#"<w:top w:val="single" w:color="auto"/></w:pgBorders></w:sectPr>"#),
     );
     assert_eq!(
-        auto.sections[0].page_borders.as_ref().unwrap().top.unwrap().color,
+        auto.sections[0]
+            .page_borders
+            .as_ref()
+            .unwrap()
+            .top
+            .unwrap()
+            .color,
         None,
         "auto leaves the color undeclared"
     );
@@ -228,7 +232,13 @@ fn color_law_mirrors_pbdr() {
             + r#"<w:top w:val="single" w:color="0000FF"/></w:pgBorders></w:sectPr>"#),
     );
     assert_eq!(
-        hex.sections[0].page_borders.as_ref().unwrap().top.unwrap().color,
+        hex.sections[0]
+            .page_borders
+            .as_ref()
+            .unwrap()
+            .top
+            .unwrap()
+            .color,
         Some(Color {
             r: 0x00,
             g: 0x00,
@@ -239,7 +249,7 @@ fn color_law_mirrors_pbdr() {
 }
 
 #[test]
-fn bare_pgBorders_with_no_sides_draws_nothing() {
+fn bare_pg_borders_with_no_sides_draws_nothing() {
     // An element with no side children declares no frame: no
     // vocabulary, no reason (nothing to draw, nothing to refuse).
     let document = parse_body(

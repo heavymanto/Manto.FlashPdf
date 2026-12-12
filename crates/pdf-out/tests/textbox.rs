@@ -136,6 +136,7 @@ fn textbox_document() -> RenderDocument {
             rules: Vec::new(),
             tables: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
         }],
         images: Vec::new(),
         fonts: vec![RenderFont {

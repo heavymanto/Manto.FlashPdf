@@ -70,6 +70,11 @@ pub struct RenderPage {
     /// lines (top edge of its first line to the bottom of its
     /// last).
     pub change_bars: Vec<RenderChangeBar>,
+    /// The decorative page border frame (h24, law L-PGBORDERS):
+    /// the `w:pgBorders` strokes, geometry already resolved by
+    /// the engine. Painted after the text objects, like the pBdr
+    /// rules.
+    pub frame: Option<RenderPageFrame>,
 }
 
 /// One change bar (causa 19, L-CHANGE-BAR): the geometry arrives
@@ -83,6 +88,37 @@ pub struct RenderChangeBar {
     pub top_tw: Twips,
     /// Bottom edge, in twips from the page top (below `top_tw`).
     pub bottom_tw: Twips,
+}
+
+/// The page border frame (I-07 amendment, h24 law L-PGBORDERS):
+/// the strokes of `w:pgBorders` with the geometry already
+/// resolved by the engine - here it is pure drawing, the same
+/// post-text stroke path the pBdr rules use.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderPageFrame {
+    /// The frame strokes in emission order: the sides first
+    /// (top, bottom, left, right), then the shadow bands.
+    pub strokes: Vec<RenderFrameStroke>,
+}
+
+/// One stroke of the page border frame (h24, law L-PGBORDERS):
+/// an axis-aligned segment CENTERLINE in twips from the page
+/// top-left (y grows downward), with its thickness. The shadow
+/// bands are thick black strokes on the outer ring.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderFrameStroke {
+    /// Centerline start x, in twips from the page left.
+    pub x0_tw: Twips,
+    /// Centerline start y, in twips from the page top.
+    pub y0_tw: Twips,
+    /// Centerline end x, in twips from the page left.
+    pub x1_tw: Twips,
+    /// Centerline end y, in twips from the page top.
+    pub y1_tw: Twips,
+    /// Stroke thickness in twips (`w:sz / 8` points).
+    pub thickness_tw: Twips,
+    /// Stroke color; `None` is the Word default (black).
+    pub color: Option<Color>,
 }
 
 /// A VML textbox ready for rendering (T22e): absolute position,

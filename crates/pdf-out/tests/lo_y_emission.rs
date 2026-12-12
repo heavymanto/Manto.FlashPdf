@@ -118,6 +118,7 @@ fn portrait_document(underline: bool) -> RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
@@ -147,6 +148,7 @@ fn landscape_document() -> RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(16838),
             height_tw: Twips::new(11906),

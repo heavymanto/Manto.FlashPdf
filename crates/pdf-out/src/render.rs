@@ -1299,6 +1299,28 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         });
     }
 
+    // The page border frame (h24, law L-PGBORDERS): one stroke
+    // per frame side, after the change bars - the same post-text
+    // path, with the T22h y law on both endpoints of the
+    // centerline. The Word default of a colorless side is black
+    // (the shadow bands ride it).
+    if let Some(frame) = &page.frame {
+        for stroke in &frame.strokes {
+            strokes.push(PageStroke {
+                width_pt: round4(stroke.thickness_tw.to_points()),
+                from: (
+                    round4(stroke.x0_tw.to_points()),
+                    ylaw.y(height - round4(stroke.y0_tw.to_points())),
+                ),
+                to: (
+                    round4(stroke.x1_tw.to_points()),
+                    ylaw.y(height - round4(stroke.y1_tw.to_points())),
+                ),
+                color: stroke.color.unwrap_or_default(),
+            });
+        }
+    }
+
     // The table strokes (I-07 amendment, T17e): the horizontals
     // first, then the verticals, both after the pBdr rules. A
     // zero-thickness stroke is no stroke at all (a borderless

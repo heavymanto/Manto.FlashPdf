@@ -111,6 +111,7 @@ fn revision_document(kind: RevisionMarkKind) -> RenderDocument {
             anchored_images: Vec::new(),
             textboxes: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
         }],
         images: Vec::new(),
         fonts: vec![font],

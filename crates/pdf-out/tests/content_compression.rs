@@ -74,6 +74,7 @@ fn one_line_document() -> RenderDocument {
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         change_bars: Vec::new(),
+        frame: None,
     };
     RenderDocument {
         pages: vec![page],

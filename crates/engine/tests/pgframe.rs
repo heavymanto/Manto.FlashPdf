@@ -61,11 +61,7 @@ fn compose_frame(dir: &TempDir, sectpr_extra: &str, pages: usize) -> engine::Com
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let mut body = String::new();
     for i in 0..pages {
-        let break_before = if i == 0 {
-            ""
-        } else {
-            "<w:pageBreakBefore/>"
-        };
+        let break_before = if i == 0 { "" } else { "<w:pageBreakBefore/>" };
         body.push_str(&format!(
             r#"<w:p><w:pPr>{break_before}</w:pPr><w:r><w:t>corpo {i}</w:t></w:r></w:p>"#
         ));
@@ -221,8 +217,7 @@ fn missing_perpendicular_side_ends_at_the_text_margin() {
     // left line ends at the TEXT bottom margin (16838-1440 =
     // 15398).
     let dir = TempDir::new("pgframe");
-    let sides = r#"<w:top w:val="single" w:sz="24" w:space="24" w:color="92D050"/>"#
-        .to_string()
+    let sides = r#"<w:top w:val="single" w:sz="24" w:space="24" w:color="92D050"/>"#.to_string()
         + r#"<w:left w:val="single" w:sz="24" w:space="24" w:color="92D050"/>"#;
     let declaration = format!(r#"<w:pgBorders w:offsetFrom="page">{sides}</w:pgBorders>"#);
     let composed = compose_frame(&dir, &declaration, 1);

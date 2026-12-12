@@ -101,7 +101,14 @@ fn document(frame: RenderPageFrame) -> RenderDocument {
 
 /// One frame stroke, centerline coordinates in twips from the
 /// page top-left (y downward), thickness in twips.
-fn side(x0: i32, y0: i32, x1: i32, y1: i32, thickness: i32, color: Option<Color>) -> RenderFrameStroke {
+fn side(
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+    thickness: i32,
+    color: Option<Color>,
+) -> RenderFrameStroke {
     RenderFrameStroke {
         x0_tw: Twips::new(x0),
         y0_tw: Twips::new(y0),
