@@ -33,9 +33,9 @@
 //! `TMP\g3\wt-adam7ct03\oracle\oracle.py`, PIL 13.0). The
 //! expected-size guard sums the SEVEN passes before the inflate for
 //! the new channels too: a lying IHDR rejects, never allocates. A
-//! colortype-2 interlaced PNG stays an honest fallback (the
-//! passthrough channel cannot carry interlaced data - the T28x-b
-//! declared lacuna, pinned by `image_interlace.rs`).
+//! colortype-2 interlaced PNG decoded since law INTERLACE-CT23 (G3
+//! lot 30 - the T28x-b declared lacuna closed, the pin lives in
+//! `image_interlace.rs` and the law suite is `interlace_ct2.rs`).
 
 mod support;
 
