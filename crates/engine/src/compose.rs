@@ -2263,6 +2263,17 @@ pub struct ComposedTableRow {
     /// row's resolved cell tops and the shared-edge conflict with
     /// the row above's bottoms. The anchors and the fit read it.
     pub border_top_tw: i32,
+    /// G3 (law L-ENTRY-BT-BIS): the max over columns of the row's
+    /// shared-edge conflicts ALONE - the seed-less twin of
+    /// `border_top_tw` (see `TableRowFlow::cells_top_tw` for the
+    /// measured matrix). The interior advance consumes it.
+    pub cells_top_tw: i32,
+    /// G3 (law L-ENTRY-BT-BIS, second seat): the max over columns
+    /// of the row's cells' OWN effective top borders - the
+    /// conflict-less, seed-less twin of `own_border_top_tw` (see
+    /// `TableRowFlow::cells_own_top_tw`). The interior atLeast
+    /// declared box's own term reads it.
+    pub cells_own_top_tw: i32,
     /// The row's OWN top filetto (L-EMPTYROW-H, G3): the max of the
     /// table side the row faces and its resolved cell tops WITHOUT
     /// the shared-edge conflict with the row above's bottoms - a
@@ -2298,6 +2309,21 @@ pub struct ComposedTableRow {
     pub margin_top_tw: i32,
     /// The row's aggregated bottom margin (T28k law L6).
     pub margin_bottom_tw: i32,
+}
+
+/// The per-row border/margin aggregates `compose_table` collects
+/// before folding them into `ComposedTableRow` (the tuple grew past
+/// clippy's complexity threshold with the L-ENTRY-BT-BIS seats).
+#[derive(Default)]
+struct RowAggregates {
+    border_top_tw: i32,
+    cells_top_tw: i32,
+    cells_own_top_tw: i32,
+    own_border_top_tw: i32,
+    border_bottom_tw: i32,
+    cells_bottom_tw: i32,
+    margin_top: i32,
+    margin_bottom: i32,
 }
 
 /// One composed table cell (T17c): the merged geometry and the
@@ -7806,6 +7832,8 @@ fn compose_table<'w>(
             tbl_header: row.tbl_header,
             cant_split: row.cant_split,
             border_top_tw: 0,
+            cells_top_tw: 0,
+            cells_own_top_tw: 0,
             own_border_top_tw: 0,
             border_bottom_tw: 0,
             cells_bottom_tw: 0,
@@ -7821,13 +7849,25 @@ fn compose_table<'w>(
     // `nil` own top is 0) and feeds the atLeast declared box; the
     // margins are the max of the table values and the cells'
     // declared `w:tcMar` sides.
-    let mut aggregates: Vec<(i32, i32, i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
+    let mut aggregates: Vec<RowAggregates> = Vec::with_capacity(rows.len());
     for (ri, row) in rows.iter().enumerate() {
         // C5c-bis: the boundary filetti computed before the cell
         // loop - the row's top reads its own boundary, the bottom
         // the next one (the departing condition's bottom owning
         // it, `nil` suppressing).
         let mut border_top_tw = side_border_tw(&boundaries[ri]);
+        // G3 (law L-ENTRY-BT-BIS): the CELLS-only conflict max -
+        // the same per-column conflicts the aggregate merges, with
+        // NO unconditional table-side seed (the style's insideH
+        // enters only through the per-cell inheritance the resolved
+        // borders already carry; the L4-169 float: declared sz2
+        // cells under an insideH sz4 - LibreOffice consumes 5, the
+        // aggregate reads 10).
+        let mut cells_top_tw = 0;
+        // G3 (law L-ENTRY-BT-BIS, second seat): the cells' OWN top
+        // max - conflict-less and seed-less (the atLeast box's own
+        // term; the L4-169 residual below the first row).
+        let mut cells_own_top_tw = 0;
         // L-EMPTYROW-H: the own top starts from the same table
         // side but never merges the row above's bottoms.
         let mut own_border_top_tw = side_border_tw(&boundaries[ri]);
@@ -7867,6 +7907,8 @@ fn compose_table<'w>(
                 stronger(&above, &cell.borders.top)
             };
             border_top_tw = border_top_tw.max(side_border_tw(&top));
+            cells_top_tw = cells_top_tw.max(side_border_tw(&top));
+            cells_own_top_tw = cells_own_top_tw.max(side_border_tw(&cell.borders.top));
             border_bottom_tw = border_bottom_tw.max(side_border_tw(&cell.borders.bottom));
             cells_bottom_tw = cells_bottom_tw.max(side_border_tw(&cell.borders.bottom));
             column = end;
@@ -7882,34 +7924,31 @@ fn compose_table<'w>(
                 margin_bottom = margin_bottom.max(bottom.get());
             }
         }
-        aggregates.push((
+        aggregates.push(RowAggregates {
             border_top_tw,
+            cells_top_tw,
+            cells_own_top_tw,
             own_border_top_tw,
             border_bottom_tw,
             cells_bottom_tw,
             margin_top,
             margin_bottom,
-        ));
+        });
     }
     // A row with content carries the margins, an all-continue row
     // stays at zero (the region belongs to its restart row).
     for (ri, row) in rows.iter_mut().enumerate() {
-        let (
-            border_top_tw,
-            own_border_top_tw,
-            border_bottom_tw,
-            cells_bottom_tw,
-            margin_top,
-            margin_bottom,
-        ) = aggregates[ri];
-        row.border_top_tw = border_top_tw;
-        row.own_border_top_tw = own_border_top_tw;
-        row.border_bottom_tw = border_bottom_tw;
-        row.cells_bottom_tw = cells_bottom_tw;
-        row.margin_top_tw = margin_top;
-        row.margin_bottom_tw = margin_bottom;
+        let agg = &aggregates[ri];
+        row.border_top_tw = agg.border_top_tw;
+        row.cells_top_tw = agg.cells_top_tw;
+        row.cells_own_top_tw = agg.cells_own_top_tw;
+        row.own_border_top_tw = agg.own_border_top_tw;
+        row.border_bottom_tw = agg.border_bottom_tw;
+        row.cells_bottom_tw = agg.cells_bottom_tw;
+        row.margin_top_tw = agg.margin_top;
+        row.margin_bottom_tw = agg.margin_bottom;
         if row.height_tw > 0 {
-            row.height_tw += margin_top + margin_bottom;
+            row.height_tw += agg.margin_top + agg.margin_bottom;
         }
     }
     // T22b: the host-cell geometry of a nested table, in the
@@ -8050,6 +8089,8 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 tbl_header: row.tbl_header,
                 cant_split: row.cant_split,
                 border_top_tw: row.border_top_tw,
+                cells_top_tw: row.cells_top_tw,
+                cells_own_top_tw: row.cells_own_top_tw,
                 own_border_top_tw: row.own_border_top_tw,
                 border_bottom_tw: row.border_bottom_tw,
                 cells_bottom_tw: row.cells_bottom_tw,

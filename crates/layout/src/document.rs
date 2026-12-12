@@ -2422,8 +2422,13 @@ fn place_nested_rows(
         // the top-level opening law; the T28k floaters' filets come
         // from the cells, so the acts read entry == own there -
         // the census).
+        // G3 (law L-ENTRY-BT-BIS): the INTERIOR advance consumes
+        // the CELLS' shared-edge conflict max - the seed-less twin
+        // of the boundary aggregate (the nested walk never reopens:
+        // an unlimited bottom keeps every interior row on one
+        // fragment).
         let bt = match e_prev {
-            Some(_) => row_bt(table, ri),
+            Some(_) => table.rows[ri].cells_top_tw,
             None => table.entry_bt_tw,
         };
         let b = match e_prev {
@@ -4854,10 +4859,25 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // splits and the repeated header copies keep the
                     // boundary aggregate (declared lacunae -
                     // unmeasured, zero instances in the census).
+                    // G3 (law L-ENTRY-BT-BIS): a genuine INTERIOR
+                    // advance (the previous row of this table
+                    // placed on this page, no header copy, no
+                    // resumed split) consumes the CELLS' shared-edge
+                    // conflict max instead - the seed-less twin of
+                    // the aggregate (the L4-169 float: declared sz2
+                    // cells under an insideH sz4, LibreOffice
+                    // consumes 5, the aggregate reads 10); the
+                    // reopened fragments, the resumed splits and
+                    // the header copies keep the aggregate (the
+                    // ENTRY-BT lacunae, pinned in entry_bt_bis.rs).
                     let entry_open =
                         active == 0 && !table_started && resume.is_none() && !header_copy;
+                    let interior_advance =
+                        !continuation && !header_copy && resume.is_none() && !entry_open;
                     let bt = if entry_open {
                         table.entry_bt_tw
+                    } else if interior_advance {
+                        table.rows[active].cells_top_tw
                     } else {
                         row_bt(table, active)
                     };
@@ -5047,9 +5067,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // bottom stayed fixed for top sz 0..32 under
                     // atLeast 500) - coherent with the entry anchor,
                     // so the vAlign centering subtraction below uses
-                    // the same term.
+                    // the same term. G3 (law L-ENTRY-BT-BIS, second
+                    // seat): a genuine INTERIOR row's box reads the
+                    // CELLS' own effective top max - the seed-less
+                    // twin of the own aggregate (the L4-169 residual
+                    // below the first row: the seeded own inflated
+                    // every box by the side-minus-cells gap; the
+                    // synprobe atLeast matrix, pitch `own + H +
+                    // delta-bt`); the reopened fragments and the
+                    // header copies keep the aggregate (the
+                    // ENTRY-BT lacunae).
                     let box_own_bt = if entry_open {
                         table.entry_bt_tw
+                    } else if interior_advance {
+                        table.rows[active].cells_own_top_tw
                     } else {
                         table.rows[active].own_border_top_tw
                     };

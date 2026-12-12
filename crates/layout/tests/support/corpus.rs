@@ -398,11 +398,31 @@ fn compose_table(
             } else {
                 &resolution.borders.inside_h
             }),
+            // G3 (law L-ENTRY-BT-BIS): the CELLS' conflict max - the
+            // mirror resolves the TABLE side only (the frozen
+            // corpus carries no `w:tcBorders`, the census), so the
+            // per-column inheritance IS the seed-less max: cells ==
+            // the boundary aggregate there.
+            cells_top_tw: side_tw(if ri == 0 {
+                &resolution.borders.top
+            } else {
+                &resolution.borders.inside_h
+            }),
             // L-EMPTYROW-H: the OWN top - the mirror resolves the
             // table side only (the frozen corpus carries no
             // `w:tcBorders` and no above-conflict divergence: own
             // == boundary there, the census).
             own_border_top_tw: side_tw(if ri == 0 {
+                &resolution.borders.top
+            } else {
+                &resolution.borders.inside_h
+            }),
+            // G3 (law L-ENTRY-BT-BIS, second seat): the cells' OWN
+            // top max, seed-less - the mirror resolves the TABLE
+            // side only (the frozen corpus carries no `w:tcBorders`,
+            // the census), so the per-column inheritance IS the
+            // seed-less max: cells-own == the seeded own there.
+            cells_own_top_tw: side_tw(if ri == 0 {
                 &resolution.borders.top
             } else {
                 &resolution.borders.inside_h
