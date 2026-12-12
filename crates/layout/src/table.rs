@@ -125,6 +125,18 @@ pub struct TopFloat {
     /// pt; the L4-141 golden landscape, tblpY 1659 -> 83.0 pt).
     /// Continuation pages keep the ordinary area-top anchor.
     pub y_page: bool,
+    /// The height of the page the float's section lives on, twips
+    /// (G3 law L-ROWFIT-BOTTOM, `TMP\g3\rowfit-bottom\`): a
+    /// page-anchored float's rows fit against the BODY AREA
+    /// TRANSLATED to the `tblpY` anchor - `clamp(tblpY + body,
+    /// area_bottom, page_height)` - so the limit both extends below
+    /// the text bottom (into the bottom margin, the L2-042 golden
+    /// keeping four rows past 770 pt) and caps at the page bottom
+    /// (the capA/capB probes: never past the physical page). Fed by
+    /// the engine from the section's `w:pgSz`; read only on the
+    /// `y_page` GENUINE opening - a continuation fragment anchors
+    /// at the plain area top and keeps the ordinary bottom.
+    pub page_height_tw: i32,
 }
 
 /// The host geometry of a nested table (I-06 amendment, T22b, laws

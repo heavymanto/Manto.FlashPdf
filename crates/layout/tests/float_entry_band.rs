@@ -172,6 +172,7 @@ fn the_float_open_consumes_the_departing_cells_bottom_band() {
         y_tw: 76,
         x_page: false,
         y_page: false,
+        page_height_tw: 6000,
     };
     let pages = run(&doc(vec![row(10, 10, 30)], vec![row(10, 10, 0)], float));
     assert_eq!(pages.len(), 1);
@@ -195,6 +196,7 @@ fn a_nil_cells_bottom_band_consumes_nothing() {
         y_tw: 76,
         x_page: false,
         y_page: false,
+        page_height_tw: 6000,
     };
     let pages = run(&doc(vec![row(10, 10, 0)], vec![row(10, 10, 0)], float));
     assert_eq!(pages.len(), 1);
@@ -216,6 +218,7 @@ fn a_page_anchored_float_never_reads_the_flow_band() {
         y_tw: 500,
         x_page: false,
         y_page: true,
+        page_height_tw: 6000,
     };
     let pages = run(&doc(vec![row(10, 10, 30)], vec![row(10, 10, 0)], float));
     assert_eq!(pages.len(), 1);
