@@ -178,8 +178,7 @@ fn page_float_continuation_anchors_at_the_area_top() {
     let first = &pages[0].tables[0];
     assert_eq!(first.rows.len(), 12, "the translated limit keeps row 11");
     assert_eq!(
-        first.rows[0].lines[0].baseline_tw,
-        1710,
+        first.rows[0].lines[0].baseline_tw, 1710,
         "the GENUINE opening keeps the page-absolute tblpY (L-PGFLOAT)"
     );
     assert!(
@@ -189,8 +188,7 @@ fn page_float_continuation_anchors_at_the_area_top() {
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 12);
     assert_eq!(
-        second.rows[0].lines[0].baseline_tw,
-        1210,
+        second.rows[0].lines[0].baseline_tw, 1210,
         "the continuation anchors at the plain area top - no tblpY (L-TBLROW-CONT y_page)"
     );
 }
@@ -219,8 +217,7 @@ fn page_float_header_copy_anchors_at_the_area_top() {
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 0, "the header repeats");
     assert_eq!(
-        second.rows[0].top_tw,
-        1000,
+        second.rows[0].top_tw, 1000,
         "the header copy leads the resumed stint at the plain area top"
     );
     assert_eq!(second.rows[1].row, 12, "the body continues after the copy");
@@ -251,8 +248,7 @@ fn text_float_header_copy_anchors_at_the_area_top() {
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 0, "the header repeats");
     assert_eq!(
-        second.rows[0].top_tw,
-        1000,
+        second.rows[0].top_tw, 1000,
         "the text-float header copy anchors at the plain area top - no tblpY"
     );
     assert_eq!(second.rows[1].row, 8, "the body continues after the copy");
@@ -278,8 +274,7 @@ fn margin_float_continuation_anchors_at_the_area_top() {
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 8);
     assert_eq!(
-        second.rows[0].lines[0].baseline_tw,
-        1210,
+        second.rows[0].lines[0].baseline_tw, 1210,
         "the non-page continuation anchors at the plain area top"
     );
 }
