@@ -111,6 +111,7 @@ fn row(lines: usize, tr_height: Option<TrHeight>) -> TableRowFlow {
         tbl_header: false,
         cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
         // L-EMPTYROW-H: the OWN top - the symmetric fixtures have
         // own == confine.
         own_border_top_tw: 10,

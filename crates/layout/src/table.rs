@@ -170,6 +170,26 @@ pub struct TableRowFlow {
     /// table side the row faces and the row's resolved cell tops -
     /// the box, the anchors and the fit all read it.
     pub border_top_tw: i32,
+    /// G3 (law L-ENTRY-BT-BIS, `TMP\g3\wt-entrybtbis\` - the FLOAT-Y
+    /// lotto 23 follow-up): the max over columns of the row's
+    /// shared-edge conflicts ALONE - each side the cell's effective
+    /// border (a declared side verbatim with `nil` suppressing to 0,
+    /// an absent side inheriting the boundary side the row faces),
+    /// `stronger` resolving the pair. The INTERIOR advance consumes
+    /// this quantity: the style's insideH enters only through the
+    /// per-column inheritance, never as the unconditional seed the
+    /// aggregate `border_top_tw` carries (the L4-169 float: the
+    /// cells declare sz2 under an insideH sz4 - LibreOffice consumes
+    /// 5, the aggregate reads 10). Equals `border_top_tw` whenever
+    /// every cell side is absent (the certified corpus, byte-immune)
+    /// or the declared sides are at least as thick as the side (the
+    /// synprobe thick parity). The row-0 value equals the table's
+    /// `entry_bt_tw` (the resolved cell tops max) but the GENUINE
+    /// opening keeps reading the table-level field (ENTRY-BT); the
+    /// reopened fragments, the resumed splits and the header copies
+    /// keep the aggregate (declared lacunae, the ENTRY-BT
+    /// precedent).
+    pub cells_top_tw: i32,
     /// The row's OWN top filetto (L-EMPTYROW-H, G3): the same
     /// resolution WITHOUT the shared-edge conflict with the row
     /// above's bottoms (a `nil` own top is 0). The atLeast declared

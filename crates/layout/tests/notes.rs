@@ -584,6 +584,7 @@ fn table(count: usize) -> TableFlow {
                 tbl_header: false,
                 cant_split: false,
                 border_top_tw: 10,
+                cells_top_tw: 10,
                 own_border_top_tw: 10,
                 border_bottom_tw: 10,
                 cells_bottom_tw: 10,

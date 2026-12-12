@@ -137,6 +137,7 @@ fn row(tr_height: Option<TrHeight>) -> TableRowFlow {
         tbl_header: false,
         cant_split: false,
         border_top_tw: 0,
+        cells_top_tw: 0,
         own_border_top_tw: 0,
         border_bottom_tw: 10,
         cells_bottom_tw: 0,

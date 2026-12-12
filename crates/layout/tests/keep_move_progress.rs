@@ -89,6 +89,7 @@ fn row(lines: usize, tbl_header: bool) -> TableRowFlow {
         tbl_header,
         cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
         own_border_top_tw: 10,
         border_bottom_tw: 10,
         cells_bottom_tw: 10,
