@@ -65,7 +65,8 @@ fn family_paragraph(family: &str) -> String {
         ),
         family = family,
     )
-}/// A plain paragraph without rFonts (the theme/docDefaults path).
+}
+/// A plain paragraph without rFonts (the theme/docDefaults path).
 fn plain_paragraph() -> &'static str {
     r#"<w:p><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">testo</w:t></w:r></w:p>"#
 }
@@ -74,17 +75,16 @@ fn plain_paragraph() -> &'static str {
 /// it) plus the class-map families the laws address.
 fn park(dir: &TempDir) {
     dir.write("a-probe.ttf", &ttf(&FaceSpec::probe()));
-    let mut n = 1;
-    for family in [
+    for (n, family) in [
         "Liberation Sans",
         "Liberation Serif",
         "Bodoni MT Black",
         "Lucida Sans",
-    ] {
-        let name = format!("b-{:03}.ttf", {
-            n += 1;
-            n
-        });
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("b-{:03}.ttf", n + 2);
         dir.write(&name, &family_face(family));
     }
 }
@@ -148,14 +148,13 @@ fn the_auto_voice_inherits_the_chain_through_the_engine() {
         r#"<w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Lucida Sans"/></w:rPr></w:style>"#,
         r#"</w:styles>"#,
     );
-    let paragraph = format!(
-        concat!(
-            r#"<w:p><w:pPr><w:pStyle w:val="Normal"/>"#,
-            r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr>"#,
-            r#"<w:r><w:rPr><w:rFonts w:ascii="Zzz Nta"/>"#,
-            r#"<w:sz w:val="22"/></w:rPr><w:t>testo</w:t></w:r></w:p>"#,
-        ),
-    );
+    let paragraph = concat!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Normal"/>"#,
+        r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Zzz Nta"/>"#,
+        r#"<w:sz w:val="22"/></w:rPr><w:t>testo</w:t></w:r></w:p>"#,
+    )
+    .to_string();
     let spec = DocxSpec::a4(&[])
         .with_extra_body(&paragraph)
         .with_styles(styles)

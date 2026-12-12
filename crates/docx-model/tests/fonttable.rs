@@ -38,7 +38,11 @@ const EMPTY_RELS: &str = r#"<?xml version="1.0"?><Relationships xmlns="http://sc
 
 /// A document with the given `word/fontTable.xml` content.
 fn docx_with_font_table(table: &str) -> Document {
-    let bytes = docx_with_parts(&plain_document(), EMPTY_RELS, &[("word/fontTable.xml", table)]);
+    let bytes = docx_with_parts(
+        &plain_document(),
+        EMPTY_RELS,
+        &[("word/fontTable.xml", table)],
+    );
     let package = Package::from_bytes(&bytes).expect("package opens");
     parse(&package).expect("parse succeeds")
 }
@@ -85,11 +89,15 @@ fn parses_the_font_declarations_with_family_and_pitch() {
     let table = &document.font_table;
     assert_eq!(table.len(), 5, "every w:font declaration parses");
     assert_eq!(
-        document.font_table_entry("Aptos").map(|font| (font.family, font.pitch)),
+        document
+            .font_table_entry("Aptos")
+            .map(|font| (font.family, font.pitch)),
         Some((Some(FontFamilyClass::Swiss), Some(FontPitch::Variable)))
     );
     assert_eq!(
-        document.font_table_entry("times new roman").map(|font| font.family),
+        document
+            .font_table_entry("times new roman")
+            .map(|font| font.family),
         Some(Some(FontFamilyClass::Roman)),
         "the lookup folds (trim + lowercase)"
     );
@@ -101,7 +109,9 @@ fn parses_the_font_declarations_with_family_and_pitch() {
         document.font_table_entry("Zz Auto").map(|font| font.family),
         Some(Some(FontFamilyClass::Auto))
     );
-    let none = document.font_table_entry("Zz None").expect("the entry parses");
+    let none = document
+        .font_table_entry("Zz None")
+        .expect("the entry parses");
     assert_eq!(none.family, None, "no w:family means no class");
     assert_eq!(none.alt_name.as_deref(), Some("Calibri"));
 }
@@ -151,17 +161,23 @@ fn the_main_table_wins_over_the_glossary_one() {
     let package = Package::from_bytes(&bytes).expect("package opens");
     let document = parse(&package).expect("parse succeeds");
     assert_eq!(
-        document.font_table_entry("Dup").and_then(|font| font.family),
+        document
+            .font_table_entry("Dup")
+            .and_then(|font| font.family),
         Some(FontFamilyClass::Swiss),
         "the main part wins on the duplicate name"
     );
     assert_eq!(
-        document.font_table_entry("OnlyGlossary").and_then(|font| font.family),
+        document
+            .font_table_entry("OnlyGlossary")
+            .and_then(|font| font.family),
         Some(FontFamilyClass::Modern),
         "a glossary-only name still reads"
     );
     assert_eq!(
-        document.font_table_entry("OnlyMain").and_then(|font| font.family),
+        document
+            .font_table_entry("OnlyMain")
+            .and_then(|font| font.family),
         Some(FontFamilyClass::Script)
     );
 }

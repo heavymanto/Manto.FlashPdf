@@ -33,9 +33,10 @@ use docx_model::parse;
 use docx_styles::Styles;
 use ooxml_pkg::Package;
 
-/// Open the resolver of a (document, styles, theme) fixture triple.
-fn styles_of(document_xml: &str, styles: &str, theme: &str) -> Styles {
-    let bytes = styled_docx_with(document_xml, Some(styles), Some(theme));
+/// Open the resolver of a (body fragment, styles, theme) fixture
+/// triple.
+fn styles_of(body: &str, styles: &str, theme: &str) -> Styles {
+    let bytes = styled_docx_with(&wrap_body(body), Some(styles), Some(theme));
     let package = Package::from_bytes(&bytes).expect("package opens");
     parse(&package).expect("parse succeeds");
     Styles::from_package(&package).expect("styles open")
@@ -58,7 +59,11 @@ fn chain_styles(normal: &str, quote: &str, body: &str, defaults: &str) -> String
             r#"<w:name w:val="Body Text"/><w:basedOn w:val="Quote"/><w:rPr><w:rFonts {}/></w:rPr></w:style>"#,
             r#"</w:styles>"#,
         ),
-        common::W_NS, defaults, normal, quote, body
+        common::W_NS,
+        defaults,
+        normal,
+        quote,
+        body
     )
 }
 
@@ -84,7 +89,10 @@ fn chain_font_from_reads_the_paragraph_style_literal() {
     );
     // A paragraph without a style resolves through the default
     // paragraph style (Normal).
-    assert_eq!(styles.chain_font_from(None), Some("Lucida Sans".to_string()));
+    assert_eq!(
+        styles.chain_font_from(None),
+        Some("Lucida Sans".to_string())
+    );
 }
 
 /// The chain walks basedOn upwards: BodyText (nothing) → Quote
@@ -101,7 +109,10 @@ fn chain_font_from_walks_the_based_on_chain() {
         ),
         THEME,
     );
-    assert_eq!(styles.chain_font_from(Some("BodyText")), Some("Georgia".to_string()));
+    assert_eq!(
+        styles.chain_font_from(Some("BodyText")),
+        Some("Georgia".to_string())
+    );
 }
 
 /// P3: a THEME declaration does not inherit - the chain skips it
@@ -110,7 +121,12 @@ fn chain_font_from_walks_the_based_on_chain() {
 fn chain_font_from_skips_theme_references() {
     let styles = styles_of(
         EMPTY_BODY,
-        &chain_styles(r#"w:asciiTheme="majorHAnsi""#, NONE, NONE, r#"w:asciiTheme="minorHAnsi""#),
+        &chain_styles(
+            r#"w:asciiTheme="majorHAnsi""#,
+            NONE,
+            NONE,
+            r#"w:asciiTheme="minorHAnsi""#,
+        ),
         THEME,
     );
     assert_eq!(styles.chain_font_from(Some("Normal")), None);
@@ -125,7 +141,10 @@ fn chain_font_from_falls_to_the_doc_defaults_literal() {
         &chain_styles(NONE, NONE, NONE, r#"w:ascii="Arial""#),
         THEME,
     );
-    assert_eq!(styles.chain_font_from(Some("BodyText")), Some("Arial".to_string()));
+    assert_eq!(
+        styles.chain_font_from(Some("BodyText")),
+        Some("Arial".to_string())
+    );
 }
 
 /// The style-level request: `chain_font_below` EXCLUDES the
@@ -150,7 +169,10 @@ fn chain_font_below_excludes_the_declaring_style() {
         Some("Times New Roman".to_string())
     );
     // Quote declares nothing: below it reads Normal, then nothing.
-    assert_eq!(styles.chain_font_below("Quote"), Some("Times New Roman".to_string()));
+    assert_eq!(
+        styles.chain_font_below("Quote"),
+        Some("Times New Roman".to_string())
+    );
     // Normal is the last style: below it there is only docDefaults
     // (empty here).
     let empty_defaults = styles_of(

@@ -56,10 +56,14 @@ fn bench_park(tag: &str) -> TempDir {
     dir.write("a-decoy.ttf", &ttf(&FontSpec::new("Aaa Decoy", "Regular")));
     let mut n = 1;
     let mut face = |dir: &TempDir, family: &str, subfamily: &str| {
-        let name = format!("b-{:03}-{}.ttf", {
-            n += 1;
-            n
-        }, family.to_lowercase().replace(' ', "-"));
+        let name = format!(
+            "b-{:03}-{}.ttf",
+            {
+                n += 1;
+                n
+            },
+            family.to_lowercase().replace(' ', "-")
+        );
         dir.write(&name, &ttf(&FontSpec::new(family, subfamily)));
     };
     for subfamily in ["Regular", "Bold", "Italic", "Bold Italic"] {
@@ -67,15 +71,15 @@ fn bench_park(tag: &str) -> TempDir {
         face(&dir, "Times New Roman", subfamily);
     }
     for (family, subfamilies) in [
-        ("Liberation Sans", ["Regular", "Bold", "Italic"] as [&str; 3]),
-        ("Liberation Serif", ["Regular", "Bold", "Italic"]),
-        ("Consolas", ["Regular", "Bold"]),
-        ("Segoe Script", ["Regular", "Bold"]),
-        ("Arial Narrow", ["Regular", "Bold"]),
-        ("DejaVu Serif Condensed", ["Regular", "Bold"]),
-        ("Caladea", ["Regular", "Bold"]),
-        ("Carlito", ["Regular", "Bold"]),
-        ("Lucida Sans", ["Regular", "Bold"]),
+        ("Liberation Sans", ["Regular", "Bold", "Italic"].as_slice()),
+        ("Liberation Serif", ["Regular", "Bold", "Italic"].as_slice()),
+        ("Consolas", ["Regular", "Bold"].as_slice()),
+        ("Segoe Script", ["Regular", "Bold"].as_slice()),
+        ("Arial Narrow", ["Regular", "Bold"].as_slice()),
+        ("DejaVu Serif Condensed", ["Regular", "Bold"].as_slice()),
+        ("Caladea", ["Regular", "Bold"].as_slice()),
+        ("Carlito", ["Regular", "Bold"].as_slice()),
+        ("Lucida Sans", ["Regular", "Bold"].as_slice()),
     ] {
         for subfamily in subfamilies {
             face(&dir, family, subfamily);
@@ -94,13 +98,10 @@ fn bench_park(tag: &str) -> TempDir {
     dir
 }
 
-/// One voice declaration of the fixture fontTable.
-fn voice(family: &str, class: FontClass) -> (String, Option<FontClass>, Option<FontPitchKind>) {
-    (family.to_string(), Some(class), None)
-}
-
 /// A context carrying voices for the named families.
-fn context_with_voices(voices: Vec<(&str, Option<FontClass>, Option<FontPitchKind>)>) -> DocumentFontContext {
+fn context_with_voices(
+    voices: Vec<(&str, Option<FontClass>, Option<FontPitchKind>)>,
+) -> DocumentFontContext {
     DocumentFontContext::new(
         voices
             .into_iter()
@@ -117,7 +118,9 @@ fn selected_family(store: &FontStore, family: &str, style: FontStyle) -> String 
 
 fn substitution_of(store: &FontStore, family: &str, style: FontStyle) -> Substitution {
     let selected = store.select(family, style);
-    selected.substituted.expect("the structural law records its substitution")
+    selected
+        .substituted
+        .expect("the structural law records its substitution")
 }
 
 // --- 1. The comma form: "X,Style" resolves the installed base ---
@@ -132,18 +135,39 @@ fn comma_form_resolves_the_real_installed_base() {
     let store = open_store(&dir);
 
     let regular = store.select("Arial,Bold", FontStyle::default());
-    assert_eq!(regular.family, "Arial", "the comma form reads the installed base family");
-    assert_eq!(regular.subfamily, "Regular", "the style part does not force a face");
-    let bold = store.select("Arial,Bold", FontStyle { bold: true, italic: false });
-    assert_eq!(bold.subfamily, "Bold", "the bold RUN reads the base family's bold face");
-    let Substitution { original, replacement } = substitution_of(&store, "Arial,Bold", FontStyle::default());
+    assert_eq!(
+        regular.family, "Arial",
+        "the comma form reads the installed base family"
+    );
+    assert_eq!(
+        regular.subfamily, "Regular",
+        "the style part does not force a face"
+    );
+    let bold = store.select(
+        "Arial,Bold",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
+    assert_eq!(
+        bold.subfamily, "Bold",
+        "the bold RUN reads the base family's bold face"
+    );
+    let Substitution {
+        original,
+        replacement,
+    } = substitution_of(&store, "Arial,Bold", FontStyle::default());
     assert_eq!(original, "Arial,Bold");
     assert_eq!(replacement, "Arial");
 }
 
 /// §2.6 fall-through: a comma form whose base is NOT installed does
 /// not invent a font - without a voice it is the ordinary missing
-/// family (LastResort), with a voice it takes the class.
+/// family (LastResort), with a voice it takes the class (the
+/// comma-suffixed name scans like any other on the token law - the
+/// census simulation semantics; the comma base with a missing
+/// voice is an unmeasured lacuna).
 #[test]
 fn comma_form_with_missing_base_falls_through() {
     let dir = bench_park("ft-comma-miss");
@@ -152,11 +176,15 @@ fn comma_form_with_missing_base_falls_through() {
         matches!(store.resolve("Zzz,Bold").origin, FontOrigin::LastResort),
         "a missing comma base without context stays LastResort"
     );
-    let _guard = set_document_context(context_with_voices(vec![("Zzz,Bold", Some(FontClass::Roman), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Zzz,Bold",
+        Some(FontClass::Roman),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Zzz,Bold", FontStyle::default()),
-        "Liberation Serif",
-        "the voiced comma form falls to the class"
+        "Bodoni MT Black",
+        "the voiced comma form falls to the class, its Bold suffix reading as a name token"
     );
 }
 
@@ -173,7 +201,10 @@ fn metric_plain_full_name() {
         selected_family(&store, "MS Mincho", FontStyle::default()),
         "Arial Unicode MS"
     );
-    let Substitution { original, replacement } = substitution_of(&store, "MS Mincho", FontStyle::default());
+    let Substitution {
+        original,
+        replacement,
+    } = substitution_of(&store, "MS Mincho", FontStyle::default());
     assert_eq!(original, "MS Mincho");
     assert_eq!(replacement, "Arial Unicode MS");
 }
@@ -189,10 +220,16 @@ fn metric_base_with_style_tokens_selects_the_face() {
     let store = open_store(&dir);
     let cambria = store.select("Cambria-Bold", FontStyle::default());
     assert_eq!(cambria.family, "Caladea");
-    assert_eq!(cambria.subfamily, "Bold", "the name token Bold forces the bold face");
+    assert_eq!(
+        cambria.subfamily, "Bold",
+        "the name token Bold forces the bold face"
+    );
     let tnr = store.select("Times New Roman Italic", FontStyle::default());
     assert_eq!(tnr.family, "Liberation Serif");
-    assert_eq!(tnr.subfamily, "Italic", "the name token Italic forces the italic face");
+    assert_eq!(
+        tnr.subfamily, "Italic",
+        "the name token Italic forces the italic face"
+    );
 }
 
 /// §2.5: an unknown token breaks the metric path - "Arial Zzzz"
@@ -202,7 +239,11 @@ fn metric_base_with_style_tokens_selects_the_face() {
 fn metric_requires_only_style_tokens() {
     let dir = bench_park("ft-metric-token");
     let store = open_store(&dir);
-    let _guard = set_document_context(context_with_voices(vec![("Arial Zzzz", Some(FontClass::Roman), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Arial Zzzz",
+        Some(FontClass::Roman),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Arial Zzzz", FontStyle::default()),
         "Liberation Serif",
@@ -217,7 +258,11 @@ fn metric_requires_only_style_tokens() {
 fn metric_beats_the_class() {
     let dir = bench_park("ft-metric-vs-class");
     let store = open_store(&dir);
-    let _guard = set_document_context(context_with_voices(vec![("Verdana Bold", Some(FontClass::Roman), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Verdana Bold",
+        Some(FontClass::Roman),
+        None,
+    )]));
     let selected = store.select("Verdana Bold", FontStyle::default());
     assert_eq!(selected.family, "Lucida Sans");
     assert_eq!(selected.subfamily, "Bold");
@@ -231,17 +276,34 @@ fn metric_beats_the_class() {
 fn class_swiss_maps_to_liberation_sans() {
     let dir = bench_park("ft-swiss");
     let store = open_store(&dir);
-    let _guard = set_document_context(context_with_voices(vec![("Zzz Sans", Some(FontClass::Swiss), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Zzz Sans",
+        Some(FontClass::Swiss),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Zzz Sans", FontStyle::default()),
         "Liberation Sans"
     );
     assert_eq!(
-        selected_family(&store, "Zzz Sans", FontStyle { bold: true, italic: false }),
+        selected_family(
+            &store,
+            "Zzz Sans",
+            FontStyle {
+                bold: true,
+                italic: false
+            }
+        ),
         "Arial Black",
         "the swiss BOLD usage reads Arial Black (M1)"
     );
-    let italic = store.select("Zzz Sans", FontStyle { bold: false, italic: true });
+    let italic = store.select(
+        "Zzz Sans",
+        FontStyle {
+            bold: false,
+            italic: true,
+        },
+    );
     assert_eq!(italic.family, "Liberation Sans");
     assert_eq!(italic.subfamily, "Italic");
 }
@@ -261,8 +323,17 @@ fn class_swiss_fixed_pitch_maps_to_consolas() {
         Vec::new(),
         Vec::new(),
     ));
-    assert_eq!(selected_family(&store, "Zzz Mono", FontStyle::default()), "Consolas");
-    let bold = store.select("Zzz Mono", FontStyle { bold: true, italic: false });
+    assert_eq!(
+        selected_family(&store, "Zzz Mono", FontStyle::default()),
+        "Consolas"
+    );
+    let bold = store.select(
+        "Zzz Mono",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
     assert_eq!(bold.family, "Consolas");
     assert_eq!(bold.subfamily, "Bold");
 }
@@ -273,12 +344,22 @@ fn class_swiss_fixed_pitch_maps_to_consolas() {
 fn class_script_maps_to_palace_script() {
     let dir = bench_park("ft-script");
     let store = open_store(&dir);
-    let _guard = set_document_context(context_with_voices(vec![("Zzz Script", Some(FontClass::Script), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Zzz Script",
+        Some(FontClass::Script),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Zzz Script", FontStyle::default()),
         "Palace Script MT"
     );
-    let bold = store.select("Zzz Script", FontStyle { bold: true, italic: false });
+    let bold = store.select(
+        "Zzz Script",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
     assert_eq!(bold.family, "Segoe Script");
     assert_eq!(bold.subfamily, "Bold");
 }
@@ -291,14 +372,22 @@ fn class_roman_modern_decorative_map_to_liberation_serif() {
     let dir = bench_park("ft-serif-classes");
     let store = open_store(&dir);
     for class in [FontClass::Roman, FontClass::Modern, FontClass::Decorative] {
-        let _guard = set_document_context(context_with_voices(vec![("Zzz Serif", Some(class), None)]));
+        let _guard =
+            set_document_context(context_with_voices(vec![("Zzz Serif", Some(class), None)]));
         assert_eq!(
             selected_family(&store, "Zzz Serif", FontStyle::default()),
             "Liberation Serif",
             "the {class:?} class reads the serif default"
         );
         assert_eq!(
-            selected_family(&store, "Zzz Serif", FontStyle { bold: true, italic: false }),
+            selected_family(
+                &store,
+                "Zzz Serif",
+                FontStyle {
+                    bold: true,
+                    italic: false
+                }
+            ),
             "Bodoni MT Black",
             "the serif-class BOLD usage reads Bodoni MT Black (M1)"
         );
@@ -322,7 +411,12 @@ fn class_auto_inherits_the_chain_voice() {
     let dir = bench_park("ft-chain");
     let store = open_store(&dir);
     let _guard = set_document_context(DocumentFontContext::new(
-        vec![("Zzz Nta".to_string(), None, None)],
+        // The chain literal carries its own voice in the fontTable
+        // (the engine's context holds every declaration).
+        vec![
+            ("Zzz Nta".to_string(), None, None),
+            ("Lucida Sans".to_string(), Some(FontClass::Swiss), None),
+        ],
         Vec::new(),
         vec![("Zzz Nta".to_string(), Some("Lucida Sans".to_string()))],
     ));
@@ -359,7 +453,7 @@ fn doc_defaults_literal_feeds_the_chain() {
     let dir = bench_park("ft-chain-defaults");
     let store = open_store(&dir);
     let _guard = set_document_context(DocumentFontContext::new(
-        Vec::new(),
+        vec![("Arial".to_string(), Some(FontClass::Swiss), None)],
         Vec::new(),
         vec![("Zzz Auto".to_string(), Some("Arial".to_string()))],
     ));
@@ -388,7 +482,14 @@ fn theme_bypass_reads_the_serif_default() {
         "Liberation Serif"
     );
     assert_eq!(
-        selected_family(&store, "Zzz Theme", FontStyle { bold: true, italic: false }),
+        selected_family(
+            &store,
+            "Zzz Theme",
+            FontStyle {
+                bold: true,
+                italic: false
+            }
+        ),
         "Bodoni MT Black"
     );
 }
@@ -400,14 +501,25 @@ fn theme_bypass_reads_the_serif_default() {
 fn aptos_direct_reads_the_class_with_context() {
     let dir = bench_park("ft-aptos-direct");
     let store = open_store(&dir);
-    let _guard = set_document_context(context_with_voices(vec![("Aptos", Some(FontClass::Swiss), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Aptos",
+        Some(FontClass::Swiss),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Aptos", FontStyle::default()),
         "Liberation Sans",
         "the direct Aptos request reads the swiss class (L5-189/L5-201)"
     );
     assert_eq!(
-        selected_family(&store, "Aptos", FontStyle { bold: true, italic: false }),
+        selected_family(
+            &store,
+            "Aptos",
+            FontStyle {
+                bold: true,
+                italic: false
+            }
+        ),
         "Arial Black"
     );
 }
@@ -419,7 +531,7 @@ fn aptos_theme_keeps_the_adv1_rows_with_context() {
     let dir = bench_park("ft-aptos-theme");
     let store = open_store(&dir);
     let _guard = set_document_context(DocumentFontContext::new(
-        vec![("Aptos", Some(FontClass::Swiss), None)],
+        vec![("Aptos".to_string(), Some(FontClass::Swiss), None)],
         vec!["Aptos".to_string()],
         Vec::new(),
     ));
@@ -428,7 +540,14 @@ fn aptos_theme_keeps_the_adv1_rows_with_context() {
         "Liberation Serif"
     );
     assert_eq!(
-        selected_family(&store, "Aptos", FontStyle { bold: true, italic: false }),
+        selected_family(
+            &store,
+            "Aptos",
+            FontStyle {
+                bold: true,
+                italic: false
+            }
+        ),
         "Bodoni MT Black"
     );
 }
@@ -445,7 +564,14 @@ fn without_context_the_aptos_rows_stay_flat() {
         "Liberation Serif"
     );
     assert_eq!(
-        selected_family(&store, "Aptos", FontStyle { bold: true, italic: false }),
+        selected_family(
+            &store,
+            "Aptos",
+            FontStyle {
+                bold: true,
+                italic: false
+            }
+        ),
         "Bodoni MT Black"
     );
 }
@@ -458,7 +584,11 @@ fn without_context_the_aptos_rows_stay_flat() {
 fn flat_rows_still_win_over_the_structural_law() {
     let dir = bench_park("ft-flat-first");
     let store = open_store(&dir);
-    let _guard = set_document_context(context_with_voices(vec![("Arial Nova", Some(FontClass::Roman), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Arial Nova",
+        Some(FontClass::Roman),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Arial Nova", FontStyle::default()),
         "Liberation Sans",
@@ -481,7 +611,11 @@ fn name_tokens_modulate_the_class_family() {
     );
     drop(_guard);
 
-    let _guard = set_document_context(context_with_voices(vec![("Zz Serif", Some(FontClass::Roman), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Zz Serif Light",
+        Some(FontClass::Roman),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Zz Serif Light", FontStyle::default()),
         "Footlight MT Light",
@@ -489,12 +623,23 @@ fn name_tokens_modulate_the_class_family() {
     );
     drop(_guard);
 
-    let _guard = set_document_context(context_with_voices(vec![("Zz Sans", Some(FontClass::Swiss), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Zz Sans Cn",
+        Some(FontClass::Swiss),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Zz Sans Cn", FontStyle::default()),
         "Arial Narrow",
         "the Cn token on swiss reads Arial Narrow"
     );
+    drop(_guard);
+
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Zz Sans SemiBold",
+        Some(FontClass::Swiss),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Zz Sans SemiBold", FontStyle::default()),
         "Arial Black",
@@ -502,7 +647,11 @@ fn name_tokens_modulate_the_class_family() {
     );
     drop(_guard);
 
-    let _guard = set_document_context(context_with_voices(vec![("Zz Serif", Some(FontClass::Roman), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Zz Serif Narrow",
+        Some(FontClass::Roman),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Zz Serif Narrow", FontStyle::default()),
         "DejaVu Serif Condensed",
@@ -517,7 +666,11 @@ fn name_tokens_modulate_the_class_family() {
 fn inert_tokens_keep_the_class() {
     let dir = bench_park("ft-inert-tokens");
     let store = open_store(&dir);
-    let _guard = set_document_context(context_with_voices(vec![("Zz Std BT", Some(FontClass::Swiss), None)]));
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Zz Std BT Nova 2",
+        Some(FontClass::Swiss),
+        None,
+    )]));
     assert_eq!(
         selected_family(&store, "Zz Std BT Nova 2", FontStyle::default()),
         "Liberation Sans"

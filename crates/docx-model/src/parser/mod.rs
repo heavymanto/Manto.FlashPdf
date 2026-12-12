@@ -34,6 +34,7 @@
 //!   only for broken XML, broken encoding or hostile nesting.
 
 mod body;
+mod fonttable;
 mod math;
 mod notes;
 mod paragraph;
@@ -323,6 +324,10 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     // DOCX-NEW causa 19 (L-PALETTE): the tracked-change author
     // registry, body first then the parts' new authors.
     document.revision_authors = context.revision_authors;
+    // G3 L-FONTTABLE (b): the font voices of the fontTable part
+    // (the settings shape - an absent or malformed part reads as
+    // empty).
+    document.font_table = fonttable::parse(package);
     Ok(document)
 }
 
