@@ -48,7 +48,6 @@ const ASCENT_11PT_TW: i32 = 176;
 const TEXT_TOP_TW: i32 = 720;
 const TEXT_LEFT_TW: i32 = 720;
 /// The Word insets of the declared `wps:bodyPr` (lIns/tIns 91440/45720 EMU).
-const LINS_TW: i32 = 144;
 const TINS_TW: i32 = 72;
 /// The measured constants of the law (verbale L-IW1): the baseline
 /// sits 0.90 pt below the shape bottom, the line grows 1.95 pt over
@@ -172,8 +171,16 @@ fn the_inline_shape_composes_its_own_tall_line() {
         "exactly one box - the Choice half, never a double render"
     );
     let textbox = &page.textboxes[0];
-    assert_eq!(textbox.x_tw.get(), TEXT_LEFT_TW, "the box at the line box left");
-    assert_eq!(textbox.y_tw.get(), TEXT_TOP_TW, "the box top is the line top");
+    assert_eq!(
+        textbox.x_tw.get(),
+        TEXT_LEFT_TW,
+        "the box at the line box left"
+    );
+    assert_eq!(
+        textbox.y_tw.get(),
+        TEXT_TOP_TW,
+        "the box top is the line top"
+    );
     assert_eq!(textbox.width_tw.get(), 2000, "the extent width");
     assert_eq!(textbox.height_tw.get(), 1000, "the extent height");
     assert_eq!(
@@ -182,7 +189,9 @@ fn the_inline_shape_composes_its_own_tall_line() {
         "the white lt1 fill"
     );
     assert!(
-        textbox.stroke.is_some_and(|c| c.r == 0.0 && c.g == 0.0 && c.b == 0.0),
+        textbox
+            .stroke
+            .is_some_and(|c| c.r == 0.0 && c.g == 0.0 && c.b == 0.0),
         "the black stroke"
     );
     assert_eq!(textbox.stroke_width_tw.get(), 10, "a:ln w 6350 EMU = 10 tw");
@@ -219,7 +228,17 @@ fn the_line_box_floor_and_the_pure_font_step_below() {
     // paragraph's first baseline = shape baseline + the shape line's
     // descent + the next line's ascent.
     let shape = inline_shape(1_270_000, 50_800, 0, &txbx("x"));
-    let composed = compose("inlinewps-floor", &shape_paragraph(&shape), &["bbbb"]);
+    // The host shape paragraph with one text paragraph AFTER it (the
+    // builder places `extra_body` after the spec paragraphs, so the
+    // follower rides the extra body).
+    let extra = format!(
+        concat!(
+            r#"{}"#,
+            r#"<w:p><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>bbbb</w:t></w:r></w:p>"#,
+        ),
+        shape_paragraph(&shape)
+    );
+    let composed = compose("inlinewps-floor", &extra, &[]);
     let page = &composed.document.pages[0];
     let shape_baseline = TEXT_TOP_TW + 80 + BASELINE_PAD_TW;
     assert_eq!(
@@ -234,8 +253,16 @@ fn the_line_box_floor_and_the_pure_font_step_below() {
         shape_baseline + descent + ASCENT_11PT_TW,
         "a pure font step below the shape line (single_tw 0)"
     );
-    assert_eq!(page.textboxes[0].height_tw.get(), 80, "the drawn box keeps the extent height");
-    assert_eq!(page.textboxes[0].y_tw.get(), TEXT_TOP_TW, "the drawn box top is the line top");
+    assert_eq!(
+        page.textboxes[0].height_tw.get(),
+        80,
+        "the drawn box keeps the extent height"
+    );
+    assert_eq!(
+        page.textboxes[0].y_tw.get(),
+        TEXT_TOP_TW,
+        "the drawn box top is the line top"
+    );
 }
 
 #[test]
@@ -293,11 +320,7 @@ fn the_shape_line_moves_whole_to_the_next_page() {
         30,
         "the fillers never move (no dragging)"
     );
-    assert_eq!(
-        first.textboxes.len(),
-        0,
-        "the shape leaves page 1 entirely"
-    );
+    assert_eq!(first.textboxes.len(), 0, "the shape leaves page 1 entirely");
     assert_eq!(second.textboxes.len(), 1);
     assert_eq!(
         second.textboxes[0].y_tw.get(),
@@ -326,11 +349,7 @@ fn the_text_after_the_shape_grafts_onto_the_shape_line() {
     );
     let composed = compose("inlinewps-graft", &host, &[]);
     let page = &composed.document.pages[0];
-    assert_eq!(
-        page.lines.len(),
-        1,
-        "the shape and its text share one line"
-    );
+    assert_eq!(page.lines.len(), 1, "the shape and its text share one line");
     let line = &page.lines[0];
     assert_eq!(
         line.baseline_tw.get(),
@@ -351,9 +370,5 @@ fn the_text_after_the_shape_grafts_onto_the_shape_line() {
         TEXT_LEFT_TW + 2000,
         "the pen anchors at the shape's right edge"
     );
-    assert_eq!(
-        page.textboxes.len(),
-        1,
-        "one box - never the fallback twin"
-    );
+    assert_eq!(page.textboxes.len(), 1, "one box - never the fallback twin");
 }

@@ -86,6 +86,19 @@ const CELL_MATH_ROOM_FLOOR_TW: i32 = 290;
 /// 750-row Calibri sweep (fit interval [0.577, 0.578)).
 const LEADER_FILL_OFFSET_PM: f64 = 0.578;
 
+/// INLINE-WPS (G3, lotto 32, verbale `TMP\g3\wt-inlinewps\verbale.md`
+/// legge L-IW1): the measured constants of the inline shape's
+/// line-box, in twips - the baseline sits 0.90 pt below the shape
+/// bottom (the text beside shares it), the line grows 1.95 pt over
+/// the shape and never under a 14.50 pt floor (fixed,
+/// font-independent: the verbale's v20/v21 mark probes). Empirical on
+/// the Arial-11 Tekstvak family; the `wp:effectExtent` bottom (0.85
+/// pt on Tekstvak 1) is the suspected origin of the pad - a declared
+/// approximation.
+const INLINE_BASELINE_PAD_TW: i32 = 18;
+const INLINE_LINE_PAD_TW: i32 = 39;
+const INLINE_LINE_FLOOR_TW: i32 = 290;
+
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
 /// or more characters, a decomposition shares its cluster and
@@ -500,6 +513,7 @@ pub fn assemble_document(
     images: Vec<RenderImageXObject>,
     metadata: Metadata,
     textbox_lines: &[Vec<TextboxLine>],
+    inline_textboxes: &[InlineTextbox],
     layout_doc: &layout::Document,
     numbers: &LineNumberCtx<'_>,
     frames: &[Option<pdf_out::RenderPageFrame>],
@@ -1165,6 +1179,72 @@ pub fn assemble_document(
             // the section text left minus 0.25 cm, spanning the
             // paragraph's placed lines.
             let change_bars = page_change_bars(page, layout_doc);
+            // G3 (lotto 32, law INLINE-WPS): the as-character shapes
+            // ride their placed line - the box draws at the line's
+            // box left with the top at the line top (the baseline
+            // minus the law's ascent), the content placing in box
+            // space exactly like the floating textboxes' (the same
+            // re-anchor race and checkbox channel).
+            let mut inline_boxes: Vec<pdf_out::RenderTextbox> = Vec::new();
+            {
+                let line_seats: HashMap<(usize, usize), (i32, i32)> = page
+                    .lines
+                    .iter()
+                    .map(|placed| {
+                        (
+                            (placed.paragraph, placed.line),
+                            (placed.baseline_tw, placed.box_tw.x0_tw),
+                        )
+                    })
+                    .collect();
+                for tb in inline_textboxes {
+                    let Some(&(baseline_tw, box_left_tw)) =
+                        line_seats.get(&(tb.paragraph_index, tb.line_index))
+                    else {
+                        continue;
+                    };
+                    let lines = tb
+                        .lines
+                        .iter()
+                        .map(|tl| {
+                            let placed_runs = crate::align::place_line_reanchors(
+                                &tl.line,
+                                tb.inset_left_tw + tl.box_left_tw,
+                                tl.box_width_tw.max(1),
+                                &race.refine(&tl.line, |font| font),
+                            );
+                            pdf_out::RenderLine {
+                                rotated: false,
+                                baseline_tw: mantoconvert_units::Twips::new(
+                                    tl.line
+                                        .runs
+                                        .first()
+                                        .map(|r| r.baseline_offset_tw)
+                                        .unwrap_or(0),
+                                ),
+                                runs: placed_runs,
+                                images: Vec::new(),
+                                math: Vec::new(),
+                                checkboxes: place_checkboxes(
+                                    &tl.line,
+                                    tb.inset_left_tw + tl.box_left_tw,
+                                    tl.box_width_tw.max(1),
+                                ),
+                            }
+                        })
+                        .collect();
+                    inline_boxes.push(pdf_out::RenderTextbox {
+                        x_tw: mantoconvert_units::Twips::new(box_left_tw),
+                        y_tw: mantoconvert_units::Twips::new(baseline_tw - tb.ascent_tw),
+                        width_tw: mantoconvert_units::Twips::new(tb.width_tw),
+                        height_tw: mantoconvert_units::Twips::new(tb.height_tw),
+                        fill: tb.fill.map(|c| fill_color(Some(c))),
+                        stroke: tb.stroke.map(|c| fill_color(Some(c))),
+                        stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
+                        lines,
+                    });
+                }
+            }
             Ok(RenderPage {
                 width_tw: mantoconvert_units::Twips::new(width_tw),
                 height_tw: mantoconvert_units::Twips::new(height_tw),
@@ -1369,6 +1449,10 @@ pub fn assemble_document(
                             })
                             .collect::<Vec<_>>()
                     }))
+                    // G3 (lotto 32, law INLINE-WPS): the as-character
+                    // shapes close the textbox channel - after the
+                    // floating ones, in walk order.
+                    .chain(inline_boxes)
                     .collect(),
                 // G3 (lotto 30, law L-VMFREEFORM): the painted
                 // freeforms - the body's (placed by the layout, the
@@ -2165,6 +2249,39 @@ pub struct TextboxLine {
     pub box_width_tw: i32,
 }
 
+/// One inline `wps:wsp` shape collected by the walk (G3, lotto 32,
+/// law INLINE-WPS, `TMP\g3\wt-inlinewps\verbale.md`): the as-character
+/// object whose line-box the host paragraph carries. The assembly
+/// finds the placed line by `(paragraph, line)` and draws the box at
+/// the line's box left with the top at the line top - the flow
+/// placement the anchor machine cannot express.
+#[derive(Debug, Clone)]
+pub struct InlineTextbox {
+    /// The host paragraph's index into `Document::paragraphs`.
+    pub paragraph_index: usize,
+    /// The shape line's index into the paragraph's lines.
+    pub line_index: usize,
+    /// The line top above the baseline: `H_eff + 18` tw (the law's
+    /// 0.90 pt below the shape bottom).
+    pub ascent_tw: i32,
+    /// The drawn box width in twips (the extent width, or the
+    /// SWAPPED height when rotated +-90/270).
+    pub width_tw: i32,
+    /// The drawn box height in twips (`H_eff`).
+    pub height_tw: i32,
+    /// The `wps:spPr` background fill.
+    pub fill: Option<docx_model::Color>,
+    /// The `a:ln` stroke color.
+    pub stroke: Option<docx_model::Color>,
+    /// The `a:ln` stroke width in twips.
+    pub stroke_width_tw: i32,
+    /// The shape's left content inset (the content lines place in box
+    /// space, the floating textbox law).
+    pub inset_left_tw: i32,
+    /// The composed content lines (the `compose_textbox` machine).
+    pub lines: Vec<TextboxLine>,
+}
+
 /// The composed walk output: everything the engine needs to finish
 /// the document - the paginator input plus the placement data that
 /// `layout` deliberately does not carry (I-06: no text in the
@@ -2209,6 +2326,10 @@ pub(crate) struct WalkOutput {
     /// `LayoutDocument.textboxes` - one entry per textbox, containing
     /// its composed lines with glyphs for rendering.
     pub(crate) textbox_lines: Vec<Vec<TextboxLine>>,
+    /// The inline `wps:wsp` shapes (G3, lotto 32, law INLINE-WPS):
+    /// one entry per as-character shape, placed by the assembly at
+    /// its host line's seat.
+    pub(crate) inline_textboxes: Vec<InlineTextbox>,
     /// The static header/footer of every section (T20a): the
     /// composed line, its anchor and its clamp, consumed by the
     /// assembly when it places the pages.
@@ -2581,6 +2702,9 @@ pub(crate) fn compose_document(
     let mut all_textboxes: Vec<layout::Textbox> = Vec::new();
     // T22e: composed lines for each textbox (parallel to all_textboxes)
     let mut all_textbox_lines: Vec<Vec<TextboxLine>> = Vec::new();
+    // G3 (lotto 32, law INLINE-WPS): the as-character shapes, placed
+    // by the assembly at their host line's seat.
+    let mut inline_textboxes: Vec<InlineTextbox> = Vec::new();
     // G3 (law L-VLINE-WRAP, lotto 25): the `v:line` stroke-box
     // barriers - the wrapped, paragraph-relative lines the layout
     // arms on their anchor paragraph's flow (the L-WPS3 textbox's
@@ -3399,6 +3523,84 @@ pub(crate) fn compose_document(
                     // `intern("")` always failed and the whole T22e
                     // path stayed unreachable.
                     if let WrapKind::Textbox(textbox) = &image_ref.wrap {
+                        // G3 (lotto 32, law INLINE-WPS): the
+                        // as-character shape composes its own line -
+                        // the T19 image twin with the box growing DOWN
+                        // from the line top (L-IW1). The content
+                        // composes with the same machine as the
+                        // floating boxes (the wrap at
+                        // `width - lIns - rIns`, the first baseline at
+                        // `tIns + A` - L-IW2, the T22f law reused);
+                        // a +-90/270 rotation swaps the LINE-BOX
+                        // (H_eff = cx, the drawn box swaps with it)
+                        // while the content frame keeps the
+                        // pre-rotation width (the L5-211 carrier: the
+                        // content composes non-rotated). The whole-move
+                        // fit is the line's own (L-IW4): an unbreakable
+                        // line migrates whole, never split.
+                        if textbox.position.inline {
+                            let textbox_composed_lines = compose_textbox(
+                                textbox,
+                                section_index,
+                                styles,
+                                shaper,
+                                store,
+                                &mut table,
+                                package,
+                                &mut images,
+                                &mut fallback_reasons,
+                                legacy_cellmar,
+                                glue_modern,
+                                document.default_tab_stop,
+                            )?;
+                            let degrees = (textbox.position.rotation_60000 / 60_000) % 360;
+                            let degrees = if degrees < 0 { degrees + 360 } else { degrees };
+                            let rotated = degrees % 180 == 90;
+                            let h_eff_tw = if rotated {
+                                textbox.position.width_tw
+                            } else {
+                                textbox.position.height_tw
+                            };
+                            let ascent_tw = h_eff_tw + INLINE_BASELINE_PAD_TW;
+                            let line_height_tw =
+                                (h_eff_tw + INLINE_LINE_PAD_TW).max(INLINE_LINE_FLOOR_TW);
+                            let descent_tw = line_height_tw - ascent_tw;
+                            let drawn_width_tw = if rotated {
+                                textbox.position.height_tw
+                            } else {
+                                textbox.position.width_tw
+                            };
+                            let first = if number == 0 { first_box } else { None };
+                            let (flow, placed) = walk.inline_shape_line(
+                                ascent_tw,
+                                descent_tw,
+                                drawn_width_tw,
+                                first,
+                            );
+                            let line_index = flow_lines.len();
+                            // L-IW3 (the L-IMGLINE p4 twin): the text
+                            // after the shape in the same paragraph
+                            // grafts onto the shape line - the shared
+                            // baseline, the pen at the shape's right
+                            // edge (the span as a very wide word).
+                            img_graft = Some((line_index, flow.box_width_tw));
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
+                            after_image_line = true;
+                            inline_textboxes.push(InlineTextbox {
+                                paragraph_index: paragraphs.len(),
+                                line_index,
+                                ascent_tw,
+                                width_tw: drawn_width_tw,
+                                height_tw: h_eff_tw,
+                                fill: textbox.fill,
+                                stroke: textbox.stroke,
+                                stroke_width_tw: textbox.stroke_width_tw,
+                                inset_left_tw: textbox.position.inset_left_tw,
+                                lines: textbox_composed_lines,
+                            });
+                            continue;
+                        }
                         // Compose the textbox blocks against the box
                         // width (the cascade resolves the runs: the
                         // mkt-10 carrier has no direct rFonts).
@@ -4630,6 +4832,7 @@ pub(crate) fn compose_document(
         anchored_images: all_anchored_images,
         hf,
         textbox_lines: all_textbox_lines,
+        inline_textboxes,
     })
 }
 
@@ -10320,6 +10523,59 @@ impl Walk<'_> {
                 checkboxes: Vec::new(),
             },
         ))
+    }
+
+    /// The flow/placement pair of one INLINE shape line (G3, lotto
+    /// 32, law INLINE-WPS, verbale L-IW1): the T19 image twin with
+    /// the box growing DOWN from the line top - the shape box is
+    /// `[riga_top, riga_top + H_eff]`, the baseline sits 0.90 pt below
+    /// the shape bottom (the text beside shares it) and the line
+    /// height is `max(H_eff + 1.95 pt, 14.50 pt)`, a fixed floor the
+    /// host font never moves. The single step is zero like the
+    /// image's (the boundary below reads a pure font step). The shape
+    /// itself never rides the line - the assembly draws it through
+    /// the textbox channel at this line's seat.
+    fn inline_shape_line(
+        &self,
+        ascent_tw: i32,
+        descent_tw: i32,
+        span_tw: i32,
+        first_box: Option<&FirstLineBox>,
+    ) -> (LineFlow, ComposedLine) {
+        let (box_left_tw, box_width_tw) = match first_box {
+            Some(first) => (first.left_tw, first.width_tw),
+            None => (self.box_left_tw, self.box_width_tw),
+        };
+        (
+            LineFlow {
+                metrics: LineMetrics {
+                    ascent_pt: f64::from(ascent_tw) / 20.0,
+                    descent_pt: f64::from(descent_tw) / 20.0,
+                    single_tw: 0,
+                },
+                box_left_tw,
+                box_width_tw,
+                page_break_after: false,
+            },
+            ComposedLine {
+                alignment: self.alignment,
+                last_line: true,
+                compressed: false,
+                marker: None,
+                anchors: Vec::new(),
+                runs: Vec::new(),
+                images: Vec::new(),
+                math: Vec::new(),
+                glyphs: Vec::new(),
+                actual: Vec::new(),
+                uses: Vec::new(),
+                // The line's own width is the shape's span - what the
+                // graft arithmetic reads (the text after anchors its
+                // pen at the shape's right edge).
+                width_pt: f64::from(span_tw) / 20.0,
+                checkboxes: Vec::new(),
+            },
+        )
     }
 
     /// The flow/placement pair of one image line INSIDE a

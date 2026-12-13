@@ -229,6 +229,7 @@ impl Engine {
             walked.images.finish(),
             metadata(&model.properties, &producer()),
             &walked.textbox_lines,
+            &walked.inline_textboxes,
             &walked.layout,
             &line_numbers,
             &pgframe::section_frames(&model),
