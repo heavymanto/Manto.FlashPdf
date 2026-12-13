@@ -186,13 +186,14 @@ fn a_dxa_tblw_below_the_grid_scales_the_columns() {
     // Grid [4000, 6000], tblW 5000: boundary_1 = round(4000 x
     // 5000 / 10000) = 2000. The border edge sits at 612 (tblInd 0
     // - first margin 108): AAAA at 612 + 108 + 2 = 722, BBBB at
-    // 612 + 2000 + 110 = 2722, the filetto spans 607..6117
-    // (612 + 5000 + 5).
+    // 612 + 2000 + 110 = 2722, the filetto spans 607..5617
+    // (612 + 5000 + 5). (Fixture correction: the first draft
+    // expected 6117 - an arithmetic slip, 612 + 5000 is 5612.)
     let dir = TempDir::new("tblw-lt");
     let body = table(5000, &[4000, 6000], &["AAAA", "BBBB"]);
     let composed = fixture(&dir, &body);
     assert_eq!(line_xs(&composed), vec![722, 2722], "the scaled columns");
-    assert_eq!(first_horizontal(&composed), (607, 6117), "the scaled width");
+    assert_eq!(first_horizontal(&composed), (607, 5617), "the scaled width");
     assert_eq!(
         composed.decision,
         FallbackDecision::Convert,
@@ -227,18 +228,24 @@ fn the_eleven_column_replica_pins_the_quantization() {
     // boundaries are [510, 1571, 3114, 4756, 5400, 6108, 7354,
     // 8690, 9398, 10814, 12096] (the cum_round column of the
     // probe, within the +/-3 tw LibreOffice quantization), so the
-    // marker texts sit at 612 + boundary + 110 and the filetto
-    // ends at 612 + 12096 + 5.
+    // text of column k sits at 612 + (the boundary BEFORE it) +
+    // 110 and the filetto ends at 612 + 12096 + 5. (Fixture
+    // corrections, both mine: the first draft listed the boundary
+    // AFTER each column - every expected x one column too far
+    // right - and used the digit label "227" for column 0, which
+    // the probe face does not map (the orchestration rule: letter
+    // labels only); "AA" advances 220 <= the scaled room 294 and
+    // stays whole.)
     let dir = TempDir::new("tblw-11col");
     let grid = [516, 1072, 1560, 1660, 650, 716, 1260, 1350, 716, 1431, 1296];
     let words = [
-        "227", "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10",
+        "AA", "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10",
     ];
     let body = table(12096, &grid, &words);
     let composed = fixture(&dir, &body);
     assert_eq!(
         line_xs(&composed),
-        vec![722, 2293, 3836, 5478, 6122, 6830, 8076, 9412, 10120, 11536, 12818],
+        vec![722, 1232, 2293, 3836, 5478, 6122, 6830, 8076, 9412, 10120, 11536],
         "the scaled 11-column boundaries"
     );
     assert_eq!(first_horizontal(&composed), (607, 12713), "the tblW width");
