@@ -174,6 +174,18 @@ pub struct TableCondProps {
     /// MediumShading1 declares `bottom sz8` and LibreOffice charges
     /// it there, the personnel replica's first step).
     pub bottom: Option<docx_model::Border>,
+    /// The condition's `w:trPr/w:tblHeader` (G3 lotto 33, law
+    /// L-TBLHEADER-STYLE, verbale `TMP\g3\wt-wrapcella\verbale.md`
+    /// RED-2): row 0 of a table whose look-selected firstRow
+    /// condition declares it repeats at the top of every
+    /// continuation page, like a direct `w:tblHeader` (the T28c
+    /// machine). `None` = the condition's `w:trPr` does not
+    /// declare it (a nearer block without it inherits the chain's,
+    /// per-field nearest-wins); `Some(false)` = an explicit
+    /// `w:val="0"` (the PBB value precedent). Parsed for every
+    /// condition, consumed from firstRow only (the L4-161
+    /// DHSCtable measurement).
+    pub tbl_header: Option<bool>,
 }
 
 /// The conditional formats of a table style (I-03, DOCX-NEW2 cause

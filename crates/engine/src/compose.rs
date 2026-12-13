@@ -8360,7 +8360,18 @@ fn compose_table<'w>(
             height_tw,
             cells,
             tr_height: row.tr_height,
-            tbl_header: row.tbl_header,
+            // G3 (law L-TBLHEADER-STYLE, verbale
+            // `TMP\g3\wt-wrapcella\verbale.md` RED-2): the style's
+            // firstRow condition can declare `w:trPr/w:tblHeader`
+            // - row 0 of a table whose look selects firstRow gets
+            // the flag exactly like a direct declaration (the T28c
+            // repetition machine downstream is unchanged). The
+            // L4-161 measurement: DHSCtable, 11 tripletta tables,
+            // zero direct flags.
+            tbl_header: row.tbl_header
+                || (ri == 0
+                    && look.first_row
+                    && conditional.first_row.tbl_header == Some(true)),
             cant_split: row.cant_split,
             border_top_tw: 0,
             cells_top_tw: 0,
