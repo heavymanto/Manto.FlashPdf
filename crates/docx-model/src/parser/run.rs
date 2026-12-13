@@ -2954,15 +2954,13 @@ fn parse_wps_choice(
                                                                 // paint phantom rects).
                                                                 "a:noFill" => {
                                                                     stroke = None;
-                                                                    scanner.skip_content(
-                                                                        ln_empty,
-                                                                    )?;
+                                                                    scanner
+                                                                        .skip_content(ln_empty)?;
                                                                 }
                                                                 name => {
                                                                     context.note_skipped(name);
-                                                                    scanner.skip_content(
-                                                                        ln_empty,
-                                                                    )?;
+                                                                    scanner
+                                                                        .skip_content(ln_empty)?;
                                                                 }
                                                             }
                                                         }

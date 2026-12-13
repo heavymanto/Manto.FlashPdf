@@ -235,7 +235,7 @@ fn an_ln_nofill_kills_the_border() {
     // draws NO border - the black default would paint phantom rects
     // the golden never draws (the delivery measure caught it, ssim
     // -0.034 on the carrier).
-    let shape = inline_shape(1_270_000, 635_000, 0, TXBX).replace(
+    let shape = inline_wps("0", TXBX, "FALLBACK TEXT").replace(
         r#"<a:ln w="6350"><a:solidFill><a:prstClr val="black"/></a:solidFill></a:ln>"#,
         r#"<a:ln w="12700"><a:noFill/></a:ln>"#,
     );
