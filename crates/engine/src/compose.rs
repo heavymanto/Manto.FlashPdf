@@ -502,6 +502,70 @@ fn hf_paragraph_numbers(style_id: Option<&str>, styles: &Styles) -> bool {
 /// the composed lines, the tables, the parts - and each parameter
 /// is a distinct pipeline lane (the T17e/T22e precedent).
 #[allow(clippy::too_many_arguments)]
+/// The anchored shapes of one page's table cells, placed (G3 lotto
+/// 33, law L-ANCSHAPE-CELL, verbale `TMP/g3/wt-ancshape-in-cell/`):
+/// each shape resolves against the paginator's placed cell lines -
+/// the HOST PARAGRAPH'S FIRST LINE BOX TOP (the L-ANCHOR-V mirror)
+/// plus the VML twin's offset for a text-relative V, the CELL's
+/// content-box left (the measured column origin: border 1140 +
+/// cellMar 108 = 1248 tw on the L5-199 certificate, exact on every
+/// wide shape) plus the twin's margin-left for a text-relative H.
+/// The margin and page relatives read the section frame. A host
+/// paragraph with no placed line drops its shape silently (the
+/// freeform precedent - the engine walk owns the honest reasons).
+fn cell_anchor_textboxes(
+    page: &layout::Page,
+    tables: &[ComposedTable],
+    frame: &layout::SectionFrame,
+) -> Vec<pdf_out::RenderTextbox> {
+    let mut out = Vec::new();
+    for entry in &page.tables {
+        let Some(composed) = tables.get(entry.table) else {
+            continue;
+        };
+        for shape in &composed.cell_shapes {
+            let origin_y_tw = entry
+                .rows
+                .iter()
+                .find(|row| row.row == shape.row)
+                .and_then(|row| {
+                    row.lines.iter().find(|line| {
+                        line.cell == shape.cell
+                            && line.paragraph == shape.paragraph
+                            && line.line == 0
+                    })
+                })
+                .map(|line| line.box_tw.y0_tw);
+            let Some(origin_y_tw) = origin_y_tw else {
+                continue;
+            };
+            let x_tw = match shape.position.h_relative {
+                docx_model::TextboxRelative::Margin => {
+                    frame.text_left_tw + shape.position.left_tw
+                }
+                docx_model::TextboxRelative::Page => shape.position.left_tw,
+                _ => entry.left_tw + shape.column_left_rel_tw + shape.position.left_tw,
+            };
+            let y_tw = match shape.position.v_relative {
+                docx_model::TextboxRelative::Margin => frame.text_top_tw + shape.position.top_tw,
+                docx_model::TextboxRelative::Page => shape.position.top_tw,
+                _ => origin_y_tw + shape.position.top_tw,
+            };
+            out.push(pdf_out::RenderTextbox {
+                x_tw: mantoconvert_units::Twips::new(x_tw),
+                y_tw: mantoconvert_units::Twips::new(y_tw),
+                width_tw: mantoconvert_units::Twips::new(shape.position.width_tw),
+                height_tw: mantoconvert_units::Twips::new(shape.position.height_tw),
+                fill: shape.fill.map(|color| fill_color(Some(color))),
+                stroke: shape.stroke.map(|color| fill_color(Some(color))),
+                stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
+                lines: Vec::new(),
+            });
+        }
+    }
+    out
+}
+
 pub fn assemble_document(
     section_sizes: &[(i32, i32)],
     paragraphs: &[Vec<ComposedLine>],
@@ -1453,6 +1517,16 @@ pub fn assemble_document(
                     // shapes close the textbox channel - after the
                     // floating ones, in walk order.
                     .chain(inline_boxes)
+                    // G3 (lotto 33, law L-ANCSHAPE-CELL): the
+                    // anchored shapes of this page's table cells -
+                    // placed page-absolute off the host cell
+                    // paragraph's first line (the golden's /Figure
+                    // frames, zero flow consumption).
+                    .chain(cell_anchor_textboxes(
+                        page,
+                        tables,
+                        &layout_doc.sections[page.section],
+                    ))
                     .collect(),
                 // G3 (lotto 30, law L-VMFREEFORM): the painted
                 // freeforms - the body's (placed by the layout, the
@@ -2409,6 +2483,49 @@ pub struct ComposedTable {
     /// footprint (law TF3). `None` on every in-flow and nested
     /// table.
     pub top_float: Option<layout::TopFloat>,
+    /// The anchored wps shapes collected inside this table's cells
+    /// (G3 lotto 33, law L-ANCSHAPE-CELL): wrapNone figures the
+    /// golden places page-absolute from the HOST CELL PARAGRAPH -
+    /// the assembly resolves each one against the paginator's placed
+    /// cell lines (the paragraph's first line box top, the cell's
+    /// content-box left). Empty on every table without in-cell
+    /// anchored shapes (the whole certified park, the census).
+    pub cell_shapes: Vec<CellAnchorShape>,
+}
+
+/// One anchored shape collected inside a table cell (G3 lotto 33,
+/// law L-ANCSHAPE-CELL, verbale `TMP/g3/wt-ancshape-in-cell/`): the
+/// wrapNone rect the golden renders as a white-filled stroked frame
+/// (the L5-199 certificate boxes) or its filled preset twin (the
+/// L5-230 arrows, which keep the honest reason). The seat identifies
+/// the host cell paragraph the paginator places; the geometry is the
+/// VML fallback twin's (the winning half per the causa-3c law) with
+/// the Choice's paint stamped on top (the twin carries no paint).
+#[derive(Debug, Clone)]
+pub struct CellAnchorShape {
+    /// The host row's index into `ComposedTable::rows`.
+    pub row: usize,
+    /// The host cell's index into the row's cells.
+    pub cell: usize,
+    /// The host paragraph's index into the cell's composed
+    /// paragraphs.
+    pub paragraph: usize,
+    /// The cell's CONTENT-BOX left relative to the table's grid
+    /// origin (`start_tw + the cell's left margin`, the geometric
+    /// box - NOT the text pad of L-FILETTO-INSET): the measured
+    /// column origin of the in-cell anchors (the L5-199 golden:
+    /// border 1140 + cellMar 108 = 1248 tw, exact on every wide
+    /// shape).
+    pub column_left_rel_tw: i32,
+    /// The shape geometry: the VML twin's position (offsets,
+    /// extent) and relatives.
+    pub position: docx_model::TextboxPosition,
+    /// The Choice-stamped paint.
+    pub fill: Option<docx_model::Color>,
+    /// The stroke color.
+    pub stroke: Option<docx_model::Color>,
+    /// The stroke width, twips.
+    pub stroke_width_tw: i32,
 }
 
 /// One composed table row (T17c; T28k: the per-row aggregates):
@@ -7788,6 +7905,25 @@ struct CellContext<'a, 'i, 'c> {
     /// (`solid_shd.or(shd).or(band)`). The cell walk inverts its
     /// `auto`-colored runs to white.
     dark_cell: bool,
+    /// G3 (lotto 33, law L-ANCSHAPE-CELL): the anchored-shape
+    /// services - the table's own collection vec (the caller owns
+    /// it, the ComposedTable carries it at the end).
+    shapes: &'i mut Vec<CellAnchorShape>,
+    /// The host seat of the cell being composed (G3 lotto 33): the
+    /// row/cell indices and the column origin the collected shapes
+    /// carry.
+    seat: CellShapeSeat,
+}
+
+/// The host seat of one cell composition (G3 lotto 33, law
+/// L-ANCSHAPE-CELL): identifies the cell the anchored shapes
+/// collect against and the column origin their horizontal offsets
+/// read.
+#[derive(Debug, Clone, Copy)]
+struct CellShapeSeat {
+    row: usize,
+    cell: usize,
+    column_left_rel_tw: i32,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -8127,6 +8263,11 @@ fn compose_table<'w>(
         };
         boundaries.push(boundary);
     }
+    // G3 (lotto 33, law L-ANCSHAPE-CELL): this table's own
+    // collected in-cell anchored shapes - a fresh vec per table (the
+    // nested tables carry their own, their seats reference THEIR
+    // cells).
+    let mut cell_shapes: Vec<CellAnchorShape> = Vec::new();
     for (ri, row) in table.rows.iter().enumerate() {
         let row_last = ri + 1 == row_count;
         let row_cond = row_conds[ri].clone();
@@ -8247,6 +8388,17 @@ fn compose_table<'w>(
                         notes,
                         math_names,
                         images,
+                        // G3 (lotto 33, law L-ANCSHAPE-CELL): the
+                        // shape services and the host seat of THIS
+                        // cell - the collected shapes carry the
+                        // seat's column origin (the geometric
+                        // content-box left, not the text pad).
+                        shapes: &mut cell_shapes,
+                        seat: CellShapeSeat {
+                            row: ri,
+                            cell: ci,
+                            column_left_rel_tw: start_tw + cell_margins.left.get(),
+                        },
                         cond_run,
                         // C3c (law L-BTLR): the rotated cell flag.
                         rotated: cell.text_direction
@@ -8507,6 +8659,7 @@ fn compose_table<'w>(
         align_extra_tw,
         floating,
         top_float: None,
+        cell_shapes,
     };
     let index = tables.len();
     tables.push(composed);
@@ -8736,8 +8889,19 @@ fn compose_cell_blocks(
                 continue;
             }
             after_table = false;
-            let composed =
-                compose_cell_paragraph(table, paragraph, ctx, box_left_tw, box_width_tw, width_pt)?;
+            let composed = compose_cell_paragraph(
+                table,
+                paragraph,
+                // G3 (lotto 33, law L-ANCSHAPE-CELL): the paragraph's
+                // index into the cell's composed paragraphs - the
+                // collected anchored shapes carry it as their host
+                // seat.
+                paragraphs.len(),
+                ctx,
+                box_left_tw,
+                box_width_tw,
+                width_pt,
+            )?;
             blocks.push(layout::CellBlock::Paragraph(paragraphs.len()));
             paragraphs.push(composed);
         } else if let Block::Table(nested) = block {
@@ -8882,6 +9046,10 @@ fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bo
 fn compose_cell_paragraph(
     table: &Table,
     paragraph: &Paragraph,
+    // G3 (lotto 33, law L-ANCSHAPE-CELL): this paragraph's index
+    // into the cell's composed paragraphs - the host seat of the
+    // anchored shapes it carries.
+    paragraph_index: usize,
     ctx: &mut CellContext<'_, '_, '_>,
     box_left_tw: i32,
     box_width_tw: i32,
@@ -9358,6 +9526,53 @@ fn compose_cell_paragraph(
                             placed_lines.push(placed);
                             image_produced = true;
                         }
+                    }
+                }
+                // G3 (lotto 33, law L-ANCSHAPE-CELL, verbale
+                // `TMP/g3/wt-ancshape-in-cell/`): an ANCHORED wps
+                // shape inside the cell is no blind reason - the
+                // golden places it page-absolute off the HOST CELL
+                // PARAGRAPH (the V twin's geometry, the Choice's
+                // paint), zero flow consumption. A `rect` preset
+                // (or a VML twin, `prst_geom` None) collects for the
+                // assembly; every other preset keeps an HONEST,
+                // typed reason (the L5-230 arrows). An anchored
+                // IMAGE stays the blind reason's territory (the
+                // declared lacuna of the L-CELLIMG law).
+                WrapKind::Textbox(textbox) if !textbox.position.inline => {
+                    let rect = textbox
+                        .prst_geom
+                        .as_deref()
+                        .is_none_or(|prst| prst == "rect");
+                    // An alignment keyword (the `wp:align` axis
+                    // alternative) or a `line` relative stays outside
+                    // the measured vocabulary - the honest reason.
+                    let aligned = textbox.position.h_align.is_some()
+                        || textbox.position.v_align.is_some();
+                    if rect && !aligned {
+                        ctx.shapes.push(CellAnchorShape {
+                            row: ctx.seat.row,
+                            cell: ctx.seat.cell,
+                            paragraph: paragraph_index,
+                            column_left_rel_tw: ctx.seat.column_left_rel_tw,
+                            position: textbox.position.clone(),
+                            fill: textbox.fill,
+                            stroke: textbox.stroke,
+                            stroke_width_tw: textbox.stroke_width_tw,
+                        });
+                    } else {
+                        let why = if rect && aligned {
+                            "wps shape in table cell: align".to_string()
+                        } else {
+                            format!(
+                                "wps shape in table cell: {}",
+                                textbox.prst_geom.as_deref().unwrap_or("?")
+                            )
+                        };
+                        ctx.images.reasons.push(FallbackReason {
+                            feature: Feature::Other(why),
+                            location: ctx.images.location.clone(),
+                        });
                     }
                 }
                 _ => {
@@ -9866,6 +10081,28 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
         }
         LineRule::AtLeast { twips } => (twips - single_tw).max(0),
         LineRule::Exact { .. } => 0,
+    }
+}
+
+/// L-TXBX-PARAFTER (G3 lotto 33, the measured L5-199 golden p13):
+/// the inter-block line step of a textbox paragraph - the departing
+/// paragraph's own rule read on the MARK probe's single. `atLeast`
+/// floors at `max(single, N)` (the carrier: the 280 floor over the
+/// 230 single of the Arial mark, golden pitch 450 = 280 + 170);
+/// `exact` pins N; the auto multiple folds the single like the box's
+/// own T22f step law (the mkt-10 calibration `276/240 x single`),
+/// the sub-single percent box truncating like `auto_box_tw`.
+fn box_boundary_step_tw(rule: &LineRule, single_tw: i32) -> i32 {
+    match *rule {
+        LineRule::Auto { line } if line < 240 => {
+            let pct = (line as f64 * 100.0 / 240.0).round() as i32;
+            ((single_tw as f64) * (pct as f64) / 100.0).trunc() as i32
+        }
+        LineRule::Auto { line } => {
+            single_tw + (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+        }
+        LineRule::AtLeast { twips } => single_tw.max(twips),
+        LineRule::Exact { twips } => twips,
     }
 }
 
@@ -14022,6 +14259,19 @@ fn compose_textbox(
         let docx_table = match block {
             docx_model::Block::Table(docx_table) => docx_table,
             docx_model::Block::Paragraph(para) => {
+                // L-TXBX-PARAFTER (G3 lotto 33): the R-04 max reads
+                // the ARRIVING block's before when it is a paragraph
+                // (a table block keeps its own anchor law,
+                // L-TXBX-TBL - the boundary to a table stays the
+                // declared lacuna of the simplified machine).
+                let next_before_tw = match textbox.blocks.get(block_index + 1) {
+                    Some(docx_model::Block::Paragraph(next)) => styles
+                        .resolve_paragraph(next)
+                        .spacing_before
+                        .map(|twips| twips.get())
+                        .unwrap_or(0),
+                    _ => 0,
+                };
                 compose_textbox_paragraph(
                     para,
                     styles,
@@ -14034,6 +14284,7 @@ fn compose_textbox(
                     &mut flow_bottom_tw,
                     &mut table_bottom,
                     block_index + 1 < block_count,
+                    next_before_tw,
                     &mut composed_lines,
                     &mut box_first_line,
                     &mut box_numbering,
@@ -14175,6 +14426,10 @@ fn compose_textbox_paragraph(
     flow_bottom_tw: &mut i32,
     table_bottom: &mut Option<i32>,
     more_blocks: bool,
+    // L-TXBX-PARAFTER (G3 lotto 33): the ARRIVING block's resolved
+    // before - the R-04 max(`after`, `before`) reads it at the
+    // boundary (0 when the next block is a table or the last one).
+    next_before_tw: i32,
     composed_lines: &mut Vec<TextboxLine>,
     // G3 (law L-ANCHOR-TXBX): the box's first-line seat is still
     // owed - the first pushed line sits one effective ascent below
@@ -14587,10 +14842,19 @@ fn compose_textbox_paragraph(
         }
     }
 
-    // Inter-paragraph spacing (simplified: one line advance)
+    // Inter-paragraph spacing (L-TXBX-PARAFTER, G3 lotto 33, the
+    // measured L5-199 golden p13): the R-04 cascade reaches the box -
+    // the boundary steps the departing paragraph's own line rule
+    // (the atLeast floor over the single, `box_boundary_step_tw`)
+    // plus `max(after, before)` of the two paragraphs. The probe is
+    // the paragraph MARK's run (the T28m M1 mirror: `w:pPr/w:rPr` >
+    // style > docDefaults), so the carrier's Arial mark steps the
+    // 280 floor while the old default-run probe read the style's
+    // Helvetica declaration (293) - the measured golden pitches the
+    // signature paragraphs at exactly 450 tw (280 + 170).
     if more_blocks {
-        // Use default line advance for spacing
-        let props = styles.resolve_run(para, &Run::default());
+        let probe = para.mark.clone().unwrap_or_default();
+        let props = styles.resolve_run(para, &probe);
         let family = props.font_family.clone().ok_or_else(|| {
             EngineError::Incoherent(
                 "a resolved run carries no font family (docDefaults, R-01)".to_string(),
@@ -14620,7 +14884,12 @@ fn compose_textbox_paragraph(
             .next()
             .ok_or_else(|| EngineError::Incoherent("pilcrow probe produced no line".to_string()))?
             .metrics;
-        *current_baseline_tw += metrics.single_tw;
+        let step_tw = box_boundary_step_tw(&rule, metrics.single_tw);
+        let after_tw = resolved
+            .spacing_after
+            .map(|twips| twips.get())
+            .unwrap_or(0);
+        *current_baseline_tw += step_tw + after_tw.max(next_before_tw);
     }
 
     Ok(())

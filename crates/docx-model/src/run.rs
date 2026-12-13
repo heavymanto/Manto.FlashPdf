@@ -448,6 +448,13 @@ pub struct Textbox {
     pub stroke: Option<Color>,
     /// Border stroke width in twips.
     pub stroke_width_tw: i32,
+    /// The `a:prstGeom/@prst` of a wps shape (G3 lotto 33, law
+    /// L-ANCSHAPE-CELL): the preset geometry the Choice declared -
+    /// `None` on every VML textbox (the VML vocabulary renders the
+    /// rect frame by construction). The in-cell anchored-shape law
+    /// reads it: `rect` (or `None`) places, every other preset keeps
+    /// the honest reason (the L5-230 arrows).
+    pub prst_geom: Option<String>,
 }
 
 /// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale

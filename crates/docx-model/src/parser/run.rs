@@ -2446,6 +2446,7 @@ fn finish_shape(
             fill: shape.fill,
             stroke: shape.stroke,
             stroke_width_tw: shape.stroke_width_tw,
+            prst_geom: None,
         }));
         return true;
     }
@@ -2504,6 +2505,9 @@ struct WpsChoice {
     stroke: Option<Color>,
     /// The `a:ln/@w` stroke width in twips (EMU / 635).
     stroke_width_tw: i32,
+    /// The `a:prstGeom/@prst` preset (G3 lotto 33, law
+    /// L-ANCSHAPE-CELL): `None` when absent.
+    prst_geom: Option<String>,
 }
 
 /// Read the text content of one element (the `wp:posOffset` body).
@@ -2590,6 +2594,8 @@ fn parse_wps_choice(
     let mut fill: Option<Color> = None;
     let mut stroke: Option<Color> = None;
     let mut stroke_width_tw: i32 = 0;
+    // The `a:prstGeom/@prst` of the shape (G3 lotto 33).
+    let mut prst_geom: Option<String> = None;
     // The `a:xfrm/@rot` of the shape, verbatim.
     let mut rotation_60000: i64 = 0;
     // Which position axis the next `wp:posOffset` belongs to (false
@@ -2878,12 +2884,22 @@ fn parse_wps_choice(
                         }
                         scanner.skip_content(element_empty)?;
                     }
-                    // G3 (lotto 32, law INLINE-WPS): the shape
-                    // properties of the inline shape - the rotation
-                    // (`a:xfrm/@rot` verbatim), the background fill
-                    // and the border stroke. Anchored choices keep
-                    // the generic skip (see `wps:bodyPr`).
-                    "wps:spPr" if saw_wp_inline => {
+                    // G3 (lotto 32, law INLINE-WPS; lotto 33, law
+                    // L-ANCSHAPE-CELL extends it past the inline
+                    // twin): the shape properties parse for EVERY
+                    // wps choice - the rotation (`a:xfrm/@rot`
+                    // verbatim, consumed by the inline line-box
+                    // only), the background fill, the border stroke
+                    // and the preset geometry. The ANCHORED
+                    // choices' paint stays inert on the no-fallback
+                    // path (the pre-law scope of INLINE-WPS) but
+                    // feeds the wrapper's paint stamp when the VML
+                    // fallback wins (the L5-199 carriers: the
+                    // fallback twin carries NO paint while the
+                    // golden draws the Choice's white fill and 0.75
+                    // pt stroke - the twin is a stale geometry copy,
+                    // the Choice owns the paint).
+                    "wps:spPr" => {
                         if element_empty {
                             continue;
                         }
@@ -2898,6 +2914,14 @@ fn parse_wps_choice(
                                             if let Some(raw) = scanner.attribute(element, "rot")? {
                                                 rotation_60000 = raw.parse::<i64>().unwrap_or(0);
                                             }
+                                        }
+                                        // G3 (lotto 33, law L-ANCSHAPE-CELL):
+                                        // the preset geometry, verbatim
+                                        // (`rect` places in-cell, every
+                                        // other preset keeps the honest
+                                        // reason - the L5-230 arrows).
+                                        "a:prstGeom" => {
+                                            prst_geom = scanner.attribute(element, "prst")?;
                                         }
                                         // The shape fill: `lt1` is
                                         // white (the Tekstvak
@@ -3061,6 +3085,7 @@ fn parse_wps_choice(
             fill,
             stroke,
             stroke_width_tw,
+            prst_geom,
         });
     }
     Ok(classification)
@@ -3556,6 +3581,30 @@ fn parse_alternate_content(
     for image in group_images {
         run.content.push(RunContent::Image(image));
     }
+    // G3 (lotto 33, law L-ANCSHAPE-CELL): the PAINT STAMP - when the
+    // VML fallback won but the Choice carries a paint the twin
+    // cannot express, the Choice's paint owns the textbox. The
+    // measured carriers (the L5-199 certificate shapes and the
+    // Evidence signature boxes): the fallback `v:shape` carries NO
+    // fillcolor/stroked while the golden draws the Choice's white
+    // `f*` fill and its 0.75 pt `S` stroke - the twin is a stale
+    // GEOMETRY copy, LibreOffice renders the Choice half's paint.
+    // The stamp only fires on a real paint (a fill, or a stroke of
+    // positive width): the five paper carriers' bare `a:ln` (no `w`,
+    // no solidFill) draws nothing and keeps the fallback twin's own
+    // unpainted rendering byte-identical.
+    if found_pict
+        && let Some(wps) = &choice
+        && (wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0))
+        && let Some(RunContent::Textbox(textbox)) = run.content.iter_mut().rev().find(|content| {
+            matches!(content, RunContent::Textbox(_))
+        })
+    {
+        textbox.fill = wps.fill;
+        textbox.stroke = wps.stroke;
+        textbox.stroke_width_tw = wps.stroke_width_tw;
+        textbox.prst_geom = wps.prst_geom.clone();
+    }
     if !found_pict {
         if classification {
             // G3 (law L-CLASSSKIP): the marker never existed as far
@@ -3589,6 +3638,7 @@ fn parse_alternate_content(
                 fill: if inline { wps.fill } else { None },
                 stroke: if inline { wps.stroke } else { None },
                 stroke_width_tw: if inline { wps.stroke_width_tw } else { 0 },
+                prst_geom: wps.prst_geom,
             }));
         } else if !rendered_group_images {
             // The honest generic reason only when nothing rendered:
