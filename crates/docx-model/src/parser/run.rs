@@ -3596,9 +3596,11 @@ fn parse_alternate_content(
     if found_pict
         && let Some(wps) = &choice
         && (wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0))
-        && let Some(RunContent::Textbox(textbox)) = run.content.iter_mut().rev().find(|content| {
-            matches!(content, RunContent::Textbox(_))
-        })
+        && let Some(RunContent::Textbox(textbox)) = run
+            .content
+            .iter_mut()
+            .rev()
+            .find(|content| matches!(content, RunContent::Textbox(_)))
     {
         textbox.fill = wps.fill;
         textbox.stroke = wps.stroke;

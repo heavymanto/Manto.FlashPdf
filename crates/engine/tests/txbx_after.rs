@@ -119,13 +119,13 @@ fn style_after_threads_the_box_boundary() {
         para(r#"<w:pStyle w:val="BodySig"/>"#, "Two"),
         para(r#"<w:pStyle w:val="BodySig"/>"#, "Three"),
     ]);
-    let got = baselines(
-        "txbxafter-style",
-        &body,
-        &styles(&body_sig_style()),
-    );
+    let got = baselines("txbxafter-style", &body, &styles(&body_sig_style()));
     // First line: one effective ascent below the top inset (176).
-    assert_eq!(got, vec![176, 626, 1076], "the pitch is line 280 + after 170");
+    assert_eq!(
+        got,
+        vec![176, 626, 1076],
+        "the pitch is line 280 + after 170"
+    );
 }
 
 /// The control: the same box without any spacing (after=0) pitches
@@ -174,5 +174,9 @@ fn the_arriving_before_wins_the_max() {
     ]);
     let got = baselines("txbxafter-before", &body, &styles(style));
     // 1->2: 280 + max(100, 400) = 680; 2->3: 280 + max(0, 0) = 280.
-    assert_eq!(got, vec![176, 856, 1136], "max(after, before) at the boundary");
+    assert_eq!(
+        got,
+        vec![176, 856, 1136],
+        "max(after, before) at the boundary"
+    );
 }

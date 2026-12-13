@@ -498,10 +498,6 @@ fn hf_paragraph_numbers(style_id: Option<&str>, styles: &Styles) -> bool {
     }
 }
 
-/// The assembly walks every pipeline product at once - the pages,
-/// the composed lines, the tables, the parts - and each parameter
-/// is a distinct pipeline lane (the T17e/T22e precedent).
-#[allow(clippy::too_many_arguments)]
 /// The anchored shapes of one page's table cells, placed (G3 lotto
 /// 33, law L-ANCSHAPE-CELL, verbale `TMP/g3/wt-ancshape-in-cell/`):
 /// each shape resolves against the paginator's placed cell lines -
@@ -540,9 +536,7 @@ fn cell_anchor_textboxes(
                 continue;
             };
             let x_tw = match shape.position.h_relative {
-                docx_model::TextboxRelative::Margin => {
-                    frame.text_left_tw + shape.position.left_tw
-                }
+                docx_model::TextboxRelative::Margin => frame.text_left_tw + shape.position.left_tw,
                 docx_model::TextboxRelative::Page => shape.position.left_tw,
                 _ => entry.left_tw + shape.column_left_rel_tw + shape.position.left_tw,
             };
@@ -566,6 +560,10 @@ fn cell_anchor_textboxes(
     out
 }
 
+/// The assembly walks every pipeline product at once - the pages,
+/// the composed lines, the tables, the parts - and each parameter
+/// is a distinct pipeline lane (the T17e/T22e precedent).
+#[allow(clippy::too_many_arguments)]
 pub fn assemble_document(
     section_sizes: &[(i32, i32)],
     paragraphs: &[Vec<ComposedLine>],
@@ -9547,8 +9545,8 @@ fn compose_cell_paragraph(
                     // An alignment keyword (the `wp:align` axis
                     // alternative) or a `line` relative stays outside
                     // the measured vocabulary - the honest reason.
-                    let aligned = textbox.position.h_align.is_some()
-                        || textbox.position.v_align.is_some();
+                    let aligned =
+                        textbox.position.h_align.is_some() || textbox.position.v_align.is_some();
                     if rect && !aligned {
                         ctx.shapes.push(CellAnchorShape {
                             row: ctx.seat.row,
@@ -14885,10 +14883,7 @@ fn compose_textbox_paragraph(
             .ok_or_else(|| EngineError::Incoherent("pilcrow probe produced no line".to_string()))?
             .metrics;
         let step_tw = box_boundary_step_tw(&rule, metrics.single_tw);
-        let after_tw = resolved
-            .spacing_after
-            .map(|twips| twips.get())
-            .unwrap_or(0);
+        let after_tw = resolved.spacing_after.map(|twips| twips.get()).unwrap_or(0);
         *current_baseline_tw += step_tw + after_tw.max(next_before_tw);
     }
 

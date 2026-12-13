@@ -127,7 +127,9 @@ const RECT_FALLBACK: &str = concat!(
 fn compose(tag: &str, body: &str) -> engine::Composed {
     let dir = TempDir::new(tag);
     write_probe_font(&dir);
-    let spec = DocxSpec::a4(&[]).with_extra_body(body).with_styles(&styles());
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
@@ -158,7 +160,12 @@ fn anchored_rect_in_cell_places_page_absolute() {
     let shape = &boxes[0];
     assert!(shape.lines.is_empty(), "the empty shape carries no lines");
     assert_eq!(
-        (shape.x_tw.get(), shape.y_tw.get(), shape.width_tw.get(), shape.height_tw.get()),
+        (
+            shape.x_tw.get(),
+            shape.y_tw.get(),
+            shape.width_tw.get(),
+            shape.height_tw.get()
+        ),
         (1020, 820, 2000, 360),
         "the cell content-box column origin and the host line box top"
     );
@@ -182,12 +189,10 @@ fn non_rect_preset_keeps_the_typed_reason() {
         panic!("a non-rect preset stays beyond the perimeter");
     };
     assert!(
-        reasons
-            .iter()
-            .any(|reason| matches!(
-                &reason.feature,
-                Feature::Other(text) if text.contains("wps shape in table cell: downArrow")
-            )),
+        reasons.iter().any(|reason| matches!(
+            &reason.feature,
+            Feature::Other(text) if text.contains("wps shape in table cell: downArrow")
+        )),
         "the typed reason names the preset, got {reasons:?}"
     );
 }
@@ -208,6 +213,8 @@ fn unpainted_choice_keeps_the_twin_unpainted() {
     );
     let boxes = &composed.document.pages[0].textboxes;
     assert_eq!(boxes.len(), 1, "the shape places regardless of paint");
-    assert!(boxes[0].fill.is_none() && boxes[0].stroke.is_none(),
-        "no Choice paint, no stamped paint");
+    assert!(
+        boxes[0].fill.is_none() && boxes[0].stroke.is_none(),
+        "no Choice paint, no stamped paint"
+    );
 }
