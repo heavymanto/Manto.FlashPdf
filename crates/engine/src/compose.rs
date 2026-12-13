@@ -7865,9 +7865,29 @@ fn compose_table<'w>(
     // column, and the grid scales proportionally (the last column
     // absorbs the rounding). A nested percentage keeps its honest
     // parser reason and composes on the declared grid.
+    // G3 (law L-TBLW-SCALE, lotto 33 bucket WRAP-CELLA - verbale
+    // `TMP\g3\wt-wrapcella\verbale.md` par. 2.3, probes
+    // `scale_multicol.py`/`scale-out.txt` and
+    // `tblw_scale_probe.py`): a declared DXA width BELOW the grid
+    // sum scales every column proportionally with the same W3
+    // rounded cumulative boundaries - LibreOffice reuses the
+    // percentage machine with `width = tblW` (the 11-column
+    // L4-148 replica pins the boundaries to the twip). A zero is
+    // AUTO (probe zero-0: the grid renders verbatim, errata of
+    // the verbale census), a width at or above the sum never
+    // scales in excess (probes F6/F7), and the law has NO host
+    // gate - a NESTED table scales too (probe nested-1500: the
+    // boundary lands at round(col x tblW / sum) inside the host
+    // cell). Exposure: 4 docs G3 / 8 tables, zero on the
+    // certificato, laundered and DOCK-ADV parks (census
+    // `TMP\g3\wt-wrapcella-impl\census-v2-out.txt`).
+    let grid_sum: i64 = table.grid.iter().map(|g| i64::from(g.get())).sum();
     let grid: Vec<Twips> = match (&table.props.width, available_tw) {
         (TableWidth::Percent(raw), Some(available)) if host.is_none() => {
             scale_grid(&table.grid, *raw, available)
+        }
+        (TableWidth::Fixed(w), _) if w.get() > 0 && i64::from(w.get()) + 5 < grid_sum => {
+            scale_grid_to(&table.grid, i64::from(w.get()))
         }
         _ => table.grid.clone(),
     };
@@ -8363,7 +8383,16 @@ fn compose_table<'w>(
             height_tw,
             cells,
             tr_height: row.tr_height,
-            tbl_header: row.tbl_header,
+            // G3 (law L-TBLHEADER-STYLE, verbale
+            // `TMP\g3\wt-wrapcella\verbale.md` RED-2): the style's
+            // firstRow condition can declare `w:trPr/w:tblHeader`
+            // - row 0 of a table whose look selects firstRow gets
+            // the flag exactly like a direct declaration (the T28c
+            // repetition machine downstream is unchanged). The
+            // L4-161 measurement: DHSCtable, 11 tripletta tables,
+            // zero direct flags.
+            tbl_header: row.tbl_header
+                || (ri == 0 && look.first_row && conditional.first_row.tbl_header == Some(true)),
             cant_split: row.cant_split,
             border_top_tw: 0,
             cells_top_tw: 0,
@@ -8539,6 +8568,18 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     // column by +5.4%.
     let width = ((eff * i64::from(available) + 50) / 100).min(i64::from(available));
     // W3: proportional boundaries.
+    scale_grid_to(grid, width)
+}
+
+/// Scales a declared grid to an absolute width (T28n W3, the
+/// rounded cumulative boundaries - the last column absorbs the
+/// remainder; G3 L-TBLW-SCALE reuses it with `width = tblW` for a
+/// dxa declaration below the grid sum).
+fn scale_grid_to(grid: &[Twips], width: i64) -> Vec<Twips> {
+    let sum: i64 = grid.iter().map(|g| i64::from(g.get())).sum();
+    if sum <= 0 {
+        return grid.to_vec();
+    }
     let mut out = Vec::with_capacity(grid.len());
     let mut cum: i64 = 0;
     let mut prev: i64 = 0;
