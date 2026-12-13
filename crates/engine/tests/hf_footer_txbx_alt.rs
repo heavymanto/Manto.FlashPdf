@@ -98,3 +98,29 @@ fn footer_wps_textbox_top_sits_at_its_page_absolute_offset() {
         "the page-relative V offset is the box top, not the rhythm top plus it"
     );
 }
+
+#[test]
+fn footer_wps_textbox_left_is_page_absolute_when_page_relative() {
+    // L4-085: positionH relativeFrom="page" with posOffset 0 - the box
+    // left is the page edge (x = 0), not the left margin (720 tw).
+    let dir = TempDir::new("hf-txbx-wps-x");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps("Officialword", 10_234_930));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let page = &composed.document.pages[0];
+    assert_eq!(
+        page.textboxes.len(),
+        1,
+        "the footer wps textbox places once"
+    );
+    assert_eq!(
+        page.textboxes[0].x_tw.get(),
+        0,
+        "a page-relative H offset is the absolute page x, not the margin plus it"
+    );
+}
