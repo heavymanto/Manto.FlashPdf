@@ -165,11 +165,8 @@ const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
 /// both are parsed into `RunProps`. Anything else inside `w:rPr`
 /// is unknown and becomes `Feature::Other`.
 const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
-    // Complex-script variants (R-01 D6).
-    "w:bCs",
-    "w:iCs",
-    "w:szCs",
-    // Language (R-01 D9).
+    // Language (R-01 D9). The complex-script twins `w:bCs`/`w:iCs`/
+    // `w:szCs` left this list for `RunProps` (G3 law L-SIZCS).
     "w:lang",
     // Common formatting the vocabulary does not carry (yet).
     "w:strike",

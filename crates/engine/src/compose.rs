@@ -66,6 +66,7 @@ use crate::align::{
 };
 use crate::labels::LabelRace;
 use crate::math::ComposedMath;
+use crate::script;
 
 /// The cell math line's room floor (T31i-c-3, law
 /// L-CELLMATH-ROOM): LibreOffice's formula-object line height at
@@ -10452,33 +10453,6 @@ impl Walk<'_> {
             // tracked-change wrapper paints in the mark color and
             // carries its stroke pattern.
             let revision = chunk.run.revision.map(revision_mark);
-            // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
-            // in its declared family - the `w:sym` font, not the
-            // resolved run family. The run's own size and style
-            // props still apply (the golden scales the symbol with
-            // the carrying run).
-            let family = match &chunk.sym {
-                Some(declared) => declared.clone(),
-                None => ldef_family(&props, self.styles),
-            };
-            let size_pt = ldef_size(&props);
-            let (face, font_index) = table.select(
-                self.store,
-                &family,
-                props.bold.unwrap_or(false),
-                props.italic.unwrap_or(false),
-            )?;
-            // The vertAlign law (T12d): the reduced size shapes the
-            // glyphs and widths, the offset shifts the baseline at
-            // emission. The line box is untouched by construction.
-            let placement = props.vert_align.map(|kind| {
-                let metrics = table.face_metrics(font_index);
-                vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
-            });
-            let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
-            // T12e (K1/T1): the kern consumption is boolean on
-            // val > 0 (the golden ignores the ECMA half-point
-            // threshold); the tracking law is val/20 pt per glyph.
             // DOCX-NEW causa 8 (law L-CAPS): the all-caps run
             // uppercases before shaping - the glyphs, the widths
             // and the text layer all read the uppercase form (the
@@ -10488,99 +10462,183 @@ impl Walk<'_> {
             } else {
                 chunk.text.clone()
             };
-            // DOCX-NEW causa 10 (law L-SMALLCAPS): the small-caps run
-            // uppercases with the originally-lowercase letters at
-            // 0.8x the run size and the originally-uppercase letters
-            // (and the non-letters) at full size (measured on the LO
-            // probe: Tf 9.6 on a 12 pt run, 14.4 on 18 pt). The chunk
-            // splits into same-case segments, each its own
-            // ShapeRun/LineRun pair - the kerning across a segment
-            // boundary is lost (declared lacuna, the letter-case
-            // boundaries). The interplay with `w:caps` (both on) is
-            // unmeasured: `w:caps` wins, the small-caps transform
-            // only fires alone.
-            if props.small_caps.unwrap_or(false) && !props.caps.unwrap_or(false) {
-                let mut segments: Vec<(String, bool)> = Vec::new();
-                for character in text.chars() {
-                    let full = !character.is_lowercase();
-                    let upper = character.to_uppercase().next().unwrap_or(character);
-                    match segments.last_mut() {
-                        Some((segment, segment_full)) if *segment_full == full => {
-                            segment.push(upper);
+            // G3 SCRIPT-COMPLESSI (law L-SIZCS): the run splits into
+            // script segments - the CTL text of the chunk shapes at
+            // `w:szCs` and bolds/italicizes at `w:bCs`/`w:iCs`, the
+            // Latin text keeps the plain properties, and the
+            // whitespace attaches to the preceding strong segment
+            // (the `lo-ctl3` per-glyph probe). The kerning across a
+            // segment boundary is lost (the small-caps lacuna's
+            // shape).
+            for (class, text) in script::segments(&text, props.font_hint) {
+                // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
+                // in its declared family - the `w:sym` font, not the
+                // resolved run family. The run's own size and style
+                // props still apply (the golden scales the symbol with
+                // the carrying run). G3 L-SCRIPTSLOT: the script
+                // classes resolve their own slots - the CTL text
+                // through `w:cs` (the default CTL family when nothing
+                // resolves), the CJK text through `w:eastAsia`, the
+                // Latin text through the ascii slot as before.
+                let family = match &chunk.sym {
+                    Some(declared) => declared.clone(),
+                    None => match class {
+                        script::ScriptClass::Ctl => props
+                            .font_family_cs
+                            .clone()
+                            .unwrap_or_else(|| script::CTL_DEFAULT_FAMILY.to_string()),
+                        script::ScriptClass::EastAsia => props
+                            .font_family_east_asia
+                            .clone()
+                            .unwrap_or_else(|| ldef_family(&props, self.styles)),
+                        _ => ldef_family(&props, self.styles),
+                    },
+                };
+                let size_pt = match class {
+                    script::ScriptClass::Ctl => props
+                        .font_size_cs
+                        .map_or_else(|| ldef_size(&props), |size| size.to_points()),
+                    _ => ldef_size(&props),
+                };
+                // The measured matrix: `w:b` alone never bolds the
+                // CTL text, `w:bCs` does - and only the CTL segment.
+                let bold = match class {
+                    script::ScriptClass::Ctl => props.bold_cs.unwrap_or(false),
+                    _ => props.bold.unwrap_or(false),
+                };
+                let italic = match class {
+                    script::ScriptClass::Ctl => props.italic_cs.unwrap_or(false),
+                    _ => props.italic.unwrap_or(false),
+                };
+                let (mut face, mut font_index) = table.select(self.store, &family, bold, italic)?;
+                // G3 L-SCRIPTSLOT: the coverage ladder of the CTL
+                // segment - a face that cannot map the segment's
+                // characters (the bench's italic Arial carries no
+                // Arabic) retries the measured families, Tahoma
+                // first. The style carries over (the ladder faces
+                // without an italic variant degrade through the
+                // store's approximation, exactly like the reference's
+                // Tahoma). Latin and CJK segments never ladder.
+                if class == script::ScriptClass::Ctl && !script::covered(&face, &text) {
+                    for ladder in script::CTL_FALLBACK_LADDER {
+                        let (try_face, try_index) =
+                            table.select(self.store, ladder, bold, italic)?;
+                        if script::covered(&try_face, &text) {
+                            face = try_face;
+                            font_index = try_index;
+                            break;
                         }
-                        _ => segments.push((upper.to_string(), full)),
                     }
                 }
-                for (segment, full) in segments {
-                    let segment_size = if full { run_size_pt } else { run_size_pt * 0.8 };
-                    // L-ZEROINK: a spaces-only SEGMENT (the small-caps
-                    // transform keeps spaces at full size) stays zero
-                    // ink like the plain branch below - never a
-                    // synthetic mirror chunk.
-                    let zero_ink = !chunk.mirror && segment.bytes().all(|byte| byte == b' ');
-                    shape_runs.push(ShapeRun {
-                        text: segment,
-                        face: face.clone(),
-                        size_pt: segment_size,
-                        kern: props.kern.is_some_and(|value| value > 0),
-                        tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
-                        scale_percent: props.text_scale.unwrap_or(100),
-                        advance_tw: None,
-                    });
-                    // L-SDT-ROOM: the small-caps transform keeps the
-                    // spaces at full size - a blocked spaces segment
-                    // counts its metrics like the plain branch below.
-                    blank_blocked.push(chunk.sdt_blocked);
-                    // L-NOBREAKHYPHEN: the element's '-' is not
-                    // lowercase - the flag survives the small-caps
-                    // split whole (one segment).
-                    no_break.push(chunk.no_break_hyphen);
-                    line_runs.push(LineRun {
-                        font: font_index,
-                        size_pt: segment_size,
-                        color: revision.map_or(self.run_fill(&props), |mark| mark.color),
-                        underline: props.underline.is_some(),
-                        highlight: highlight_color(props.highlight),
-                        baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
-                        units_per_em: table.face_metrics(font_index).units_per_em,
-                        tracking_tw: props.tracking.unwrap_or(0),
-                        revision,
-                        scale_percent: props.text_scale.unwrap_or(100),
-                        zero_ink,
-                    });
+                // The vertAlign law (T12d): the reduced size shapes the
+                // glyphs and widths, the offset shifts the baseline at
+                // emission. The line box is untouched by construction.
+                let placement = props.vert_align.map(|kind| {
+                    let metrics = table.face_metrics(font_index);
+                    vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
+                });
+                let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
+                // T12e (K1/T1): the kern consumption is boolean on
+                // val > 0 (the golden ignores the ECMA half-point
+                // threshold); the tracking law is val/20 pt per glyph.
+                // DOCX-NEW causa 10 (law L-SMALLCAPS): the small-caps run
+                // uppercases with the originally-lowercase letters at
+                // 0.8x the run size and the originally-uppercase letters
+                // (and the non-letters) at full size (measured on the LO
+                // probe: Tf 9.6 on a 12 pt run, 14.4 on 18 pt). The chunk
+                // splits into same-case segments, each its own
+                // ShapeRun/LineRun pair - the kerning across a segment
+                // boundary is lost (declared lacuna, the letter-case
+                // boundaries). The interplay with `w:caps` (both on) is
+                // unmeasured: `w:caps` wins, the small-caps transform
+                // only fires alone.
+                if props.small_caps.unwrap_or(false) && !props.caps.unwrap_or(false) {
+                    let mut segments: Vec<(String, bool)> = Vec::new();
+                    for character in text.chars() {
+                        let full = !character.is_lowercase();
+                        let upper = character.to_uppercase().next().unwrap_or(character);
+                        match segments.last_mut() {
+                            Some((segment, segment_full)) if *segment_full == full => {
+                                segment.push(upper);
+                            }
+                            _ => segments.push((upper.to_string(), full)),
+                        }
+                    }
+                    for (segment, full) in segments {
+                        let segment_size = if full { run_size_pt } else { run_size_pt * 0.8 };
+                        // L-ZEROINK: a spaces-only SEGMENT (the small-caps
+                        // transform keeps spaces at full size) stays zero
+                        // ink like the plain branch below - never a
+                        // synthetic mirror chunk.
+                        let zero_ink = !chunk.mirror && segment.bytes().all(|byte| byte == b' ');
+                        shape_runs.push(ShapeRun {
+                            text: segment,
+                            face: face.clone(),
+                            size_pt: segment_size,
+                            kern: props.kern.is_some_and(|value| value > 0),
+                            tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                            scale_percent: props.text_scale.unwrap_or(100),
+                            advance_tw: None,
+                        });
+                        // L-SDT-ROOM: the small-caps transform keeps the
+                        // spaces at full size - a blocked spaces segment
+                        // counts its metrics like the plain branch below.
+                        blank_blocked.push(chunk.sdt_blocked);
+                        // L-NOBREAKHYPHEN: the element's '-' is not
+                        // lowercase - the flag survives the small-caps
+                        // split whole (one segment).
+                        no_break.push(chunk.no_break_hyphen);
+                        line_runs.push(LineRun {
+                            font: font_index,
+                            size_pt: segment_size,
+                            color: revision.map_or(self.run_fill(&props), |mark| mark.color),
+                            underline: props.underline.is_some(),
+                            highlight: highlight_color(props.highlight),
+                            baseline_offset_tw: placement
+                                .map_or(0, |placed| placed.baseline_offset_tw),
+                            units_per_em: table.face_metrics(font_index).units_per_em,
+                            tracking_tw: props.tracking.unwrap_or(0),
+                            revision,
+                            scale_percent: props.text_scale.unwrap_or(100),
+                            zero_ink,
+                        });
+                    }
+                    continue;
                 }
-                continue;
+                // L-ZEROINK (G3): the run's whole text is ASCII spaces -
+                // the rsid separator shape, never a synthetic mirror
+                // chunk (the column-break and tab mirrors keep their
+                // T10/T18c emission). Computed BEFORE the text moves
+                // into the shaper input - on the CHUNK's text, never
+                // the segment's: a whitespace segment of a mixed chunk
+                // (the L-SCRIPTSLOT split) renders like the reference
+                // does (the `lo-ctl3` case 08 spaces).
+                let zero_ink = !chunk.mirror && chunk.text.bytes().all(|byte| byte == b' ');
+                shape_runs.push(ShapeRun {
+                    text,
+                    face,
+                    size_pt: run_size_pt,
+                    kern: props.kern.is_some_and(|value| value > 0),
+                    tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                    scale_percent: props.text_scale.unwrap_or(100),
+                    advance_tw: None,
+                });
+                blank_blocked.push(chunk.sdt_blocked);
+                no_break.push(chunk.no_break_hyphen);
+                line_runs.push(LineRun {
+                    font: font_index,
+                    size_pt: run_size_pt,
+                    color: revision.map_or(self.run_fill(&props), |mark| mark.color),
+                    underline: props.underline.is_some(),
+                    highlight: highlight_color(props.highlight),
+                    baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
+                    units_per_em: table.face_metrics(font_index).units_per_em,
+                    tracking_tw: props.tracking.unwrap_or(0),
+                    revision,
+                    scale_percent: props.text_scale.unwrap_or(100),
+                    zero_ink,
+                });
             }
-            // L-ZEROINK (G3): the run's whole text is ASCII spaces -
-            // the rsid separator shape, never a synthetic mirror
-            // chunk (the column-break and tab mirrors keep their
-            // T10/T18c emission). Computed BEFORE the text moves
-            // into the shaper input.
-            let zero_ink = !chunk.mirror && text.bytes().all(|byte| byte == b' ');
-            shape_runs.push(ShapeRun {
-                text,
-                face,
-                size_pt: run_size_pt,
-                kern: props.kern.is_some_and(|value| value > 0),
-                tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
-                scale_percent: props.text_scale.unwrap_or(100),
-                advance_tw: None,
-            });
-            blank_blocked.push(chunk.sdt_blocked);
-            no_break.push(chunk.no_break_hyphen);
-            line_runs.push(LineRun {
-                font: font_index,
-                size_pt: run_size_pt,
-                color: revision.map_or(self.run_fill(&props), |mark| mark.color),
-                underline: props.underline.is_some(),
-                highlight: highlight_color(props.highlight),
-                baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
-                units_per_em: table.face_metrics(font_index).units_per_em,
-                tracking_tw: props.tracking.unwrap_or(0),
-                revision,
-                scale_percent: props.text_scale.unwrap_or(100),
-                zero_ink,
-            });
         }
         Ok((shape_runs, blank_blocked, no_break, line_runs, checkboxes))
     }

@@ -115,8 +115,11 @@ fn paragraph_without_mark_rpr_has_no_mark() {
 #[test]
 fn mark_rpr_keeps_the_transparency_counts() {
     // R-01 D9 inside the mark subtree: known-but-unrepresented
-    // children (`w:szCs`) are counted, never silent, exactly like a
-    // run's rPr; the mark still parses.
+    // children are counted, never silent, exactly like a run's
+    // rPr; the mark still parses. G3 SCRIPT-COMPLESSI (law
+    // L-SIZCS): `w:szCs` left the skipped epilogue for
+    // `RunProps.font_size_cs` - the kern precedent's shape - so the
+    // count moved to the parsed field.
     let document = parse_body(
         r#"<w:p><w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:pPr></w:p>"#,
     );
@@ -125,6 +128,7 @@ fn mark_rpr_keeps_the_transparency_counts() {
         .as_ref()
         .expect("the mark run parses");
     assert_eq!(mark.props.font_size, Some(HalfPoints::new(18)));
-    assert_eq!(skipped_count(&document, "w:szCs"), Some(1));
+    assert_eq!(mark.props.font_size_cs, Some(HalfPoints::new(18)));
+    assert_eq!(skipped_count(&document, "w:szCs"), None);
     assert_eq!(skipped_count(&document, "w:pPr/w:rPr"), None);
 }

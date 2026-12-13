@@ -32,11 +32,13 @@
 //! Implemented in T13 (RED `acc23cd`).
 
 pub mod align;
+pub mod bidi;
 pub mod compose;
 mod image;
 pub mod labels;
 mod math;
 mod pgframe;
+pub mod script;
 mod tiff;
 
 use std::path::Path;

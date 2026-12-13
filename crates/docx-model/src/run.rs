@@ -118,6 +118,30 @@ pub struct RunProps {
     /// W1/W2/W3 probes on LibreOffice). The cascade overlays it
     /// like the size; the shaping consumes it.
     pub text_scale: Option<u32>,
+    /// Complex-script size (G3 series SCRIPT-COMPLESSI, law
+    /// L-SIZCS): `w:szCs` in half points - the CTL text of the run
+    /// shapes at THIS size when declared (the L5-174 title renders
+    /// 48 pt from `w:szCs="96"`, never the 170 pt of `w:sz`).
+    pub font_size_cs: Option<HalfPoints>,
+    /// Complex-script bold (L-SIZCS): `w:bCs` bolds the CTL segment
+    /// - and `w:b` alone never does (the `lo-ctl` matrix case 04).
+    pub bold_cs: Option<bool>,
+    /// Complex-script italic (L-SIZCS): `w:iCs`, the italic twin of
+    /// [`bold_cs`](Self::bold_cs).
+    pub italic_cs: Option<bool>,
+    /// The `w:cs` font slot (G3 series SCRIPT-COMPLESSI, law
+    /// L-SCRIPTSLOT): the family the CTL text of the run resolves
+    /// through - the explicit attribute only (a `w:cstheme`
+    /// reference on the run is unmeasured, counted as skipped).
+    /// Resolution through the style chain belongs to `docx-styles`.
+    pub font_family_cs: Option<String>,
+    /// The `w:eastAsia` font slot (L-SCRIPTSLOT): the family the CJK
+    /// text of the run resolves through.
+    pub font_family_east_asia: Option<String>,
+    /// The `w:hint` attribute of `w:rFonts` (L-SCRIPTSLOT): with
+    /// `eastAsia` the whitespace resolves through the eastAsia slot
+    /// (the `lo-ctl3` case 08).
+    pub font_hint: Option<FontHint>,
 }
 
 /// One piece of run content (I-02). Non-exhaustive: the parser
@@ -316,6 +340,19 @@ pub enum ThemeFontKind {
     MinorHAnsi,
     MinorEastAsia,
     MinorBidi,
+}
+
+/// The `w:hint` attribute of `w:rFonts` (G3 series
+/// SCRIPT-COMPLESSI, law L-SCRIPTSLOT): which script's slot the
+/// ambiguous characters resolve through - `eastAsia` forces the
+/// whitespace onto the eastAsia face (the `lo-ctl3` case 08), the
+/// other values are inert today (counted, never silent).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FontHint {
+    Default,
+    EastAsia,
+    Cs,
 }
 
 /// Vertical alignment of the run (I-02 minor enum, decision 6).

@@ -908,11 +908,12 @@ fn dropped_properties_are_counted_on_the_closure() {
         &base_styles(extra),
     );
     let report = styles.report();
-    // docDefaults szCs 22 + Kerned szCs 40.
-    assert_eq!(
-        dropped_count(report, &Property::ComplexScriptVariant),
-        Some(2)
-    );
+    // docDefaults szCs 22 + Kerned szCs 40: G3 SCRIPT-COMPLESSI
+    // (law L-SIZCS) - the complex-script twins left the dropped
+    // epilogue for the cascade (font_size_cs), the kern/spacing
+    // precedent's shape, so the closure counts none of them and the
+    // Kerned style resolves szCs onto the run instead.
+    assert_eq!(dropped_count(report, &Property::ComplexScriptVariant), None);
     // T12e (13 Nov 2026): w:kern and the run w:spacing left the
     // dropped epilogue - they are modeled in the cascade now, so the
     // Kerned style resolves them onto the run instead of counting
@@ -921,6 +922,7 @@ fn dropped_properties_are_counted_on_the_closure() {
     let props = styles.resolve_run(paragraph, &paragraph.runs[0]);
     assert_eq!(props.kern, Some(28));
     assert_eq!(props.tracking, Some(5));
+    assert_eq!(props.font_size_cs, Some(HalfPoints::new(40)));
     assert_eq!(dropped_count(report, &Property::Language), Some(1));
 }
 
