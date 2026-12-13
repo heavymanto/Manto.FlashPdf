@@ -10082,6 +10082,26 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
     }
 }
 
+/// The L-TXBX-PARAFTER errata filter (G3 lotto 33): the docDefaults
+/// `w:spacing` after/before is INERT inside shape text - the L5-222
+/// golden pitches its plain box paragraphs at the line step alone
+/// under `docDefaults after=160`, while the same paragraphs under an
+/// injected STYLE after pitch at line+after (the mut-styleafter
+/// probe). A resolution equal to the docDefaults-only value (the
+/// bare resolution of a styleless paragraph) reads as undeclared; a
+/// direct `w:spacing` always counts (it differs from the base, or
+/// redeclares it - the R-01 wholesale reading).
+fn declared_spacing_tw(
+    resolved: Option<mantoconvert_units::Twips>,
+    base: Option<mantoconvert_units::Twips>,
+) -> i32 {
+    match (resolved, base) {
+        (Some(value), Some(base_value)) if value == base_value => 0,
+        (Some(value), _) => value.get(),
+        (None, _) => 0,
+    }
+}
+
 /// L-TXBX-PARAFTER (G3 lotto 33, the measured L5-199 golden p13):
 /// the inter-block line step of a textbox paragraph - the departing
 /// paragraph's own rule read on the MARK probe's single. `atLeast`
@@ -14261,13 +14281,17 @@ fn compose_textbox(
                 // the ARRIVING block's before when it is a paragraph
                 // (a table block keeps its own anchor law,
                 // L-TXBX-TBL - the boundary to a table stays the
-                // declared lacuna of the simplified machine).
+                // declared lacuna of the simplified machine). The
+                // errata filter applies (the docDefaults before is
+                // inert inside shape text, `declared_spacing_tw`).
+                let base_spacing_before = styles
+                    .resolve_paragraph(&Paragraph::default())
+                    .spacing_before;
                 let next_before_tw = match textbox.blocks.get(block_index + 1) {
-                    Some(docx_model::Block::Paragraph(next)) => styles
-                        .resolve_paragraph(next)
-                        .spacing_before
-                        .map(|twips| twips.get())
-                        .unwrap_or(0),
+                    Some(docx_model::Block::Paragraph(next)) => declared_spacing_tw(
+                        styles.resolve_paragraph(next).spacing_before,
+                        base_spacing_before,
+                    ),
                     _ => 0,
                 };
                 compose_textbox_paragraph(
@@ -14883,7 +14907,15 @@ fn compose_textbox_paragraph(
             .ok_or_else(|| EngineError::Incoherent("pilcrow probe produced no line".to_string()))?
             .metrics;
         let step_tw = box_boundary_step_tw(&rule, metrics.single_tw);
-        let after_tw = resolved.spacing_after.map(|twips| twips.get()).unwrap_or(0);
+        // The errata filter: only a chain- or direct-declared after
+        // participates (the docDefaults value is inert inside shape
+        // text - `declared_spacing_tw`).
+        let after_tw = declared_spacing_tw(
+            resolved.spacing_after,
+            styles
+                .resolve_paragraph(&Paragraph::default())
+                .spacing_after,
+        );
         *current_baseline_tw += step_tw + after_tw.max(next_before_tw);
     }
 

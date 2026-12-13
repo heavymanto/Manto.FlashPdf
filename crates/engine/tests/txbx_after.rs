@@ -108,10 +108,17 @@ fn baselines(tag: &str, body: &str, styles_xml: &str) -> Vec<i32> {
         .collect()
 }
 
-/// The measured law (the verbale's RED-2): three pStyle BodySig
-/// paragraphs pitch at 450 tw - the atLeast line step (280, the
-/// floor over the 220 single) plus the style's 170 after. Today the
-/// boundary steps the bare probe single (220) and drops the after.
+/// The measured law (the verbale's RED-2, with the lotto-33 errata):
+/// three pStyle BodySig paragraphs pitch at 450 tw - the atLeast line
+/// step (280, the floor over the 220 single) plus the style's 170
+/// after. The docDefaults `after` is INERT inside shape text (the
+/// errata, measured on the L5-222 golden and the mut-styleafter
+/// probe: the plain box paragraphs of the Tekstvak carrier pitch at
+/// the line step alone under a docDefaults `after=160`, while the
+/// same paragraphs under an injected STYLE after pitch at 450) - the
+/// boundary's after participates only when a style chain or a direct
+/// pPr declares it. Today the boundary steps the bare probe single
+/// (220) and drops the after entirely.
 #[test]
 fn style_after_threads_the_box_boundary() {
     let body = box_of(&[
@@ -125,6 +132,41 @@ fn style_after_threads_the_box_boundary() {
         got,
         vec![176, 626, 1076],
         "the pitch is line 280 + after 170"
+    );
+}
+
+/// The errata pin (the L5-222 golden): a docDefaults `after` never
+/// reaches the box boundary - the plain paragraphs pitch at the line
+/// step alone. The Tekstvak carriers pitch at 14.5 pt (the 259-auto
+/// line over the Arial single) under `docDefaults after=160` while
+/// the same paragraphs under an injected style after pitch at 450.
+#[test]
+fn docdefaults_after_stays_inert_at_the_box_boundary() {
+    // The docDefaults carries the after this time; the paragraphs are
+    // PLAIN (no pStyle - the L5-222 Tekstvak carrier form).
+    let styles_xml = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{W}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/>"#,
+            r#"</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>"#,
+            r#"<w:spacing w:after="170" w:line="280" w:lineRule="atLeast"/>"#,
+            r#"</w:pPr></w:pPrDefault></w:docDefaults></w:styles>"#
+        ),
+        W = support::W_NS
+    );
+    let body = box_of(&[para("", "One"), para("", "Two"), para("", "Three")]);
+    let got = baselines("txbxafter-docdefaults", &body, &styles_xml);
+    // No style chain and no direct spacing: the docDefaults after is
+    // inert inside shape text - the boundary keeps the bare 280 line
+    // step (the L5-222 golden pitches its plain box paragraphs at
+    // the line step alone under a docDefaults after=160).
+    assert_eq!(
+        got,
+        vec![176, 456, 736],
+        "the docDefaults after never reaches the box boundary"
     );
 }
 
