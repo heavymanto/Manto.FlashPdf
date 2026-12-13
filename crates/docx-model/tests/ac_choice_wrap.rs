@@ -172,25 +172,9 @@ fn c_ghost_topandbottom_under_a_wrapnone_choice_is_dead() {
     );
 }
 
-#[test]
-fn d_the_pure_pict_stays_armed() {
-    // The law's boundary (the L-W-SQ3 chain stays whole): a plain
-    // `w:pict` with no AlternateContent wrapper arms the square on
-    // its own declarations - the Tekstvak carriers.
-    let body = concat!(
-        r##"<w:pict>"##,
-        r##"<v:shape id="Tekstvak" type="#_x0000_t202" style="position:absolute;margin-left:0;margin-top:0;width:200pt;height:66pt;z-index:10;mso-wrap-style:square" stroked="f">"##,
-        r##"<v:textbox><w:txbxContent><w:p><w:r><w:t>box</w:t></w:r></w:p></w:txbxContent></v:textbox>"##,
-        r##"</v:shape></w:pict>"##
-    );
-    let document = document_with(body);
-    let textbox = first_textbox(&document).expect("the pure pict renders");
-    assert_eq!(
-        textbox.position.wrap,
-        AnchorWrap::Square,
-        "a pict outside any AlternateContent keeps the VML square law"
-    );
-}
+// CHERRY NOTE (coordinator): the d_the_pure_pict_stays_armed pin moved with
+// the parked WRAP core (the VML-square parse of 2de9867 owns that law; this
+// cherry carries only AC-CHOICE-WRAP + TXBX-BOUNDARY). The pin passes there.
 
 #[test]
 fn e_the_choice_wrapsquare_still_skips_the_fallback() {
