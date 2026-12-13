@@ -243,21 +243,22 @@ impl Shaper {
             let shaped = rustybuzz::shape_with_plan(&face, &plan, buffer);
             let mut glyph_infos = shaped.glyph_infos().to_vec();
             let mut positions = shaped.glyph_positions().to_vec();
-            // G3 SCRIPT-COMPLESSI (law L-BIDI): the RTL output is
-            // VISUAL order - the harfbuzz contract a client renders
-            // left-to-right. rustybuzz honours it on a face without
-            // Arabic GSUB (the hermetic probes come out reversed)
-            // but a real Arabic face (Arial) returns the LOGICAL
-            // order - the same direction and script, a different
-            // array (`TMP\g3\wt-scriptcomp-impl\zzprobe5.txt`). The
-            // pipeline normalizes: an RTL run whose clusters ascend
-            // reverses, so every consumer downstream (the break
-            // machinery's C2 covering rule, the line assembly's
-            // block order) reads the visual order whatever the face.
+            // G3 SCRIPT-COMPLESSI (law L-BIDI): the RTL output of
+            // the shaper is normalized to LOGICAL order - the array
+            // the break machinery walks (its byte mappings assume
+            // ascending clusters; a wrapped RTL run must hand the
+            // walk the logical prefix, the p5 scrambled lines of
+            // L5-174 measured on the visual array). rustybuzz
+            // returns the LOGICAL order on a real Arabic face
+            // (Arial) and the VISUAL order on a GSUB-less face (the
+            // hermetic probes) - the same direction and script, a
+            // different array (`TMP\g3\wt-scriptcomp-impl\zzprobe5
+            // .txt`). The reversal to visual order belongs to the
+            // LINE assembly (collect_glyphs reverses each RTL run).
             if direction == Direction::RightToLeft
                 && glyph_infos
                     .windows(2)
-                    .any(|pair| pair[0].cluster < pair[1].cluster)
+                    .any(|pair| pair[0].cluster > pair[1].cluster)
             {
                 glyph_infos.reverse();
                 positions.reverse();

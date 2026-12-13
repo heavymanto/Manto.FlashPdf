@@ -113,12 +113,13 @@ pub struct Visual {
 /// preceding class, the leading ones to the first strong. The
 /// consecutive blocks of one class merge into a SPAN; the base is
 /// the first strong span's class (UAX#9 P2/P3). The visual order:
-/// the RTL span's blocks read RIGHT-TO-LEFT (each block keeps its
-/// internal order - the shaper already returns an RTL run in visual
-/// order), the Latin spans read left-to-right, and an RTL base
-/// reverses the span order itself. The paren pairs of a Latin block
-/// an RTL block borders swap their glyph ids (the golden's
-/// ') IAA (' rendering of '(IAA)').
+/// the RTL span's blocks read RIGHT-TO-LEFT with each block's
+/// GLYPHS REVERSED (the shaper normalized them to logical order
+/// for the break machinery - the placement reads the visual order
+/// the emission walks left-to-right), the Latin spans read
+/// left-to-right, and an RTL base reverses the span order itself.
+/// The paren pairs of a Latin block an RTL block borders swap
+/// their glyph ids (the golden's ') IAA (' rendering of '(IAA)').
 pub fn visual(line: &ComposedLine) -> Option<Visual> {
     if !line.uses.iter().any(|used| is_rtl_text(&used.text)) {
         return None;
@@ -205,12 +206,19 @@ pub fn visual(line: &ComposedLine) -> Option<Visual> {
             order.extend(span.iter().copied());
         }
     }
-    // The permutation: the glyphs of the blocks in the visual
-    // order, each block keeping its internal order.
+    // The permutation: the blocks in the visual order, the RTL
+    // blocks' GLYPHS reversed too - the shaper normalized them to
+    // logical order for the break machinery, the placement reads
+    // the visual order (the emission walks left-to-right). The
+    // Latin blocks keep everything.
     let mut index: Vec<usize> = Vec::with_capacity(line.glyphs.len());
     for block in &order {
         let (start, end) = blocks[*block];
-        index.extend(start..end);
+        if resolved[*block] == Strong::Rtl {
+            index.extend((start..end).rev());
+        } else {
+            index.extend(start..end);
+        }
     }
     // The inverse map, for the caller's reanchor indices.
     let mut position: Vec<usize> = vec![0; index.len()];
@@ -223,8 +231,13 @@ pub fn visual(line: &ComposedLine) -> Option<Visual> {
         anchor.glyph_index = position[anchor.glyph_index.min(position.len() - 1)];
     }
     for span in &mut visual.actual {
-        span.start = position[span.start.min(position.len() - 1)];
-        span.end = position[(span.end - 1).min(position.len() - 1)] + 1;
+        // A span of a REVERSED block maps to the inverted range:
+        // the group's glyphs keep their set, the range normalizes
+        // to [min, max+1).
+        let new_start = position[span.start.min(position.len() - 1)];
+        let new_last = position[(span.end - 1).min(position.len() - 1)];
+        span.start = new_start.min(new_last);
+        span.end = new_start.max(new_last) + 1;
     }
     for used in &mut visual.uses {
         used.index = position[used.index.min(position.len() - 1)];
