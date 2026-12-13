@@ -1077,6 +1077,18 @@ fn parse_rpr(
                     "w:rFonts" => {
                         let slots = parse_rfonts(scanner, &element)?;
                         run.ascii = slots.ascii.clone();
+                        // G3 SCRIPT-COMPLESSI (law L-SCRIPTSLOT): the
+                        // per-script slots cascade like the ascii one.
+                        run.cs = slots.cs.clone();
+                        run.east_asia = slots.east_asia.clone();
+                        run.font_hint = attribute(scanner, &element, "w:hint")?
+                            .as_deref()
+                            .and_then(|hint| match hint {
+                                "default" => Some(docx_model::FontHint::Default),
+                                "eastAsia" => Some(docx_model::FontHint::EastAsia),
+                                "cs" => Some(docx_model::FontHint::Cs),
+                                _ => None,
+                            });
                         declaration.fonts = Some(slots);
                         scanner.skip_content(empty)?;
                     }
@@ -1118,6 +1130,22 @@ fn parse_rpr(
                     "w:sz" => {
                         run.font_size =
                             attribute_u32(scanner, &element, "w:val")?.map(HalfPoints::new);
+                        scanner.skip_content(empty)?;
+                    }
+                    // G3 SCRIPT-COMPLESSI (law L-SIZCS): the
+                    // complex-script twins cascade like their plain
+                    // siblings.
+                    "w:szCs" => {
+                        run.font_size_cs =
+                            attribute_u32(scanner, &element, "w:val")?.map(HalfPoints::new);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:bCs" => {
+                        run.bold_cs = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:iCs" => {
+                        run.italic_cs = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
                     "w:color" => {
@@ -1163,11 +1191,11 @@ fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
-                    // Complex-script variants (D6).
-                    "w:bCs" | "w:iCs" | "w:szCs" => {
-                        drop_one(&mut declaration.dropped, Property::ComplexScriptVariant);
-                        scanner.skip_content(empty)?;
-                    }
+                    // Complex-script variants (D6): the
+                    // `w:bCs`/`w:iCs`/`w:szCs` twins left this drop
+                    // arm for the cascade (G3 law L-SIZCS); the
+                    // remaining complex-script elements (`w:rtl`,
+                    // `w:cs`) fall to the catch-all below.
                     // T12e (I-03 amendment, 13 Nov 2026): the run
                     // `w:spacing` is character tracking, not line
                     // spacing - parsed into the cascade like the

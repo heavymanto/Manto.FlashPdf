@@ -23,9 +23,9 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
-    BreakKind, CheckBox, Color, FieldRef, FootnoteId, PositionalTab, PtabAlignment, PtabRelative,
-    Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle,
-    VertAlign, VmlFreeform, VmlGroupTransform, VmlLine,
+    BreakKind, CheckBox, Color, FieldRef, FontHint, FootnoteId, PositionalTab, PtabAlignment,
+    PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind,
+    UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine,
 };
 use crate::{
     AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, RelativeFrom, WrapKind,
@@ -1180,11 +1180,36 @@ pub(crate) fn parse_rpr(
                             .map(HalfPoints::new);
                         scanner.skip_content(empty)?;
                     }
+                    // G3 SCRIPT-COMPLESSI (law L-SIZCS): the
+                    // complex-script size - the CTL segment of the
+                    // run shapes at this size when declared.
+                    "w:szCs" => {
+                        run.props.font_size_cs = scanner
+                            .attribute_u32(&element, "w:val")?
+                            .map(HalfPoints::new);
+                        scanner.skip_content(empty)?;
+                    }
+                    // G3 SCRIPT-COMPLESSI (law L-SIZCS): the
+                    // complex-script bold and italic - `w:b` alone
+                    // never bolds the CTL text (the `lo-ctl` matrix
+                    // case 04), `w:bCs`/`w:iCs` do.
+                    "w:bCs" => {
+                        run.props.bold_cs = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:iCs" => {
+                        run.props.italic_cs = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:rFonts" => {
                         // R-01 par. 4.4/D1/D5: the explicit ascii
                         // slot wins over the theme reference; the
                         // other slots are not carried by the
-                        // vocabulary (shaping, T10).
+                        // vocabulary (shaping, T10) - EXCEPT the
+                        // per-script slots of L-SCRIPTSLOT: `w:cs`
+                        // and `w:eastAsia` ride their own fields
+                        // (explicit names only), and `w:hint` decides
+                        // the whitespace's slot.
                         match scanner.attribute(&element, "w:ascii")? {
                             Some(font) => run.props.font_family = Some(font),
                             None => {
@@ -1194,6 +1219,25 @@ pub(crate) fn parse_rpr(
                                     .and_then(theme_font_kind)
                             }
                         }
+                        if let Some(cs) = scanner.attribute(&element, "w:cs")?
+                            && !cs.is_empty()
+                        {
+                            run.props.font_family_cs = Some(cs);
+                        }
+                        if let Some(east_asia) = scanner.attribute(&element, "w:eastAsia")?
+                            && !east_asia.is_empty()
+                        {
+                            run.props.font_family_east_asia = Some(east_asia);
+                        }
+                        run.props.font_hint = scanner
+                            .attribute(&element, "w:hint")?
+                            .as_deref()
+                            .and_then(|hint| match hint {
+                                "default" => Some(FontHint::Default),
+                                "eastAsia" => Some(FontHint::EastAsia),
+                                "cs" => Some(FontHint::Cs),
+                                _ => None,
+                            });
                         scanner.skip_content(empty)?;
                     }
                     "w:color" => {

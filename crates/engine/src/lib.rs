@@ -37,6 +37,7 @@ mod image;
 pub mod labels;
 mod math;
 mod pgframe;
+pub mod script;
 mod tiff;
 
 use std::path::Path;

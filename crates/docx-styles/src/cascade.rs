@@ -255,6 +255,23 @@ pub(crate) struct CascadeRun {
     pub small_caps: Option<bool>,
     /// The `w:w` text scale percent (G3, law L-WSCALE).
     pub text_scale: Option<u32>,
+    /// Complex-script size (G3 SCRIPT-COMPLESSI, law L-SIZCS):
+    /// `w:szCs`, the twin of `font_size` for the CTL segment.
+    pub font_size_cs: Option<HalfPoints>,
+    /// Complex-script bold (L-SIZCS): `w:bCs`.
+    pub bold_cs: Option<bool>,
+    /// Complex-script italic (L-SIZCS): `w:iCs`.
+    pub italic_cs: Option<bool>,
+    /// The `w:cs` slot (G3 SCRIPT-COMPLESSI, law L-SCRIPTSLOT): as
+    /// one composite, the twin of `ascii` - the CTL text resolves
+    /// through it.
+    pub cs: Option<SlotRef>,
+    /// The `w:eastAsia` slot (L-SCRIPTSLOT): the CJK text resolves
+    /// through it.
+    pub east_asia: Option<SlotRef>,
+    /// The `w:hint` of `w:rFonts` (L-SCRIPTSLOT): the style chain
+    /// carries it like the run does.
+    pub font_hint: Option<docx_model::FontHint>,
     /// G3 (laws L-HLSZ + L-HLINK-RPR): the exact-name "Hyperlink"
     /// character style reserves the SIZE slot - the direct `w:sz` of
     /// the run does not override the style's size. ERRATA L-HLINK-RPR:
@@ -284,6 +301,12 @@ impl CascadeRun {
         self.caps = higher.caps.or(self.caps);
         self.small_caps = higher.small_caps.or(self.small_caps);
         self.text_scale = higher.text_scale.or(self.text_scale);
+        self.font_size_cs = higher.font_size_cs.or(self.font_size_cs);
+        self.bold_cs = higher.bold_cs.or(self.bold_cs);
+        self.italic_cs = higher.italic_cs.or(self.italic_cs);
+        self.cs = higher.cs.clone().or(self.cs.take());
+        self.east_asia = higher.east_asia.clone().or(self.east_asia.take());
+        self.font_hint = higher.font_hint.or(self.font_hint);
     }
 
     /// Fold the cascade onto the direct properties of one run and
@@ -327,6 +350,28 @@ impl CascadeRun {
             caps: direct.caps.or(self.caps),
             small_caps: direct.small_caps.or(self.small_caps),
             text_scale: direct.text_scale.or(self.text_scale),
+            font_size_cs: direct.font_size_cs.or(self.font_size_cs),
+            bold_cs: direct.bold_cs.or(self.bold_cs),
+            italic_cs: direct.italic_cs.or(self.italic_cs),
+            // L-SCRIPTSLOT: the per-script slots resolve like the
+            // ascii one (D1 at the direct level: an explicit family
+            // beats the cascade slot, theme references resolve
+            // against the theme). An UNRESOLVABLE slot (the empty
+            // theme cs the Office schemes carry) stays `None` - the
+            // engine's CTL default owns that regime.
+            font_family_cs: direct.font_family_cs.clone().or_else(|| {
+                self.cs.as_ref().and_then(|slot| match slot {
+                    SlotRef::Explicit(name) => Some(name.clone()),
+                    SlotRef::Theme(kind) => theme.resolve(*kind).map(str::to_owned),
+                })
+            }),
+            font_family_east_asia: direct.font_family_east_asia.clone().or_else(|| {
+                self.east_asia.as_ref().and_then(|slot| match slot {
+                    SlotRef::Explicit(name) => Some(name.clone()),
+                    SlotRef::Theme(kind) => theme.resolve(*kind).map(str::to_owned),
+                })
+            }),
+            font_hint: direct.font_hint.or(self.font_hint),
         }
     }
 }

@@ -64,7 +64,9 @@ fn probe_bold_face() -> FaceSpec {
     for c in ARABIC {
         spec = spec.with_glyph(c, 600);
     }
-    spec.with_glyph('(', 600).with_glyph(')', 600).with_glyph('a', 550)
+    spec.with_glyph('(', 600)
+        .with_glyph(')', 600)
+        .with_glyph('a', 550)
 }
 
 fn write_faces(dir: &TempDir) {
@@ -79,7 +81,9 @@ fn styles() -> String {
             r#"<w:styles xmlns:w="{}">"#,
             r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
             r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            // No `w:szCs` in the defaults: the pin below exercises
+            // the run-`w:sz` fallback of the CTL size law.
+            r#"<w:sz w:val="22"/></w:rPr></w:rPrDefault>"#,
             r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
             r#"</w:docDefaults>"#,
             r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
