@@ -41,7 +41,7 @@
 
 mod common;
 
-use common::{docx_bytes, W_NS};
+use common::{W_NS, docx_bytes};
 use docx_model::{AnchorWrap, Block, RunContent};
 use ooxml_pkg::Package;
 
