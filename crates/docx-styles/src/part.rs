@@ -714,7 +714,8 @@ fn parse_cond_trpr(
 }
 
 /// The `w:rPr` of one conditional block (C5b): bold and color.
-fn parse_cond_rpr(    scanner: &mut Scanner<'_>,
+fn parse_cond_rpr(
+    scanner: &mut Scanner<'_>,
     conditional: &mut crate::resolver::TableConditional,
     kind: Option<&str>,
     empty: bool,

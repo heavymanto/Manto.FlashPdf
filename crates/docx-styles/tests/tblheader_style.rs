@@ -33,8 +33,8 @@
 mod common;
 
 use common::{THEME, styled_docx_with, wrap_body};
-use docx_model::parse;
 use docx_model::Block;
+use docx_model::parse;
 use docx_styles::Styles;
 use ooxml_pkg::Package;
 
@@ -176,7 +176,11 @@ fn the_chain_merges_the_flag_per_declared_field() {
     );
     let (table, styles) = open(&hdr_document(), parent_on);
     assert_eq!(
-        styles.resolve_table(&table).conditional.first_row.tbl_header,
+        styles
+            .resolve_table(&table)
+            .conditional
+            .first_row
+            .tbl_header,
         Some(true),
         "the parent's declared flag survives the child's trPr-less block"
     );
@@ -195,7 +199,11 @@ fn the_chain_merges_the_flag_per_declared_field() {
     );
     let (table, styles) = open(&hdr_document(), child_off);
     assert_eq!(
-        styles.resolve_table(&table).conditional.first_row.tbl_header,
+        styles
+            .resolve_table(&table)
+            .conditional
+            .first_row
+            .tbl_header,
         Some(false),
         "the child's explicit value wins"
     );

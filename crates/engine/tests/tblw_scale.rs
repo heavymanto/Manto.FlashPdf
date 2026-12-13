@@ -245,7 +245,9 @@ fn the_eleven_column_replica_pins_the_quantization() {
     let composed = fixture(&dir, &body);
     assert_eq!(
         line_xs(&composed),
-        vec![722, 1232, 2293, 3836, 5478, 6122, 6830, 8076, 9412, 10120, 11536],
+        vec![
+            722, 1232, 2293, 3836, 5478, 6122, 6830, 8076, 9412, 10120, 11536
+        ],
         "the scaled 11-column boundaries"
     );
     assert_eq!(first_horizontal(&composed), (607, 12713), "the tblW width");

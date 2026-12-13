@@ -7883,9 +7883,7 @@ fn compose_table<'w>(
         (TableWidth::Percent(raw), Some(available)) if host.is_none() => {
             scale_grid(&table.grid, *raw, available)
         }
-        (TableWidth::Fixed(w), _)
-            if w.get() > 0 && i64::from(w.get()) + 5 < grid_sum =>
-        {
+        (TableWidth::Fixed(w), _) if w.get() > 0 && i64::from(w.get()) + 5 < grid_sum => {
             scale_grid_to(&table.grid, i64::from(w.get()))
         }
         _ => table.grid.clone(),
@@ -8391,9 +8389,7 @@ fn compose_table<'w>(
             // L4-161 measurement: DHSCtable, 11 tripletta tables,
             // zero direct flags.
             tbl_header: row.tbl_header
-                || (ri == 0
-                    && look.first_row
-                    && conditional.first_row.tbl_header == Some(true)),
+                || (ri == 0 && look.first_row && conditional.first_row.tbl_header == Some(true)),
             cant_split: row.cant_split,
             border_top_tw: 0,
             cells_top_tw: 0,
