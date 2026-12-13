@@ -404,6 +404,19 @@ pub struct TextboxPosition {
     pub h_align: Option<String>,
     /// The DrawingML alignment keyword of `wp:positionV/wp:align`.
     pub v_align: Option<String>,
+    /// Whether the box is an INLINE as-character object (G3, lotto
+    /// 32, law INLINE-WPS, `TMP\g3\wt-inlinewps\verbale.md`): a
+    /// `wp:inline` drawing whose `wps:wsp` shape the reference
+    /// treats as a very tall word - the line-box law (the T19
+    /// image's twin with the box growing DOWN from the line top)
+    /// is the engine's, the parse marks the channel.
+    pub inline: bool,
+    /// The DrawingML rotation of the shape, in 60,000ths of a degree
+    /// (G3, lotto 32, law INLINE-WPS): `a:xfrm/@rot` verbatim, 0 when
+    /// absent. The consumer swaps the extent for the line-box at
+    /// ±90°/270° (the L5-211 carrier: rot 16200000, the content
+    /// composes non-rotated).
+    pub rotation_60000: i64,
 }
 
 /// Relative origin for textbox positioning.

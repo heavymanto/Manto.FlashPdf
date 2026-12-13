@@ -2493,6 +2493,17 @@ struct WpsChoice {
     /// The content blocks in document order (G3, law L-TXBX-TBL):
     /// paragraphs and tables, the VML half's mirror.
     blocks: Vec<crate::document::Block>,
+    /// The `wps:spPr` background fill (G3, lotto 32, law INLINE-WPS):
+    /// the `a:solidFill` color of the inline shape - `None` when
+    /// absent or `a:noFill`. Wired for the inline shapes only (the
+    /// anchored twin keeps its pre-law shape, the measured law's
+    /// scope).
+    fill: Option<Color>,
+    /// The `a:ln` stroke color of the inline shape (`None` without an
+    /// `a:ln` or without a readable color).
+    stroke: Option<Color>,
+    /// The `a:ln/@w` stroke width in twips (EMU / 635).
+    stroke_width_tw: i32,
 }
 
 /// Read the text content of one element (the `wp:posOffset` body).
@@ -2564,6 +2575,23 @@ fn parse_wps_choice(
     // `wp:docPr` - the caller skips the WHOLE AlternateContent
     // wrapper (the fallback pict included), silently.
     let mut classification = false;
+    // G3 (lotto 32, law INLINE-WPS): the `wp:inline` wrapper was seen
+    // - the shape is an as-character object. The flag gates every
+    // new parse branch below so the ANCHORED choice path stays
+    // byte-identical (the park carries 3022 anchored choices whose
+    // bodyPr insets and spPr paint never fed the vocabulary).
+    let mut saw_wp_inline = false;
+    // The wordprocessingShape payload was seen (an AC-wrapped inline
+    // IMAGE carries `wp:inline` without `wps:wsp` - the fallback twin
+    // must keep winning there).
+    let mut saw_wps_shape = false;
+    // The `wps:spPr` paint of the shape (G3, lotto 32): the fill, the
+    // stroke color and the stroke width.
+    let mut fill: Option<Color> = None;
+    let mut stroke: Option<Color> = None;
+    let mut stroke_width_tw: i32 = 0;
+    // The `a:xfrm/@rot` of the shape, verbatim.
+    let mut rotation_60000: i64 = 0;
     // Which position axis the next `wp:posOffset` belongs to (false
     // = H, true = V): the position element sets it, the offset
     // consumes it.
@@ -2746,6 +2774,13 @@ fn parse_wps_choice(
                                 "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
                             )
                         {
+                            // G3 (lotto 32, law INLINE-WPS): the
+                            // wordprocessingShape payload marks the
+                            // wps shape - with `wp:inline` above it
+                            // the choice serves the inline line-box
+                            // (an AC-wrapped inline IMAGE carries no
+                            // wps and keeps the fallback law).
+                            saw_wps_shape = true;
                             // L-WPSTXBX (G3): the wordprocessingShape
                             // payload stays TRANSPARENT - the real
                             // Word structure wraps the `wps:wsp` in
@@ -2804,6 +2839,138 @@ fn parse_wps_choice(
                         }
                         in_anchor = true;
                     }
+                    // G3 (lotto 32, law INLINE-WPS): the inline
+                    // wrapper - the shape is an as-character object
+                    // (the Tekstvak 1 family: 18 instances on 10 G3
+                    // carriers, every one with a VML fallback twin).
+                    // The wrapper stays transparent: its children
+                    // (the extent, the shape) flow as their own
+                    // events. It PRECEDES the shape by schema, so the
+                    // flag arms the bodyPr/spPr branches below.
+                    "wp:inline" => {
+                        saw_wp_inline = true;
+                    }
+                    // G3 (lotto 32, law INLINE-WPS): the content
+                    // insets of the inline shape - EMU verbatim, the
+                    // Word defaults (144/72 tw) when the attribute is
+                    // absent. The ANCHORED choice keeps today's
+                    // default-inset shape (the branch falls through
+                    // to the generic skip): the park's 3022 anchored
+                    // choices never fed their bodyPr to the
+                    // vocabulary and their carriers are not this
+                    // law's scope.
+                    "wps:bodyPr" if saw_wp_inline => {
+                        if let Some(raw) = scanner.attribute(element, "lIns")? {
+                            position.inset_left_tw = (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                        }
+                        if let Some(raw) = scanner.attribute(element, "tIns")? {
+                            position.inset_top_tw = (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                        }
+                        if let Some(raw) = scanner.attribute(element, "rIns")? {
+                            position.inset_right_tw = (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                        }
+                        if let Some(raw) = scanner.attribute(element, "bIns")? {
+                            position.inset_bottom_tw = (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
+                    // G3 (lotto 32, law INLINE-WPS): the shape
+                    // properties of the inline shape - the rotation
+                    // (`a:xfrm/@rot` verbatim), the background fill
+                    // and the border stroke. Anchored choices keep
+                    // the generic skip (see `wps:bodyPr`).
+                    "wps:spPr" if saw_wp_inline => {
+                        if element_empty {
+                            continue;
+                        }
+                        let sp_depth = scanner.depth;
+                        loop {
+                            let event = scanner.next()?;
+                            let inner_empty = matches!(event, Event::Empty(_));
+                            match event {
+                                Event::Start(ref element) | Event::Empty(ref element) => {
+                                    match element.name().as_ref() {
+                                        "a:xfrm" => {
+                                            if let Some(raw) = scanner.attribute(element, "rot")? {
+                                                rotation_60000 = raw.parse::<i64>().unwrap_or(0);
+                                            }
+                                        }
+                                        // The shape fill: `lt1` is
+                                        // white (the Tekstvak
+                                        // family), `srgbClr` the hex
+                                        // form; every other color
+                                        // vocabulary stays
+                                        // un-painted (a declared
+                                        // approximation, zero
+                                        // instances in the census).
+                                        "a:solidFill" => {
+                                            fill = parse_wps_solid_fill(scanner, inner_empty)?;
+                                        }
+                                        "a:noFill" => {
+                                            fill = None;
+                                            scanner.skip_content(inner_empty)?;
+                                        }
+                                        // The border: `@w` is the
+                                        // EMU width, the child fill
+                                        // its color (black without
+                                        // one - the Word default
+                                        // the golden Tekstvak
+                                        // draws).
+                                        "a:ln" => {
+                                            stroke_width_tw = scanner
+                                                .attribute(element, "w")?
+                                                .and_then(|raw| raw.parse::<i64>().ok())
+                                                .map(|emu| (emu / 635) as i32)
+                                                .unwrap_or(0);
+                                            stroke = Some(Color { r: 0, g: 0, b: 0 });
+                                            if !inner_empty {
+                                                let ln_depth = scanner.depth;
+                                                loop {
+                                                    let event = scanner.next()?;
+                                                    let ln_empty = matches!(event, Event::Empty(_));
+                                                    match event {
+                                                        Event::Start(ref element)
+                                                        | Event::Empty(ref element) => {
+                                                            if element.name().as_ref() == "a:solidFill" {
+                                                                if let Some(color) =
+                                                                    parse_wps_solid_fill(
+                                                                        scanner, ln_empty,
+                                                                    )?
+                                                                {
+                                                                    stroke = Some(color);
+                                                                }
+                                                            } else {
+                                                                context.note_skipped(
+                                                                    element.name().as_ref(),
+                                                                );
+                                                                scanner.skip_content(ln_empty)?;
+                                                            }
+                                                        }
+                                                        Event::End(_)
+                                                            if scanner.depth < ln_depth =>
+                                                        {
+                                                            break;
+                                                        }
+                                                        Event::Eof => {
+                                                            return Err(scanner.xml_error())
+                                                        }
+                                                        _ => {}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        name => {
+                                            context.note_skipped(name);
+                                            scanner.skip_content(inner_empty)?;
+                                        }
+                                    }
+                                }
+                                Event::End(_) if scanner.depth < sp_depth => break,
+                                Event::Eof => return Err(scanner.xml_error()),
+                                _ => {}
+                            }
+                        }
+                    }
                     "w:txbxContent" => {
                         // The content paragraphs parse exactly like
                         // the VML ones (T22f): the bespoke parser
@@ -2856,19 +3023,74 @@ fn parse_wps_choice(
         }
     }
     // A choice with a txbxContent or a wrap (the L5-104 barrier
-    // shape carries no text at all) serves the shape.
+    // shape carries no text at all) serves the shape. G3 (lotto 32,
+    // law INLINE-WPS): an INLINE wps shape serves even EMPTY - the
+    // 9 decorative carriers of the census (L5-177 x6, L5-227 x2,
+    // L5-187) consume flow through the shape line with no text at
+    // all.
+    let inline_shape = saw_wp_inline && saw_wps_shape;
     if classification {
         // G3 (law L-CLASSSKIP): the marker discards the choice too.
         *choice = None;
-    } else if seen_shape || wrap != AnchorWrap::None {
+    } else if seen_shape || wrap != AnchorWrap::None || inline_shape {
+        position.inline = inline_shape;
+        position.rotation_60000 = rotation_60000;
         position.wrap = wrap;
         *choice = Some(WpsChoice {
             position,
             paragraphs,
             blocks,
+            fill,
+            stroke,
+            stroke_width_tw,
         });
     }
     Ok(classification)
+}
+
+/// The fill color of one `a:solidFill` (G3, lotto 32, law INLINE-WPS):
+/// `a:schemeClr val="lt1"` is white (the Tekstvak family's box), the
+/// `a:srgbClr` hex form maps straight; every other color vocabulary
+/// reads `None` (un-painted, a declared approximation - the census
+/// found only lt1 and srgbClr on the 18 carriers).
+fn parse_wps_solid_fill(
+    scanner: &mut Scanner<'_>,
+    element_empty: bool,
+) -> Result<Option<Color>, ModelError> {
+    if element_empty {
+        return Ok(None);
+    }
+    let depth = scanner.depth;
+    let mut color = None;
+    loop {
+        let event = scanner.next()?;
+        let inner_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    "a:schemeClr" => {
+                        if scanner.attribute(element, "val")?.as_deref() == Some("lt1") {
+                            color = Some(Color { r: 255, g: 255, b: 255 });
+                        }
+                        scanner.skip_content(inner_empty)?;
+                    }
+                    "a:srgbClr" => {
+                        if let Some(raw) = scanner.attribute(element, "val")? {
+                            color = parse_vml_color(&format!("#{raw}"));
+                        }
+                        scanner.skip_content(inner_empty)?;
+                    }
+                    _ => {
+                        scanner.skip_content(inner_empty)?;
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(color)
 }
 
 /// The `relativeFrom` origin of a DrawingML anchor axis (N2-5):
@@ -3267,6 +3489,23 @@ fn parse_alternate_content(
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.wrap != AnchorWrap::None)
+                            // G3 (lotto 32, law INLINE-WPS - the
+                            // errata of the causa-3c law): an INLINE
+                            // wps choice WINS over the fallback -
+                            // LibreOffice renders the Choice half
+                            // (the CTRL of method: the fixture's
+                            // Choice extent beats the stale fallback
+                            // twin and the rendered rect follows the
+                            // Choice) and both halves carry the same
+                            // text, so parsing the pict would render
+                            // it twice. The VML twin is dead markup
+                            // for the reference; the ANCHORED choice
+                            // keeps the measured causa-3c law (the
+                            // fallback wins there - only a wrap or
+                            // the group pics flip it).
+                            || choice
+                                .as_ref()
+                                .is_some_and(|c| c.position.inline)
                         {
                             scanner.skip_content(element_empty)?;
                         } else if !group_images.is_empty() {
@@ -3314,13 +3553,20 @@ fn parse_alternate_content(
             // half serves the shape - the geometry, the text and the
             // wrap parse (the wrap as data, law L-WPS3 - the engine
             // owns the honest reasons for the wraps it cannot serve).
+            // G3 (lotto 32, law INLINE-WPS): the `wps:spPr` paint
+            // serves the INLINE box (the golden Tekstvak: the white
+            // `lt1` fill `f*` + the 0.5 pt black stroke `S`); the
+            // anchored twin keeps its pre-law unpainted shape - the
+            // measured law's scope (the anchored choices' spPr never
+            // fed the vocabulary, their carriers are not this lot's).
+            let inline = wps.position.inline;
             run.content.push(RunContent::Textbox(Textbox {
                 paragraphs: wps.paragraphs,
                 blocks: wps.blocks,
                 position: wps.position,
-                fill: None,
-                stroke: None,
-                stroke_width_tw: 0,
+                fill: if inline { wps.fill } else { None },
+                stroke: if inline { wps.stroke } else { None },
+                stroke_width_tw: if inline { wps.stroke_width_tw } else { 0 },
             }));
         } else if !rendered_group_images {
             // The honest generic reason only when nothing rendered:
