@@ -1517,15 +1517,18 @@ pub fn assemble_document(
                     // floating ones, in walk order.
                     .chain(inline_boxes)
                     // G3 (lotto 33, law L-ANCSHAPE-CELL): the
-                    // anchored shapes of this page's table cells -
-                    // placed page-absolute off the host cell
-                    // paragraph's first line (the golden's /Figure
-                    // frames, zero flow consumption).
-                    .chain(cell_anchor_textboxes(
-                        page,
-                        tables,
-                        &layout_doc.sections[page.section],
-                    ))
+                    // anchored shapes of this page's table cells - placed
+                    // page-absolute off the host cell paragraph's first
+                    // line (the golden's /Figure frames, zero flow
+                    // consumption). The section frame is read lazily: a
+                    // page without tables never touches the section list
+                    // (the synthetic assembly probes may carry a page
+                    // whose section index exceeds the probe's sections).
+                    .chain(if page.tables.is_empty() {
+                        Vec::new()
+                    } else {
+                        cell_anchor_textboxes(page, tables, &layout_doc.sections[page.section])
+                    })
                     .collect(),
                 // G3 (lotto 30, law L-VMFREEFORM): the painted
                 // freeforms - the body's (placed by the layout, the
