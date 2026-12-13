@@ -10194,15 +10194,29 @@ impl Walk<'_> {
             // (the `lo-ctl3` per-glyph probe). The kerning across a
             // segment boundary is lost (the small-caps lacuna's
             // shape).
-            for (class, text) in script::segments(&text, None) {
+            for (class, text) in script::segments(&text, props.font_hint) {
                 // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
                 // in its declared family - the `w:sym` font, not the
                 // resolved run family. The run's own size and style
                 // props still apply (the golden scales the symbol with
-                // the carrying run).
+                // the carrying run). G3 L-SCRIPTSLOT: the script
+                // classes resolve their own slots - the CTL text
+                // through `w:cs` (the default CTL family when nothing
+                // resolves), the CJK text through `w:eastAsia`, the
+                // Latin text through the ascii slot as before.
                 let family = match &chunk.sym {
                     Some(declared) => declared.clone(),
-                    None => ldef_family(&props, self.styles),
+                    None => match class {
+                        script::ScriptClass::Ctl => props
+                            .font_family_cs
+                            .clone()
+                            .unwrap_or_else(|| script::CTL_DEFAULT_FAMILY.to_string()),
+                        script::ScriptClass::EastAsia => props
+                            .font_family_east_asia
+                            .clone()
+                            .unwrap_or_else(|| ldef_family(&props, self.styles)),
+                        _ => ldef_family(&props, self.styles),
+                    },
                 };
                 let size_pt = match class {
                     script::ScriptClass::Ctl => props
@@ -10220,7 +10234,26 @@ impl Walk<'_> {
                     script::ScriptClass::Ctl => props.italic_cs.unwrap_or(false),
                     _ => props.italic.unwrap_or(false),
                 };
-                let (face, font_index) = table.select(self.store, &family, bold, italic)?;
+                let (mut face, mut font_index) = table.select(self.store, &family, bold, italic)?;
+                // G3 L-SCRIPTSLOT: the coverage ladder of the CTL
+                // segment - a face that cannot map the segment's
+                // characters (the bench's italic Arial carries no
+                // Arabic) retries the measured families, Tahoma
+                // first. The style carries over (the ladder faces
+                // without an italic variant degrade through the
+                // store's approximation, exactly like the reference's
+                // Tahoma). Latin and CJK segments never ladder.
+                if class == script::ScriptClass::Ctl && !script::covered(&face, &text) {
+                    for ladder in script::CTL_FALLBACK_LADDER {
+                        let (try_face, try_index) =
+                            table.select(self.store, ladder, bold, italic)?;
+                        if script::covered(&try_face, &text) {
+                            face = try_face;
+                            font_index = try_index;
+                            break;
+                        }
+                    }
+                }
                 // The vertAlign law (T12d): the reduced size shapes the
                 // glyphs and widths, the offset shifts the baseline at
                 // emission. The line box is untouched by construction.
@@ -10300,8 +10333,11 @@ impl Walk<'_> {
                 // the rsid separator shape, never a synthetic mirror
                 // chunk (the column-break and tab mirrors keep their
                 // T10/T18c emission). Computed BEFORE the text moves
-                // into the shaper input.
-                let zero_ink = !chunk.mirror && text.bytes().all(|byte| byte == b' ');
+                // into the shaper input - on the CHUNK's text, never
+                // the segment's: a whitespace segment of a mixed chunk
+                // (the L-SCRIPTSLOT split) renders like the reference
+                // does (the `lo-ctl3` case 08 spaces).
+                let zero_ink = !chunk.mirror && chunk.text.bytes().all(|byte| byte == b' ');
                 shape_runs.push(ShapeRun {
                     text,
                     face,

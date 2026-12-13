@@ -189,6 +189,20 @@ fn advances(composed: &engine::Composed) -> Vec<f64> {
         .collect()
 }
 
+/// Asserts the flattened advances against the expected sequence
+/// (tolerant: the engine's advance arithmetic and the fixture's
+/// differ in the last ulp).
+fn assert_advances(composed: &engine::Composed, expected: &[f64]) {
+    let actual = advances(composed);
+    assert_eq!(actual.len(), expected.len(), "one advance per glyph");
+    for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "glyph {index}: {actual} (expected {expected})"
+        );
+    }
+}
+
 /// The glyph advances a probe face renders for `characters` at
 /// `size_pt` (the fixture arithmetic of the assertions).
 fn at(units: u16, size_pt: f64) -> f64 {
@@ -217,7 +231,7 @@ fn cjk_resolves_the_east_asia_slot() {
         FallbackDecision::Convert,
         "the slot law is a modeled property, never a reason"
     );
-    assert_eq!(advances(&composed), vec![at(800, 11.0), at(500, 11.0)]);
+    assert_advances(&composed, &[at(800, 11.0), at(500, 11.0)]);
 }
 
 #[test]
@@ -235,7 +249,7 @@ fn ctl_resolves_the_cs_slot() {
             "aش",
         ),
     );
-    assert_eq!(advances(&composed), vec![at(500, 11.0), at(700, 11.0)]);
+    assert_advances(&composed, &[at(500, 11.0), at(700, 11.0)]);
 }
 
 #[test]
@@ -273,7 +287,7 @@ fn ctl_without_a_cs_slot_takes_the_default_ctl_family() {
         &dir,
         &paragraph(r#"w:ascii="Probe" w:hAnsi="Probe""#, "", "ش"),
     );
-    assert_eq!(advances(&composed), vec![at(900, 11.0)]);
+    assert_advances(&composed, &[at(900, 11.0)]);
 }
 
 #[test]
@@ -294,7 +308,7 @@ fn italic_without_coverage_falls_back_to_the_ladder() {
             "ش",
         ),
     );
-    assert_eq!(advances(&composed), vec![at(750, 11.0)]);
+    assert_advances(&composed, &[at(750, 11.0)]);
 }
 
 #[test]
@@ -315,5 +329,5 @@ fn mangal_substitutes_nirmala_ui() {
             "क",
         ),
     );
-    assert_eq!(advances(&composed), vec![at(850, 11.0)]);
+    assert_advances(&composed, &[at(850, 11.0)]);
 }

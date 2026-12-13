@@ -36,6 +36,30 @@
 
 use docx_model::FontHint;
 
+/// The default CTL family (L-SCRIPTSLOT, the `lo-ctl2` chain and the
+/// L5-179 title): with no cs slot resolving anywhere, the reference
+/// renders the CTL text from Arial Unicode MS - its default
+/// complex-script face on this bench - never from the ascii face.
+pub const CTL_DEFAULT_FAMILY: &str = "Arial Unicode MS";
+
+/// The coverage-fallback ladder of the CTL segments
+/// (L-SCRIPTSLOT): when the resolved face cannot map the segment's
+/// characters (the bench's Arial Italic carries no Arabic), the
+/// segment retries these families in order - the measured reference
+/// behaviour of L5-174 (`w:iCs` runs render from Tahoma) with the
+/// two families the other goldens show (SegoeUI-Bold on L5-180,
+/// ArialUnicodeMS on L5-176/L5-179). The ladder is CTL-only: a
+/// Latin or CJK segment keeps its resolved face whatever it maps.
+pub const CTL_FALLBACK_LADDER: [&str; 3] = ["Tahoma", "Segoe UI", CTL_DEFAULT_FAMILY];
+
+/// Whether `face` maps every non-whitespace character of `text`
+/// through its cmap (the coverage test of the ladder).
+pub fn covered(face: &fonts::FontFace, text: &str) -> bool {
+    text.chars()
+        .filter(|character| !character.is_whitespace())
+        .all(|character| face.glyph_ink(character).is_some())
+}
+
 /// The script class of one segment (the slot it resolves through).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptClass {

@@ -104,7 +104,7 @@ fn paragraph(rpr_extra: &str, sz: u32, sz_cs: u32, text: &str) -> String {
     };
     format!(
         concat!(
-            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe" w:cs="Probe"/>"#,
             r#"<w:sz w:val="{}"/>{}{}</w:rPr>"#,
             r#"<w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
         ),
