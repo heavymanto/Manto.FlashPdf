@@ -540,7 +540,11 @@ fn unrepresentable_rpr_children_are_counted() {
     // but unrepresentable run properties are counted. Since T12e
     // (I-02 amendment, 13 Nov 2026) `w:kern` is parsed into
     // `RunProps.kern` instead: the raw value survives (here 28)
-    // and nothing lands in the skipped epilogue.
+    // and nothing lands in the skipped epilogue. G3
+    // SCRIPT-COMPLESSI (law L-SIZCS) did the same to `w:bCs` and
+    // `w:szCs`: the complex-script twins parse into `RunProps`
+    // (bold_cs, font_size_cs) and leave the skipped epilogue too -
+    // the re-pin of the same shape as the kern precedent.
     let document = parse_body(
         r#"<w:p><w:r><w:rPr><w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/><w:kern w:val="28"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
     );
@@ -548,7 +552,9 @@ fn unrepresentable_rpr_children_are_counted() {
     assert_eq!(props.bold, Some(true));
     assert_eq!(props.font_size, Some(HalfPoints::new(24)));
     assert_eq!(props.kern, Some(28));
-    assert_eq!(skipped_count(&document, "w:bCs"), Some(1));
-    assert_eq!(skipped_count(&document, "w:szCs"), Some(1));
+    assert_eq!(props.bold_cs, Some(true));
+    assert_eq!(props.font_size_cs, Some(HalfPoints::new(24)));
+    assert_eq!(skipped_count(&document, "w:bCs"), None);
+    assert_eq!(skipped_count(&document, "w:szCs"), None);
     assert_eq!(skipped_count(&document, "w:kern"), None);
 }

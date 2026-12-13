@@ -226,7 +226,7 @@ pub fn visual(line: &ComposedLine) -> Option<Visual> {
         position[*old] = new;
     }
     let mut visual = line.clone();
-    visual.glyphs = index.iter().map(|old| line.glyphs[*old].clone()).collect();
+    visual.glyphs = index.iter().map(|old| line.glyphs[*old]).collect();
     for anchor in &mut visual.anchors {
         anchor.glyph_index = position[anchor.glyph_index.min(position.len() - 1)];
     }
