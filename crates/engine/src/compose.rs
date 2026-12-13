@@ -7092,7 +7092,11 @@ fn compose_hf_lines(
                     );
                     let part_textbox = HfPartTextbox {
                         x_tw: page.margins.left.get() + textbox.position.left_tw,
-                        y_tw: if page_textbox { textbox.position.top_tw } else { 0 },
+                        y_tw: if page_textbox {
+                            textbox.position.top_tw
+                        } else {
+                            0
+                        },
                         width_tw: textbox.position.width_tw,
                         height_tw: textbox.position.height_tw,
                         fill: textbox.fill,
@@ -7105,7 +7109,11 @@ fn compose_hf_lines(
                     if page_textbox {
                         textboxes_page.push(part_textbox);
                     } else {
-                        textboxes_pending.push((rhythm_index, part_textbox, textbox.position.top_tw));
+                        textboxes_pending.push((
+                            rhythm_index,
+                            part_textbox,
+                            textbox.position.top_tw,
+                        ));
                     }
                     // G3 (lotto 30, law HF-FOOTER-IMG companion):
                     // the sdt-edge marker chunks are flow-transparent

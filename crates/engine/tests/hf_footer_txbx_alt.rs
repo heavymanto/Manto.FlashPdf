@@ -87,7 +87,11 @@ fn footer_wps_textbox_top_sits_at_its_page_absolute_offset() {
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
     let page = &composed.document.pages[0];
-    assert_eq!(page.textboxes.len(), 1, "the footer wps textbox places once");
+    assert_eq!(
+        page.textboxes.len(),
+        1,
+        "the footer wps textbox places once"
+    );
     assert_eq!(
         page.textboxes[0].y_tw.get(),
         16118,
