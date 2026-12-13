@@ -424,7 +424,7 @@ pub(crate) fn parse_run(
                     }
                     // T22e: VML textbox (w:pict with v:shape + v:textbox)
                     "w:pict" => {
-                        parse_pict(scanner, context, empty, &mut run, false)?;
+                        parse_pict(scanner, context, empty, &mut run, false, false)?;
                     }
                     // DOCX-NEW causa 3c (law L-HFTXBX): the wrapper
                     // offers the same shape twice - the DrawingML
@@ -1453,6 +1453,14 @@ fn parse_pict(
     empty: bool,
     run: &mut Run,
     suppress_images: bool,
+    // G3 (lotto 33, law L-AC-CHOICE-WRAP): the pict renders as the
+    // Fallback of an AlternateContent whose Choice carries an
+    // anchored wps shape - the Choice owns the wrap decision (the
+    // M1/M2 mutations of `TMP\g3\wt-wrap229232\verbale.md` §3), so
+    // the VML wrap vocabulary of this pict is DEAD MARKUP: the
+    // style keyword and the `w10:wrap` element may parse (the
+    // laws stay armed on the pure picts) but never arm the output.
+    dead_wrap: bool,
 ) -> Result<(), ModelError> {
     if empty {
         context.note_unsupported(feature_other("w:pict"));
@@ -1461,6 +1469,8 @@ fn parse_pict(
     let depth = scanner.depth;
     let mut frames: Vec<VmlFrame> = Vec::new();
     let mut emitted = false;
+    // The law's strip window: the run contents this pict pushes.
+    let content_start = run.content.len();
     loop {
         let event = scanner.next()?;
         let element_empty = matches!(event, Event::Empty(_));
@@ -1700,6 +1710,22 @@ fn parse_pict(
     // emitted (a bare graphic, an unknown shape).
     if !emitted {
         context.note_unsupported(feature_other("w:pict"));
+    }
+    // G3 (lotto 33, law L-AC-CHOICE-WRAP): the dead-markup strip -
+    // a fallback pict rendering under a wps-anchored Choice never
+    // arms the wrap, whatever declared it (the style keyword, the
+    // typed element, the v:line barrier twin). The strip is a pure
+    // data pass over THIS pict's run contents: the pure picts never
+    // enter here (dead_wrap false), so the VML wrap laws of the
+    // WRAP-BOTHSIDES chain stay whole on their own carriers.
+    if dead_wrap {
+        for content in &mut run.content[content_start..] {
+            match content {
+                RunContent::Textbox(textbox) => textbox.position.wrap = AnchorWrap::None,
+                RunContent::VmlLine(line) => line.wrap = false,
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
@@ -3572,10 +3598,31 @@ fn parse_alternate_content(
                         {
                             scanner.skip_content(element_empty)?;
                         } else if !group_images.is_empty() {
-                            parse_pict(scanner, context, element_empty, run, true)?;
+                            parse_pict(
+                                scanner,
+                                context,
+                                element_empty,
+                                run,
+                                true,
+                                choice.is_some(),
+                            )?;
                             found_pict = true;
                         } else {
-                            parse_pict(scanner, context, element_empty, run, false)?;
+                            // G3 (lotto 33, law L-AC-CHOICE-WRAP):
+                            // the Choice owns the wrap decision - a
+                            // wps-anchored Choice reading wrapNone
+                            // makes this fallback's VML wrap
+                            // declarations dead markup (the M1/M2
+                            // mutations); the pict itself still
+                            // renders (the causa-3c geometry law).
+                            parse_pict(
+                                scanner,
+                                context,
+                                element_empty,
+                                run,
+                                false,
+                                choice.is_some(),
+                            )?;
                             found_pict = true;
                         }
                     }

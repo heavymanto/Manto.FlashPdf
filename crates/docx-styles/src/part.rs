@@ -597,6 +597,16 @@ fn parse_tblstylepr(
                 "w:rPr" => {
                     parse_cond_rpr(scanner, conditional, kind.as_deref(), element_empty)?;
                 }
+                // G3 (law L-TBLHEADER-STYLE, verbale
+                // `TMP\g3\wt-wrapcella\verbale.md` RED-2): the
+                // condition's row properties - `w:tblHeader` of
+                // the firstRow condition flags row 0 of every
+                // table the look selects (the T28c repetition
+                // machine). Parsed for every condition; consumed
+                // from firstRow only.
+                "w:trPr" => {
+                    parse_cond_trpr(scanner, conditional, kind.as_deref(), element_empty)?;
+                }
                 _ => scanner.skip_content(element_empty)?,
             },
             Event::End(element) if element.name().as_ref() == "w:tblStylePr" => return Ok(()),
@@ -655,6 +665,52 @@ fn parse_style_tcpr(
             _ => {}
         }
     }
+}
+
+/// The `w:trPr` of one conditional block (G3 lotto 33, law
+/// L-TBLHEADER-STYLE): `w:tblHeader` - an ST_OnOff value, so an
+/// explicit `w:val="0"` is `Some(false)` (the PBB precedent).
+/// Everything else the block may carry is skipped.
+fn parse_cond_trpr(
+    scanner: &mut Scanner<'_>,
+    conditional: &mut crate::resolver::TableConditional,
+    kind: Option<&str>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    let mut tbl_header = None;
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if element.name().as_ref() == "w:tblHeader" {
+                    tbl_header = Some(on_off(scanner, &element)?);
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(element) if element.name().as_ref() == "w:trPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    if let (Some(kind), Some(flag)) = (kind, tbl_header) {
+        let slot = match kind {
+            "firstRow" => &mut conditional.first_row,
+            "lastRow" => &mut conditional.last_row,
+            "firstCol" => &mut conditional.first_col,
+            "lastCol" => &mut conditional.last_col,
+            "band1Horz" => &mut conditional.band1_horz,
+            "band2Horz" => &mut conditional.band2_horz,
+            "band1Vert" => &mut conditional.band1_vert,
+            "band2Vert" => &mut conditional.band2_vert,
+            _ => return Ok(()),
+        };
+        slot.tbl_header = Some(flag);
+    }
+    Ok(())
 }
 
 /// The `w:rPr` of one conditional block (C5b): bold and color.

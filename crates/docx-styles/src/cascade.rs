@@ -422,6 +422,12 @@ impl CascadeTable {
             if theirs.bottom.is_some() {
                 mine.bottom = theirs.bottom.clone();
             }
+            // L-TBLHEADER-STYLE (G3 lotto 33): the header flag is a
+            // declared field like the others - per-condition
+            // nearest-declared-wins, an explicit `val="0"` a value.
+            if theirs.tbl_header.is_some() {
+                mine.tbl_header = theirs.tbl_header;
+            }
         }
     }
 }

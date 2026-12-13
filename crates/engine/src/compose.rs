@@ -7996,9 +7996,29 @@ fn compose_table<'w>(
     // column, and the grid scales proportionally (the last column
     // absorbs the rounding). A nested percentage keeps its honest
     // parser reason and composes on the declared grid.
+    // G3 (law L-TBLW-SCALE, lotto 33 bucket WRAP-CELLA - verbale
+    // `TMP\g3\wt-wrapcella\verbale.md` par. 2.3, probes
+    // `scale_multicol.py`/`scale-out.txt` and
+    // `tblw_scale_probe.py`): a declared DXA width BELOW the grid
+    // sum scales every column proportionally with the same W3
+    // rounded cumulative boundaries - LibreOffice reuses the
+    // percentage machine with `width = tblW` (the 11-column
+    // L4-148 replica pins the boundaries to the twip). A zero is
+    // AUTO (probe zero-0: the grid renders verbatim, errata of
+    // the verbale census), a width at or above the sum never
+    // scales in excess (probes F6/F7), and the law has NO host
+    // gate - a NESTED table scales too (probe nested-1500: the
+    // boundary lands at round(col x tblW / sum) inside the host
+    // cell). Exposure: 4 docs G3 / 8 tables, zero on the
+    // certificato, laundered and DOCK-ADV parks (census
+    // `TMP\g3\wt-wrapcella-impl\census-v2-out.txt`).
+    let grid_sum: i64 = table.grid.iter().map(|g| i64::from(g.get())).sum();
     let grid: Vec<Twips> = match (&table.props.width, available_tw) {
         (TableWidth::Percent(raw), Some(available)) if host.is_none() => {
             scale_grid(&table.grid, *raw, available)
+        }
+        (TableWidth::Fixed(w), _) if w.get() > 0 && i64::from(w.get()) + 5 < grid_sum => {
+            scale_grid_to(&table.grid, i64::from(w.get()))
         }
         _ => table.grid.clone(),
     };
@@ -8510,7 +8530,16 @@ fn compose_table<'w>(
             height_tw,
             cells,
             tr_height: row.tr_height,
-            tbl_header: row.tbl_header,
+            // G3 (law L-TBLHEADER-STYLE, verbale
+            // `TMP\g3\wt-wrapcella\verbale.md` RED-2): the style's
+            // firstRow condition can declare `w:trPr/w:tblHeader`
+            // - row 0 of a table whose look selects firstRow gets
+            // the flag exactly like a direct declaration (the T28c
+            // repetition machine downstream is unchanged). The
+            // L4-161 measurement: DHSCtable, 11 tripletta tables,
+            // zero direct flags.
+            tbl_header: row.tbl_header
+                || (ri == 0 && look.first_row && conditional.first_row.tbl_header == Some(true)),
             cant_split: row.cant_split,
             border_top_tw: 0,
             cells_top_tw: 0,
@@ -8687,6 +8716,18 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     // column by +5.4%.
     let width = ((eff * i64::from(available) + 50) / 100).min(i64::from(available));
     // W3: proportional boundaries.
+    scale_grid_to(grid, width)
+}
+
+/// Scales a declared grid to an absolute width (T28n W3, the
+/// rounded cumulative boundaries - the last column absorbs the
+/// remainder; G3 L-TBLW-SCALE reuses it with `width = tblW` for a
+/// dxa declaration below the grid sum).
+fn scale_grid_to(grid: &[Twips], width: i64) -> Vec<Twips> {
+    let sum: i64 = grid.iter().map(|g| i64::from(g.get())).sum();
+    if sum <= 0 {
+        return grid.to_vec();
+    }
     let mut out = Vec::with_capacity(grid.len());
     let mut cum: i64 = 0;
     let mut prev: i64 = 0;
@@ -14174,6 +14215,24 @@ fn is_space_cluster(cluster: &str) -> bool {
     !cluster.is_empty() && cluster.chars().all(|c| c == ' ')
 }
 
+/// The inter-paragraph boundary state of a textbox walk (G3 lotto 33,
+/// the L-TXBX-BOUNDARY + L-TXBX-PARAFTER semantic merge): the
+/// departing paragraph's exit - its last line's real metrics (the
+/// break's pilcrow for a break-only paragraph, the mark-probed
+/// pilcrow for an empty one), its resolved line rule and after, its
+/// contextualSpacing flag and style id. The arriving paragraph's
+/// first line steps through the unified boundary law:
+/// `box_boundary_step_tw(rule, single) + max(after, before)` with
+/// the body's contextualSpacing suppressions (T16a + L-CTX-BEFORE).
+#[derive(Debug, Clone)]
+struct BoxBoundary {
+    metrics: LineMetrics,
+    rule: LineRule,
+    after_tw: i32,
+    contextual: bool,
+    style_id: Option<String>,
+}
+
 /// Compose a VML textbox (T22e): shape and break its paragraphs into
 /// lines within the textbox width. Returns composed lines with glyphs
 /// for rendering (baselines relative to textbox top, top-down, in twips).
@@ -14229,7 +14288,6 @@ fn compose_textbox(
     // The exit of a table block: the first line after it anchors at
     // the table bottom plus its own ascent (the body's exit law).
     let mut table_bottom: Option<i32> = None;
-    let block_count = textbox.blocks.len();
 
     // L-TXBX-MARK (G3, the A4 lacuna L-TXBX-PAR declared): the
     // BOX's own numbering services - one local counter map per
@@ -14247,8 +14305,17 @@ fn compose_textbox(
         location: "textbox".to_string(),
         default_tab_stop,
     };
+    // G3 (lotto 33, laws L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified -
+    // the semantic merge of the two parallel developments of the same
+    // mechanism): the inter-paragraph boundary state - the departing
+    // paragraph's exit (last-line metrics, rule, after,
+    // contextualSpacing flag, style id). The arriving paragraph's
+    // first line reads the unified boundary law through it; `None`
+    // at the box's start and after a table block (the table-exit
+    // anchor is absolute).
+    let mut boundary: Option<BoxBoundary> = None;
 
-    for (block_index, block) in textbox.blocks.iter().enumerate() {
+    for block in textbox.blocks.iter() {
         // G3 (law L-TXBX-TBL): the table block composes with the
         // body's own machine (the part-table precedent, law
         // L-HFTBL) - the local table vector keeps it out of the
@@ -14257,62 +14324,6 @@ fn compose_textbox(
         let docx_table = match block {
             docx_model::Block::Table(docx_table) => docx_table,
             docx_model::Block::Paragraph(para) => {
-                // L-TXBX-PARAFTER (G3 lotto 33, second errata - the
-                // T16a mirror): the R-04 contextualSpacing law the
-                // body walk already applies reaches the box boundary:
-                // the `after` of the departing paragraph dies at a
-                // SAME-STYLE boundary when it carries the flag, the
-                // `before` of the arriving one only when BOTH carry
-                // it (the L-CTX-BEFORE AND semantics). The style
-                // comparison mirrors the body's interned style_key:
-                // the raw `style_id` equality (None == None - two
-                // styleless paragraphs are the same style).
-                let current = match &textbox.blocks[block_index] {
-                    docx_model::Block::Paragraph(current) => current,
-                    _ => unreachable!("the match above established the paragraph"),
-                };
-                let next_is_paragraph = matches!(
-                    textbox.blocks.get(block_index + 1),
-                    Some(docx_model::Block::Paragraph(_))
-                );
-                let same_style = next_is_paragraph
-                    && textbox
-                        .blocks
-                        .get(block_index + 1)
-                        .is_some_and(|block| match block {
-                            docx_model::Block::Paragraph(next) => next.style_id == current.style_id,
-                            _ => false,
-                        });
-                let current_ctx = styles
-                    .resolve_paragraph(current)
-                    .contextual_spacing
-                    .unwrap_or(false);
-                let next_ctx = textbox
-                    .blocks
-                    .get(block_index + 1)
-                    .and_then(|block| match block {
-                        docx_model::Block::Paragraph(next) => {
-                            Some(styles.resolve_paragraph(next).contextual_spacing)
-                        }
-                        _ => None,
-                    })
-                    .unwrap_or(None);
-                let next_before_tw = match textbox.blocks.get(block_index + 1) {
-                    Some(docx_model::Block::Paragraph(next)) => {
-                        let before = styles
-                            .resolve_paragraph(next)
-                            .spacing_before
-                            .map(|twips| twips.get())
-                            .unwrap_or(0);
-                        if same_style && current_ctx && next_ctx.unwrap_or(false) {
-                            0
-                        } else {
-                            before
-                        }
-                    }
-                    _ => 0,
-                };
-                let suppress_after = same_style && current_ctx;
                 compose_textbox_paragraph(
                     para,
                     styles,
@@ -14324,8 +14335,7 @@ fn compose_textbox(
                     &mut current_baseline_tw,
                     &mut flow_bottom_tw,
                     &mut table_bottom,
-                    block_index + 1 < block_count,
-                    (next_before_tw, suppress_after),
+                    &mut boundary,
                     &mut composed_lines,
                     &mut box_first_line,
                     &mut box_numbering,
@@ -14466,13 +14476,12 @@ fn compose_textbox_paragraph(
     current_baseline_tw: &mut i32,
     flow_bottom_tw: &mut i32,
     table_bottom: &mut Option<i32>,
-    more_blocks: bool,
-    // L-TXBX-PARAFTER (G3 lotto 33, second errata - the T16a mirror):
-    // the ARRIVING block's resolved before (the R-04 max reads it at
-    // the boundary, the L-CTX-BEFORE AND suppression already applied
-    // by the caller) and whether the departing paragraph's own after
-    // dies at this same-style contextualSpacing boundary.
-    next_boundary: (i32, bool),
+    // G3 (lotto 33, L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified): the
+    // departing paragraph's exit state - this paragraph's first line
+    // reads the unified boundary law through it (the step formula of
+    // L-TXBX-PARAFTER, the contextualSpacing mirror included) and its
+    // own exit refills it for the next block.
+    boundary: &mut Option<BoxBoundary>,
     composed_lines: &mut Vec<TextboxLine>,
     // G3 (law L-ANCHOR-TXBX): the box's first-line seat is still
     // owed - the first pushed line sits one effective ascent below
@@ -14723,6 +14732,15 @@ fn compose_textbox_paragraph(
     // hard break opens starts a fresh line (T18b, the body law - the
     // reduced path overlapped them).
     let rule = line_rule(resolved.line_spacing);
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the paragraph's own
+    // resolved spacing terms - the boundary reads
+    // max(departing after, arriving before), the body's R-04 4.1.
+    let before_tw = resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0);
+    let after_tw = resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0);
+    // G3 (lotto 33, L-TXBX-PARAFTER second errata - the T16a mirror):
+    // this paragraph's own contextualSpacing flag, the AND term of
+    // the before suppression.
+    let before_ctx = resolved.contextual_spacing.unwrap_or(false);
     let mut prev_metrics: Option<LineMetrics> = None;
     // L-NBSPGLUE (re-diagnosis): the box paragraph's flow ends on a
     // plain text segment (an image or a zone after the tail keeps the
@@ -14730,6 +14748,12 @@ fn compose_textbox_paragraph(
     let glue_final = segment_list.last().is_some_and(|segment| {
         !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
     });
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the exit metrics of a
+    // paragraph that landed no line but advanced a hard break.
+    let mut break_exit: Option<LineMetrics> = None;
+    // The lines this paragraph landed (the empty-paragraph exit
+    // below discriminates on it).
+    let mut landed = 0usize;
     for (number, segment) in segment_list.iter().enumerate() {
         if let Some(_image_ref) = &segment.image {
             // Inline image in textbox - not supported in MVP
@@ -14786,6 +14810,9 @@ fn compose_textbox_paragraph(
 
             *current_baseline_tw += metrics.single_tw;
             *flow_bottom_tw = *current_baseline_tw + descent_tw(&metrics);
+            // G3 (lotto 33, law L-TXBX-BOUNDARY): the break's own
+            // line is this paragraph's exit - the pilcrow metrics.
+            break_exit = Some(metrics);
             continue;
         }
 
@@ -14842,8 +14869,11 @@ fn compose_textbox_paragraph(
             *current_baseline_tw = bottom + ascent_tw(&flow.metrics);
             prev_metrics = None;
             // The exit anchor already seats the line at its own
-            // ascent (L-ANCHOR-TXBX): the first-line seat is spent.
+            // ascent (L-ANCHOR-TXBX): the first-line seat is spent
+            // and the paragraph boundary is ABSOLUTE here (the
+            // table's exit law, never the R-04 4.1 step).
             *first_line = false;
+            *boundary = None;
         }
         for (mut flow, mut placed) in pairs {
             // L-TXBX-MARK: the marker belongs to the paragraph's
@@ -14865,6 +14895,35 @@ fn compose_textbox_paragraph(
                 // top inset, not a baseline glued to it.
                 *current_baseline_tw += ascent_tw(&flow.metrics);
                 *first_line = false;
+            } else if let Some(prev) = boundary.take() {
+                // G3 (lotto 33, L-TXBX-BOUNDARY + L-TXBX-PARAFTER
+                // unified): the first line of a non-first paragraph
+                // steps through the unified boundary law - the
+                // departing paragraph's line rule read on its exit
+                // line's single (`box_boundary_step_tw`, the
+                // L-TXBX-PARAFTER measurement: the atLeast floor
+                // `max(single, N)` reproduces the golden L5-199
+                // 450 tw exactly where the body's
+                // `boundary_advance_tw` reads 7 tw short - the hhea
+                // gap term the box layout does not carry) plus
+                // `max(departing after, this before)` with the
+                // contextualSpacing mirror of the body (T16a +
+                // L-CTX-BEFORE: the departing after dies at a
+                // same-style boundary when its paragraph carried the
+                // flag, this before only when BOTH carry it).
+                let same_style = prev.style_id == para.style_id;
+                let after_term = if same_style && prev.contextual {
+                    0
+                } else {
+                    prev.after_tw
+                };
+                let before_term = if same_style && prev.contextual && before_ctx {
+                    0
+                } else {
+                    before_tw
+                };
+                *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
+                    + after_term.max(before_term);
             }
             // The box-relative baseline rides the T12d run-offset
             // channel, ADDITIVE - a vert-align run keeps its own
@@ -14880,22 +14939,49 @@ fn compose_textbox_paragraph(
                 box_left_tw: flow.box_left_tw,
                 box_width_tw: flow.box_width_tw.max(1),
             });
+            landed += 1;
             *flow_bottom_tw = *current_baseline_tw + descent_tw(&flow.metrics);
             prev_metrics = Some(flow.metrics);
         }
     }
 
-    // Inter-paragraph spacing (L-TXBX-PARAFTER, G3 lotto 33, the
-    // measured L5-199 golden p13): the R-04 cascade reaches the box -
-    // the boundary steps the departing paragraph's own line rule
-    // (the atLeast floor over the single, `box_boundary_step_tw`)
-    // plus `max(after, before)` of the two paragraphs. The probe is
-    // the paragraph MARK's run (the T28m M1 mirror: `w:pPr/w:rPr` >
-    // style > docDefaults), so the carrier's Arial mark steps the
-    // 280 floor while the old default-run probe read the style's
-    // Helvetica declaration (293) - the measured golden pitches the
-    // signature paragraphs at exactly 450 tw (280 + 170).
-    if more_blocks {
+    // G3 (lotto 33, L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified): the
+    // paragraph's exit - the state the NEXT block's first line steps
+    // through. The old simplified tail (one probe single at every
+    // non-final block) is gone: the boundary advance moved to the
+    // arriving line, where the real metrics and the max(after,
+    // before) live. The exit is three-way (the L-TXBX-BOUNDARY
+    // structure): a landed paragraph exits on its last line's real
+    // metrics, a break-only paragraph on the break's pilcrow, and
+    // the EMPTY paragraph (the body's law mirrored) consumes one
+    // pilcrow line of its own - probed through the paragraph MARK's
+    // run (the T28m M1 mirror, the L-TXBX-PARAFTER measurement: the
+    // carrier's Arial mark, not the style's default declaration).
+    let contextual = resolved.contextual_spacing.unwrap_or(false);
+    if landed > 0 {
+        if let Some(last) = prev_metrics {
+            *boundary = Some(BoxBoundary {
+                metrics: last,
+                rule,
+                after_tw,
+                contextual,
+                style_id: para.style_id.clone(),
+            });
+        }
+    } else if let Some(break_metrics) = break_exit {
+        // A paragraph that only advanced a hard break exits on the
+        // break's own pilcrow line.
+        *boundary = Some(BoxBoundary {
+            metrics: break_metrics,
+            rule,
+            after_tw,
+            contextual,
+            style_id: para.style_id.clone(),
+        });
+    } else {
+        // The empty paragraph (the body's law mirrored): one
+        // pilcrow line of its own resolved mark run, seated through
+        // the same boundary law, then the exit.
         let probe = para.mark.clone().unwrap_or_default();
         let props = styles.resolve_run(para, &probe);
         let family = props.font_family.clone().ok_or_else(|| {
@@ -14927,21 +15013,21 @@ fn compose_textbox_paragraph(
             .next()
             .ok_or_else(|| EngineError::Incoherent("pilcrow probe produced no line".to_string()))?
             .metrics;
-        let step_tw = box_boundary_step_tw(&rule, metrics.single_tw);
-        // L-TXBX-PARAFTER (second errata - the T16a mirror): the
-        // departing paragraph's after dies at a same-style
-        // contextualSpacing boundary (the caller computed the flag);
-        // the docDefaults value applies like any other (the first
-        // errata's inertness reading was a selective reading of the
-        // same-style runs - the L5-218 golden pitches the plain
-        // boundaries at line+after under docDefaults after=160).
-        let (next_before_tw, suppress_after) = next_boundary;
-        let after_tw = if suppress_after {
-            0
-        } else {
-            resolved.spacing_after.map(|twips| twips.get()).unwrap_or(0)
-        };
-        *current_baseline_tw += step_tw + after_tw.max(next_before_tw);
+        if let Some(prev) = boundary.take() {
+            *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
+                + prev.after_tw.max(before_tw);
+        } else if *first_line {
+            *current_baseline_tw += ascent_tw(&metrics);
+            *first_line = false;
+        }
+        *flow_bottom_tw = *current_baseline_tw + descent_tw(&metrics);
+        *boundary = Some(BoxBoundary {
+            metrics,
+            rule,
+            after_tw,
+            contextual,
+            style_id: para.style_id.clone(),
+        });
     }
 
     Ok(())
