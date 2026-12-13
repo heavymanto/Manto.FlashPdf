@@ -10082,26 +10082,6 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
     }
 }
 
-/// The L-TXBX-PARAFTER errata filter (G3 lotto 33): the docDefaults
-/// `w:spacing` after/before is INERT inside shape text - the L5-222
-/// golden pitches its plain box paragraphs at the line step alone
-/// under `docDefaults after=160`, while the same paragraphs under an
-/// injected STYLE after pitch at line+after (the mut-styleafter
-/// probe). A resolution equal to the docDefaults-only value (the
-/// bare resolution of a styleless paragraph) reads as undeclared; a
-/// direct `w:spacing` always counts (it differs from the base, or
-/// redeclares it - the R-01 wholesale reading).
-fn declared_spacing_tw(
-    resolved: Option<mantoconvert_units::Twips>,
-    base: Option<mantoconvert_units::Twips>,
-) -> i32 {
-    match (resolved, base) {
-        (Some(value), Some(base_value)) if value == base_value => 0,
-        (Some(value), _) => value.get(),
-        (None, _) => 0,
-    }
-}
-
 /// L-TXBX-PARAFTER (G3 lotto 33, the measured L5-199 golden p13):
 /// the inter-block line step of a textbox paragraph - the departing
 /// paragraph's own rule read on the MARK probe's single. `atLeast`
@@ -14277,23 +14257,62 @@ fn compose_textbox(
         let docx_table = match block {
             docx_model::Block::Table(docx_table) => docx_table,
             docx_model::Block::Paragraph(para) => {
-                // L-TXBX-PARAFTER (G3 lotto 33): the R-04 max reads
-                // the ARRIVING block's before when it is a paragraph
-                // (a table block keeps its own anchor law,
-                // L-TXBX-TBL - the boundary to a table stays the
-                // declared lacuna of the simplified machine). The
-                // errata filter applies (the docDefaults before is
-                // inert inside shape text, `declared_spacing_tw`).
-                let base_spacing_before = styles
-                    .resolve_paragraph(&Paragraph::default())
-                    .spacing_before;
+                // L-TXBX-PARAFTER (G3 lotto 33, second errata - the
+                // T16a mirror): the R-04 contextualSpacing law the
+                // body walk already applies reaches the box boundary:
+                // the `after` of the departing paragraph dies at a
+                // SAME-STYLE boundary when it carries the flag, the
+                // `before` of the arriving one only when BOTH carry
+                // it (the L-CTX-BEFORE AND semantics). The style
+                // comparison mirrors the body's interned style_key:
+                // the raw `style_id` equality (None == None - two
+                // styleless paragraphs are the same style).
+                let current = match &textbox.blocks[block_index] {
+                    docx_model::Block::Paragraph(current) => current,
+                    _ => unreachable!("the match above established the paragraph"),
+                };
+                let next_is_paragraph = matches!(
+                    textbox.blocks.get(block_index + 1),
+                    Some(docx_model::Block::Paragraph(_))
+                );
+                let same_style = next_is_paragraph
+                    && textbox
+                        .blocks
+                        .get(block_index + 1)
+                        .is_some_and(|block| match block {
+                            docx_model::Block::Paragraph(next) => next.style_id == current.style_id,
+                            _ => false,
+                        });
+                let current_ctx = styles
+                    .resolve_paragraph(current)
+                    .contextual_spacing
+                    .unwrap_or(false);
+                let next_ctx = textbox
+                    .blocks
+                    .get(block_index + 1)
+                    .and_then(|block| match block {
+                        docx_model::Block::Paragraph(next) => {
+                            Some(styles.resolve_paragraph(next).contextual_spacing)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(None);
                 let next_before_tw = match textbox.blocks.get(block_index + 1) {
-                    Some(docx_model::Block::Paragraph(next)) => declared_spacing_tw(
-                        styles.resolve_paragraph(next).spacing_before,
-                        base_spacing_before,
-                    ),
+                    Some(docx_model::Block::Paragraph(next)) => {
+                        let before = styles
+                            .resolve_paragraph(next)
+                            .spacing_before
+                            .map(|twips| twips.get())
+                            .unwrap_or(0);
+                        if same_style && current_ctx && next_ctx.unwrap_or(false) {
+                            0
+                        } else {
+                            before
+                        }
+                    }
                     _ => 0,
                 };
+                let suppress_after = same_style && current_ctx;
                 compose_textbox_paragraph(
                     para,
                     styles,
@@ -14306,7 +14325,7 @@ fn compose_textbox(
                     &mut flow_bottom_tw,
                     &mut table_bottom,
                     block_index + 1 < block_count,
-                    next_before_tw,
+                    (next_before_tw, suppress_after),
                     &mut composed_lines,
                     &mut box_first_line,
                     &mut box_numbering,
@@ -14448,10 +14467,12 @@ fn compose_textbox_paragraph(
     flow_bottom_tw: &mut i32,
     table_bottom: &mut Option<i32>,
     more_blocks: bool,
-    // L-TXBX-PARAFTER (G3 lotto 33): the ARRIVING block's resolved
-    // before - the R-04 max(`after`, `before`) reads it at the
-    // boundary (0 when the next block is a table or the last one).
-    next_before_tw: i32,
+    // L-TXBX-PARAFTER (G3 lotto 33, second errata - the T16a mirror):
+    // the ARRIVING block's resolved before (the R-04 max reads it at
+    // the boundary, the L-CTX-BEFORE AND suppression already applied
+    // by the caller) and whether the departing paragraph's own after
+    // dies at this same-style contextualSpacing boundary.
+    next_boundary: (i32, bool),
     composed_lines: &mut Vec<TextboxLine>,
     // G3 (law L-ANCHOR-TXBX): the box's first-line seat is still
     // owed - the first pushed line sits one effective ascent below
@@ -14907,15 +14928,19 @@ fn compose_textbox_paragraph(
             .ok_or_else(|| EngineError::Incoherent("pilcrow probe produced no line".to_string()))?
             .metrics;
         let step_tw = box_boundary_step_tw(&rule, metrics.single_tw);
-        // The errata filter: only a chain- or direct-declared after
-        // participates (the docDefaults value is inert inside shape
-        // text - `declared_spacing_tw`).
-        let after_tw = declared_spacing_tw(
-            resolved.spacing_after,
-            styles
-                .resolve_paragraph(&Paragraph::default())
-                .spacing_after,
-        );
+        // L-TXBX-PARAFTER (second errata - the T16a mirror): the
+        // departing paragraph's after dies at a same-style
+        // contextualSpacing boundary (the caller computed the flag);
+        // the docDefaults value applies like any other (the first
+        // errata's inertness reading was a selective reading of the
+        // same-style runs - the L5-218 golden pitches the plain
+        // boundaries at line+after under docDefaults after=160).
+        let (next_before_tw, suppress_after) = next_boundary;
+        let after_tw = if suppress_after {
+            0
+        } else {
+            resolved.spacing_after.map(|twips| twips.get()).unwrap_or(0)
+        };
         *current_baseline_tw += step_tw + after_tw.max(next_before_tw);
     }
 
