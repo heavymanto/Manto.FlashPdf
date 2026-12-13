@@ -6686,6 +6686,11 @@ fn compose_hf_lines(
     // during the walk, one (rhythm, box, v-offset) per anchor - the y
     // resolves on the anchor paragraph's top like the floats'.
     let mut textboxes_pending: Vec<(usize, HfPartTextbox, i32)> = Vec::new();
+    // L-FOOTER-TXBX (DOCX-NEW): a textbox whose vertical origin is the
+    // page (`relativeFrom="page"`) is final at the walk - the top is
+    // the absolute page coordinate, the paragraph rhythm never moves it
+    // (the floats' L-HF-PAGEREL law, the textbox twin).
+    let mut textboxes_page: Vec<HfPartTextbox> = Vec::new();
     // G3 (lotto 30, law L-VMFREEFORM): the painted freeforms
     // collected during the walk - the page-relative ones are final
     // here, the paragraph-relative header ones wait for the rhythm
@@ -7081,22 +7086,27 @@ fn compose_hf_lines(
                         document.compatibility_mode.is_none_or(|mode| mode >= 15),
                         document.default_tab_stop,
                     )?;
-                    textboxes_pending.push((
-                        rhythm_index,
-                        HfPartTextbox {
-                            x_tw: page.margins.left.get() + textbox.position.left_tw,
-                            y_tw: 0,
-                            width_tw: textbox.position.width_tw,
-                            height_tw: textbox.position.height_tw,
-                            fill: textbox.fill,
-                            stroke: textbox.stroke,
-                            stroke_width_tw: textbox.stroke_width_tw,
-                            inset_left_tw: textbox.position.inset_left_tw,
-                            inset_right_tw: textbox.position.inset_right_tw,
-                            lines,
-                        },
-                        textbox.position.top_tw,
-                    ));
+                    let page_textbox = matches!(
+                        textbox.position.v_relative,
+                        docx_model::TextboxRelative::Page
+                    );
+                    let part_textbox = HfPartTextbox {
+                        x_tw: page.margins.left.get() + textbox.position.left_tw,
+                        y_tw: if page_textbox { textbox.position.top_tw } else { 0 },
+                        width_tw: textbox.position.width_tw,
+                        height_tw: textbox.position.height_tw,
+                        fill: textbox.fill,
+                        stroke: textbox.stroke,
+                        stroke_width_tw: textbox.stroke_width_tw,
+                        inset_left_tw: textbox.position.inset_left_tw,
+                        inset_right_tw: textbox.position.inset_right_tw,
+                        lines,
+                    };
+                    if page_textbox {
+                        textboxes_page.push(part_textbox);
+                    } else {
+                        textboxes_pending.push((rhythm_index, part_textbox, textbox.position.top_tw));
+                    }
                     // G3 (lotto 30, law HF-FOOTER-IMG companion):
                     // the sdt-edge marker chunks are flow-transparent
                     // - a paragraph whose only chunks are shell edges
@@ -7643,13 +7653,16 @@ fn compose_hf_lines(
             );
             floats
         },
-        textboxes_pending
-            .into_iter()
-            .filter_map(|(rhythm, mut textbox, v_off)| {
-                textbox.y_tw = rhythm_top[rhythm]? + v_off;
-                Some(textbox)
-            })
-            .collect(),
+        {
+            let mut textboxes = textboxes_page;
+            textboxes.extend(textboxes_pending.into_iter().filter_map(
+                |(rhythm, mut textbox, v_off)| {
+                    textbox.y_tw = rhythm_top[rhythm]? + v_off;
+                    Some(textbox)
+                },
+            ));
+            textboxes
+        },
         {
             // G3 (lotto 30, law L-VMFREEFORM): the page-relative
             // freeforms join as-is; the paragraph-relative header
