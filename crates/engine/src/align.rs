@@ -414,6 +414,25 @@ pub fn place_line_reanchors(
     box_width_tw: i32,
     extra: &[usize],
 ) -> Vec<PlacedRun> {
+    // G3 SCRIPT-COMPLESSI (law L-BIDI): the RTL-base line lays its
+    // blocks right-to-left with the Latin segments going left and
+    // the parens of the bordered Latin blocks mirroring. The
+    // all-Latin lines (the whole certificate) take the fast path
+    // and place untouched.
+    let reordered;
+    let remapped;
+    let (line, extra): (&ComposedLine, &[usize]) = match crate::bidi::visual(line) {
+        Some(visual) => {
+            let extra_mapped: Vec<usize> = extra
+                .iter()
+                .map(|index| visual.index.get(*index).copied().unwrap_or(*index))
+                .collect();
+            remapped = extra_mapped;
+            reordered = visual.line;
+            (&reordered, remapped.as_slice())
+        }
+        None => (line, extra),
+    };
     if !line.anchors.is_empty() {
         return place_line_legacy(line, box_left_tw, box_width_tw);
     }

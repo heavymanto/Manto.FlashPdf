@@ -129,10 +129,7 @@ fn rtl_run_keeps_its_visual_glyph_order() {
     // does around it.
     let dir = TempDir::new("l-bidi-visual-run");
     dir.write("Probe.ttf", &ttf(&spec()));
-    let composed = compose_body(
-        &dir,
-        &bidi_paragraph(&run("", "شكا")),
-    );
+    let composed = compose_body(&dir, &bidi_paragraph(&run("", "شكا")));
     assert_eq!(
         composed.decision,
         FallbackDecision::Convert,
@@ -202,10 +199,7 @@ fn parens_mirror_in_the_rtl_context() {
     // its parens mirrored.
     let dir = TempDir::new("l-bidi-parens");
     dir.write("Probe.ttf", &ttf(&spec()));
-    let composed = compose_body(
-        &dir,
-        &bidi_paragraph(&run("", "ش(a)")),
-    );
+    let composed = compose_body(&dir, &bidi_paragraph(&run("", "ش(a)")));
     assert_eq!(
         placed_ids(&composed),
         vec![
