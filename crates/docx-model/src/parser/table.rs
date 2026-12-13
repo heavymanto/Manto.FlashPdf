@@ -231,6 +231,28 @@ fn parse_tblpr(
                             };
                             scanner.skip_content(element_empty)?;
                         }
+                        // L-TBLPR-SHD (G3 lotto 33, MICRO-L5-199):
+                        // the table-level shading is INERT in the
+                        // measured reference - the LO probe
+                        // (`TMP/g3/wt-micro199/p0/lo-shd2`, cases
+                        // A/B/C) and the L5-199 golden agree: with a
+                        // conditional style the bands paint alone,
+                        // with a plain style or no style nothing
+                        // paints, and the certificate's FFE0A3
+                        // appears nowhere in the 73-page golden. The
+                        // `clear` form joins the benign vocabulary
+                        // (the `w:docGrid` precedent of T14: skip +
+                        // count, never a reason); every other
+                        // `w:val` stays honest.
+                        "w:shd" => {
+                            let val = scanner.attribute(&child, "w:val")?;
+                            if val.as_deref() == Some("clear") || val.is_none() {
+                                context.note_skipped("w:shd");
+                            } else {
+                                context.note_unsupported(Feature::Table);
+                            }
+                            scanner.skip_content(element_empty)?;
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
