@@ -230,6 +230,29 @@ fn an_empty_inline_shape_still_serves_the_line_box() {
 }
 
 #[test]
+fn an_ln_nofill_kills_the_border() {
+    // The L5-177 decorative carriers: an explicit `a:ln > a:noFill`
+    // draws NO border - the black default would paint phantom rects
+    // the golden never draws (the delivery measure caught it, ssim
+    // -0.034 on the carrier).
+    let shape = inline_shape(1_270_000, 635_000, 0, TXBX).replace(
+        r#"<a:ln w="6350"><a:solidFill><a:prstClr val="black"/></a:solidFill></a:ln>"#,
+        r#"<a:ln w="12700"><a:noFill/></a:ln>"#,
+    );
+    let document = document_with(&shape);
+    let textboxes = body_textboxes(&document);
+    assert_eq!(textboxes.len(), 1);
+    assert_eq!(
+        textboxes[0].stroke, None,
+        "an explicit a:noFill border draws nothing"
+    );
+    assert_eq!(
+        textboxes[0].stroke_width_tw, 20,
+        "the declared width still parses (a:ln w 12700 EMU)"
+    );
+}
+
+#[test]
 fn an_anchored_wps_choice_with_fallback_stays_vml() {
     // PIN (the measured causa-3c law, N2-5): an ANCHORED choice loses
     // to the VML fallback - only the INLINE choice wins. The anchored

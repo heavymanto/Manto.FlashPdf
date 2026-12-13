@@ -2861,16 +2861,20 @@ fn parse_wps_choice(
                     // law's scope.
                     "wps:bodyPr" if saw_wp_inline => {
                         if let Some(raw) = scanner.attribute(element, "lIns")? {
-                            position.inset_left_tw = (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                            position.inset_left_tw =
+                                (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
                         }
                         if let Some(raw) = scanner.attribute(element, "tIns")? {
-                            position.inset_top_tw = (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                            position.inset_top_tw =
+                                (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
                         }
                         if let Some(raw) = scanner.attribute(element, "rIns")? {
-                            position.inset_right_tw = (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                            position.inset_right_tw =
+                                (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
                         }
                         if let Some(raw) = scanner.attribute(element, "bIns")? {
-                            position.inset_bottom_tw = (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                            position.inset_bottom_tw =
+                                (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
                         }
                         scanner.skip_content(element_empty)?;
                     }
@@ -2931,19 +2935,35 @@ fn parse_wps_choice(
                                                     match event {
                                                         Event::Start(ref element)
                                                         | Event::Empty(ref element) => {
-                                                            if element.name().as_ref() == "a:solidFill" {
-                                                                if let Some(color) =
-                                                                    parse_wps_solid_fill(
-                                                                        scanner, ln_empty,
-                                                                    )?
-                                                                {
-                                                                    stroke = Some(color);
+                                                            match element.name().as_ref() {
+                                                                "a:solidFill" => {
+                                                                    if let Some(color) =
+                                                                        parse_wps_solid_fill(
+                                                                            scanner, ln_empty,
+                                                                        )?
+                                                                    {
+                                                                        stroke = Some(color);
+                                                                    }
                                                                 }
-                                                            } else {
-                                                                context.note_skipped(
-                                                                    element.name().as_ref(),
-                                                                );
-                                                                scanner.skip_content(ln_empty)?;
+                                                                // An explicit
+                                                                // `a:noFill` kills the
+                                                                // border (the L5-177
+                                                                // carriers: the golden
+                                                                // draws no stroke, the
+                                                                // black default would
+                                                                // paint phantom rects).
+                                                                "a:noFill" => {
+                                                                    stroke = None;
+                                                                    scanner.skip_content(
+                                                                        ln_empty,
+                                                                    )?;
+                                                                }
+                                                                name => {
+                                                                    context.note_skipped(name);
+                                                                    scanner.skip_content(
+                                                                        ln_empty,
+                                                                    )?;
+                                                                }
                                                             }
                                                         }
                                                         Event::End(_)
@@ -2952,7 +2972,7 @@ fn parse_wps_choice(
                                                             break;
                                                         }
                                                         Event::Eof => {
-                                                            return Err(scanner.xml_error())
+                                                            return Err(scanner.xml_error());
                                                         }
                                                         _ => {}
                                                     }
@@ -3070,7 +3090,11 @@ fn parse_wps_solid_fill(
                 match element.name().as_ref() {
                     "a:schemeClr" => {
                         if scanner.attribute(element, "val")?.as_deref() == Some("lt1") {
-                            color = Some(Color { r: 255, g: 255, b: 255 });
+                            color = Some(Color {
+                                r: 255,
+                                g: 255,
+                                b: 255,
+                            });
                         }
                         scanner.skip_content(inner_empty)?;
                     }
