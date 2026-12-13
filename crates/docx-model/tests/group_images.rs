@@ -311,3 +311,38 @@ fn c_the_fallback_pict_of_a_group_couple_renders_no_image() {
         "the surviving image is the anchored Choice pic, not the fallback's inline twin"
     );
 }
+
+/// A wps text shape inside the group (the L5-209 form labels): its
+/// `w:txbxContent` is not composed, so the group must say so.
+#[test]
+fn a_group_text_shape_is_an_honest_reason_not_a_silent_skip() {
+    let wrapper = wpg_group_anchor(
+        1234506,
+        51725,
+        (4464685, 1516380),
+        (0, 0),
+        (4464685, 1516380),
+        (705312, 13352),
+        (474583, 154786),
+    )
+    .replace(
+        "</wpg:wgp>",
+        r#"<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr/><wps:txbx><w:txbxContent><w:p><w:r><w:t>Identifiant</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></wpg:wgp>"#,
+    )
+    .replace(
+        r#"xmlns:wpg="#,
+        r#"xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="#,
+    );
+    let document = parse_couple(&wrapper, None);
+    let reasons: Vec<String> = document
+        .unsupported_features()
+        .iter()
+        .map(|unsupported| format!("{:?}", unsupported.feature))
+        .collect();
+    assert!(
+        reasons
+            .iter()
+            .any(|reason| reason.contains("wpg:wgp textbox")),
+        "the group text shape must leave an honest reason, got {reasons:?}"
+    );
+}

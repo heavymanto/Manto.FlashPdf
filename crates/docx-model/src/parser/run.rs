@@ -3405,8 +3405,31 @@ fn collect_wpg_group(
                     }
                     // The wps shapes of the group (and any nested
                     // group) stay outside the vocabulary - swallowed
-                    // whole, counted, exactly as the pre-law skip of
-                    // the whole `a:graphic` subtree left them.
+                    // whole and counted. A shape carrying text is an
+                    // honest reason: its content is not composed.
+                    "wps:wsp" => {
+                        if !element_empty {
+                            let inner = scanner.depth;
+                            let mut has_text = false;
+                            loop {
+                                let event = scanner.next()?;
+                                match event {
+                                    Event::Start(ref el)
+                                        if el.name().as_ref() == "w:txbxContent" =>
+                                    {
+                                        has_text = true;
+                                    }
+                                    Event::End(_) if scanner.depth < inner => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                            if has_text {
+                                context.note_unsupported(feature_other("wpg:wgp textbox"));
+                            }
+                        }
+                        context.note_skipped("wps:wsp");
+                    }
                     name => {
                         context.note_skipped(name);
                         scanner.skip_content(element_empty)?;
