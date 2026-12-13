@@ -56,7 +56,10 @@ use pdf_out::{
     RenderImageXObject, RenderLine, RenderMath, RenderPage, RenderRule, RenderTable,
     RenderTableStroke, RenderTableVertical,
 };
-use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper, line_advance_tw};
+use shaping::{
+    BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper, boundary_advance_tw,
+    line_advance_tw,
+};
 
 use crate::EngineError;
 use crate::FallbackReason;
@@ -13994,7 +13997,6 @@ fn compose_textbox(
     // The exit of a table block: the first line after it anchors at
     // the table bottom plus its own ascent (the body's exit law).
     let mut table_bottom: Option<i32> = None;
-    let block_count = textbox.blocks.len();
 
     // L-TXBX-MARK (G3, the A4 lacuna L-TXBX-PAR declared): the
     // BOX's own numbering services - one local counter map per
@@ -14012,8 +14014,14 @@ fn compose_textbox(
         location: "textbox".to_string(),
         default_tab_stop,
     };
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the inter-paragraph
+    // boundary state - the departing paragraph's (last-line metrics,
+    // rule, after). The arriving paragraph's first line reads the
+    // body's R-04 4.1 law through it; `None` at the box's start and
+    // after a table block (the table-exit anchor is absolute).
+    let mut boundary: Option<(LineMetrics, LineRule, i32)> = None;
 
-    for (block_index, block) in textbox.blocks.iter().enumerate() {
+    for block in textbox.blocks.iter() {
         // G3 (law L-TXBX-TBL): the table block composes with the
         // body's own machine (the part-table precedent, law
         // L-HFTBL) - the local table vector keeps it out of the
@@ -14033,7 +14041,7 @@ fn compose_textbox(
                     &mut current_baseline_tw,
                     &mut flow_bottom_tw,
                     &mut table_bottom,
-                    block_index + 1 < block_count,
+                    &mut boundary,
                     &mut composed_lines,
                     &mut box_first_line,
                     &mut box_numbering,
@@ -14174,7 +14182,11 @@ fn compose_textbox_paragraph(
     current_baseline_tw: &mut i32,
     flow_bottom_tw: &mut i32,
     table_bottom: &mut Option<i32>,
-    more_blocks: bool,
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the departing paragraph's
+    // (last-line metrics, rule, after) - this paragraph's first line
+    // reads the body's R-04 4.1 boundary through it and its own exit
+    // refills it for the next block.
+    boundary: &mut Option<(LineMetrics, LineRule, i32)>,
     composed_lines: &mut Vec<TextboxLine>,
     // G3 (law L-ANCHOR-TXBX): the box's first-line seat is still
     // owed - the first pushed line sits one effective ascent below
@@ -14425,6 +14437,11 @@ fn compose_textbox_paragraph(
     // hard break opens starts a fresh line (T18b, the body law - the
     // reduced path overlapped them).
     let rule = line_rule(resolved.line_spacing);
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the paragraph's own
+    // resolved spacing terms - the boundary reads
+    // max(departing after, arriving before), the body's R-04 4.1.
+    let before_tw = resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0);
+    let after_tw = resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0);
     let mut prev_metrics: Option<LineMetrics> = None;
     // L-NBSPGLUE (re-diagnosis): the box paragraph's flow ends on a
     // plain text segment (an image or a zone after the tail keeps the
@@ -14432,6 +14449,12 @@ fn compose_textbox_paragraph(
     let glue_final = segment_list.last().is_some_and(|segment| {
         !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
     });
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the exit metrics of a
+    // paragraph that landed no line but advanced a hard break.
+    let mut break_exit: Option<LineMetrics> = None;
+    // The lines this paragraph landed (the empty-paragraph exit
+    // below discriminates on it).
+    let mut landed = 0usize;
     for (number, segment) in segment_list.iter().enumerate() {
         if let Some(_image_ref) = &segment.image {
             // Inline image in textbox - not supported in MVP
@@ -14488,6 +14511,9 @@ fn compose_textbox_paragraph(
 
             *current_baseline_tw += metrics.single_tw;
             *flow_bottom_tw = *current_baseline_tw + descent_tw(&metrics);
+            // G3 (lotto 33, law L-TXBX-BOUNDARY): the break's own
+            // line is this paragraph's exit - the pilcrow metrics.
+            break_exit = Some(metrics);
             continue;
         }
 
@@ -14544,8 +14570,11 @@ fn compose_textbox_paragraph(
             *current_baseline_tw = bottom + ascent_tw(&flow.metrics);
             prev_metrics = None;
             // The exit anchor already seats the line at its own
-            // ascent (L-ANCHOR-TXBX): the first-line seat is spent.
+            // ascent (L-ANCHOR-TXBX): the first-line seat is spent
+            // and the paragraph boundary is ABSOLUTE here (the
+            // table's exit law, never the R-04 4.1 step).
             *first_line = false;
+            *boundary = None;
         }
         for (mut flow, mut placed) in pairs {
             // L-TXBX-MARK: the marker belongs to the paragraph's
@@ -14567,6 +14596,14 @@ fn compose_textbox_paragraph(
                 // top inset, not a baseline glued to it.
                 *current_baseline_tw += ascent_tw(&flow.metrics);
                 *first_line = false;
+            } else if let Some((prev_metrics_b, prev_rule, prev_after)) = boundary.take() {
+                // G3 (lotto 33, law L-TXBX-BOUNDARY): the first line
+                // of a non-first paragraph steps through the body's
+                // R-04 4.1 law - the departing metrics' boundary
+                // plus max(departing after, this before).
+                *current_baseline_tw +=
+                    boundary_advance_tw(&prev_metrics_b, &flow.metrics, &prev_rule)
+                        + prev_after.max(before_tw);
             }
             // The box-relative baseline rides the T12d run-offset
             // channel, ADDITIVE - a vert-align run keeps its own
@@ -14582,14 +14619,29 @@ fn compose_textbox_paragraph(
                 box_left_tw: flow.box_left_tw,
                 box_width_tw: flow.box_width_tw.max(1),
             });
+            landed += 1;
             *flow_bottom_tw = *current_baseline_tw + descent_tw(&flow.metrics);
             prev_metrics = Some(flow.metrics);
         }
     }
 
-    // Inter-paragraph spacing (simplified: one line advance)
-    if more_blocks {
-        // Use default line advance for spacing
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the paragraph's exit - the
+    // state the NEXT block's first line steps through. The old
+    // simplified tail (one probe single at every non-final block)
+    // is gone: the boundary advance moved to the arriving line,
+    // where the real metrics and the max(after, before) live.
+    if landed > 0 {
+        if let Some(last) = prev_metrics {
+            *boundary = Some((last, rule, after_tw));
+        }
+    } else if let Some(break_metrics) = break_exit {
+        // A paragraph that only advanced a hard break exits on the
+        // break's own pilcrow line.
+        *boundary = Some((break_metrics, rule, after_tw));
+    } else {
+        // The empty paragraph (the body's law mirrored): one
+        // pilcrow line of its own resolved default run, seated
+        // through the same boundary law, then the exit.
         let props = styles.resolve_run(para, &Run::default());
         let family = props.font_family.clone().ok_or_else(|| {
             EngineError::Incoherent(
@@ -14620,7 +14672,15 @@ fn compose_textbox_paragraph(
             .next()
             .ok_or_else(|| EngineError::Incoherent("pilcrow probe produced no line".to_string()))?
             .metrics;
-        *current_baseline_tw += metrics.single_tw;
+        if let Some((prev_metrics_b, prev_rule, prev_after)) = boundary.take() {
+            *current_baseline_tw += boundary_advance_tw(&prev_metrics_b, &metrics, &prev_rule)
+                + prev_after.max(before_tw);
+        } else if *first_line {
+            *current_baseline_tw += ascent_tw(&metrics);
+            *first_line = false;
+        }
+        *flow_bottom_tw = *current_baseline_tw + descent_tw(&metrics);
+        *boundary = Some((metrics, rule, after_tw));
     }
 
     Ok(())

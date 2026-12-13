@@ -139,7 +139,10 @@ fn a_the_boundary_carries_max_after_before() {
     let composed = compose_body("txbx-boundary-law", &body);
     assert_eq!(
         baselines(&composed),
-        vec![TINS_TW + ASCENT_11PT_TW, TINS_TW + ASCENT_11PT_TW + SINGLE_11PT_TW + AFTER_TW],
+        vec![
+            TINS_TW + ASCENT_11PT_TW,
+            TINS_TW + ASCENT_11PT_TW + SINGLE_11PT_TW + AFTER_TW
+        ],
         "the box boundary carries the resolved max(after, before)"
     );
 }
@@ -155,7 +158,10 @@ fn b_a_direct_before_wins_the_max() {
     let composed = compose_body("txbx-boundary-before", &body);
     assert_eq!(
         baselines(&composed),
-        vec![TINS_TW + ASCENT_11PT_TW, TINS_TW + ASCENT_11PT_TW + SINGLE_11PT_TW + 300],
+        vec![
+            TINS_TW + ASCENT_11PT_TW,
+            TINS_TW + ASCENT_11PT_TW + SINGLE_11PT_TW + 300
+        ],
         "the direct before wins the boundary max"
     );
 }
@@ -175,7 +181,10 @@ fn c_the_intra_paragraph_pitch_is_untouched() {
     let composed = compose_body("txbx-boundary-intra", &body);
     assert_eq!(
         baselines(&composed),
-        vec![TINS_TW + ASCENT_11PT_TW, TINS_TW + ASCENT_11PT_TW + SINGLE_11PT_TW],
+        vec![
+            TINS_TW + ASCENT_11PT_TW,
+            TINS_TW + ASCENT_11PT_TW + SINGLE_11PT_TW
+        ],
         "the intra-paragraph pitch keeps the single advance"
     );
 }
