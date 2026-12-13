@@ -7091,7 +7091,11 @@ fn compose_hf_lines(
                         docx_model::TextboxRelative::Page
                     );
                     let part_textbox = HfPartTextbox {
-                        x_tw: page.margins.left.get() + textbox.position.left_tw,
+                        x_tw: if textbox.position.h_relative == docx_model::TextboxRelative::Page {
+                            textbox.position.left_tw
+                        } else {
+                            page.margins.left.get() + textbox.position.left_tw
+                        },
                         y_tw: if page_textbox {
                             textbox.position.top_tw
                         } else {
