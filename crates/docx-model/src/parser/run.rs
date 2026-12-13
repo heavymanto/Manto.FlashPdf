@@ -2508,6 +2508,14 @@ struct WpsChoice {
     /// The `a:prstGeom/@prst` preset (G3 lotto 33, law
     /// L-ANCSHAPE-CELL): `None` when absent.
     prst_geom: Option<String>,
+    /// Whether the Choice can SERVE a shape alone (G3 lotto 33): the
+    /// historical condition - a txbxContent, a wrap or the inline
+    /// form. The Choice data now collects REGARDLESS (a painted
+    /// shape with no textbox still stamps its paint and preset on
+    /// the winning fallback twin - the L5-230 arrows keep their
+    /// typed reason), but only a served choice becomes a Textbox on
+    /// the no-fallback path.
+    served: bool,
 }
 
 /// Read the text content of one element (the `wp:posOffset` body).
@@ -3074,9 +3082,16 @@ fn parse_wps_choice(
     if classification {
         // G3 (law L-CLASSSKIP): the marker discards the choice too.
         *choice = None;
-    } else if seen_shape || wrap != AnchorWrap::None || inline_shape {
+    } else {
+        // G3 (lotto 33, law L-ANCSHAPE-CELL): the Choice data
+        // collects REGARDLESS of the serving condition - a painted
+        // shape with no textbox still owns its paint and preset
+        // (the stamp on the winning fallback twin), and a non-rect
+        // preset keeps its typed reason even unserved. Only the
+        // no-fallback path reads `served`.
         position.inline = inline_shape;
         position.rotation_60000 = rotation_60000;
+        let served = seen_shape || wrap != AnchorWrap::None || inline_shape;
         position.wrap = wrap;
         *choice = Some(WpsChoice {
             position,
@@ -3086,6 +3101,7 @@ fn parse_wps_choice(
             stroke,
             stroke_width_tw,
             prst_geom,
+            served,
         });
     }
     Ok(classification)
@@ -3589,23 +3605,26 @@ fn parse_alternate_content(
     // fillcolor/stroked while the golden draws the Choice's white
     // `f*` fill and its 0.75 pt `S` stroke - the twin is a stale
     // GEOMETRY copy, LibreOffice renders the Choice half's paint.
-    // The stamp only fires on a real paint (a fill, or a stroke of
-    // positive width): the five paper carriers' bare `a:ln` (no `w`,
-    // no solidFill) draws nothing and keeps the fallback twin's own
-    // unpainted rendering byte-identical.
+    // The preset stamps ALWAYS (a non-rect preset keeps its typed
+    // reason even on an unserved Choice - the L5-230 arrows carry
+    // no txbxContent at all); the paint only on a real one (a fill,
+    // or a stroke of positive width): the five paper carriers' bare
+    // `a:ln` (no `w`, no solidFill) draws nothing and keeps the
+    // fallback twin's own unpainted rendering byte-identical.
     if found_pict
         && let Some(wps) = &choice
-        && (wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0))
         && let Some(RunContent::Textbox(textbox)) = run
             .content
             .iter_mut()
             .rev()
             .find(|content| matches!(content, RunContent::Textbox(_)))
     {
-        textbox.fill = wps.fill;
-        textbox.stroke = wps.stroke;
-        textbox.stroke_width_tw = wps.stroke_width_tw;
         textbox.prst_geom = wps.prst_geom.clone();
+        if wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0) {
+            textbox.fill = wps.fill;
+            textbox.stroke = wps.stroke;
+            textbox.stroke_width_tw = wps.stroke_width_tw;
+        }
     }
     if !found_pict {
         if classification {
@@ -3621,7 +3640,9 @@ fn parse_alternate_content(
             // vocabulary, the same fallback decision the old EMF
             // channel rejection produced with a misleading name.
             context.note_unsupported(feature_other("wordprocessingInk"));
-        } else if let Some(wps) = choice {
+        } else if let Some(wps) = choice
+            && wps.served
+        {
             // N2-5 (law L-WPS1): without a fallback pict the DrawingML
             // half serves the shape - the geometry, the text and the
             // wrap parse (the wrap as data, law L-WPS3 - the engine
@@ -3632,6 +3653,10 @@ fn parse_alternate_content(
             // anchored twin keeps its pre-law unpainted shape - the
             // measured law's scope (the anchored choices' spPr never
             // fed the vocabulary, their carriers are not this lot's).
+            // G3 (lotto 33): an UNSERVED choice (no txbx, no wrap,
+            // not inline - the L5-230 arrows) keeps the honest
+            // generic reason on this path; its data still fed the
+            // stamp above when a fallback twin won.
             let inline = wps.position.inline;
             run.content.push(RunContent::Textbox(Textbox {
                 paragraphs: wps.paragraphs,

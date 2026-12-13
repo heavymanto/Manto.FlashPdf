@@ -197,6 +197,39 @@ fn non_rect_preset_keeps_the_typed_reason() {
     );
 }
 
+/// The unserved-choice control (the L5-230 arrows): a Choice with NO
+/// txbxContent cannot serve a shape alone, but its preset still
+/// stamps on the winning fallback twin - a non-rect preset keeps
+/// the typed reason even unserved (the ten in-cell arrows of the
+/// management-accounts carrier).
+#[test]
+fn unserved_non_rect_choice_keeps_the_typed_reason() {
+    // The carrier form minus the Choice's txbx: the paint and the
+    // preset stay, the shape cannot serve alone.
+    let body = anchored_shape("downArrow", RECT_PAINT, RECT_FALLBACK).replace(
+        concat!(
+            r#"<wps:txbx><w:txbxContent><w:p/></w:txbxContent></wps:txbx>"#,
+            r#"</wps:wsp></wp:anchor></w:drawing></mc:Choice>"#,
+        ),
+        r#"</wps:wsp></wp:anchor></w:drawing></mc:Choice>"#,
+    );
+    assert!(
+        !body.contains("<wps:txbx>"),
+        "the fixture edit removed the Choice textbox"
+    );
+    let composed = compose("cellshape-unserved", &body);
+    let FallbackDecision::Fallback(reasons) = &composed.decision else {
+        panic!("an unserved non-rect preset stays beyond the perimeter");
+    };
+    assert!(
+        reasons.iter().any(|reason| matches!(
+            &reason.feature,
+            Feature::Other(text) if text.contains("wps shape in table cell: downArrow")
+        )),
+        "the preset stamps even on an unserved choice, got {reasons:?}"
+    );
+}
+
 /// The paint-stamp control (the causa-3c twin): the fallback twin
 /// carries no paint and the Choice's paint owns the box - the
 /// anchor-only run keeps the twin's own unpainted shape when the
