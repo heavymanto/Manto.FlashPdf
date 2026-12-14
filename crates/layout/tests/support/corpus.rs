@@ -584,6 +584,11 @@ fn compose_cell_paragraphs(
             spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
             border_bottom: resolved.border_bottom.clone(),
+            // G3 (law L-CONTEXT-CELL, 14 dic): the cell twin of
+            // T16a - the contextual flag and the style id the
+            // boundary predicate reads (same-style + flag).
+            contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
+            style_id: paragraph.style_id.clone(),
             lines,
         });
     }
