@@ -13734,6 +13734,10 @@ fn tab_segment(
     // `composed` borrows own `pairs` for the whole loop) and
     // appended after the loop, in document order.
     let mut wrapped_conts: Vec<(LineFlow, ComposedLine)> = Vec::new();
+    // L-TOC-LASTLINE: the last continuation line of the current
+    // group's wrapped post (its ink width, its box left) - the tab
+    // that follows the wrapped post serves on that line.
+    let mut wrapped_last: Option<(f64, i32)> = None;
     // L-TAB-EOFL (G3 lotto 29): the line the tab machine writes -
     // the pre's last line until an end-of-line tab moves the flow to
     // its continuation lines (the double-EOFL shape of the declared
@@ -13744,10 +13748,26 @@ fn tab_segment(
     let mut metrics_flushed = false;
     let mut group_index = 0;
     while group_index < groups.len() {
+        let (tab_chunk, post_chunks) = &groups[group_index];
+        if let Some((width_pt, cont_box_left)) = wrapped_last.take() {
+            // L-TOC-LASTLINE: the wrapped post's continuation lines join
+            // the flow now, and the pen resumes on the last of them.
+            if let Some((_, line)) = pairs.last_mut() {
+                line.last_line = false;
+            }
+            pairs.append(&mut wrapped_conts);
+            let (cur_flow, cur_composed) = pairs
+                .last_mut()
+                .expect("compose_segment returns at least the pilcrow");
+            cur_composed.last_line = true;
+            cur_flow.metrics = metrics;
+            box_left_tw = margin_left_tw + cont_box_left;
+            pen_pt = width_pt;
+            metrics_flushed = true;
+        }
         let (cur_flow, cur_composed) = pairs
             .last_mut()
             .expect("compose_segment returns at least the pilcrow");
-        let (tab_chunk, post_chunks) = &groups[group_index];
         let mut line_metrics = if metrics_flushed {
             cur_flow.metrics
         } else {
@@ -14069,6 +14089,12 @@ fn tab_segment(
                             cont.glyphs = glyphs;
                             cont.actual = spans;
                             cont.uses = uses;
+                            if index == last_index {
+                                wrapped_last = Some((line.width_pt, cont_left_tw));
+                            }
+                            if index == last_index {
+                                wrapped_last = Some((line.width_pt, cont_left_tw));
+                            }
                             wrapped_conts.push((
                                 LineFlow {
                                     metrics: line.metrics,
