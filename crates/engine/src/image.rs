@@ -99,6 +99,10 @@ const MAX_PDF_BYTES: usize = 16 * 1024 * 1024;
 /// a document, it is a bomb.
 const MAX_JPEG_BYTES: usize = 32 * 1024 * 1024;
 
+/// The pixel guard of the GIF channel (law L-GIF): a logo or a
+/// screenshot is a few megapixels; a frame beyond this is a bomb.
+const MAX_GIF_PIXELS: usize = 64 * 1024 * 1024;
+
 /// Reads one media part of the image channel (T31h law L1; causa 2
 /// adds the JPEG sniff, G3 adds the TIFF): a part whose bytes start
 /// with `%PDF-` is a PDF image - validated, never re-encoded; a part
@@ -120,7 +124,250 @@ pub(crate) fn parse_media(bytes: &[u8]) -> Result<MediaImage, String> {
     if crate::tiff::is_tiff(bytes) {
         return crate::tiff::parse_tiff(bytes).map(MediaImage::Tiff);
     }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return parse_gif(bytes).map(MediaImage::Tiff);
+    }
     parse_png(bytes).map(MediaImage::Png)
+}
+
+/// Reads one single-frame, non-interlaced GIF (law L-GIF, campaign G3
+/// document L6-234): the global palette expands to RGB, the index of
+/// the Graphic Control Extension transparency flag becomes alpha 0 and
+/// every other pixel alpha 255. The LZW stream is LSB-first with the
+/// code width growing past each power of two, no early change.
+fn parse_gif(bytes: &[u8]) -> Result<TiffImage, String> {
+    if bytes.len() < 13 {
+        return Err("gif: a short logical screen".to_string());
+    }
+    let width = u16::from_le_bytes([bytes[6], bytes[7]]) as usize;
+    let height = u16::from_le_bytes([bytes[8], bytes[9]]) as usize;
+    let flags = bytes[10];
+    let mut cursor = 13;
+    let mut palette = Vec::new();
+    if flags & 0x80 != 0 {
+        let entries = 1usize << ((flags & 0x07) + 1);
+        let end = cursor + entries * 3;
+        if end > bytes.len() {
+            return Err("gif: a truncated global colour table".to_string());
+        }
+        palette.extend_from_slice(&bytes[cursor..end]);
+        cursor = end;
+    }
+    let mut transparent: Option<u8> = None;
+    loop {
+        match bytes.get(cursor) {
+            Some(0x21) => {
+                let label = bytes.get(cursor + 1).copied().unwrap_or(0);
+                if label == 0xF9 && bytes.get(cursor + 3).is_some_and(|f| f & 1 != 0) {
+                    transparent = bytes.get(cursor + 6).copied();
+                }
+                cursor = skip_sub_blocks(bytes, cursor + 2)?;
+            }
+            Some(0x2C) => break,
+            _ => return Err("gif: no image descriptor".to_string()),
+        }
+    }
+    let descriptor = &bytes[cursor..];
+    if descriptor.len() < 10 {
+        return Err("gif: a truncated image descriptor".to_string());
+    }
+    let frame_width = u16::from_le_bytes([descriptor[5], descriptor[6]]) as usize;
+    let frame_height = u16::from_le_bytes([descriptor[7], descriptor[8]]) as usize;
+    let frame_flags = descriptor[9];
+    if frame_flags & 0x40 != 0 {
+        return Err("gif: interlaced frames are outside the vocabulary".to_string());
+    }
+    if frame_flags & 0x80 != 0 {
+        let entries = 1usize << ((frame_flags & 0x07) + 1);
+        palette.clear();
+        let end = 10 + entries * 3;
+        if end > descriptor.len() {
+            return Err("gif: a truncated local colour table".to_string());
+        }
+        palette.extend_from_slice(&descriptor[10..end]);
+    }
+    let data_start = if frame_flags & 0x80 != 0 {
+        10 + (1usize << ((frame_flags & 0x07) + 1)) * 3
+    } else {
+        10
+    };
+    let min_code_size = *descriptor
+        .get(data_start)
+        .ok_or_else(|| "gif: no LZW minimum code size".to_string())?;
+    if !(2..=8).contains(&min_code_size) {
+        return Err("gif: an LZW minimum code size outside 2..8".to_string());
+    }
+    let indices = decode_gif_lzw(
+        &descriptor[data_start + 1..],
+        min_code_size,
+        frame_width * frame_height,
+    )?;
+    let width_px = if frame_width == 0 { width } else { frame_width };
+    let height_px = if frame_height == 0 {
+        height
+    } else {
+        frame_height
+    };
+    if width_px == 0 || height_px == 0 || width_px * height_px > MAX_GIF_PIXELS {
+        return Err("gif: the frame is empty or too large".to_string());
+    }
+    let mut rgb = Vec::with_capacity(indices.len() * 3);
+    let mut alpha = Vec::with_capacity(indices.len());
+    for index in &indices {
+        let at = *index as usize * 3;
+        let entry = palette.get(at..at + 3).unwrap_or(&[0, 0, 0]);
+        rgb.extend_from_slice(entry);
+        alpha.push(if Some(*index) == transparent { 0 } else { 255 });
+    }
+    let has_alpha = alpha.iter().any(|a| *a != 255);
+    Ok(TiffImage {
+        width_px: width_px as u32,
+        height_px: height_px as u32,
+        pixels: PngPixels::SplitPlanes {
+            rgb,
+            alpha: has_alpha.then_some(alpha),
+        },
+    })
+}
+
+/// Skips a chain of GIF data sub-blocks starting at `at` and returns
+/// the offset after the zero terminator.
+fn skip_sub_blocks(bytes: &[u8], mut at: usize) -> Result<usize, String> {
+    loop {
+        let size = *bytes
+            .get(at)
+            .ok_or_else(|| "gif: a sub-block runs past the file".to_string())?;
+        at += 1;
+        if size == 0 {
+            return Ok(at);
+        }
+        at += size as usize;
+        if at > bytes.len() {
+            return Err("gif: a sub-block runs past the file".to_string());
+        }
+    }
+}
+
+/// Decodes the LSB-first GIF LZW stream of one frame into its pixel
+/// indices, stopping at the end-of-information code or after `pixels`
+/// indices, whichever comes first.
+fn decode_gif_lzw(data: &[u8], min_code_size: u8, pixels: usize) -> Result<Vec<u8>, String> {
+    let mut stream = Vec::new();
+    let mut at = 0;
+    loop {
+        let size = *data
+            .get(at)
+            .ok_or_else(|| "gif: the LZW data runs past the file".to_string())?;
+        at += 1;
+        if size == 0 {
+            break;
+        }
+        let end = at + size as usize;
+        let chunk = data
+            .get(at..end)
+            .ok_or_else(|| "gif: the LZW data runs past the file".to_string())?;
+        stream.extend_from_slice(chunk);
+        at = end;
+    }
+    let clear = 1u16 << min_code_size;
+    let end_code = clear + 1;
+    let mut prefix: Vec<u16> = Vec::new();
+    let mut suffix: Vec<u8> = Vec::new();
+    let mut first: Vec<u8> = Vec::new();
+    let mut width = min_code_size as u32 + 1;
+    let mut previous: Option<u16> = None;
+    let mut out: Vec<u8> = Vec::with_capacity(pixels);
+    let mut acc: u32 = 0;
+    let mut held: u32 = 0;
+    let mut pos = 0usize;
+    for index in 0..clear {
+        prefix.push(u16::MAX);
+        suffix.push(index as u8);
+        first.push(index as u8);
+    }
+    prefix.push(u16::MAX);
+    suffix.push(0);
+    first.push(0);
+    prefix.push(u16::MAX);
+    suffix.push(0);
+    first.push(0);
+    while out.len() < pixels {
+        while held < width {
+            let Some(byte) = stream.get(pos) else {
+                return Ok(out);
+            };
+            acc |= (*byte as u32) << held;
+            held += 8;
+            pos += 1;
+        }
+        let code = (acc & ((1 << width) - 1)) as u16;
+        acc >>= width;
+        held -= width;
+        if code == clear {
+            prefix.truncate(clear as usize + 2);
+            suffix.truncate(clear as usize + 2);
+            first.truncate(clear as usize + 2);
+            width = min_code_size as u32 + 1;
+            previous = None;
+            continue;
+        }
+        if code == end_code {
+            break;
+        }
+        let entry = match previous {
+            None => {
+                if (code as usize) >= prefix.len() {
+                    return Err("gif: an LZW code before any dictionary entry".to_string());
+                }
+                let mut bytes = Vec::new();
+                emit_gif_entry(&prefix, &suffix, code, &mut bytes);
+                bytes
+            }
+            Some(prev) => {
+                let mut bytes = Vec::new();
+                if (code as usize) < prefix.len() {
+                    emit_gif_entry(&prefix, &suffix, code, &mut bytes);
+                    let head = first[code as usize];
+                    prefix.push(prev);
+                    suffix.push(head);
+                    first.push(first[prev as usize]);
+                } else if code as usize == prefix.len() {
+                    emit_gif_entry(&prefix, &suffix, prev, &mut bytes);
+                    let head = first[prev as usize];
+                    bytes.push(head);
+                    prefix.push(prev);
+                    suffix.push(head);
+                    first.push(first[prev as usize]);
+                } else {
+                    return Err("gif: an LZW code past the dictionary".to_string());
+                }
+                bytes
+            }
+        };
+        out.extend_from_slice(&entry);
+        previous = Some(code);
+        if prefix.len() == 1 << width && width < 12 {
+            width += 1;
+        }
+    }
+    out.truncate(pixels);
+    Ok(out)
+}
+
+/// Appends the expansion of dictionary entry `code` to `out`, walking
+/// the prefix chain back to its root and reversing it.
+fn emit_gif_entry(prefix: &[u16], suffix: &[u8], code: u16, out: &mut Vec<u8>) {
+    let mut chain = Vec::new();
+    let mut at = code;
+    loop {
+        chain.push(suffix[at as usize]);
+        let up = prefix[at as usize];
+        if up == u16::MAX {
+            break;
+        }
+        at = up;
+    }
+    out.extend(chain.iter().rev());
 }
 
 /// Reads one JPEG header (law L-JPEG): the marker walk up to SOS

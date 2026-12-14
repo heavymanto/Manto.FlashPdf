@@ -127,14 +127,16 @@ fn gif_2x2_transparent() -> Vec<u8> {
     // Image descriptor at 0,0, 2 x 2, no local table, no interlace.
     out.extend_from_slice(&[0x2C, 0, 0, 0, 0, 2, 0, 2, 0, 0]);
     out.push(2);
-    // Codes (3 bits wide): clear 4, 0, 1, 2, 3, end 5. Packed LSB-first.
-    let codes: [u16; 6] = [4, 0, 1, 2, 3, 5];
+    // Codes with their widths: clear 4, 0, 1, 2 at 3 bits; the entry
+    // added by code 2 fills the 3-bit dictionary (8 entries), so the
+    // width grows to 4 bits for code 3 and end 5. Packed LSB-first.
+    let codes: [(u16, u32); 6] = [(4, 3), (0, 3), (1, 3), (2, 3), (3, 4), (5, 4)];
     let mut acc: u32 = 0;
     let mut held: u32 = 0;
     let mut packed = Vec::new();
-    for code in codes {
+    for (code, width) in codes {
         acc |= (code as u32) << held;
-        held += 3;
+        held += width;
         while held >= 8 {
             packed.push((acc & 0xFF) as u8);
             acc >>= 8;
