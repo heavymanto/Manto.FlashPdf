@@ -44,6 +44,7 @@ const MATH_PROPS_CONTAINERS: &[&str] = &[
     "m:fPr",
     "m:sSupPr",
     "m:sSubPr",
+    "m:sSubSupPr",
     "m:ctrlPr",
     "m:oMathParaPr",
     "m:boxPr",
