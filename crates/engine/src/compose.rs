@@ -13872,9 +13872,19 @@ fn tab_segment(
         // instances - the letters' tabs declare none). A mixed
         // paragraph (left and right stops) reads left-first, a
         // declared approximation (zero instances).
+        // L-TAB-HANGING: the implicit left stop of a hanging paragraph
+        // serves a leading tab (nothing before it) when the pen sits on
+        // it - the >= applies to that case only; the grid, the declared
+        // stops and the later tabs keep the strict >.
+        let leading_tab = pre.is_empty() && group_index == 0;
         let left_stop = left_stops
             .iter()
-            .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
+            .filter(|stop| {
+                let at = margin_left_tw + stop.position.get();
+                let implicit_leading =
+                    leading_tab && stop.position.get() == cont_left_tw && at >= pen_tw;
+                at > pen_tw || implicit_leading
+            })
             .min_by_key(|stop| stop.position.get())
             .copied();
         // The center and right candidates compute ahead of the chain
