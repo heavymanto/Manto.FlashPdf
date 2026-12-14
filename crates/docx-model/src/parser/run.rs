@@ -109,7 +109,9 @@ impl FieldState {
                 .iter()
                 .all(|field| field.separated && !field.evaluable)
         } else {
-            self.open.iter().all(|field| field.separated)
+            self.open
+                .iter()
+                .all(|field| field.separated && !field.evaluable)
         }
     }
 
@@ -135,8 +137,20 @@ impl FieldState {
 /// unclosed or instruction-less field keeps the honest reason).
 fn is_evaluable(instruction: &str) -> bool {
     instruction.split_whitespace().next().is_some_and(|token| {
-        token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages")
+        token.eq_ignore_ascii_case("page")
+            || token.eq_ignore_ascii_case("numpages")
+            || token.eq_ignore_ascii_case("filename")
     })
+}
+
+/// Whether a completed field instruction is the FILENAME field
+/// (LO law: the source file name, verbatim). Evaluated in parts and
+/// in the body alike.
+fn is_filename(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|token| token.eq_ignore_ascii_case("filename"))
 }
 
 /// Whether a completed field instruction is a TOC field carrying
@@ -358,6 +372,11 @@ pub(crate) fn parse_run(
                                             }
                                             fields.instruction.clear();
                                         }
+                                    } else if field.evaluable && fields.open.is_empty() {
+                                        run.content.push(RunContent::Field(FieldRef {
+                                            instruction: fields.instruction.trim().to_owned(),
+                                        }));
+                                        fields.instruction.clear();
                                     } else if !field.separated || !field.produced {
                                         context.note_unsupported(Feature::Field);
                                     }
@@ -375,6 +394,8 @@ pub(crate) fn parse_run(
                                     field.separated = true;
                                     if context.is_part() {
                                         field.evaluable = is_evaluable(fields.instruction.trim());
+                                    } else {
+                                        field.evaluable = is_filename(fields.instruction.trim());
                                     }
                                     // Causa C2 (law L-C2): a TOC field's
                                     // separate flips the document-level

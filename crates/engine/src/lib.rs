@@ -167,6 +167,10 @@ impl Engine {
         // thread is per-document (L-BIGSTACK), so the rayon batch
         // never shares it.
         let _font_context = fonts::set_document_context(font_request_context(&model, &styles));
+        let _source_name = compose::set_source_file_name(
+            docx.file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+        );
         let mut walked =
             compose::compose_document(&model, &styles, &self.store, &self.shaper, &package)?;
         let pages = paginate(&walked.layout)?;

@@ -320,7 +320,12 @@ fn filename_body_field_flows_the_source_file_name_not_the_cache() {
     let rendered: Vec<Vec<u16>> = page
         .lines
         .iter()
-        .map(|line| line.runs.iter().flat_map(|run| run.glyphs.iter().map(|g| g.id)).collect())
+        .map(|line| {
+            line.runs
+                .iter()
+                .flat_map(|run| run.glyphs.iter().map(|g| g.id))
+                .collect()
+        })
         .collect();
     assert!(
         rendered.contains(&glyph_ids("input.docx")),

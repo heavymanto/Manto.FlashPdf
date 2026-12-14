@@ -5012,11 +5012,39 @@ fn render_page_number(value: u32, fmt: docx_model::PageNumFmt) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
+thread_local! {
+    /// The source file name of the document under composition (the
+    /// file name with its extension, verbatim): the FILENAME field's
+    /// fresh value, read by the part walk and by the body walk.
+    static SOURCE_FILE_NAME: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Installs the source file name for the composition on this
+/// thread; the guard clears it on drop, panic included.
+pub(crate) fn set_source_file_name(name: Option<String>) -> SourceFileNameGuard {
+    SOURCE_FILE_NAME.with(|slot| *slot.borrow_mut() = name);
+    SourceFileNameGuard
+}
+
+pub(crate) struct SourceFileNameGuard;
+
+impl Drop for SourceFileNameGuard {
+    fn drop(&mut self) {
+        SOURCE_FILE_NAME.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
+/// The FILENAME value (LO law: the source file name with extension,
+/// verbatim; the cached result and the switches never apply).
+fn source_file_name() -> Option<String> {
+    SOURCE_FILE_NAME.with(|slot| slot.borrow().clone())
+}
+
 impl FieldValues {
     /// The value of one placeholder instruction (law L6): the first
     /// whitespace token, case-insensitive. Anything else resolves
     /// to nothing - the parser only emits placeholders for
-    /// PAGE/NUMPAGES inside parts, and a `w:fldSimple` (or a
+    /// PAGE/NUMPAGES/FILENAME, and a `w:fldSimple` (or a
     /// non-evaluable instruction) keeps its part unrendered through
     /// the honest `Feature::Field` reason.
     fn resolve(&self, instruction: &str) -> Option<String> {
@@ -5024,6 +5052,7 @@ impl FieldValues {
         match token.to_ascii_lowercase().as_str() {
             "page" => Some(render_page_number(self.page, self.page_fmt)),
             "numpages" => Some(self.total_pages.to_string()),
+            "filename" => source_file_name(),
             _ => None,
         }
     }
@@ -12531,8 +12560,18 @@ fn segments_with<'a>(
                 // the run that carries it; without values (the body
                 // walk) the field renders nothing, as ever.
                 RunContent::Field(field) => {
-                    if let Some(text) = values.and_then(|values| values.resolve(&field.instruction))
-                    {
+                    let body_value = if values.is_none() {
+                        let token = field.instruction.split_whitespace().next();
+                        token
+                            .filter(|token| token.eq_ignore_ascii_case("filename"))
+                            .and_then(|_| source_file_name())
+                    } else {
+                        None
+                    };
+                    let resolved = values
+                        .and_then(|values| values.resolve(&field.instruction))
+                        .or(body_value);
+                    if let Some(text) = resolved {
                         out.last_mut()
                             .expect("the first segment opens the list")
                             .chunks
