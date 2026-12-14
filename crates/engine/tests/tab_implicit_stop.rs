@@ -319,3 +319,27 @@ fn hyperlink_wrapped_tabs_read_the_implicit_stop() {
         "the hyperlink-wrapped tab reads the implicit stop like a bare one"
     );
 }
+
+#[test]
+fn a_leading_tab_in_a_hanging_paragraph_serves_the_implicit_stop_first() {
+    // L-TAB-HANGING (FAM17X difetto 1, the L5-181 portuguese ¶ "Em
+    // relação a reembolsos": tab first, hanging 284, left 1418, a
+    // declared left stop at 2552): the pen starts at `left - hanging`
+    // 1134, and the implicit stop at `left` 1418 is the nearer
+    // candidate - LibreOffice's x 106.45 pt, not the declared 2552.
+    let dir = TempDir::new("tab-implicit-leading");
+    let runs = line_runs(
+        &dir,
+        concat!(
+            r#"<w:tabs><w:tab w:val="left" w:pos="2552"/></w:tabs>"#,
+            r#"<w:ind w:left="1418" w:hanging="284"/>"#,
+        ),
+        &format!("{}{}", tab_run(), text_run("bb")),
+    );
+    assert_eq!(runs.len(), 1, "the post only, no leader");
+    assert_eq!(
+        runs[0].x_tw.get(),
+        720 + 1418,
+        "the leading tab serves the implicit stop at left, not the declared 2552"
+    );
+}
