@@ -401,3 +401,71 @@ fn cell_math_renders_its_atoms() {
         );
     }
 }
+
+/// One `wp:anchor` (wrapSquare) image in the cell, positioned relative
+/// to the host paragraph's first line (vertical) and the column
+/// (horizontal) with fixed offsets. Law L-ANCHOR-CELL (verbale
+/// `WT\slot8\verbale.md`): X = cell content-box left + posOffset,
+/// Y = host paragraph top + posOffset.
+fn anchored_square_drawing(embed: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:drawing>"#,
+            r#"<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" "#,
+            r#"relativeHeight="0" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+            r#"<wp:simplePos x="0" y="0"/>"#,
+            r#"<wp:positionH relativeFrom="column"><wp:posOffset>600000</wp:posOffset></wp:positionH>"#,
+            r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>300000</wp:posOffset></wp:positionV>"#,
+            r#"<wp:extent cx="1905000" cy="952500"/>"#,
+            r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+            r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+            r#"<wp:docPr id="2" name="Immagine 2"/>"#,
+            r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="2" name="immagine.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="{}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+            r#"</pic:pic></a:graphicData></a:graphic>"#,
+            r#"</wp:anchor></w:drawing></w:r>"#,
+        ),
+        embed
+    )
+}
+
+#[test]
+fn an_anchored_square_image_in_a_cell_places_page_absolute() {
+    // L-ANCHOR-CELL (emendamento I-08 differito): an anchored image in a
+    // cell is no blind reason. It composes as a page-absolute floating
+    // image - X = the cell content-box left (720 tw, the T28j law) +
+    // posOffset 600000 EMU (945 tw), Y = the host paragraph's first
+    // line box top + posOffset 300000 EMU (472 tw) - and the blind
+    // `image in table cell` reason is discharged.
+    let dir = TempDir::new("cell-anchored-image");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let anchored = format!(
+        r#"<w:p>{}</w:p>"#,
+        anchored_square_drawing("rIdMedia1")
+    );
+    let body = table_with_cell(&(anchored + &caption_paragraph()));
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media.clone())],
+        &body,
+    );
+    let reasons = match &composed.decision {
+        FallbackDecision::Fallback(reasons) => reasons.clone(),
+        FallbackDecision::Convert => Vec::new(),
+    };
+    assert!(
+        !reasons.iter().any(|reason| matches!(
+            &reason.feature,
+            Feature::Other(text) if text == "image in table cell"
+        )),
+        "the blind cell reason is discharged: {reasons:?}"
+    );
+    let page = &composed.document.pages[0];
+    let floating: Vec<&RenderImage> = page.anchored_images.iter().collect();
+    assert_eq!(floating.len(), 1, "one page-absolute cell image: {floating:?}");
+    assert_eq!(floating[0].x_tw, Twips::new(720 + 945));
+    assert_eq!(floating[0].y_tw, Twips::new(0));
+}
