@@ -599,6 +599,37 @@ fn omathpara_wrapper_is_transparent_with_noop_properties() {
 }
 
 #[test]
+fn sub_sup_property_container_is_benign_not_out_of_perimeter() {
+    // DOCX-NEW (law L-SSUBSUPPR): `m:sSubSupPr` is the property
+    // container of the combined script (the sibling of `m:sSupPr`
+    // and `m:sSubPr`, which are benign): it carries `m:ctrlPr` and no
+    // construct content, so it must not be recorded as out-of-
+    // perimeter - the whole zone would discharge for nothing.
+    let document = parse_body(concat!(
+        r#"<w:p><m:oMath>"#,
+        r#"<m:sSubSup>"#,
+        r#"<m:sSubSupPr><m:ctrlPr><w:rPr><w:i/></w:rPr></m:ctrlPr></m:sSubSupPr>"#,
+        r#"<m:e><m:r><m:t>a</m:t></m:r></m:e>"#,
+        r#"<m:sub><m:r><m:t>i</m:t></m:r></m:sub>"#,
+        r#"<m:sup><m:r><m:t>j</m:t></m:r></m:sup>"#,
+        r#"</m:sSubSup>"#,
+        r#"</m:oMath></w:p>"#,
+    ));
+    let zones = body_zones(&document);
+    assert_eq!(zones.len(), 1);
+    assert!(
+        zones[0].unsupported.is_empty(),
+        "the property container is benign, found {:?}",
+        zones[0].unsupported
+    );
+    assert!(
+        matches!(zones[0].nodes.as_slice(), [MathNode::SubSup { .. }]),
+        "the combined script is kept as one node, found {:?}",
+        zones[0].nodes
+    );
+}
+
+#[test]
 fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
     // `m:bar` and `m:phant` are outside the perimeter (Q1; T29
     // moved `m:d`, `m:m`, `m:eqArr`, `m:limLow` and `m:acc` IN, T29b
