@@ -25,7 +25,7 @@ use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
     BreakKind, CheckBox, Color, FieldRef, FontHint, FootnoteId, PositionalTab, PtabAlignment,
     PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind,
-    UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine,
+    UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine, VmlStroke,
 };
 use crate::{
     AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, RelativeFrom, WrapKind,
@@ -1619,9 +1619,7 @@ fn parse_pict(
                         }
                         let from = scanner.attribute(element, "from")?;
                         let to = scanner.attribute(element, "to")?;
-                        let stroked = scanner
-                            .attribute(element, "stroked")?
-                            .is_some_and(|s| s == "t" || s == "true");
+                        let stroked = vml_on_off(scanner.attribute(element, "stroked")?.as_deref(), true);
                         let weight = scanner
                             .attribute(element, "strokeweight")?
                             .map(|ref w| parse_vml_measure(w))
@@ -1673,6 +1671,19 @@ fn parse_pict(
                                 region_top_tw: y - weight / 2,
                                 region_height_tw: weight,
                                 wrap,
+                            }));
+                            emitted = true;
+                        }
+                        if stroked && !wrap && !dead_wrap {
+                            let stroke = scanner
+                                .attribute(element, "strokecolor")?
+                                .and_then(|c| parse_vml_color(&c));
+                            run.content.push(RunContent::VmlStroke(VmlStroke {
+                                stroke,
+                                weight_tw: weight,
+                                from_x_tw: vml_coord_x(from.as_deref()).unwrap_or(0),
+                                to_x_tw: vml_coord_x(to.as_deref()).unwrap_or(0),
+                                from_y_tw: vml_coord_y(from.as_deref()).unwrap_or(0),
                             }));
                             emitted = true;
                         }
@@ -3934,6 +3945,12 @@ fn parse_vml_style(style: &str, position: &mut TextboxPosition) {
 fn vml_coord_y(raw: Option<&str>) -> Option<i32> {
     let (_, y) = raw?.trim().split_once(',')?;
     Some(parse_vml_measure(y))
+}
+
+/// The x of a VML coordinate pair ("72pt,20pt"), `None` when absent.
+fn vml_coord_x(raw: Option<&str>) -> Option<i32> {
+    let (x, _) = raw?.trim().split_once(',')?;
+    Some(parse_vml_measure(x))
 }
 
 /// Parse VML color string (e.g., "#F2F2F2" or "red")

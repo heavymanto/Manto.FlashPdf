@@ -199,6 +199,11 @@ pub enum RunContent {
     /// wt-txbxfp lacuna 5, the parser's benign `v:line` skip keeps
     /// the census signal - lot 28 discharges the honest reason).
     VmlLine(VmlLine),
+    /// A plain stroked `v:line` (L-VLINE-EMIT): the painted filet of a
+    /// line with no topAndBottom barrier - the golden draws it as a
+    /// horizontal path at the from-y, weight `strokeweight`, color
+    /// `strokecolor`.
+    VmlStroke(VmlStroke),
     /// An OMML math zone (I-02 amendment, 22 Nov 2026, T27): the
     /// typed tree of the minimum perimeter - the rendering laws
     /// live in R-16 and land in T27b/T27c; until then the zone
@@ -492,6 +497,21 @@ pub struct Textbox {
     /// reads it: `rect` (or `None`) places, every other preset keeps
     /// the honest reason (the L5-230 arrows).
     pub prst_geom: Option<String>,
+}
+
+/// A plain stroked `v:line` (L-VLINE-EMIT): the painted filet, emitted
+/// when the line carries no topAndBottom barrier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmlStroke {
+    /// The stroke color (`None` when `strokecolor` is absent).
+    pub stroke: Option<Color>,
+    /// The stroke thickness, twips (`strokeweight`).
+    pub weight_tw: i32,
+    /// The horizontal extent, twips from the anchor paragraph's left.
+    pub from_x_tw: i32,
+    pub to_x_tw: i32,
+    /// The stroke centre, twips from the anchor paragraph's line top.
+    pub from_y_tw: i32,
 }
 
 /// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale

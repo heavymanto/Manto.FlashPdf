@@ -117,6 +117,7 @@ fn run_text(run: &Run, text: &mut String) {
             // drawing (and never renders, the wt-txbxfp lacuna 5) -
             // the channel reads nothing.
             RunContent::VmlLine(_) => {}
+            RunContent::VmlStroke(_) => {}
             // G3 (lotto 30, law L-VMFREEFORM): the painted shape is
             // pure drawing (the `f*`/`S` statements carry no text op)
             // - the channel reads nothing.
