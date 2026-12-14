@@ -123,6 +123,28 @@ fn face() -> FaceSpec {
         .with_glyph('1', 250)
         .with_glyph('2', 250)
         .with_glyph('3', 250)
+        .with_glyph('d', 500)
+        .with_glyph('i', 250)
+        .with_glyph('n', 500)
+        .with_glyph('o', 500)
+        .with_glyph('p', 500)
+        .with_glyph('t', 300)
+        .with_glyph('u', 500)
+        .with_glyph('.', 250)
+}
+
+/// A body paragraph holding one complex field with a cached result.
+fn body_field_paragraph(instruction: &str, cached: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+            r#"<w:r><w:instrText xml:space="preserve"> {} </w:instrText></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+            r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+        ),
+        instruction, cached
+    )
 }
 
 /// The glyph ids `text` maps to in the fixture face.
@@ -262,6 +284,52 @@ fn page_plus_sectionpages_footer_renders_value_and_cache() {
             index + 1
         );
     }
+}
+
+#[test]
+fn filename_footer_renders_the_source_file_name_not_the_cache() {
+    // LO evaluates FILENAME to the source file name with its
+    // extension, verbatim: the cached "3" never renders and the
+    // `\* Caps` switch does not apply to the golden master.
+    let dir = TempDir::new("hf-fields-filename");
+    let paragraphs = three_page_body();
+    let refs: Vec<&str> = paragraphs.iter().map(String::as_str).collect();
+    let spec = base(&refs).with_footer(&field_footer(RPR, "", "FILENAME  \\* Caps", "3"));
+    let composed = compose(&dir, &spec);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    for index in 0..3 {
+        let page = &composed.document.pages[index];
+        assert_eq!(
+            line_glyphs(page, 16434),
+            glyph_ids("input.docx"),
+            "page {} shows the source file name",
+            index + 1
+        );
+    }
+}
+
+#[test]
+fn filename_body_field_flows_the_source_file_name_not_the_cache() {
+    // The body law (T22c) flows the cached result of every field;
+    // FILENAME is the exception: its fresh value is the source name.
+    let dir = TempDir::new("hf-fields-filename-body");
+    let spec = base(&[]).with_extra_body(&body_field_paragraph("FILENAME", "3"));
+    let composed = compose(&dir, &spec);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let page = &composed.document.pages[0];
+    let rendered: Vec<Vec<u16>> = page
+        .lines
+        .iter()
+        .map(|line| line.runs.iter().flat_map(|run| run.glyphs.iter().map(|g| g.id)).collect())
+        .collect();
+    assert!(
+        rendered.contains(&glyph_ids("input.docx")),
+        "the body carries the source file name, lines {rendered:?}"
+    );
+    assert!(
+        !rendered.contains(&glyph_ids("3")),
+        "the cached result must not flow"
+    );
 }
 
 #[test]
