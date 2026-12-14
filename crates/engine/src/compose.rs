@@ -3240,10 +3240,13 @@ pub(crate) fn compose_document(
                         counters.insert(ilvl, value + 1);
                         counters.retain(|&lvl, _| lvl <= ilvl);
                     }
-                    if marker.is_none() {
+                    if marker.is_none() && !level.lvl_text.is_empty() {
                         // The level text references a level the
-                        // instance does not define (or shapes to
-                        // nothing): not representable, honest.
+                        // instance does not define: not representable,
+                        // honest. An EMPTY lvlText (law L-EMPTYMARK,
+                        // G3 L4-105: the DefTerm levels render no
+                        // marker) shapes to nothing by design - no
+                        // glyph, no reason.
                         fallback_reasons.push(FallbackReason {
                             feature: Feature::Other("numbering: marker".to_string()),
                             location: format!("body[{block_index}]"),
@@ -9264,9 +9267,10 @@ fn compose_cell_paragraph(
                 counters.insert(ilvl, value + 1);
                 counters.retain(|&lvl, _| lvl <= ilvl);
             }
-            if marker.is_none() {
+            if marker.is_none() && !level.lvl_text.is_empty() {
                 // The level text references a level the instance
-                // does not define (or shapes to nothing): honest.
+                // does not define: honest. An EMPTY lvlText (law
+                // L-EMPTYMARK) shapes to nothing by design.
                 push_reason_once(
                     &mut ctx.numbering.reasons,
                     Feature::Other("numbering: marker".to_string()),
@@ -14673,9 +14677,10 @@ fn compose_textbox_paragraph(
                 counters.insert(ilvl, value + 1);
                 counters.retain(|&lvl, _| lvl <= ilvl);
             }
-            if marker.is_none() {
+            if marker.is_none() && !level.lvl_text.is_empty() {
                 // The level text references a level the instance
-                // does not define (or shapes to nothing): honest.
+                // does not define: honest. An EMPTY lvlText (law
+                // L-EMPTYMARK) shapes to nothing by design.
                 push_reason_once(
                     &mut numbering.reasons,
                     Feature::Other("numbering: marker".to_string()),
