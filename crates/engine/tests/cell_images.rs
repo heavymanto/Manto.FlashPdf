@@ -442,10 +442,7 @@ fn an_anchored_square_image_in_a_cell_places_page_absolute() {
     // `image in table cell` reason is discharged.
     let dir = TempDir::new("cell-anchored-image");
     let media = flat_png(6, 3, 2, 0x7B);
-    let anchored = format!(
-        r#"<w:p>{}</w:p>"#,
-        anchored_square_drawing("rIdMedia1")
-    );
+    let anchored = format!(r#"<w:p>{}</w:p>"#, anchored_square_drawing("rIdMedia1"));
     let body = table_with_cell(&(anchored + &caption_paragraph()));
     let composed = fixture(
         &dir,
@@ -465,7 +462,11 @@ fn an_anchored_square_image_in_a_cell_places_page_absolute() {
     );
     let page = &composed.document.pages[0];
     let floating: Vec<&RenderImage> = page.anchored_images.iter().collect();
-    assert_eq!(floating.len(), 1, "one page-absolute cell image: {floating:?}");
+    assert_eq!(
+        floating.len(),
+        1,
+        "one page-absolute cell image: {floating:?}"
+    );
     // Errata (L-ANCHOR-CELL): posOffset 600000 EMU = 944.88 tw, which
     // the parser truncates (`/ 635`, the codebase convention), so the
     // page-absolute X is 720 + 944, not the rounded 945.

@@ -589,7 +589,9 @@ fn cell_anchor_images(
                 .find(|row| row.row == shape.row)
                 .and_then(|row| {
                     row.lines.iter().find(|line| {
-                        line.cell == shape.cell && line.paragraph == shape.paragraph && line.line == 0
+                        line.cell == shape.cell
+                            && line.paragraph == shape.paragraph
+                            && line.line == 0
                     })
                 })
                 .map(|line| line.box_tw.y0_tw);
