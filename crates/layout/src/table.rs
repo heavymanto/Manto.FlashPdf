@@ -351,4 +351,9 @@ pub struct CellParagraphFlow {
     /// 230). The row-height seat, the vAlign stack, the table exit
     /// and the row slack all read THIS value.
     pub lead_single_tw: i32,
+    /// L-CELL-CONTEXT: the paragraph's own `contextualSpacing` flag
+    /// and its style id - the same-style AND gate of the boundary
+    /// suppression (the cell twin of the body's T16a rule).
+    pub contextual_spacing: bool,
+    pub style_id: Option<String>,
 }

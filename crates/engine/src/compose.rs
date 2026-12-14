@@ -2774,6 +2774,12 @@ pub struct ComposedCellParagraph {
     /// the paragraph's STYLE-CHAIN size (see the layout twin,
     /// `CellParagraphFlow::lead_single_tw`).
     pub lead_single_tw: i32,
+    /// L-CELL-CONTEXT: this paragraph's own `contextualSpacing` flag,
+    /// the AND term of the same-style boundary suppression.
+    pub contextual_spacing: bool,
+    /// L-CELL-CONTEXT: the paragraph style id, the same-style gate of
+    /// the boundary suppression.
+    pub style_id: Option<String>,
 }
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
@@ -8985,6 +8991,8 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                                 // G3 (law L-TBLROW-STACK-bis): the
                                 // paragraph's own style-chain single.
                                 lead_single_tw: paragraph.lead_single_tw,
+                                contextual_spacing: paragraph.contextual_spacing,
+                                style_id: paragraph.style_id.clone(),
                             })
                             .collect(),
                         blocks: cell.blocks.clone(),
@@ -10062,6 +10070,8 @@ fn compose_cell_paragraph(
         lines: placed_lines,
         note_flows: line_note_flows,
         lead_single_tw: paragraph_lead_single_tw(ctx.styles, paragraph),
+        contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
+        style_id: paragraph.style_id.clone(),
     })
 }
 
@@ -10084,6 +10094,26 @@ fn paragraph_lead_single_tw(styles: &Styles, paragraph: &Paragraph) -> i32 {
     let props = styles.resolve_run(paragraph, &docx_model::Run::default());
     let size_pt = props.font_size.map_or(11.0, |size| size.to_points());
     (2355.0 / 2048.0 * size_pt * 20.0).round() as i32
+}
+
+/// L-CELL-CONTEXT (T16a twin of the body rule, `layout/document.rs`):
+/// the boundary between two paragraphs of one cell carries
+/// `max(after, before)`, but the `after` dies when both share a style
+/// and the departing paragraph is contextual, and the `before` dies
+/// when both are contextual too. The body applies the same AND gate.
+fn cell_boundary_spacing_tw(prev: &ComposedCellParagraph, next: &ComposedCellParagraph) -> i32 {
+    let same_style = prev.style_id == next.style_id;
+    let after = if same_style && prev.contextual_spacing {
+        0
+    } else {
+        prev.spacing_after_tw.max(0)
+    };
+    let before = if same_style && prev.contextual_spacing && next.contextual_spacing {
+        0
+    } else {
+        next.spacing_before_tw.max(0)
+    };
+    after.max(before)
 }
 
 /// The height of one cell's content (law L2): `ascent(first) +
@@ -10132,7 +10162,7 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                     &prev_line.metrics,
                     &next_line.metrics,
                     &prev_para.line_rule,
-                ) + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
+                ) + cell_boundary_spacing_tw(prev_para, next_para)
                     + border_bottom_tw(prev_para.border_bottom.as_ref());
             }
         }
@@ -10197,7 +10227,7 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                                 &first.metrics,
                                 &prev_para.line_rule,
                             )
-                            + prev_para.spacing_after_tw.max(para.spacing_before_tw)
+                            + cell_boundary_spacing_tw(prev_para, para)
                             + border_bottom_tw(prev_para.border_bottom.as_ref())
                     }
                     // LN3: the paragraph anchors one ascent below

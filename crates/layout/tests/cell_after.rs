@@ -78,6 +78,8 @@ fn cell_line() -> LineFlow {
 fn cell_para_after(lines: usize, after: i32) -> CellParagraphFlow {
     CellParagraphFlow {
         lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: single(),
