@@ -466,6 +466,12 @@ fn an_anchored_square_image_in_a_cell_places_page_absolute() {
     let page = &composed.document.pages[0];
     let floating: Vec<&RenderImage> = page.anchored_images.iter().collect();
     assert_eq!(floating.len(), 1, "one page-absolute cell image: {floating:?}");
-    assert_eq!(floating[0].x_tw, Twips::new(720 + 945));
-    assert_eq!(floating[0].y_tw, Twips::new(0));
+    // Errata (L-ANCHOR-CELL): posOffset 600000 EMU = 944.88 tw, which
+    // the parser truncates (`/ 635`, the codebase convention), so the
+    // page-absolute X is 720 + 944, not the rounded 945.
+    assert_eq!(floating[0].x_tw, Twips::new(720 + 944));
+    // The host top is the documented derivation of the cell-image test
+    // above: body bottom 940 + after 200 + boundary extra 33 = 1173.
+    // Y = 1173 + posOffset 472 = 1645.
+    assert_eq!(floating[0].y_tw, Twips::new(1173 + 472));
 }

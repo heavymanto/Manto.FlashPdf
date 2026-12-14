@@ -521,6 +521,9 @@ fn cell_anchor_textboxes(
             continue;
         };
         for shape in &composed.cell_shapes {
+            if shape.image.is_some() {
+                continue;
+            }
             let origin_y_tw = entry
                 .rows
                 .iter()
@@ -555,6 +558,63 @@ fn cell_anchor_textboxes(
                 stroke: shape.stroke.map(|color| fill_color(Some(color))),
                 stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
                 lines: Vec::new(),
+            });
+        }
+    }
+    out
+}
+
+/// L-ANCHOR-CELL (emendamento I-08 additivo, ratifica differita): the
+/// anchored pictures of this page's table cells, placed page-absolute
+/// with the same law as the anchored shapes (X = column or margin
+/// relative, Y = host paragraph top + posOffset). Shapes stay in
+/// `cell_anchor_textboxes`; this twin only carries the picture seats.
+fn cell_anchor_images(
+    page: &layout::Page,
+    tables: &[ComposedTable],
+    frame: &layout::SectionFrame,
+) -> Vec<pdf_out::RenderImage> {
+    let mut out = Vec::new();
+    for entry in &page.tables {
+        let Some(composed) = tables.get(entry.table) else {
+            continue;
+        };
+        for shape in &composed.cell_shapes {
+            let Some(image) = shape.image else {
+                continue;
+            };
+            let origin_y_tw = entry
+                .rows
+                .iter()
+                .find(|row| row.row == shape.row)
+                .and_then(|row| {
+                    row.lines.iter().find(|line| {
+                        line.cell == shape.cell && line.paragraph == shape.paragraph && line.line == 0
+                    })
+                })
+                .map(|line| line.box_tw.y0_tw);
+            let Some(origin_y_tw) = origin_y_tw else {
+                continue;
+            };
+            let x_tw = match shape.position.h_relative {
+                docx_model::TextboxRelative::Margin => frame.text_left_tw + shape.position.left_tw,
+                docx_model::TextboxRelative::Page => shape.position.left_tw,
+                _ => entry.left_tw + shape.column_left_rel_tw + shape.position.left_tw,
+            };
+            let y_tw = match shape.position.v_relative {
+                docx_model::TextboxRelative::Margin => frame.text_top_tw + shape.position.top_tw,
+                docx_model::TextboxRelative::Page => shape.position.top_tw,
+                _ => origin_y_tw + shape.position.top_tw,
+            };
+            out.push(pdf_out::RenderImage {
+                image,
+                x_tw: mantoconvert_units::Twips::new(x_tw),
+                y_tw: mantoconvert_units::Twips::new(y_tw),
+                width_tw: mantoconvert_units::Twips::new(shape.position.width_tw),
+                height_tw: mantoconvert_units::Twips::new(shape.position.height_tw),
+                floating: true,
+                behind_doc: false,
+                crop: None,
             });
         }
     }
@@ -1336,6 +1396,11 @@ pub fn assemble_document(
                         crop: img.position.src_rect.and_then(|src| {
                             crate::align::crop_extents(src, img.width_tw, img.height_tw)
                         }),
+                    })
+                    .chain(if page.tables.is_empty() {
+                        Vec::new()
+                    } else {
+                        cell_anchor_images(page, tables, &layout_doc.sections[page.section])
                     })
                     // T28x-g: the section's header floats render
                     // page-absolute. G3 (law L-HF-SLOT): only the
@@ -2528,6 +2593,12 @@ pub struct CellAnchorShape {
     pub stroke: Option<docx_model::Color>,
     /// The stroke width, twips.
     pub stroke_width_tw: i32,
+    /// L-ANCHOR-CELL (emendamento I-08 additivo, ratifica differita):
+    /// the interned image index when the anchor is a `wp:anchor`
+    /// picture rather than a shape. The position is the same law:
+    /// X = content-box left + posOffset, Y = host paragraph top +
+    /// posOffset. `None` for a shape.
+    pub image: Option<usize>,
 }
 
 /// One composed table row (T17c; T28k: the per-row aggregates):
@@ -9660,6 +9731,7 @@ fn compose_cell_paragraph(
                             fill: textbox.fill,
                             stroke: textbox.stroke,
                             stroke_width_tw: textbox.stroke_width_tw,
+                            image: None,
                         });
                     } else {
                         let why = if rect && aligned {
@@ -9673,6 +9745,54 @@ fn compose_cell_paragraph(
                         ctx.images.reasons.push(FallbackReason {
                             feature: Feature::Other(why),
                             location: ctx.images.location.clone(),
+                        });
+                    }
+                }
+                WrapKind::Floating(position) => {
+                    let width_tw = emu_to_twips(image_ref.dimensions.width.get());
+                    let height_tw = emu_to_twips(image_ref.dimensions.height.get());
+                    let offset = |axis: &docx_model::AnchorAxis| match axis.pos_or_align {
+                        docx_model::PosOrAlign::Offset(tw) => Some(tw),
+                        docx_model::PosOrAlign::Align(_) => None,
+                    };
+                    let relative = |from: docx_model::RelativeFrom| match from {
+                        docx_model::RelativeFrom::Margin => docx_model::TextboxRelative::Margin,
+                        docx_model::RelativeFrom::Page => docx_model::TextboxRelative::Page,
+                        _ => docx_model::TextboxRelative::Text,
+                    };
+                    let (Some(left_tw), Some(top_tw)) =
+                        (offset(&position.horizontal), offset(&position.vertical))
+                    else {
+                        ctx.images.reasons.push(FallbackReason {
+                            feature: Feature::Other("image in table cell: align".to_string()),
+                            location: ctx.images.location.clone(),
+                        });
+                        continue;
+                    };
+                    if let Some(index) = ctx.images.table.intern(
+                        ctx.images.package,
+                        &image_ref.part,
+                        &ctx.images.location,
+                        &mut ctx.images.reasons,
+                    )? {
+                        ctx.shapes.push(CellAnchorShape {
+                            row: ctx.seat.row,
+                            cell: ctx.seat.cell,
+                            paragraph: paragraph_index,
+                            column_left_rel_tw: ctx.seat.column_left_rel_tw,
+                            position: docx_model::TextboxPosition {
+                                left_tw,
+                                top_tw,
+                                width_tw,
+                                height_tw,
+                                h_relative: relative(position.horizontal.relative_from),
+                                v_relative: relative(position.vertical.relative_from),
+                                ..Default::default()
+                            },
+                            fill: None,
+                            stroke: None,
+                            stroke_width_tw: 0,
+                            image: Some(index),
                         });
                     }
                 }

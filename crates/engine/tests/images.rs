@@ -326,16 +326,21 @@ fn an_anchored_image_inside_a_table_cell_is_an_honest_fallback() {
         vec![("word/media/image1.png".to_string(), media)],
         &body,
     );
-    let FallbackDecision::Fallback(reasons) = composed.decision else {
-        panic!("an anchored image inside a table cell must report a fallback reason");
+    let reasons = match &composed.decision {
+        FallbackDecision::Fallback(reasons) => reasons.clone(),
+        FallbackDecision::Convert => Vec::new(),
     };
+    // Errata (L-ANCHOR-CELL, emendamento I-08 differito): the wrapNone
+    // anchor in a cell is no longer a blind reason - it composes as a
+    // page-absolute floating image. The pin now asserts the discharge.
     assert!(
-        reasons.iter().any(|reason| matches!(
+        !reasons.iter().any(|reason| matches!(
             &reason.feature,
             Feature::Other(text) if text == "image in table cell"
         )),
-        "the reason names the non-inline cell image, got {reasons:?}"
+        "the cell anchor is discharged, got {reasons:?}"
     );
+    assert_eq!(composed.document.pages[0].anchored_images.len(), 1);
     assert!(
         !reasons
             .iter()
