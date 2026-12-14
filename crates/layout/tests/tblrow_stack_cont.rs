@@ -98,6 +98,8 @@ fn cell_line() -> LineFlow {
 fn cell_para(lines: usize, rule: LineRule, lead: i32) -> CellParagraphFlow {
     CellParagraphFlow {
         lead_single_tw: lead,
+        contextual_spacing: false,
+        style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: rule,
@@ -219,6 +221,8 @@ fn the_lead_reads_each_paragraphs_own_style_chain_single() {
         spacing_after_tw: 0,
         border_bottom: None,
         lead_single_tw: lead,
+        contextual_spacing: false,
+        style_id: None,
         lines: vec![cell_line()],
     };
     let row_of = |lead: i32| TableRowFlow {

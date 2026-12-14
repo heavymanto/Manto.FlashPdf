@@ -296,6 +296,8 @@ mod cell {
     fn cell_para_rule(line: LineFlow, rule: LineRule) -> CellParagraphFlow {
         CellParagraphFlow {
             lead_single_tw: 240,
+            contextual_spacing: false,
+            style_id: None,
             note_flows: Vec::new(),
             ink_exceed_tw: 0,
             line_rule: rule,

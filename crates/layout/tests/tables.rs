@@ -142,6 +142,8 @@ fn body_line() -> LineFlow {
 fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
     CellParagraphFlow {
         lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: single(),
@@ -666,6 +668,8 @@ fn validation_rejects_incoherent_tables() {
     let empty = row(vec![TableCellFlow {
         paragraphs: vec![CellParagraphFlow {
             lead_single_tw: 240,
+            contextual_spacing: false,
+            style_id: None,
             note_flows: Vec::new(),
             ink_exceed_tw: 0,
             lines: Vec::new(),

@@ -248,6 +248,8 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
     // continues in column 2 - B's line sits at x=4200.
     let cell_para = CellParagraphFlow {
         lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: single(),
