@@ -2542,10 +2542,7 @@ fn finish_shape(
 ) -> bool {
     // L-PICT round 6 (law L-PICT-FRAME): a plain frame (no content,
     // painted) is an outline - the golden draws it as a path.
-    if !shape.blocks.is_empty()
-        || !shape.paragraphs.is_empty()
-        || shape.stroke.is_some()
-    {
+    if !shape.blocks.is_empty() || !shape.paragraphs.is_empty() || shape.stroke.is_some() {
         run.content.push(RunContent::Textbox(Textbox {
             paragraphs: shape.paragraphs,
             blocks: shape.blocks,

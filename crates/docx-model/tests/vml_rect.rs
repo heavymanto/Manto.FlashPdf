@@ -225,7 +225,11 @@ fn d_plain_vml_frame_emits_its_outline_and_no_fallback() {
     assert_eq!(textbox.fill, None, "filled=f paints no fill");
     assert_eq!(
         textbox.stroke,
-        Some(docx_model::Color { r: 0x1f, g: 0x37, b: 0x63 }),
+        Some(docx_model::Color {
+            r: 0x1f,
+            g: 0x37,
+            b: 0x63
+        }),
         "the hex strokecolor is the outline color"
     );
     assert_eq!(textbox.stroke_width_tw, 20, "strokeweight 1pt");
