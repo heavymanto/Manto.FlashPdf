@@ -1570,6 +1570,17 @@ fn parse_pict(
                             // is inside.
                             let shape = open_shape_frame(scanner, element, &frames)?;
                             frames.push(VmlFrame::Shape(shape));
+                        } else {
+                            // L-PICT round 6 (law L-PICT-FRAME): a
+                            // self-closing typed frame is a bare
+                            // outline when it paints.
+                            // L-PICT round 8 (law L-PICT-CHOICE): inside
+                            // a fallback whose Choice owns the paint the
+                            // bare frame is the VML twin - dead markup.
+                            let shape = open_shape_frame(scanner, element, &frames)?;
+                            if !dead_wrap {
+                                emitted |= finish_shape(shape, run, context, suppress_images);
+                            }
                         }
                     }
                     // G3 (law L-VMLRECT): the group nests its members
@@ -2318,7 +2329,7 @@ fn open_shape_frame(
     }
     if scanner
         .attribute(element, "stroked")?
-        .is_some_and(|s| s == "t" || s == "true")
+        .is_none_or(|s| s == "t" || s == "true")
     {
         if let Some(c) = scanner
             .attribute(element, "strokecolor")?
@@ -2529,7 +2540,12 @@ fn finish_shape(
     context: &ParseContext,
     suppress_images: bool,
 ) -> bool {
-    if !shape.blocks.is_empty() || !shape.paragraphs.is_empty() {
+    // L-PICT round 6 (law L-PICT-FRAME): a plain frame (no content,
+    // painted) is an outline - the golden draws it as a path.
+    if !shape.blocks.is_empty()
+        || !shape.paragraphs.is_empty()
+        || shape.stroke.is_some()
+    {
         run.content.push(RunContent::Textbox(Textbox {
             paragraphs: shape.paragraphs,
             blocks: shape.blocks,
