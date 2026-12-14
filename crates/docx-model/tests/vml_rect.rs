@@ -43,6 +43,27 @@ const RECT_PICT: &str = concat!(
     r#"</v:textbox></v:rect></w:pict></w:r></w:p>"#
 );
 
+const LINE_PICT: &str = concat!(
+    r#"<w:p><w:r><w:pict><v:line id="l1" style="position:absolute;z-index:1;"#,
+    r#"mso-position-horizontal-relative:margin;mso-position-vertical-relative:text" "#,
+    r##"from="72pt,100pt" to="300pt,100pt" strokecolor="#ff0000" strokeweight="4pt"/>"##,
+    r#"</w:pict></w:r></w:p>"#
+);
+
+fn body_vml_line(document: &docx_model::Document) -> Option<&docx_model::VmlStroke> {
+    let Block::Paragraph(paragraph) = document.sections[0].body.first()? else {
+        return None;
+    };
+    paragraph
+        .runs
+        .iter()
+        .flat_map(|run| run.content.iter())
+        .find_map(|content| match content {
+            RunContent::VmlStroke(stroke) => Some(stroke),
+            _ => None,
+        })
+}
+
 fn body_textbox(document: &docx_model::Document) -> Option<&docx_model::Textbox> {
     let Block::Paragraph(paragraph) = document.sections[0].body.first()? else {
         return None;
@@ -212,6 +233,20 @@ fn e_bare_frame_in_a_fallback_whose_choice_is_wps_is_dead_markup() {
         !emitted_frame,
         "the VML twin of a Choice-owned frame must not paint a second outline"
     );
+}
+
+#[test]
+fn f_plain_vml_line_emits_its_stroke_with_color_and_weight() {
+    let document = parse_body(LINE_PICT);
+
+    let Some(line) = body_vml_line(&document) else {
+        panic!("a plain stroked v:line must emit its stroke, not vanish");
+    };
+    assert_eq!(line.stroke, Some(docx_model::Color { r: 0xff, g: 0x00, b: 0x00 }));
+    assert_eq!(line.weight_tw, 80, "strokeweight 4pt");
+    assert_eq!(line.from_x_tw, 1440, "from x 72pt");
+    assert_eq!(line.to_x_tw, 6000, "to x 300pt");
+    assert_eq!(line.from_y_tw, 2000, "from y 100pt");
 }
 
 #[test]
