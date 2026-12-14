@@ -177,3 +177,65 @@ fn c_vml_group_collects_the_member_textboxes_with_transformed_geometry() {
         "a group with a member textbox is no fallback reason"
     );
 }
+
+/// L-PICT round 6 (law L-PICT-FRAME): a plain `v:rect` with no text
+/// and an explicit hex stroke is a frame - the golden draws its
+/// outline (`S` with the strokeweight, `RG` from strokecolor). It
+/// emits a Textbox carrying the stroke and no `w:pict` fallback.
+const FRAME_PICT: &str = concat!(
+    r##"<w:p><w:r><w:pict>"##,
+    r##"<v:rect id="Frame 1" style="position:absolute;margin-left:107pt;margin-top:728.9pt;width:14pt;height:13pt;z-index:-1" filled="f" strokecolor="#1f3763" strokeweight="1pt"/>"##,
+    r#"</w:pict></w:r></w:p>"#
+);
+
+/// L-PICT round 8 (law L-PICT-CHOICE): a bare frame inside the
+/// `mc:Fallback` of a wrapper whose `mc:Choice` is a DrawingML wps
+/// shape is dead markup - LibreOffice and Word render the Choice
+/// and never the VML twin (L5-170: 1041 stroked rects, all in
+/// Fallback). Wrapped in a minimal AlternateContent with a wps Choice.
+const CHOICE_FALLBACK_FRAME: &str = concat!(
+    r##"<w:p><w:r><mc:AlternateContent>"##,
+    r##"<mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>1000000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>1000000</wp:posOffset></wp:positionV><wp:extent cx="1000000" cy="1000000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="1" name="Shape 1"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000000" cy="1000000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln w="12700"><a:solidFill><a:srgbClr val="1F3763"/></a:solidFill></a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>"##,
+    r##"<mc:Fallback><w:pict>"##,
+    r##"<v:rect id="Frame 2" style="position:absolute;margin-left:107pt;margin-top:728.9pt;width:14pt;height:13pt;z-index:-1" filled="f" strokecolor="#1f3763" strokeweight="1pt"/>"##,
+    r##"</w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>"##
+);
+
+#[test]
+fn e_bare_frame_in_a_fallback_whose_choice_is_wps_is_dead_markup() {
+    let document = parse_body(CHOICE_FALLBACK_FRAME);
+
+    let emitted_frame = body_textbox(&document).is_some_and(|textbox| {
+        textbox.paragraphs.is_empty() && textbox.blocks.is_empty() && textbox.stroke.is_some()
+    });
+    assert!(
+        !emitted_frame,
+        "the VML twin of a Choice-owned frame must not paint a second outline"
+    );
+}
+
+#[test]
+fn d_plain_vml_frame_emits_its_outline_and_no_fallback() {
+    let document = parse_body(FRAME_PICT);
+
+    let Some(textbox) = body_textbox(&document) else {
+        panic!("a plain v:rect frame must emit its outline, not vanish");
+    };
+    assert!(textbox.paragraphs.is_empty() && textbox.blocks.is_empty());
+    assert_eq!(textbox.fill, None, "filled=f paints no fill");
+    assert_eq!(
+        textbox.stroke,
+        Some(docx_model::Color { r: 0x1f, g: 0x37, b: 0x63 }),
+        "the hex strokecolor is the outline color"
+    );
+    assert_eq!(textbox.stroke_width_tw, 20, "strokeweight 1pt");
+    assert_eq!(textbox.position.left_tw, 2140, "margin-left 107pt");
+
+    assert!(
+        !document
+            .unsupported_features()
+            .iter()
+            .any(|found| matches!(found.feature, Feature::Other(ref name) if name == "w:pict")),
+        "a plain frame must not land in the unsupported list"
+    );
+}
