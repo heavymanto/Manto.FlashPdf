@@ -1011,13 +1011,26 @@ fn cell_step(
         // G3 (law L-ATLEAST-ANCHOR): the same box-bottom departing
         // and box-top arriving correction of `step_between` - the
         // cell twin of the boundary.
+        // L-CELL-CONTEXT: the body's same-style contextualSpacing
+        // AND gate, mirrored from `cell_boundary_spacing_tw`.
+        let same_style = prev_para.style_id == next_para.style_id;
+        let after = if same_style && prev_para.contextual_spacing {
+            0
+        } else {
+            prev_para.spacing_after_tw.max(0)
+        };
+        let before = if same_style && prev_para.contextual_spacing && next_para.contextual_spacing {
+            0
+        } else {
+            next_para.spacing_before_tw.max(0)
+        };
         shaping::boundary_advance_tw(&prev_eff, next_eff, &prev_para.line_rule)
             + at_least_shift_tw(
                 &next_para.line_rule,
                 &cell.paragraphs[next.0].lines[next.1].metrics,
             )
             - at_least_shift_tw(&prev_para.line_rule, &prev_line.metrics)
-            + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
+            + after.max(before)
             + border_bottom_tw(prev_para.border_bottom.as_ref())
     }
 }
