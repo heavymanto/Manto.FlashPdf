@@ -12341,10 +12341,93 @@ fn collect_freeforms(
                 docx_model::RunContent::Hyperlink(hyperlink) => {
                     collect_freeforms(&hyperlink.runs, paragraph_index, section_index, out);
                 }
+                docx_model::RunContent::Connector(connector) => {
+                    collect_connector(connector, paragraph_index, section_index, out);
+                }
                 _ => {}
             }
         }
     }
+}
+
+/// L-CONNECTOR-PAINT: a served `wps:wsp` connector paints as two
+/// freeforms of the painted channel - the segment (one open
+/// two-point subpath along the box diagonal, stroked in the `a:ln`
+/// ink) and, when the `a:tailEnd` draws a head, a closed triangle
+/// filled in the same ink at the end point. The measured law
+/// (verbale `TMP\l-connector-map2\verbale-round2.md`): accent1 solid
+/// (79,129,189), the body at the quantized `a:ln` width, the head a
+/// 5.9 pt base. An unparseable ink falls back to black (the `a:ln`
+/// default), never a silent drop.
+fn collect_connector(
+    connector: &docx_model::Connector,
+    paragraph_index: usize,
+    section_index: usize,
+    out: &mut Vec<layout::Freeform>,
+) {
+    let ink = connector
+        .stroke_hex
+        .as_deref()
+        .and_then(parse_hex_color)
+        .unwrap_or(docx_model::Color { r: 0, g: 0, b: 0 });
+    let width = connector.position.width_tw;
+    let height = connector.position.height_tw;
+    let segment = layout::Freeform {
+        position: connector.position.clone(),
+        paragraph_index,
+        section_index,
+        subpaths: vec![vec![(0, 0), (width, height)]],
+        subpaths_closed: vec![false],
+        fill: None,
+        stroke: Some(ink),
+        stroke_width_tw: connector.stroke_width_tw,
+        x_tw: 0,
+        y_tw: 0,
+        width_tw: width,
+        height_tw: height,
+    };
+    out.push(segment);
+    if connector.head_triangle {
+        let half = HEAD_BASE_TW / 2;
+        let (tip_x, tip_y) = (width, height);
+        let head = layout::Freeform {
+            position: connector.position.clone(),
+            paragraph_index,
+            section_index,
+            subpaths: vec![vec![
+                (tip_x - half, tip_y),
+                (tip_x + half, tip_y),
+                (tip_x, tip_y),
+            ]],
+            subpaths_closed: vec![true],
+            fill: Some(ink),
+            stroke: None,
+            stroke_width_tw: 0,
+            x_tw: 0,
+            y_tw: 0,
+            width_tw: width,
+            height_tw: height,
+        };
+        out.push(head);
+    }
+}
+
+/// The triangle head base of a connector, twips: the measured 5.9 pt
+/// (verbale round 2), 118 tw.
+const HEAD_BASE_TW: i32 = 118;
+
+/// Parse a six-digit `RRGGBB` hex colour verbatim (the `a:ln`
+/// solidFill of a connector), `None` when malformed.
+fn parse_hex_color(hex: &str) -> Option<docx_model::Color> {
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some(docx_model::Color {
+        r: channel(0)?,
+        g: channel(2)?,
+        b: channel(4)?,
+    })
 }
 
 /// Normalize one painted freeform onto its anchor-relative box (G3,
