@@ -2663,6 +2663,7 @@ fn parse_wps_choice(
     context: &mut ParseContext,
     choice: &mut Option<WpsChoice>,
     group_images: &mut Vec<ImageRef>,
+    group_textboxes: &mut Vec<Textbox>,
     ink: &mut bool,
 ) -> Result<bool, ModelError> {
     let depth = scanner.depth;
@@ -2873,7 +2874,7 @@ fn parse_wps_choice(
                                     "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
                                 )
                         {
-                            collect_wpg_group(scanner, context, group_images, &group_anchor)?;
+                            collect_wpg_group(scanner, context, group_images, group_textboxes, &group_anchor)?;
                         } else if uri.as_deref()
                             == Some(
                                 "http://schemas.microsoft.com/office/word/2010/wordprocessingInk",
@@ -3313,6 +3314,7 @@ fn collect_wpg_group(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     group_images: &mut Vec<ImageRef>,
+    group_textboxes_out: &mut Vec<Textbox>,
     anchor: &GroupAnchor,
 ) -> Result<(), ModelError> {
     let depth = scanner.depth;
@@ -3322,6 +3324,7 @@ fn collect_wpg_group(
     let mut g_ch_off = (0i64, 0i64);
     let mut g_ch_ext = (0i64, 0i64);
     let mut pics: Vec<GroupPic> = Vec::new();
+    let mut group_textboxes: Vec<GroupTextbox> = Vec::new();
     loop {
         let event = scanner.next()?;
         let element_empty = matches!(event, Event::Empty(_));
@@ -3444,22 +3447,55 @@ fn collect_wpg_group(
                     "wps:wsp" => {
                         if !element_empty {
                             let inner = scanner.depth;
+                            let mut frames = vec![VmlFrame::Shape(ShapeFrame {
+                                content_depth: 0,
+                                position: TextboxPosition::default(),
+                                fill: None,
+                                stroke: None,
+                                stroke_width_tw: 0,
+                                blocks: Vec::new(),
+                                paragraphs: Vec::new(),
+                                image_rid: None,
+                            })];
+                            let mut child = (0i64, 0i64, 0i64, 0i64);
                             let mut has_text = false;
                             loop {
                                 let event = scanner.next()?;
+                                let empty = matches!(event, Event::Empty(_));
                                 match event {
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:off" =>
+                                    {
+                                        child.0 = int_attr(scanner, el, "x");
+                                        child.1 = int_attr(scanner, el, "y");
+                                        scanner.skip_content(empty)?;
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:ext" =>
+                                    {
+                                        child.2 = int_attr(scanner, el, "cx");
+                                        child.3 = int_attr(scanner, el, "cy");
+                                        scanner.skip_content(empty)?;
+                                    }
                                     Event::Start(ref el)
                                         if el.name().as_ref() == "w:txbxContent" =>
                                     {
                                         has_text = true;
+                                        parse_txbx_content(scanner, context, &mut frames)?;
                                     }
                                     Event::End(_) if scanner.depth < inner => break,
                                     Event::Eof => return Err(scanner.xml_error()),
                                     _ => {}
                                 }
                             }
-                            if has_text {
-                                context.note_unsupported(feature_other("wpg:wgp textbox"));
+                            if has_text
+                                && let Some(VmlFrame::Shape(shape)) = frames.pop()
+                            {
+                                group_textboxes.push(GroupTextbox {
+                                    shape,
+                                    child_off: (child.0, child.1),
+                                    child_ext: (child.2, child.3),
+                                });
                             }
                         }
                         context.note_skipped("wps:wsp");
@@ -3540,7 +3576,44 @@ fn collect_wpg_group(
             src_rect: None,
         });
     }
+    for group in group_textboxes.drain(..) {
+        if group.child_ext.0 <= 0 || group.child_ext.1 <= 0 {
+            context.note_unsupported(feature_other("wpg:wgp textbox"));
+            continue;
+        }
+        let abs_x = anchor.offset_h as f64
+            + g_off.0 as f64
+            + (group.child_off.0 - g_ch_off.0) as f64 * scale_x;
+        let abs_y = anchor.offset_v as f64
+            + g_off.1 as f64
+            + (group.child_off.1 - g_ch_off.1) as f64 * scale_y;
+        let width = group.child_ext.0 as f64 * scale_x;
+        let height = group.child_ext.1 as f64 * scale_y;
+        let mut position = group.shape.position;
+        position.left_tw = (abs_x / 635.0).round() as i32;
+        position.top_tw = (abs_y / 635.0).round() as i32;
+        position.width_tw = (width / 635.0).round() as i32;
+        position.height_tw = (height / 635.0).round() as i32;
+        position.h_relative = wps_relative(&anchor.relative_h);
+        position.v_relative = wps_relative(&anchor.relative_v);
+        group_textboxes_out.push(Textbox {
+            paragraphs: group.shape.paragraphs,
+            blocks: group.shape.blocks,
+            position,
+            fill: None,
+            stroke: None,
+            stroke_width_tw: 0,
+            prst_geom: None,
+        });
+    }
     Ok(())
+}
+
+/// One wps text box of a group, its child geometry in raw child units.
+struct GroupTextbox {
+    shape: ShapeFrame,
+    child_off: (i64, i64),
+    child_ext: (i64, i64),
 }
 
 /// One integer attribute of an element, absent or malformed = 0.
@@ -3613,6 +3686,7 @@ fn parse_alternate_content(
     // collect here - they win over the fallback's `v:imagedata`
     // twins (LibreOffice renders only the Choice half).
     let mut group_images: Vec<ImageRef> = Vec::new();
+    let mut group_textboxes: Vec<Textbox> = Vec::new();
     // G3 (law L-CLASSSKIP): the Purview marker on the Choice's
     // docPr skips the WHOLE wrapper - the fallback pict included -
     // silently (no content, no honest reason).
@@ -3640,6 +3714,7 @@ fn parse_alternate_content(
                                 context,
                                 &mut choice,
                                 &mut group_images,
+                                &mut group_textboxes,
                                 &mut ink_wrapper,
                             )?;
                         }
@@ -3741,9 +3816,12 @@ fn parse_alternate_content(
     // G3 (law L-GROUP-IMG): the Choice's group pics join the run
     // content as anchored images - the transform already folded the
     // group geometry into each position.
-    let rendered_group_images = !group_images.is_empty();
+    let rendered_group_images = !group_images.is_empty() || !group_textboxes.is_empty();
     for image in group_images {
         run.content.push(RunContent::Image(image));
+    }
+    for textbox in group_textboxes {
+        run.content.push(RunContent::Textbox(textbox));
     }
     // G3 (lotto 33, law L-ANCSHAPE-CELL): the PAINT STAMP - when the
     // VML fallback won but the Choice carries a paint the twin
