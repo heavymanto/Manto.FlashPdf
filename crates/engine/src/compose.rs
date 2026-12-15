@@ -3594,6 +3594,15 @@ pub(crate) fn compose_document(
                 paragraphs.len(),
                 section_index,
                 styles.theme_accent1(),
+                // G3 (law L-VML-M28): the host's resolved left
+                // indent - a Text-relative freeform rides the host
+                // pen (the inline groups of L5-227).
+                resolved
+                    .indent
+                    .as_ref()
+                    .and_then(|indent| indent.left)
+                    .map(|twips| twips.get())
+                    .unwrap_or(0),
                 &mut all_freeforms,
             );
             // T30e: intern the image chunks of a tab flow before the
@@ -7061,7 +7070,7 @@ fn compose_hf_lines(
         let mut part_freeforms: Vec<docx_model::VmlFreeform> = Vec::new();
         collect_part_freeforms(paragraph, &mut part_freeforms);
         for freeform in part_freeforms {
-            let normalized = normalize_freeform(&freeform, 0, section_index);
+            let normalized = normalize_freeform(&freeform, 0, section_index, 0);
             let behind_text = normalized.position.z_index < 0;
             let h_base = match normalized.position.h_relative {
                 docx_model::TextboxRelative::Page => Some(0),
@@ -12332,13 +12341,19 @@ fn collect_freeforms(
     paragraph_index: usize,
     section_index: usize,
     accent1: Option<[u8; 3]>,
+    host_indent_tw: i32,
     out: &mut Vec<layout::Freeform>,
 ) {
     for run in runs {
         for content in &run.content {
             match content {
                 docx_model::RunContent::VmlFreeform(freeform) => {
-                    out.push(normalize_freeform(freeform, paragraph_index, section_index));
+                    out.push(normalize_freeform(
+                        freeform,
+                        paragraph_index,
+                        section_index,
+                        host_indent_tw,
+                    ));
                 }
                 docx_model::RunContent::Hyperlink(hyperlink) => {
                     collect_freeforms(
@@ -12346,11 +12361,19 @@ fn collect_freeforms(
                         paragraph_index,
                         section_index,
                         accent1,
+                        host_indent_tw,
                         out,
                     );
                 }
                 docx_model::RunContent::Connector(connector) => {
-                    collect_connector(connector, paragraph_index, section_index, accent1, out);
+                    collect_connector(
+                        connector,
+                        paragraph_index,
+                        section_index,
+                        accent1,
+                        host_indent_tw,
+                        out,
+                    );
                 }
                 // G3 (law L-WPG-LINES): the group's line members paint
                 // as stroked freeforms - the parser already folded the
@@ -12362,6 +12385,7 @@ fn collect_freeforms(
                         position: line.position.clone(),
                         paragraph_index,
                         section_index,
+                        host_indent_tw,
                         subpaths: line.subpaths.clone(),
                         subpaths_closed: vec![false; line.subpaths.len()],
                         fill: None,
@@ -12398,6 +12422,7 @@ fn collect_connector(
     paragraph_index: usize,
     section_index: usize,
     accent1: Option<[u8; 3]>,
+    host_indent_tw: i32,
     out: &mut Vec<layout::Freeform>,
 ) {
     // G3 (law L-CONNECTOR-INK): the ink precedence - the explicit
@@ -12434,6 +12459,7 @@ fn collect_connector(
         position: connector.position.clone(),
         paragraph_index,
         section_index,
+        host_indent_tw,
         subpaths: vec![vec![(0, 0), (width, height)]],
         subpaths_closed: vec![false],
         fill: None,
@@ -12452,6 +12478,7 @@ fn collect_connector(
             position: connector.position.clone(),
             paragraph_index,
             section_index,
+            host_indent_tw,
             subpaths: vec![vec![
                 (tip_x - half, tip_y),
                 (tip_x + half, tip_y),
@@ -12504,6 +12531,7 @@ fn normalize_freeform(
     freeform: &docx_model::VmlFreeform,
     paragraph_index: usize,
     section_index: usize,
+    host_indent_tw: i32,
 ) -> layout::Freeform {
     let mut position = freeform.position.clone();
     let (scale_x, scale_y) = match &freeform.group {
@@ -12543,6 +12571,7 @@ fn normalize_freeform(
         })
         .collect();
     layout::Freeform {
+        host_indent_tw,
         position,
         paragraph_index,
         section_index,

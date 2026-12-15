@@ -447,6 +447,11 @@ pub struct Freeform {
     /// Resolved absolute X coordinate (from page left, in twips).
     /// Set by `assign_freeforms` during pagination.
     pub x_tw: i32,
+    /// The HOST paragraph's resolved left indent (G3 law L-VML-M28):
+    /// a Text-relative freeform rides the host's pen - the indent
+    /// joins the horizontal origin. Filled by the engine walk; `0`
+    /// for the freeforms the walk does not own.
+    pub host_indent_tw: i32,
     /// Resolved absolute Y coordinate (top-down from page top, in
     /// twips). Set by `assign_freeforms` during pagination.
     pub y_tw: i32,
@@ -3147,6 +3152,16 @@ fn assign_freeforms(pages: &mut [Page], doc: &Document) {
             };
             freeform.x_tw =
                 resolve_horizontal(&h_axis, frame, freeform.section_index, freeform.width_tw);
+            // G3 (law L-VML-M28): a Text-relative freeform rides the
+            // HOST paragraph's pen - the resolved left indent joins
+            // the origin (the inline groups of L5-227: 561 tw + the
+            // child offset = the golden's 28.35 pt rules).
+            if matches!(
+                freeform.position.h_relative,
+                docx_model::TextboxRelative::Text
+            ) {
+                freeform.x_tw += freeform.host_indent_tw;
+            }
             let origin_tw = if matches!(
                 freeform.position.v_relative,
                 docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
