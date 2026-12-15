@@ -146,3 +146,75 @@ fn a_connector_without_a_tail_draws_no_head() {
     );
     assert_eq!(page.freeforms.len(), 1, "the segment only");
 }
+
+/// The REAL carrier form (L5-201, 10/10 connectors): the `a:ln` is
+/// BARE (no `w`, no solidFill) and the paint lives in the
+/// `wps:style/a:lnRef` - idx="2" schemeClr="accent1". The measured
+/// law (L-CONNECTOR-INK, verbale `TMP\l-connector-map2\
+/// verbale-round2.md`): the ink is the THEME's accent1 (4F81BD in
+/// the carrier, full coverage), the width the lnRef lane (2.5 pt =
+/// 50 tw, the only lane measured), the head the usual triangle.
+const CONNECTOR_LNREF_WSP: &str = concat!(
+    r#"<mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>"#,
+    r#"<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+    r#"<wp:simplePos x="0" y="0"/>"#,
+    r#"<wp:positionH relativeFrom="page"><wp:posOffset>1000000</wp:posOffset></wp:positionH>"#,
+    r#"<wp:positionV relativeFrom="page"><wp:posOffset>2000000</wp:posOffset></wp:positionV>"#,
+    r#"<wp:extent cx="0" cy="317500"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>"#,
+    r#"<wp:docPr id="1" name="Straight Arrow Connector 2"/><wp:cNvGraphicFramePr/>"#,
+    r#"<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
+    r#"<wps:wsp><wps:cNvCnPr/>"#,
+    r#"<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="317500"/></a:xfrm>"#,
+    r#"<a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>"#,
+    r#"<a:ln><a:tailEnd type="triangle"/></a:ln></wps:spPr>"#,
+    r#"<wps:style><a:lnRef idx="2"><a:schemeClr val="accent1"/></a:lnRef>"#,
+    r#"<a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef>"#,
+    r#"</wps:style><wps:bodyPr/></wps:wsp>"#,
+    r#"</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent>"#,
+);
+
+/// The carrier theme (L5-201): the standard Office colour scheme
+/// with accent1 4F81BD - the ink the golden draws.
+const CARRIER_THEME: &str = concat!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+    r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#,
+    r#"<a:themeElements><a:clrScheme name="Office">"#,
+    r#"<a:accent1><a:srgbClr val="4F81BD"/></a:accent1>"#,
+    r#"</a:clrScheme></a:themeElements></a:theme>"#,
+);
+
+#[test]
+fn a_lnref_connector_paints_in_the_theme_accent1_at_the_lane_width() {
+    // L-CONNECTOR-INK: the bare `a:ln` + `a:lnRef schemeClr
+    // "accent1"` draws in the THEME's accent1 (not the black
+    // fallback) at the lnRef lane width (2.5 pt = 50 tw, the
+    // measured idx-2 lane); the head fills in the same ink.
+    let dir = TempDir::new("wpsconn-lnref");
+    let spec = DocxSpec::a4(&["corpo"])
+        .with_extra_body(&format!(r#"<w:p><w:r>{CONNECTOR_LNREF_WSP}</w:r></w:p>"#))
+        .with_styles(&styles())
+        .with_theme(CARRIER_THEME);
+    let composed = compose(spec, &dir);
+    let page = &composed.document.pages[0];
+    let segment = page
+        .freeforms
+        .iter()
+        .find(|f| f.stroke.is_some() && f.subpaths.iter().any(|s| s.len() == 2))
+        .expect("the lnRef connector paints a stroked segment");
+    assert_eq!(
+        segment.stroke_width_tw,
+        Twips::new(50),
+        "the bare a:ln takes the lnRef lane (the measured 2.5 pt)"
+    );
+    let stroke = segment.stroke.expect("theme accent1 stroke");
+    assert_eq!((stroke.r * 255.0).round() as u8, 0x4F);
+    assert_eq!((stroke.g * 255.0).round() as u8, 0x81);
+    assert_eq!((stroke.b * 255.0).round() as u8, 0xBD);
+    let head = page
+        .freeforms
+        .iter()
+        .find(|f| f.fill.is_some())
+        .expect("the tail triangle paints in the same ink");
+    let fill = head.fill.expect("theme accent1 fill");
+    assert_eq!((fill.r * 255.0).round() as u8, 0x4F);
+}

@@ -177,6 +177,46 @@ fn a_rect_textless_choice_still_loses_to_the_fallback_twin() {
 }
 
 #[test]
+fn a_connector_style_scheme_is_captured_from_the_lnref() {
+    // G3 (law L-CONNECTOR-INK): the REAL carriers' `a:ln` is BARE
+    // (no `w`, no solidFill) - the paint lives in the `wps:style`
+    // `a:lnRef` theme reference (10/10 connectors of L5-201:
+    // idx="2" schemeClr="accent1"). The vocabulary captures the
+    // scheme NAME (`accent1`, the only slot the law consults - the
+    // theme resolves it downstream); the explicit `a:ln` paint,
+    // when present, keeps winning (the CONNECTOR_WSP form).
+    let shape = CONNECTOR_WSP.replace(
+        concat!(
+            r#"<a:ln w="32512"><a:solidFill><a:srgbClr val="4F81BD"/></a:solidFill>"#,
+            r#"<a:tailEnd type="triangle"/></a:ln></wps:spPr><wps:bodyPr/>"#,
+        ),
+        concat!(
+            r#"<a:ln><a:tailEnd type="triangle"/></a:ln></wps:spPr>"#,
+            r#"<wps:style><a:lnRef idx="2"><a:schemeClr val="accent1"/></a:lnRef>"#,
+            r#"<a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef>"#,
+            r#"</wps:style><wps:bodyPr/>"#,
+        ),
+    );
+    let document = document_with(&shape);
+    let connector = first_connector(&document).expect("the connector serves");
+    assert_eq!(
+        connector.style_scheme.as_deref(),
+        Some("accent1"),
+        "the lnRef scheme name feeds the vocabulary"
+    );
+    assert_eq!(
+        connector.stroke_hex.as_deref(),
+        None,
+        "the bare a:ln declares no ink"
+    );
+    assert_eq!(
+        connector.stroke_width_tw, 0,
+        "the bare a:ln declares no width (the lnRef lane owns it)"
+    );
+    assert!(connector.head_triangle, "a:tailEnd survives the style");
+}
+
+#[test]
 fn a_textless_connector_parses_as_a_served_primitive() {
     let document = document_with(CONNECTOR_WSP);
     let connector = first_connector(&document).expect("the connector is a served primitive");
