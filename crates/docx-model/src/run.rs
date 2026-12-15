@@ -192,6 +192,10 @@ pub enum RunContent {
     /// A `wps:wsp` connector (L-CONNECTOR-MAP2): the textless straight
     /// shape served as a painted segment, see [`Connector`].
     Connector(Connector),
+    /// A textless `wps:wsp` member of a `wpg:wgp` group carrying an
+    /// open `a:custGeom` path (L-WPG-LINES, I-02 additive), see
+    /// [`WpgLine`].
+    WpgLine(WpgLine),
     /// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale
     /// `TMP\g3\wt-vline-anchor\verbale.md`): the stroke-box barrier
     /// of the topAndBottom wrap, the declared lacuna 1 of the
@@ -495,6 +499,25 @@ pub struct Textbox {
     /// reads it: `rect` (or `None`) places, every other preset keeps
     /// the honest reason (the L5-230 arrows).
     pub prst_geom: Option<String>,
+}
+
+/// One textless line member of a `wpg:wgp` group (L-WPG-LINES, I-02
+/// additive): an open `a:custGeom` path with a solid `a:ln` stroke.
+/// The points are already in the ANCHOR frame of the group, in twips
+/// (the group transform of L-GROUP-IMG, folded at collection), so the
+/// engine never reads the group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WpgLine {
+    /// The anchor-relative box holding the path (its origin is the
+    /// first point; the points are relative to it).
+    pub position: TextboxPosition,
+    /// The open subpaths, each a list of `(x, y)` points in twips
+    /// relative to `position`.
+    pub subpaths: Vec<Vec<(i32, i32)>>,
+    /// The `a:ln` solid colour as six-digit hex, verbatim.
+    pub stroke_hex: Option<String>,
+    /// The `a:ln/@w` stroke width in twips (EMU / 635).
+    pub stroke_width_tw: i32,
 }
 
 /// A `wps:wsp` connector (L-CONNECTOR-MAP2, I-02 additive): a textless

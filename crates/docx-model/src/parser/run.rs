@@ -24,7 +24,7 @@ use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
     BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, PositionalTab, PtabAlignment,
-    PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind,
+    PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, WpgLine,
     UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine,
 };
 use crate::{
@@ -2675,6 +2675,7 @@ fn parse_wps_choice(
     choice: &mut Option<WpsChoice>,
     group_images: &mut Vec<ImageRef>,
     group_textboxes: &mut Vec<Textbox>,
+    group_lines: &mut Vec<WpgLine>,
     ink: &mut bool,
 ) -> Result<bool, ModelError> {
     let depth = scanner.depth;
@@ -2901,6 +2902,7 @@ fn parse_wps_choice(
                                 context,
                                 group_images,
                                 group_textboxes,
+                                group_lines,
                                 &group_anchor,
                             )?;
                         } else if uri.as_deref()
@@ -3417,6 +3419,7 @@ fn collect_wpg_group(
     context: &mut ParseContext,
     group_images: &mut Vec<ImageRef>,
     group_textboxes_out: &mut Vec<Textbox>,
+    group_lines_out: &mut Vec<WpgLine>,
     anchor: &GroupAnchor,
 ) -> Result<(), ModelError> {
     let depth = scanner.depth;
@@ -3425,8 +3428,14 @@ fn collect_wpg_group(
     let mut g_ext = (0i64, 0i64);
     let mut g_ch_off = (0i64, 0i64);
     let mut g_ch_ext = (0i64, 0i64);
+    // The open NESTED `wpg:grpSp` groups (L-WPG-LINES): their props
+    // are dead for the transform - the census found only identity
+    // nested groups (48/48 on L5-227) - so the stack only guards the
+    // `wpg:grpSpPr` arm below.
+    let mut nested_groups: Vec<usize> = Vec::new();
     let mut pics: Vec<GroupPic> = Vec::new();
     let mut group_textboxes: Vec<GroupTextbox> = Vec::new();
+    let mut group_lines: Vec<GroupLine> = Vec::new();
     loop {
         let event = scanner.next()?;
         let element_empty = matches!(event, Event::Empty(_));
@@ -3436,12 +3445,31 @@ fn collect_wpg_group(
                     // The group itself stays transparent - its members
                     // (the props, the pics, the shapes) flow as their
                     // own events; the non-visual props carry nothing.
+                    // G3 (law L-WPG-LINES): a NESTED `wpg:grpSp` walks
+                    // through the same way - the census (L5-227): 48/48
+                    // nested groups carry an IDENTITY transform
+                    // (ext == chExt, off == chOff), so their members
+                    // live in the parent child space as-is. The nested
+                    // group's own `wpg:grpSpPr` never reaches the
+                    // transform below (the identity values would
+                    // overwrite the top group's EMU scale).
                     "wpg:wgp" => {}
+                    "wpg:grpSp" => {
+                        if !element_empty {
+                            nested_groups.push(scanner.depth);
+                        }
+                    }
                     "wpg:cNvGrpSpPr" => {
                         scanner.skip_content(element_empty)?;
                     }
                     "wpg:grpSpPr" => {
-                        if !element_empty {
+                        if !nested_groups.is_empty() {
+                            // The nested group's props: dead for the
+                            // transform (identity, the census) - counted,
+                            // never silent.
+                            context.note_skipped("wpg:grpSpPr");
+                            scanner.skip_content(element_empty)?;
+                        } else if !element_empty {
                             let inner = scanner.depth;
                             loop {
                                 let event = scanner.next()?;
@@ -3561,6 +3589,13 @@ fn collect_wpg_group(
                             })];
                             let mut child = (0i64, 0i64, 0i64, 0i64);
                             let mut has_text = false;
+                            let mut subpaths: Vec<Vec<(i64, i64)>> = Vec::new();
+                            let mut current: Option<Vec<(i64, i64)>> = None;
+                            let mut path_w = 0i64;
+                            let mut path_h = 0i64;
+                            let mut stroke_hex: Option<String> = None;
+                            let mut stroke_w = 0i64;
+                            let mut in_ln = false;
                             loop {
                                 let event = scanner.next()?;
                                 let empty = matches!(event, Event::Empty(_));
@@ -3571,6 +3606,48 @@ fn collect_wpg_group(
                                         child.0 = int_attr(scanner, el, "x");
                                         child.1 = int_attr(scanner, el, "y");
                                         scanner.skip_content(empty)?;
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:path" =>
+                                    {
+                                        path_w = int_attr(scanner, el, "w");
+                                        path_h = int_attr(scanner, el, "h");
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:moveTo" =>
+                                    {
+                                        if let Some(done) = current.take() {
+                                            subpaths.push(done);
+                                        }
+                                        current = Some(Vec::new());
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:lnTo" =>
+                                    {}
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:pt" =>
+                                    {
+                                        let point = (
+                                            int_attr(scanner, el, "x"),
+                                            int_attr(scanner, el, "y"),
+                                        );
+                                        if let Some(points) = current.as_mut() {
+                                            points.push(point);
+                                        }
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:ln" =>
+                                    {
+                                        stroke_w = int_attr(scanner, el, "w");
+                                        in_ln = !empty;
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if in_ln && el.name().as_ref() == "a:srgbClr" =>
+                                    {
+                                        stroke_hex = scanner.attribute(el, "val")?;
+                                    }
+                                    Event::End(ref el) if el.name().as_ref() == "a:ln" => {
+                                        in_ln = false;
                                     }
                                     Event::Start(ref el) | Event::Empty(ref el)
                                         if el.name().as_ref() == "a:ext" =>
@@ -3585,12 +3662,28 @@ fn collect_wpg_group(
                                         has_text = true;
                                         parse_txbx_content(scanner, context, &mut frames)?;
                                     }
+                                    Event::End(ref el) if el.name().as_ref() == "a:ln" => {
+                                        in_ln = false;
+                                    }
                                     Event::End(_) if scanner.depth < inner => break,
                                     Event::Eof => return Err(scanner.xml_error()),
                                     _ => {}
                                 }
                             }
-                            if has_text && let Some(VmlFrame::Shape(shape)) = frames.pop() {
+                            if let Some(done) = current.take() {
+                                subpaths.push(done);
+                            }
+                            if !has_text && subpaths.iter().any(|path| !path.is_empty()) {
+                                group_lines.push(GroupLine {
+                                    child_off: (child.0, child.1),
+                                    child_ext: (child.2, child.3),
+                                    path_w,
+                                    path_h,
+                                    subpaths,
+                                    stroke_hex,
+                                    stroke_w,
+                                });
+                            } else if has_text && let Some(VmlFrame::Shape(shape)) = frames.pop() {
                                 group_textboxes.push(GroupTextbox {
                                     shape,
                                     child_off: (child.0, child.1),
@@ -3605,6 +3698,9 @@ fn collect_wpg_group(
                         scanner.skip_content(element_empty)?;
                     }
                 }
+            }
+            Event::End(ref el) if el.name().as_ref() == "wpg:grpSp" => {
+                nested_groups.pop();
             }
             Event::End(_) if scanner.depth < depth => break,
             Event::Eof => return Err(scanner.xml_error()),
@@ -3676,6 +3772,58 @@ fn collect_wpg_group(
             src_rect: None,
         });
     }
+    for group in group_lines.drain(..) {
+        if group.child_ext.0 <= 0 || group.child_ext.1 <= 0 || group.path_w <= 0 {
+            context.note_unsupported(feature_other("wpg:wgp line"));
+            continue;
+        }
+        let origin_x = anchor.offset_h as f64
+            + g_off.0 as f64
+            + (group.child_off.0 - g_ch_off.0) as f64 * scale_x;
+        let origin_y = anchor.offset_v as f64
+            + g_off.1 as f64
+            + (group.child_off.1 - g_ch_off.1) as f64 * scale_y;
+        let unit_x = group.child_ext.0 as f64 * scale_x / group.path_w as f64 / 635.0;
+        // The path's Y space: `a:path/@h` when declared, else the
+        // member's own extent (the carrier shape - Word omits `h` on
+        // the horizontal rules and the path space mirrors the extent;
+        // every measured point carries y = 0, a declared approximation
+        // for the y != 0 shapes).
+        let path_h = if group.path_h > 0 {
+            group.path_h
+        } else {
+            group.child_ext.1
+        };
+        let unit_y = group.child_ext.1 as f64 * scale_y / path_h as f64 / 635.0;
+        let subpaths = group
+            .subpaths
+            .iter()
+            .map(|subpath| {
+                subpath
+                    .iter()
+                    .map(|&(x, y)| {
+                        (
+                            (x as f64 * unit_x).round() as i32,
+                            (y as f64 * unit_y).round() as i32,
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut position = TextboxPosition::default();
+        position.left_tw = (origin_x / 635.0).round() as i32;
+        position.top_tw = (origin_y / 635.0).round() as i32;
+        position.width_tw = (group.child_ext.0 as f64 * scale_x / 635.0).round() as i32;
+        position.height_tw = (group.child_ext.1 as f64 * scale_y / 635.0).round() as i32;
+        position.h_relative = wps_relative(&anchor.relative_h);
+        position.v_relative = wps_relative(&anchor.relative_v);
+        group_lines_out.push(WpgLine {
+            position,
+            subpaths,
+            stroke_hex: group.stroke_hex,
+            stroke_width_tw: (group.stroke_w as f64 / 635.0).round() as i32,
+        });
+    }
     for group in group_textboxes.drain(..) {
         if group.child_ext.0 <= 0 || group.child_ext.1 <= 0 {
             context.note_unsupported(feature_other("wpg:wgp textbox"));
@@ -3714,6 +3862,18 @@ struct GroupTextbox {
     shape: ShapeFrame,
     child_off: (i64, i64),
     child_ext: (i64, i64),
+}
+
+/// One textless line member of a group (L-WPG-LINES): the path points
+/// in path units (`a:path/@w`), the child geometry in child units.
+struct GroupLine {
+    child_off: (i64, i64),
+    child_ext: (i64, i64),
+    path_w: i64,
+    path_h: i64,
+    subpaths: Vec<Vec<(i64, i64)>>,
+    stroke_hex: Option<String>,
+    stroke_w: i64,
 }
 
 /// One integer attribute of an element, absent or malformed = 0.
@@ -3787,6 +3947,7 @@ fn parse_alternate_content(
     // twins (LibreOffice renders only the Choice half).
     let mut group_images: Vec<ImageRef> = Vec::new();
     let mut group_textboxes: Vec<Textbox> = Vec::new();
+    let mut group_lines: Vec<WpgLine> = Vec::new();
     // G3 (law L-CLASSSKIP): the Purview marker on the Choice's
     // docPr skips the WHOLE wrapper - the fallback pict included -
     // silently (no content, no honest reason).
@@ -3815,6 +3976,7 @@ fn parse_alternate_content(
                                 &mut choice,
                                 &mut group_images,
                                 &mut group_textboxes,
+                                &mut group_lines,
                                 &mut ink_wrapper,
                             )?;
                         }
@@ -3940,6 +4102,9 @@ fn parse_alternate_content(
     }
     for textbox in group_textboxes {
         run.content.push(RunContent::Textbox(textbox));
+    }
+    for line in group_lines {
+        run.content.push(RunContent::WpgLine(line));
     }
     // G3 (lotto 33, law L-ANCSHAPE-CELL): the PAINT STAMP - when the
     // VML fallback won but the Choice carries a paint the twin

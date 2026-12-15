@@ -91,7 +91,8 @@ fn run_text(run: &Run, text: &mut String) {
             | RunContent::FootnoteRef(_)
             | RunContent::EndnoteRef(_)
             | RunContent::Image(_)
-            | RunContent::Textbox(_) => {}
+            | RunContent::Textbox(_)
+            | RunContent::WpgLine(_) => {}
             // G3 (law L-FORMCHECK): the checkbox is pure drawing - the
             // reference emits no text op for the field (the square is
             // `re S`), so the channel reads nothing.
