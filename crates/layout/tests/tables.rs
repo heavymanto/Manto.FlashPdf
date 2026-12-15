@@ -100,6 +100,7 @@ fn cell_line(col: usize) -> LineFlow {
         box_left_tw: 108 + col as i32 * 3000,
         box_width_tw: 2784,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -136,6 +137,7 @@ fn body_line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -560,6 +562,7 @@ fn table_after_a_hard_break_anchors_at_the_page_top() {
     let pages = run(&doc(
         vec![para(vec![LineFlow {
             page_break_after: true,
+            column_break_after: false,
             ..body_line()
         }])],
         vec![table(vec![text_row(1)])],

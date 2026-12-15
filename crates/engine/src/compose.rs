@@ -10962,6 +10962,7 @@ impl Walk<'_> {
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
             },
             ComposedLine {
                 alignment: self.alignment,
@@ -11049,6 +11050,7 @@ impl Walk<'_> {
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
             },
             ComposedLine {
                 alignment: self.alignment,
@@ -11114,6 +11116,7 @@ impl Walk<'_> {
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
             },
             ComposedLine {
                 alignment: self.alignment,
@@ -11171,6 +11174,7 @@ impl Walk<'_> {
                 box_left_tw: self.box_left_tw,
                 box_width_tw: self.box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
             },
             ComposedLine {
                 alignment: self.alignment,
@@ -11241,6 +11245,7 @@ impl Walk<'_> {
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
             },
             ComposedLine {
                 // DOCX-NEW causa 17 (law L-DISPLAYJC): a display
@@ -11276,6 +11281,7 @@ impl Walk<'_> {
                 box_left_tw: self.box_left_tw,
                 box_width_tw: self.box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
             },
             ComposedLine {
                 alignment: self.alignment,
@@ -14200,6 +14206,7 @@ fn tab_segment(
                                 box_left_tw: cont_left_tw,
                                 box_width_tw: cont_width_tw,
                                 page_break_after: false,
+                                column_break_after: false,
                             },
                             cont,
                         ));
@@ -14294,6 +14301,7 @@ fn tab_segment(
                                     box_left_tw: cont_left_tw,
                                     box_width_tw: cont_width_tw,
                                     page_break_after: false,
+                                    column_break_after: false,
                                 },
                                 cont,
                             ));

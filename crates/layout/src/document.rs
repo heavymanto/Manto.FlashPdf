@@ -346,6 +346,9 @@ pub struct LineFlow {
     /// The line closes the page after it (`w:br type=page`,
     /// R-12 D8).
     pub page_break_after: bool,
+    /// L-COLW stage c (I-06 amendment): an explicit `w:br type="column"`
+    /// ends the column - the next line opens the next column at its top.
+    pub column_break_after: bool,
 }
 
 /// An anchored (floating) image with its position data (T22d):

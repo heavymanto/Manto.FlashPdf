@@ -88,6 +88,7 @@ fn neg_line() -> LineFlow {
         box_left_tw: -5,
         box_width_tw: 2800,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -103,6 +104,7 @@ fn note_line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 2800,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 

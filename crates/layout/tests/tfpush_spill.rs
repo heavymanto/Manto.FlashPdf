@@ -84,6 +84,7 @@ fn cell_line() -> LineFlow {
         box_left_tw: 108,
         box_width_tw: 5784,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -146,6 +147,7 @@ fn flow_line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 5784,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 

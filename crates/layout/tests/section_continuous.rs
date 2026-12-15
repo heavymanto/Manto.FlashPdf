@@ -41,6 +41,7 @@ fn line(width: i32) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: width,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 

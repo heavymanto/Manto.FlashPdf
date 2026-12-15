@@ -86,6 +86,7 @@ fn line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -614,6 +615,7 @@ fn cell_lines(count: usize) -> Vec<LineFlow> {
             box_left_tw: 108,
             box_width_tw: 2784,
             page_break_after: false,
+            column_break_after: false,
         })
         .collect()
 }

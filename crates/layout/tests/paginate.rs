@@ -74,6 +74,7 @@ fn line(metrics: LineMetrics) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -761,6 +762,7 @@ fn box_places_the_line_in_the_column() {
         box_left_tw: 720,
         box_width_tw: 5000,
         page_break_after: false,
+        column_break_after: false,
     }])]));
     let placed: &Box = &pages[0].lines[0].box_tw;
     assert_eq!(
