@@ -4096,7 +4096,12 @@ fn parse_alternate_content(
     // G3 (law L-GROUP-IMG): the Choice's group pics join the run
     // content as anchored images - the transform already folded the
     // group geometry into each position.
-    let rendered_group_images = !group_images.is_empty() || !group_textboxes.is_empty();
+    // G3 (law L-WPG-LINES): a group that renders its LINE members is
+    // rendered too - the honest reason belongs to a group nothing
+    // of which reached the content.
+    let rendered_group_images = !group_images.is_empty()
+        || !group_textboxes.is_empty()
+        || !group_lines.is_empty();
     for image in group_images {
         run.content.push(RunContent::Image(image));
     }

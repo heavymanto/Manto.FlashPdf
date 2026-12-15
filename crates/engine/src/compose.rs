@@ -12352,6 +12352,32 @@ fn collect_freeforms(
                 docx_model::RunContent::Connector(connector) => {
                     collect_connector(connector, paragraph_index, section_index, accent1, out);
                 }
+                // G3 (law L-WPG-LINES): the group's line members paint
+                // as stroked freeforms - the parser already folded the
+                // group transform into the points (anchor twips,
+                // relative to the line's own box), so this is a pure
+                // pass-through on the connector's channel.
+                docx_model::RunContent::WpgLine(line) => {
+                    out.push(layout::Freeform {
+                        position: line.position.clone(),
+                        paragraph_index,
+                        section_index,
+                        subpaths: line.subpaths.clone(),
+                        subpaths_closed: vec![false; line.subpaths.len()],
+                        fill: None,
+                        stroke: Some(
+                            line.stroke_hex
+                                .as_deref()
+                                .and_then(parse_hex_color)
+                                .unwrap_or(docx_model::Color { r: 0, g: 0, b: 0 }),
+                        ),
+                        stroke_width_tw: line.stroke_width_tw,
+                        x_tw: 0,
+                        y_tw: 0,
+                        width_tw: line.position.width_tw,
+                        height_tw: line.position.height_tw,
+                    });
+                }
                 _ => {}
             }
         }
