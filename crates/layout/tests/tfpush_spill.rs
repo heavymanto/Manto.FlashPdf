@@ -292,7 +292,7 @@ fn the_flow_after_a_spilled_float_resumes_below_the_resumed_stint() {
 /// reach into this arm.
 #[test]
 fn the_non_spilled_float_keeps_the_overlay_flow() {
-    let pages = run(&doc(table(4, float(2000, 7000))));
+    let pages = run(&doc(table(4, float_margin_x(2000, 7000))));
     assert_eq!(pages.len(), 1, "four rows never spill");
     let empty_top = line_top(&pages[0], 0);
     assert_eq!(
@@ -307,8 +307,10 @@ fn the_non_spilled_float_keeps_the_overlay_flow() {
     );
     let caption_top = line_top(&pages[0], 1);
     assert_eq!(
-        caption_top, 3250,
-        "the first CONTENT paragraph lands just below the float's exit (L-TFPUSH)"
+        caption_top, 1300,
+        "L-PAGINE-DRIFT errata: a PAGE-anchored float that does not spill \
+         the first content paragraph keeps the natural flow (golden L6-242); \
+         the L-TFPUSH barrier applies to text-anchored floats only"
     );
 }
 
@@ -323,4 +325,24 @@ fn float(y_tw: i32, page_h: i32) -> TopFloat {
         y_page: true,
         page_height_tw: page_h,
     }
+}
+
+/// L-PAGINE-DRIFT: the L6-242 shape (`horzAnchor=margin`, page Y).
+fn float_margin_x(y_tw: i32, page_h: i32) -> TopFloat {
+    TopFloat {
+        x_page: false,
+        ..float(y_tw, page_h)
+    }
+}
+
+#[test]
+fn the_page_x_non_spilled_float_keeps_the_push() {
+    let pages = run(&doc(table(4, float(2000, 7000))));
+    assert_eq!(pages.len(), 1, "four rows never spill");
+    let caption_top = line_top(&pages[0], 1);
+    assert_eq!(
+        caption_top, 3250,
+        "L-PAGINE-DRIFT: a PAGE-X page-anchored float keeps the L-TFPUSH \
+         barrier (golden L4-142 p10: the flow resumes below the table)"
+    );
 }

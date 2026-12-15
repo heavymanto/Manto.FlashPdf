@@ -6137,7 +6137,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // is the NON-spill arm's alone (the 013749590
                     // overlay flow, pinned in tfpush_spill.rs).
                     if top_float.is_some() {
-                        float_dep = last;
+                        // L-PAGINE-DRIFT: a page-anchored float that
+                        // does not spill does not own the flow after
+                        // it (golden L6-242) - no departing barrier.
+                        let page_anchored_no_spill = top_float
+                            .is_some_and(|f| f.y_page && !f.x_page)
+                            && pages.len() == pages_before;
+                        if !page_anchored_no_spill {
+                            float_dep = last;
+                        }
                         last = if pages.len() > pages_before {
                             last
                         } else {

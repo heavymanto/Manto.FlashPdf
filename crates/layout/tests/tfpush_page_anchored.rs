@@ -197,7 +197,11 @@ fn float(y_tw: i32, page_h: i32) -> TopFloat {
 /// the float's top edge (2000), not below its exit.
 #[test]
 fn page_anchored_float_does_not_push_the_following_paragraph() {
-    let pages = run(&doc(table(4, float(2000, 7000))));
+    let float = TopFloat {
+        x_page: false,
+        ..float(2000, 7000)
+    };
+    let pages = run(&doc(table(4, float)));
     assert_eq!(pages.len(), 1, "four rows never spill");
     let caption_top = line_top(&pages[0], 1);
     assert!(
