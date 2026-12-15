@@ -109,6 +109,7 @@ fn host_line() -> LineFlow {
         box_width_tw: 2784,
         page_break_after: false,
         column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -121,6 +122,7 @@ fn nested_line() -> LineFlow {
         box_width_tw: 1284,
         page_break_after: false,
         column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -269,6 +271,7 @@ fn para() -> ParagraphFlow {
             box_width_tw: 6000,
             page_break_after: false,
             column_break_after: false,
+            image_height_tw: None,
         }],
         page_break_before: false,
     }

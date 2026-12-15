@@ -349,6 +349,10 @@ pub struct LineFlow {
     /// L-COLW stage c (I-06 amendment): an explicit `w:br type="column"`
     /// ends the column - the next line opens the next column at its top.
     pub column_break_after: bool,
+    /// L-RIGHE-242 (I-06 amendment): the height of the inline image
+    /// this line carries, `None` for a text line. An image line
+    /// clears the page-anchored float reserve as a whole box.
+    pub image_height_tw: Option<i32>,
 }
 
 /// An anchored (floating) image with its position data (T22d):
@@ -1146,6 +1150,21 @@ fn page_footnotes(doc: &Document, pairs: &[(usize, usize)]) -> Vec<usize> {
 /// width); a negative indent deeper than the gap in a non-first
 /// column is a declared gap (zero instances - the Word quirk is
 /// -5 tw).
+/// L-RIGHE-242: the bottom of the page-anchored table fragments already
+/// placed in the current column - the reserve an image line must clear
+/// as a whole box (the float's footprint, read from the placed rows).
+fn float_reserve_bottom(current: &[Placed], column_start: usize) -> i32 {
+    current[column_start..]
+        .iter()
+        .filter_map(|item| match item {
+            Placed::Table(table) => Some(table),
+            _ => None,
+        })
+        .flat_map(|table| table.rows.iter())
+        .map(|row| row.top_tw + row.height_tw)
+        .fold(i32::MIN, i32::max)
+}
+
 fn column_left_bound(frame: &SectionFrame, column: u32) -> i32 {
     if column == 0 {
         i32::MIN
@@ -4305,7 +4324,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // amplified by the widow rule into two moved
                     // lines). The raw area bottom keeps the R-12
                     // D2 bottom form.
-                    let fits_area = baseline + descent_tw(&eff) <= fit_bottom;
+                    let fits_area = baseline + descent_tw(&eff) <= fit_bottom
+                        && line.image_height_tw.is_none_or(|_| {
+                            baseline - ascent_tw(&eff) >= float_reserve_bottom(&current, column.start)
+                        });
                     let fits_notes =
                         !note_blocked && note_floor_tw.is_none_or(|floor| baseline <= floor);
                     if (fits_area && fits_notes) || current.len() == column.start {

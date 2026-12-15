@@ -101,6 +101,7 @@ fn departing(after: i32, after_auto: Option<bool>) -> ParagraphFlow {
             box_width_tw: 5784,
             page_break_after: false,
             column_break_after: false,
+            image_height_tw: None,
         }],
     }
 }
@@ -122,6 +123,7 @@ fn cell_para() -> CellParagraphFlow {
             box_width_tw: 5784,
             page_break_after: false,
             column_break_after: false,
+            image_height_tw: None,
         }],
     }
 }

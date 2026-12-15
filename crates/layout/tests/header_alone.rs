@@ -71,6 +71,7 @@ fn body_line() -> LineFlow {
         box_width_tw: 6000,
         page_break_after: false,
         column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -114,6 +115,7 @@ fn row(header: bool) -> TableRowFlow {
                     box_width_tw: 2784,
                     page_break_after: false,
                     column_break_after: false,
+                    image_height_tw: None,
                 }],
             }],
             blocks: Vec::new(),

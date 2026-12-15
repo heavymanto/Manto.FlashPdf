@@ -86,6 +86,7 @@ fn line(metrics: LineMetrics) -> LineFlow {
         box_width_tw: 2800,
         page_break_after: false,
         column_break_after: false,
+        image_height_tw: None,
     }
 }
 

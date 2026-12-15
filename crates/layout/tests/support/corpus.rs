@@ -222,6 +222,7 @@ pub fn compose_document(
                             box_width_tw: width,
                             page_break_after: false,
                             column_break_after: false,
+                            image_height_tw: None,
                         }
                     })
                     .collect();
@@ -241,6 +242,7 @@ pub fn compose_document(
                         box_width_tw,
                         page_break_after: false,
                         column_break_after: false,
+                        image_height_tw: None,
                     });
                     unit_texts.push("(pilcrow)".to_string());
                 }
@@ -564,6 +566,7 @@ fn compose_cell_paragraphs(
                     box_width_tw,
                     page_break_after: false,
                     column_break_after: false,
+                    image_height_tw: None,
                 })
                 .collect();
             if unit.is_empty() {
@@ -577,6 +580,7 @@ fn compose_cell_paragraphs(
                     box_width_tw,
                     page_break_after: false,
                     column_break_after: false,
+                    image_height_tw: None,
                 });
             }
             lines.extend(unit);
