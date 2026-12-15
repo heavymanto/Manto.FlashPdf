@@ -562,6 +562,16 @@ impl Styles {
         (self.theme.major_latin(), self.theme.minor_latin())
     }
 
+    /// The theme's `a:clrScheme/a:accent1` colour (G3 law
+    /// L-CONNECTOR-INK): the ink behind the `wps:style/a:lnRef
+    /// schemeClr="accent1"` references of the wps connectors. The
+    /// RGB bytes of the scheme slot; `None` when the theme, the
+    /// scheme or the slot is missing (the caller decides the final
+    /// fallback).
+    pub fn theme_accent1(&self) -> Option<[u8; 3]> {
+        self.theme.accent1()
+    }
+
     /// Whether any style or the docDefaults declares a THEME ascii
     /// slot (G3 L-FONTTABLE (b)): with run-level theme references
     /// this is the document-level half of the theme-usage test (the

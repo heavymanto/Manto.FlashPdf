@@ -2614,6 +2614,15 @@ struct WpsChoice {
     prst_geom: Option<String>,
     /// The `a:ln/a:tailEnd` triangle head (L-CONNECTOR-MAP2).
     head_triangle: bool,
+    /// Whether the `a:ln` colour was explicit (a parsed
+    /// `a:solidFill`) or the black Word default (G3 law
+    /// L-CONNECTOR-INK: under an lnRef the default defers to the
+    /// theme reference).
+    stroke_explicit: bool,
+    /// The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
+    /// L-CONNECTOR-INK): `None` without the style block or the
+    /// reference (the explicit `a:ln` paint keeps winning).
+    style_scheme: Option<String>,
     /// Whether the Choice can SERVE a shape alone (G3 lotto 33): the
     /// historical condition - a txbxContent, a wrap or the inline
     /// form. The Choice data now collects REGARDLESS (a painted
@@ -2713,6 +2722,15 @@ fn parse_wps_choice(
     let mut prst_geom: Option<String> = None;
     // The `a:ln/a:tailEnd` triangle of the shape (L-CONNECTOR-MAP2).
     let mut head_triangle = false;
+    // Whether the `a:ln` colour was EXPLICIT (a parsed `a:solidFill`
+    // child) or the black Word default the bare element carries (G3
+    // law L-CONNECTOR-INK: under an lnRef the default never reaches
+    // the vocabulary - the theme reference owns the paint).
+    let mut stroke_explicit = false;
+    // The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
+    // L-CONNECTOR-INK): the theme reference the bare `a:ln` hangs
+    // its paint on.
+    let mut style_scheme: Option<String> = None;
     // The `a:xfrm/@rot` of the shape, verbatim.
     let mut rotation_60000: i64 = 0;
     // Which position axis the next `wp:posOffset` belongs to (false
@@ -3084,6 +3102,7 @@ fn parse_wps_choice(
                                                                         )?
                                                                     {
                                                                         stroke = Some(color);
+                                                                        stroke_explicit = true;
                                                                     }
                                                                 }
                                                                 // An explicit
@@ -3135,6 +3154,62 @@ fn parse_wps_choice(
                                 Event::End(_) if scanner.depth < sp_depth => break,
                                 Event::Eof => return Err(scanner.xml_error()),
                                 _ => {}
+                            }
+                        }
+                    }
+                    // G3 (law L-CONNECTOR-INK): the `wps:style` theme
+                    // references - the paint source of the REAL
+                    // connectors' BARE `a:ln` (10/10 of L5-201: lnRef
+                    // idx="2" schemeClr="accent1", the theme's
+                    // accent1). Only the scheme NAME of the line
+                    // reference is captured - the theme resolves the
+                    // name downstream; the fill/effect/font references
+                    // walk through untouched.
+                    "wps:style" => {
+                        if !element_empty {
+                            let style_depth = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let ref_empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref element)
+                                    | Event::Empty(ref element) => {
+                                        if element.name().as_ref() == "a:lnRef" && !ref_empty {
+                                            let ref_depth = scanner.depth;
+                                            loop {
+                                                let event = scanner.next()?;
+                                                let clr_empty = matches!(event, Event::Empty(_));
+                                                match event {
+                                                    Event::Start(ref element)
+                                                    | Event::Empty(ref element) => {
+                                                        if element.name().as_ref()
+                                                            == "a:schemeClr"
+                                                            && let Some(name) = scanner
+                                                                .attribute(element, "val")?
+                                                        {
+                                                            style_scheme = Some(name);
+                                                        }
+                                                        scanner.skip_content(clr_empty)?;
+                                                    }
+                                                    Event::End(_)
+                                                        if scanner.depth < ref_depth =>
+                                                    {
+                                                        break;
+                                                    }
+                                                    Event::Eof => {
+                                                        return Err(scanner.xml_error());
+                                                    }
+                                                    _ => {}
+                                                }
+                                            }
+                                        } else {
+                                            scanner.skip_content(ref_empty)?;
+                                        }
+                                    }
+                                    Event::End(_) if scanner.depth < style_depth => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
                             }
                         }
                     }
@@ -3225,6 +3300,8 @@ fn parse_wps_choice(
             stroke_width_tw,
             prst_geom,
             head_triangle,
+            stroke_explicit,
+            style_scheme,
             served,
         });
     }
@@ -3928,11 +4005,20 @@ fn parse_alternate_content(
             if straight && wps.paragraphs.is_empty() && wps.blocks.is_empty() {
                 run.content.push(RunContent::Connector(Connector {
                     position: wps.position,
-                    stroke_hex: wps.stroke.map(|color| {
-                        format!("{:02X}{:02X}{:02X}", color.r, color.g, color.b)
-                    }),
+                    // G3 (law L-CONNECTOR-INK): under an lnRef the
+                    // bare `a:ln`'s black default never reaches the
+                    // vocabulary - the theme reference owns the paint
+                    // (the explicit `a:solidFill` keeps winning).
+                    stroke_hex: if wps.style_scheme.is_some() && !wps.stroke_explicit {
+                        None
+                    } else {
+                        wps.stroke.map(|color| {
+                            format!("{:02X}{:02X}{:02X}", color.r, color.g, color.b)
+                        })
+                    },
                     stroke_width_tw: wps.stroke_width_tw,
                     head_triangle: wps.head_triangle,
+                    style_scheme: wps.style_scheme,
                 }));
             } else {
                 run.content.push(RunContent::Textbox(Textbox {

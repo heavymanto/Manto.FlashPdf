@@ -3593,6 +3593,7 @@ pub(crate) fn compose_document(
                 &paragraph.runs,
                 paragraphs.len(),
                 section_index,
+                styles.theme_accent1(),
                 &mut all_freeforms,
             );
             // T30e: intern the image chunks of a tab flow before the
@@ -12330,6 +12331,7 @@ fn collect_freeforms(
     runs: &[docx_model::Run],
     paragraph_index: usize,
     section_index: usize,
+    accent1: Option<[u8; 3]>,
     out: &mut Vec<layout::Freeform>,
 ) {
     for run in runs {
@@ -12339,10 +12341,16 @@ fn collect_freeforms(
                     out.push(normalize_freeform(freeform, paragraph_index, section_index));
                 }
                 docx_model::RunContent::Hyperlink(hyperlink) => {
-                    collect_freeforms(&hyperlink.runs, paragraph_index, section_index, out);
+                    collect_freeforms(
+                        &hyperlink.runs,
+                        paragraph_index,
+                        section_index,
+                        accent1,
+                        out,
+                    );
                 }
                 docx_model::RunContent::Connector(connector) => {
-                    collect_connector(connector, paragraph_index, section_index, out);
+                    collect_connector(connector, paragraph_index, section_index, accent1, out);
                 }
                 _ => {}
             }
@@ -12363,13 +12371,37 @@ fn collect_connector(
     connector: &docx_model::Connector,
     paragraph_index: usize,
     section_index: usize,
+    accent1: Option<[u8; 3]>,
     out: &mut Vec<layout::Freeform>,
 ) {
+    // G3 (law L-CONNECTOR-INK): the ink precedence - the explicit
+    // `a:ln` solidFill first, then the `wps:style/a:lnRef` theme
+    // reference (`accent1`, the only scheme the park carries), then
+    // the black Word default. A scheme the law does not consult, or
+    // a theme without the slot, falls back to black (a declared
+    // approximation, zero instances).
     let ink = connector
         .stroke_hex
         .as_deref()
         .and_then(parse_hex_color)
+        .or_else(|| {
+            if connector.style_scheme.as_deref() == Some("accent1") {
+                accent1.map(|[r, g, b]| docx_model::Color { r, g, b })
+            } else {
+                None
+            }
+        })
         .unwrap_or(docx_model::Color { r: 0, g: 0, b: 0 });
+    // The width precedence: the explicit `a:ln/@w`, then the lnRef
+    // lane - the measured idx-2 lane of the L5-201 carriers
+    // (2.5 pt, verbale round 2).
+    let stroke_width_tw = if connector.stroke_width_tw > 0 {
+        connector.stroke_width_tw
+    } else if connector.style_scheme.is_some() {
+        LNREF_LANE_TW
+    } else {
+        connector.stroke_width_tw
+    };
     let width = connector.position.width_tw;
     let height = connector.position.height_tw;
     let segment = layout::Freeform {
@@ -12380,7 +12412,7 @@ fn collect_connector(
         subpaths_closed: vec![false],
         fill: None,
         stroke: Some(ink),
-        stroke_width_tw: connector.stroke_width_tw,
+        stroke_width_tw,
         x_tw: 0,
         y_tw: 0,
         width_tw: width,
@@ -12415,6 +12447,12 @@ fn collect_connector(
 /// The triangle head base of a connector, twips: the measured 5.9 pt
 /// (verbale round 2), 118 tw.
 const HEAD_BASE_TW: i32 = 118;
+
+/// The lnRef lane width of a connector, twips (G3 law
+/// L-CONNECTOR-INK): the measured 2.5 pt body of the L5-201
+/// carriers - the idx-2 lane the bare `a:ln` of a styled connector
+/// draws at (verbale round 2, converging at 150/300/600 dpi).
+const LNREF_LANE_TW: i32 = 50;
 
 /// Parse a six-digit `RRGGBB` hex colour verbatim (the `a:ln`
 /// solidFill of a connector), `None` when malformed.

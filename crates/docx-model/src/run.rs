@@ -511,6 +511,12 @@ pub struct Connector {
     pub stroke_width_tw: i32,
     /// Whether the `a:tailEnd` draws a triangle head.
     pub head_triangle: bool,
+    /// The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
+    /// L-CONNECTOR-INK): the theme reference the REAL carriers'
+    /// bare `a:ln` hangs its paint on (10/10 connectors of L5-201:
+    /// `accent1`). The theme resolves the name downstream; the
+    /// explicit `a:ln` paint, when present, keeps winning.
+    pub style_scheme: Option<String>,
 }
 
 /// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale
