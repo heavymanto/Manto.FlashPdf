@@ -121,6 +121,8 @@ fn run_text(run: &Run, text: &mut String) {
             // pure drawing (the `f*`/`S` statements carry no text op)
             // - the channel reads nothing.
             RunContent::VmlFreeform(_) => {}
+            // L-CONNECTOR-MAP2: a connector is pure drawing - no text.
+            RunContent::Connector(_) => {}
         }
     }
 }
