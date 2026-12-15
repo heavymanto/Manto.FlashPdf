@@ -1619,7 +1619,8 @@ fn parse_pict(
                         }
                         let from = scanner.attribute(element, "from")?;
                         let to = scanner.attribute(element, "to")?;
-                        let stroked = vml_on_off(scanner.attribute(element, "stroked")?.as_deref(), true);
+                        let stroked =
+                            vml_on_off(scanner.attribute(element, "stroked")?.as_deref(), true);
                         let weight = scanner
                             .attribute(element, "strokeweight")?
                             .map(|ref w| parse_vml_measure(w))
@@ -1684,6 +1685,7 @@ fn parse_pict(
                                 from_x_tw: vml_coord_x(from.as_deref()).unwrap_or(0),
                                 to_x_tw: vml_coord_x(to.as_deref()).unwrap_or(0),
                                 from_y_tw: vml_coord_y(from.as_deref()).unwrap_or(0),
+                                position: position.clone(),
                             }));
                             emitted = true;
                         }

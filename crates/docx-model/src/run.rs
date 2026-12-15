@@ -501,7 +501,7 @@ pub struct Textbox {
 
 /// A plain stroked `v:line` (L-VLINE-EMIT): the painted filet, emitted
 /// when the line carries no topAndBottom barrier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VmlStroke {
     /// The stroke color (`None` when `strokecolor` is absent).
     pub stroke: Option<Color>,
@@ -512,6 +512,9 @@ pub struct VmlStroke {
     pub to_x_tw: i32,
     /// The stroke centre, twips from the anchor paragraph's line top.
     pub from_y_tw: i32,
+    /// The shape's anchor and relatives (`style`), the placement law
+    /// the textbox twin reads.
+    pub position: TextboxPosition,
 }
 
 /// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale

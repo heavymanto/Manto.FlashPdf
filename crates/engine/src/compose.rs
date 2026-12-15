@@ -12338,12 +12338,47 @@ fn collect_freeforms(
                 docx_model::RunContent::VmlFreeform(freeform) => {
                     out.push(normalize_freeform(freeform, paragraph_index, section_index));
                 }
+                docx_model::RunContent::VmlStroke(stroke) => {
+                    out.push(normalize_stroke(stroke, paragraph_index, section_index));
+                }
                 docx_model::RunContent::Hyperlink(hyperlink) => {
                     collect_freeforms(&hyperlink.runs, paragraph_index, section_index, out);
                 }
                 _ => {}
             }
         }
+    }
+}
+
+/// L-VLINE-EMIT (the render half of L-VLINE-WRAP): a plain stroked
+/// `v:line` paints as one OPEN stroked path (no fill, no closepath)
+/// on its anchor-relative box - the golden draws the filet as the
+/// horizontal `m`/`l` at the from-y, weight `strokeweight`, color
+/// `strokecolor`, from the from-x to the to-x.
+fn normalize_stroke(
+    stroke: &docx_model::VmlStroke,
+    paragraph_index: usize,
+    section_index: usize,
+) -> layout::Freeform {
+    let length = stroke.to_x_tw - stroke.from_x_tw;
+    let mut position = stroke.position.clone();
+    position.left_tw = stroke.from_x_tw;
+    position.top_tw = stroke.from_y_tw;
+    position.width_tw = length;
+    position.height_tw = 0;
+    layout::Freeform {
+        position,
+        paragraph_index,
+        section_index,
+        subpaths: vec![vec![(0, 0), (length, 0)]],
+        subpaths_closed: vec![false],
+        fill: None,
+        stroke: stroke.stroke,
+        stroke_width_tw: stroke.weight_tw,
+        x_tw: 0,
+        y_tw: 0,
+        width_tw: 0,
+        height_tw: 0,
     }
 }
 
