@@ -60,6 +60,7 @@ fn frame(count: u32) -> SectionFrame {
         column_width_tw: 2800,
         column_count: count,
         column_gap_tw: 400,
+        column_widths_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
