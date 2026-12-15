@@ -2820,6 +2820,7 @@ pub(crate) fn compose_document(
                 },
                 column_count,
                 column_gap_tw,
+                column_widths_tw: Vec::new(),
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
