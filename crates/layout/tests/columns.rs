@@ -337,3 +337,26 @@ fn exact_rule_lines_keep_their_rhythm_across_columns() {
     assert_eq!(placed[4], (1000, 1560 + 4 * 700));
     assert_eq!(placed[5], (4200, 1560));
 }
+
+// --- law L-COLW: unequal column widths (L5-227 round 3) -----------------------
+
+#[test]
+fn explicit_unequal_columns_place_each_column_at_its_own_origin() {
+    // The section 5 shape of L5-227, reduced to three columns: widths
+    // 3290 / 1264 / 2205 with a 40 tw gap (verbatim w:col values).
+    // The break of the scale paragraph (w:br type="column") opens
+    // column 2 at text_left + 3290 + 40 = 4330 - the origin the
+    // LibreOffice golden measures (column starts 0 / 166.5 / 231.7 pt
+    // in the real section), not the equal-grid 4200 of rame().
+    let mut frame = frame();
+    frame.column_count = 3;
+    frame.column_widths_tw = vec![3290, 1264, 2205];
+    frame.column_gap_tw = 40;
+    let mut para = para(lines(body(), 14));
+    para.widow_control = false;
+    let mut doc = document(vec![para]);
+    doc.sections = vec![frame];
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(placed(&pages[0])[13], (4330, 1200));
+}
