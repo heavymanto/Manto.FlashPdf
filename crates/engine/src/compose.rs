@@ -4531,6 +4531,11 @@ pub(crate) fn compose_document(
                 {
                     flow.page_break_after = true;
                 }
+                if segment.column_break_after
+                    && let Some((flow, _)) = pairs.last_mut()
+                {
+                    flow.column_break_after = true;
+                }
                 // The marker belongs to the paragraph's first line,
                 // whatever segment produced it (T16c): `take` hands
                 // it to the first segment that composes lines.
@@ -12297,6 +12302,10 @@ struct Segment<'a> {
     /// on its own line - the unbreakable inline box. A unit with a
     /// zone carries no chunks.
     math: Option<MathZone>,
+    /// L-COLW (I-06 amendment): the unit ends at an explicit column
+    /// break - its last line carries `column_break_after`, the layout
+    /// opens the next column at its top.
+    column_break_after: bool,
 }
 
 impl<'a> Segment<'a> {
@@ -12308,6 +12317,7 @@ impl<'a> Segment<'a> {
             after_line_break: false,
             image: None,
             math: None,
+            column_break_after: false,
         }
     }
 }
@@ -12865,25 +12875,16 @@ fn segments_with<'a>(
                             no_break_hyphen: false,
                         });
                 }
+                // L-COLW: an explicit column break ends the column - the
+                // unit it closes carries the flag onto its last line, the
+                // layout opens the next column at its top (no mirror space:
+                // the break is structure, not text).
                 RunContent::Break(WordBreak::Column) => {
                     out.last_mut()
                         .expect("the first segment opens the list")
-                        .chunks
-                        .push(Chunk {
-                            run,
-                            text: " ".to_string(),
-                            tab: false,
-                            note: None,
-                            image: None,
-                            image_slot: None,
-                            sym: None,
-                            ptab: None,
-                            mirror: true,
-                            checkbox: None,
-                            sdt_edge: None,
-                            sdt_blocked: false,
-                            no_break_hyphen: false,
-                        });
+                        .column_break_after = true;
+                    out.push(Segment::new(false));
+                    out.last_mut().expect("just pushed").after_line_break = true;
                 }
                 RunContent::Hyperlink(hyperlink) => {
                     for nested in &hyperlink.runs {
@@ -13028,6 +13029,7 @@ fn segments_with<'a>(
                             after_line_break: false,
                             image: Some(image.clone()),
                             math: None,
+                            column_break_after: false,
                         });
                     }
                     out.push(Segment::new(false));
@@ -13051,6 +13053,7 @@ fn segments_with<'a>(
                             after_line_break: false,
                             image: None,
                             math: Some(zone.clone()),
+                            column_break_after: false,
                         });
                     }
                     out.push(Segment::new(false));
@@ -13078,6 +13081,7 @@ fn segments_with<'a>(
                             after_line_break: false,
                             image: Some(image_ref),
                             math: None,
+                            column_break_after: false,
                         });
                     }
                     out.push(Segment::new(false));
