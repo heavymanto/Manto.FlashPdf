@@ -3734,6 +3734,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         first_page_of_section = true;
                     }
 
+                    // L-COLW stage c: the line after an explicit column break
+                    // opens the next column at its top, the same cursor move
+                    // as the fit retreat (a last column closes the page).
+                    if li > 0 && para.lines[li - 1].column_break_after {
+                        if column.current + 1 < frame.column_count {
+                            column.current += 1;
+                            column.start = current.len();
+                            last = None;
+                        } else {
+                            close_page(
+                                &mut pages,
+                                &mut current,
+                                &mut page_section,
+                                doc,
+                                &mut first_page_of_section,
+                                &mut column,
+                                &mut notes,
+                            );
+                            page_section = current_section;
+                            last = None;
+                        }
+                    }
+
                     let line = &para.lines[li];
                     // The effective parts of the line under
                     // placement (R-02 section 4.7 errata): the
