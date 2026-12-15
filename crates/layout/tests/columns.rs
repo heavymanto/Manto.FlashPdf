@@ -361,3 +361,23 @@ fn explicit_unequal_columns_place_each_column_at_its_own_origin() {
     assert_eq!(pages.len(), 1);
     assert_eq!(placed(&pages[0])[13], (4330, 1200));
 }
+
+#[test]
+fn explicit_column_break_advances_to_the_next_column_top() {
+    // L-COLW stage c (verbale §8): a `w:br type="column"` ends the
+    // column - the line after the break opens the next column at its
+    // own origin and at the column top, on the same page.
+    let mut frame = frame();
+    frame.column_count = 3;
+    frame.column_widths_tw = vec![3290, 1264, 2205];
+    frame.column_gap_tw = 40;
+    let mut first = line(body());
+    first.column_break_after = true;
+    let mut para = para(vec![first, line(body()), line(body())]);
+    para.widow_control = false;
+    let mut doc = document(vec![para]);
+    doc.sections = vec![frame];
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(placed(&pages[0]), vec![(1000, 1200), (4330, 1200), (4330, 1500)]);
+}
