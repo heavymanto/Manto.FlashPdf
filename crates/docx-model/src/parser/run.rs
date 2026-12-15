@@ -3773,7 +3773,7 @@ fn parse_alternate_content(
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.wrap != AnchorWrap::None)
-                            // G3 (lotto 32, law INLINE-WPS - the
+                            // G3 (lotto 33, law INLINE-WPS - the
                             // errata of the causa-3c law): an INLINE
                             // wps choice WINS over the fallback -
                             // LibreOffice renders the Choice half
@@ -3790,6 +3790,24 @@ fn parse_alternate_content(
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.inline)
+                            // G3 (law L-CONNECTOR-AC): a Choice
+                            // carrying a TEXTLESS straight connector
+                            // wins over the fallback - the golden's
+                            // ink sits at the Choice's XML positions
+                            // (the cross-correlation probe, 8/8
+                            // carriers of L5-201) and the twin is a
+                            // stale geometry copy whose theme-suffixed
+                            // strokecolor draws nothing. The connector
+                            // primitive (L-CONNECTOR-MAP2) serves the
+                            // Choice; a connector WITH text keeps the
+                            // causa-3c law (the fallback twin wins).
+                            || choice.as_ref().is_some_and(|c| {
+                                matches!(
+                                    c.prst_geom.as_deref(),
+                                    Some("straightConnector1" | "line")
+                                ) && c.paragraphs.is_empty()
+                                    && c.blocks.is_empty()
+                            })
                         {
                             scanner.skip_content(element_empty)?;
                         } else if !group_images.is_empty() {
