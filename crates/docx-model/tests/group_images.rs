@@ -324,7 +324,11 @@ fn d_a_group_textbox_composes_at_the_group_transform() {
     );
     let document = parse_couple(&wrapper, None);
     let textboxes = paragraph_textboxes(&document);
-    assert_eq!(textboxes.len(), 1, "the group text box composes as one textbox");
+    assert_eq!(
+        textboxes.len(),
+        1,
+        "the group text box composes as one textbox"
+    );
     let textbox = textboxes[0];
 
     let text: String = textbox

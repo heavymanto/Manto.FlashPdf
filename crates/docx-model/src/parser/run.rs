@@ -2874,7 +2874,13 @@ fn parse_wps_choice(
                                     "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
                                 )
                         {
-                            collect_wpg_group(scanner, context, group_images, group_textboxes, &group_anchor)?;
+                            collect_wpg_group(
+                                scanner,
+                                context,
+                                group_images,
+                                group_textboxes,
+                                &group_anchor,
+                            )?;
                         } else if uri.as_deref()
                             == Some(
                                 "http://schemas.microsoft.com/office/word/2010/wordprocessingInk",
@@ -3488,9 +3494,7 @@ fn collect_wpg_group(
                                     _ => {}
                                 }
                             }
-                            if has_text
-                                && let Some(VmlFrame::Shape(shape)) = frames.pop()
-                            {
+                            if has_text && let Some(VmlFrame::Shape(shape)) = frames.pop() {
                                 group_textboxes.push(GroupTextbox {
                                     shape,
                                     child_off: (child.0, child.1),
