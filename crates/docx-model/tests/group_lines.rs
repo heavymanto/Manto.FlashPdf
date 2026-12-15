@@ -138,7 +138,10 @@ fn a_line_member_carries_its_path_in_anchor_twips() {
     let subpath = &first.subpaths[0];
     assert_eq!(subpath.len(), 2);
     assert_eq!(subpath[0].0, 0);
-    assert!(subpath[1].0 > 10_000, "the segment spans the group width: {subpath:?}");
+    assert!(
+        subpath[1].0 > 10_000,
+        "the segment spans the group width: {subpath:?}"
+    );
     assert_eq!(first.stroke_hex.as_deref(), Some("000000"));
 }
 

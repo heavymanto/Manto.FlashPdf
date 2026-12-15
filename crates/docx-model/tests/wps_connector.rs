@@ -133,10 +133,22 @@ fn a_connector_choice_wins_over_the_vml_fallback_twin() {
     let document = document_with(&shape);
     let connector =
         first_connector(&document).expect("the connector Choice wins over the VML twin");
-    assert_eq!(connector.position.left_tw, 1000000 / 635, "positionH posOffset in twips");
-    assert_eq!(connector.position.height_tw, 317500 / 635, "wp:extent cy in twips");
+    assert_eq!(
+        connector.position.left_tw,
+        1000000 / 635,
+        "positionH posOffset in twips"
+    );
+    assert_eq!(
+        connector.position.height_tw,
+        317500 / 635,
+        "wp:extent cy in twips"
+    );
     assert_eq!(connector.stroke_width_tw, 32512 / 635, "a:ln/@w in twips");
-    assert_eq!(connector.stroke_hex.as_deref(), Some("4F81BD"), "accent1 solid ink");
+    assert_eq!(
+        connector.stroke_hex.as_deref(),
+        Some("4F81BD"),
+        "accent1 solid ink"
+    );
     assert!(connector.head_triangle, "a:tailEnd triangle draws the head");
     // The twin is dead markup: the run carries the connector alone.
     let contents = first_paragraph_contents(&document);
@@ -220,9 +232,21 @@ fn a_connector_style_scheme_is_captured_from_the_lnref() {
 fn a_textless_connector_parses_as_a_served_primitive() {
     let document = document_with(CONNECTOR_WSP);
     let connector = first_connector(&document).expect("the connector is a served primitive");
-    assert_eq!(connector.position.left_tw, 1000000 / 635, "positionH posOffset in twips");
-    assert_eq!(connector.position.height_tw, 317500 / 635, "wp:extent cy in twips");
+    assert_eq!(
+        connector.position.left_tw,
+        1000000 / 635,
+        "positionH posOffset in twips"
+    );
+    assert_eq!(
+        connector.position.height_tw,
+        317500 / 635,
+        "wp:extent cy in twips"
+    );
     assert_eq!(connector.stroke_width_tw, 32512 / 635, "a:ln/@w in twips");
-    assert_eq!(connector.stroke_hex.as_deref(), Some("4F81BD"), "accent1 solid ink");
+    assert_eq!(
+        connector.stroke_hex.as_deref(),
+        Some("4F81BD"),
+        "accent1 solid ink"
+    );
     assert!(connector.head_triangle, "a:tailEnd triangle draws the head");
 }

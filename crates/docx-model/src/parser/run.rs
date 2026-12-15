@@ -23,9 +23,10 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
-    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, PositionalTab, PtabAlignment,
-    PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, WpgLine,
-    UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine, VmlStroke,
+    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, PositionalTab,
+    PtabAlignment, PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative,
+    ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine, VmlStroke,
+    WpgLine,
 };
 use crate::{
     AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, RelativeFrom, WrapKind,
@@ -3193,8 +3194,7 @@ fn parse_wps_choice(
                                 let event = scanner.next()?;
                                 let ref_empty = matches!(event, Event::Empty(_));
                                 match event {
-                                    Event::Start(ref element)
-                                    | Event::Empty(ref element) => {
+                                    Event::Start(ref element) | Event::Empty(ref element) => {
                                         if element.name().as_ref() == "a:lnRef" && !ref_empty {
                                             let ref_depth = scanner.depth;
                                             loop {
@@ -3203,18 +3203,15 @@ fn parse_wps_choice(
                                                 match event {
                                                     Event::Start(ref element)
                                                     | Event::Empty(ref element) => {
-                                                        if element.name().as_ref()
-                                                            == "a:schemeClr"
-                                                            && let Some(name) = scanner
-                                                                .attribute(element, "val")?
+                                                        if element.name().as_ref() == "a:schemeClr"
+                                                            && let Some(name) =
+                                                                scanner.attribute(element, "val")?
                                                         {
                                                             style_scheme = Some(name);
                                                         }
                                                         scanner.skip_content(clr_empty)?;
                                                     }
-                                                    Event::End(_)
-                                                        if scanner.depth < ref_depth =>
-                                                    {
+                                                    Event::End(_) if scanner.depth < ref_depth => {
                                                         break;
                                                     }
                                                     Event::Eof => {
@@ -3307,10 +3304,7 @@ fn parse_wps_choice(
         let served = seen_shape
             || wrap != AnchorWrap::None
             || inline_shape
-            || matches!(
-                prst_geom.as_deref(),
-                Some("straightConnector1" | "line")
-            );
+            || matches!(prst_geom.as_deref(), Some("straightConnector1" | "line"));
         position.wrap = wrap;
         *choice = Some(WpsChoice {
             position,
@@ -3635,8 +3629,7 @@ fn collect_wpg_group(
                                         current = Some(Vec::new());
                                     }
                                     Event::Start(ref el) | Event::Empty(ref el)
-                                        if el.name().as_ref() == "a:lnTo" =>
-                                    {}
+                                        if el.name().as_ref() == "a:lnTo" => {}
                                     Event::Start(ref el) | Event::Empty(ref el)
                                         if el.name().as_ref() == "a:pt" =>
                                     {
@@ -4126,9 +4119,8 @@ fn parse_alternate_content(
     // G3 (law L-WPG-LINES): a group that renders its LINE members is
     // rendered too - the honest reason belongs to a group nothing
     // of which reached the content.
-    let rendered_group_images = !group_images.is_empty()
-        || !group_textboxes.is_empty()
-        || !group_lines.is_empty();
+    let rendered_group_images =
+        !group_images.is_empty() || !group_textboxes.is_empty() || !group_lines.is_empty();
     for image in group_images {
         run.content.push(RunContent::Image(image));
     }
@@ -4213,9 +4205,8 @@ fn parse_alternate_content(
                     stroke_hex: if wps.style_scheme.is_some() && !wps.stroke_explicit {
                         None
                     } else {
-                        wps.stroke.map(|color| {
-                            format!("{:02X}{:02X}{:02X}", color.r, color.g, color.b)
-                        })
+                        wps.stroke
+                            .map(|color| format!("{:02X}{:02X}{:02X}", color.r, color.g, color.b))
                     },
                     stroke_width_tw: wps.stroke_width_tw,
                     head_triangle: wps.head_triangle,

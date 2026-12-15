@@ -101,9 +101,21 @@ fn a_textless_connector_paints_a_stroked_segment_in_its_ink() {
         .expect("the connector segment is a painted freeform");
     assert_eq!(segment.width_tw, Twips::new(0), "cx=0 -> a vertical box");
     assert_eq!(segment.height_tw, Twips::new(317500 / 635));
-    assert_eq!(segment.x_tw, Twips::new(1000000 / 635), "page-relative posOffset");
-    assert_eq!(segment.y_tw, Twips::new(2000000 / 635), "page-relative posOffset");
-    assert_eq!(segment.stroke_width_tw, Twips::new(32512 / 635), "a:ln/@w in twips");
+    assert_eq!(
+        segment.x_tw,
+        Twips::new(1000000 / 635),
+        "page-relative posOffset"
+    );
+    assert_eq!(
+        segment.y_tw,
+        Twips::new(2000000 / 635),
+        "page-relative posOffset"
+    );
+    assert_eq!(
+        segment.stroke_width_tw,
+        Twips::new(32512 / 635),
+        "a:ln/@w in twips"
+    );
     let stroke = segment.stroke.expect("accent1 stroke");
     assert_eq!((stroke.r * 255.0).round() as u8, 0x4F);
     assert_eq!((stroke.g * 255.0).round() as u8, 0x81);

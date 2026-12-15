@@ -12356,7 +12356,12 @@ fn collect_freeforms(
                     ));
                 }
                 docx_model::RunContent::VmlStroke(stroke) => {
-                    out.push(normalize_stroke(stroke, paragraph_index, section_index, host_indent_tw));
+                    out.push(normalize_stroke(
+                        stroke,
+                        paragraph_index,
+                        section_index,
+                        host_indent_tw,
+                    ));
                 }
                 docx_model::RunContent::Hyperlink(hyperlink) => {
                     collect_freeforms(

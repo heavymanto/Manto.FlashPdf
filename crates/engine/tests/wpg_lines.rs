@@ -122,13 +122,21 @@ fn a_wpg_line_paints_a_stroked_segment_on_the_anchor_page() {
         .expect("the wpg line paints a stroked freeform");
     let subpath = &segment.subpaths[0];
     assert_eq!(subpath.len(), 2, "one open two-point subpath");
-    assert_eq!(subpath[0].0, Twips::new(0), "the path starts at the member origin");
+    assert_eq!(
+        subpath[0].0,
+        Twips::new(0),
+        "the path starts at the member origin"
+    );
     assert!(
         subpath[1].0.get() > 10_000 && subpath[1].0.get() < 10_800,
         "the segment spans the group width: {:?}",
         subpath
     );
-    assert_eq!(segment.stroke_width_tw, Twips::new(11), "a:ln w=7239 EMU = 11 tw");
+    assert_eq!(
+        segment.stroke_width_tw,
+        Twips::new(11),
+        "a:ln w=7239 EMU = 11 tw"
+    );
     let stroke = segment.stroke.expect("black stroke");
     assert_eq!((stroke.r * 255.0).round() as u8, 0x00);
     assert_eq!((stroke.g * 255.0).round() as u8, 0x00);
@@ -138,6 +146,14 @@ fn a_wpg_line_paints_a_stroked_segment_on_the_anchor_page() {
     // offsets plus the scaled child offsets, in twips
     // (1000000/635 = 1574.8 + 6.0 = 1580.8 -> 1581;
     // 2000000/635 = 3149.6 + 6.0 = 3155.6 -> 3156).
-    assert_eq!(segment.x_tw, Twips::new(1581), "page-relative origin + 6 child units");
-    assert_eq!(segment.y_tw, Twips::new(3156), "page-relative origin + 6 child units");
+    assert_eq!(
+        segment.x_tw,
+        Twips::new(1581),
+        "page-relative origin + 6 child units"
+    );
+    assert_eq!(
+        segment.y_tw,
+        Twips::new(3156),
+        "page-relative origin + 6 child units"
+    );
 }

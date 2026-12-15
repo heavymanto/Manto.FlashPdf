@@ -242,7 +242,14 @@ fn f_plain_vml_line_emits_its_stroke_with_color_and_weight() {
     let Some(line) = body_vml_line(&document) else {
         panic!("a plain stroked v:line must emit its stroke, not vanish");
     };
-    assert_eq!(line.stroke, Some(docx_model::Color { r: 0xff, g: 0x00, b: 0x00 }));
+    assert_eq!(
+        line.stroke,
+        Some(docx_model::Color {
+            r: 0xff,
+            g: 0x00,
+            b: 0x00
+        })
+    );
     assert_eq!(line.weight_tw, 80, "strokeweight 4pt");
     assert_eq!(line.from_x_tw, 1440, "from x 72pt");
     assert_eq!(line.to_x_tw, 6000, "to x 300pt");
