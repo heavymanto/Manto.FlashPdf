@@ -66,7 +66,7 @@ pub use run::{
     WpgLine,
     PtabAlignment, PtabRelative, Revision, RevisionKind, Run, RunContent, RunProps, Textbox,
     TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform,
-    VmlGroupTransform,
+    VmlGroupTransform, VmlStroke,
 };
 pub use table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
