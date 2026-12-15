@@ -277,6 +277,82 @@ fn b_scaled_group_scales_the_pic_offset_and_size() {
     assert_eq!(images[0].dimensions.height, Emu::new(300000));
 }
 
+/// The images and textboxes of the first body paragraph.
+fn paragraph_textboxes(document: &Document) -> Vec<&docx_model::Textbox> {
+    let Block::Paragraph(paragraph) = &document.sections[0].body[0] else {
+        panic!("the first block is not a paragraph");
+    };
+    paragraph
+        .runs
+        .iter()
+        .flat_map(|run| run.content.iter())
+        .filter_map(|content| match content {
+            RunContent::Textbox(textbox) => Some(textbox),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The L5-187 "Year x-1" group, verbatim geometry: the anchor
+/// page/1868802 EMU (2943 tw) + paragraph/3185538 EMU (5017 tw), the
+/// group ext=chExt=725805x338455 (identity), the textbox child at the
+/// group origin with the same extent, its `w:txbxContent` one
+/// paragraph.
+#[test]
+fn d_a_group_textbox_composes_at_the_group_transform() {
+    let wsp = concat!(
+        r#"<wps:wsp><wps:cNvPr id="284" name="Textbox 282"/><wps:cNvSpPr txBox="1"/>"#,
+        r#"<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="725805" cy="338455"/></a:xfrm>"#,
+        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>"#,
+        r#"<wps:txbx><w:txbxContent><w:p><w:r><w:t>Year x-1</w:t></w:r></w:p></w:txbxContent></wps:txbx>"#,
+        r#"<wps:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0"><a:noAutofit/></wps:bodyPr>"#,
+        r#"</wps:wsp>"#,
+    );
+    let wrapper = wpg_group_anchor(
+        1868802,
+        3185538,
+        (725805, 338455),
+        (0, 0),
+        (725805, 338455),
+        (0, 0),
+        (725805, 338455),
+    )
+    .replace("</wpg:wgp>", &format!("{wsp}</wpg:wgp>"))
+    .replace(
+        r#"xmlns:wpg="#,
+        r#"xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="#,
+    );
+    let document = parse_couple(&wrapper, None);
+    let textboxes = paragraph_textboxes(&document);
+    assert_eq!(textboxes.len(), 1, "the group text box composes as one textbox");
+    let textbox = textboxes[0];
+
+    let text: String = textbox
+        .paragraphs
+        .iter()
+        .flat_map(|paragraph| paragraph.runs.iter())
+        .flat_map(|run| run.content.iter())
+        .filter_map(|content| match content {
+            RunContent::Text(value) => Some(value.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(text, "Year x-1", "the textbox carries the group's own text");
+
+    // The group transform of the identity group: the box sits on the
+    // anchor, 2943 tw from the page left (1868802 / 635) and 5017 tw
+    // from the paragraph (3185538 / 635); its extent 1143 x 533 tw.
+    assert_eq!(textbox.position.left_tw, 2943, "x = anchor page offset");
+    assert_eq!(textbox.position.top_tw, 5017, "y = anchor paragraph offset");
+    assert_eq!(textbox.position.width_tw, 1143, "width = ext / 635");
+    assert_eq!(textbox.position.height_tw, 533, "height = ext / 635");
+    assert_eq!(
+        textbox.position.h_relative,
+        docx_model::TextboxRelative::Page,
+        "the anchor's H origin carries over"
+    );
+}
+
 /// The couple's fallback renders no image: the Choice's group owns
 /// the images (LibreOffice renders only the Choice half - L5-170:
 /// 17 couples, exactly the 19 Choice pic), so the fallback's
