@@ -389,6 +389,7 @@ fn full_document_assembles() {
             page_borders: None,
             footnote_num_restart: FootnoteNumRestart::Continuous,
             page_num_start: None,
+            column_widths: Vec::new(),
             page_num_fmt: PageNumFmt::Decimal,
             break_kind: SectionBreakKind::NextPage,
             line_numbering: None,
