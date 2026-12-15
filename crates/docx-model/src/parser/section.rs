@@ -24,7 +24,6 @@ use crate::document::{
     Orientation, PageBorderSide, PageBorders, PageNumFmt, PageSetup, SectionBreakKind,
 };
 use crate::error::ModelError;
-use crate::unsupported::Feature;
 use mantoconvert_units::Twips;
 
 use super::run::rgb;
@@ -66,6 +65,9 @@ pub(crate) struct SectionProps {
     /// h24 (law L-PGBORDERS): `w:pgBorders`, `None` until
     /// declared (the merge follows the last-carrier-wins law).
     pub(crate) page_borders: Option<PageBorders>,
+    /// L-COLW: the per-column widths of the first `w:cols` (empty
+    /// for the equal grid); they travel with `columns`.
+    pub(crate) column_widths: Vec<Twips>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -102,6 +104,7 @@ impl Default for SectionProps {
             break_kind: None,
             line_numbering: None,
             page_borders: None,
+            column_widths: Vec::new(),
         }
     }
 }
@@ -150,6 +153,9 @@ impl SectionProps {
             self.seen_cols = true;
         }
         self.title_page |= later.title_page;
+        if !later.column_widths.is_empty() {
+            self.column_widths = later.column_widths.clone();
+        }
         if later.footnote_num_restart.is_some() {
             self.footnote_num_restart = later.footnote_num_restart;
         }
@@ -295,6 +301,7 @@ fn handle_section_element(
             // survives so the engine can decide the fallback. The
             // equal grid is benign - no reason stands.
             let mut explicit_cols = false;
+            let mut widths: Vec<Twips> = Vec::new();
             if !empty {
                 let depth = scanner.depth;
                 loop {
@@ -302,6 +309,9 @@ fn handle_section_element(
                         Event::Start(child) | Event::Empty(child) => {
                             if child.name().as_ref() == "w:col" {
                                 explicit_cols = true;
+                                if let Some(width) = scanner.attribute_twips(&child, "w:w")? {
+                                    widths.push(width);
+                                }
                             }
                         }
                         Event::End(_) if scanner.depth < depth => break,
@@ -313,7 +323,7 @@ fn handle_section_element(
             if count > 1 {
                 props.columns = ColumnLayout::Multiple { count, space_tw };
                 if explicit_cols {
-                    context.note_unsupported(Feature::MultiColumn);
+                    props.column_widths = widths;
                 }
             } else {
                 props.columns = ColumnLayout::Single;

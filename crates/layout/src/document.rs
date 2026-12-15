@@ -28,7 +28,7 @@ use crate::table::{CellBlock, FlowBlock, TableCellFlow, TableFlow};
 
 /// The geometry of one section (I-06, R-12 D1): the text area and
 /// its column grid, in twips.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SectionFrame {
     /// Top of the text area (below the top margin and the
     /// header).
@@ -47,6 +47,10 @@ pub struct SectionFrame {
     pub column_count: u32,
     /// The gap between adjacent columns (T22a, law L1: `w:space`).
     pub column_gap_tw: i32,
+    /// L-COLW (I-06 amendment): the explicit column widths of an
+    /// unequal `w:cols` grid, one per column. Empty for the equal
+    /// grid, where every column is `column_width_tw` wide.
+    pub column_widths_tw: Vec<i32>,
     /// The content bottom of the default header, when the
     /// section carries one (T20a, law L5): the text area of a
     /// page with a header starts at `max(text_top, this)`.
@@ -111,7 +115,23 @@ impl SectionFrame {
     /// `text_left + k * (col_width + gap)` - pinned on both the
     /// portrait and the landscape campaign references.
     pub fn column_left_tw(&self, column: u32) -> i32 {
-        self.text_left_tw + column as i32 * (self.column_width_tw + self.column_gap_tw)
+        if self.column_widths_tw.is_empty() {
+            return self.text_left_tw + column as i32 * (self.column_width_tw + self.column_gap_tw);
+        }
+        let before: i32 = self.column_widths_tw[..column as usize]
+            .iter()
+            .map(|w| w + self.column_gap_tw)
+            .sum();
+        self.text_left_tw + before
+    }
+
+    /// The width of column `column` (L-COLW): the explicit width of an
+    /// unequal grid, else the equal-grid `column_width_tw`.
+    pub fn column_width_of_tw(&self, column: u32) -> i32 {
+        self.column_widths_tw
+            .get(column as usize)
+            .copied()
+            .unwrap_or(self.column_width_tw)
     }
 }
 
@@ -326,6 +346,9 @@ pub struct LineFlow {
     /// The line closes the page after it (`w:br type=page`,
     /// R-12 D8).
     pub page_break_after: bool,
+    /// L-COLW stage c (I-06 amendment): an explicit `w:br type="column"`
+    /// ends the column - the next line opens the next column at its top.
+    pub column_break_after: bool,
 }
 
 /// An anchored (floating) image with its position data (T22d):
@@ -3709,6 +3732,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     {
                         page_section = last_section;
                         first_page_of_section = true;
+                    }
+
+                    // L-COLW stage c: the line after an explicit column break
+                    // opens the next column at its top, the same cursor move
+                    // as the fit retreat (a last column closes the page).
+                    if li > 0 && para.lines[li - 1].column_break_after {
+                        if column.current + 1 < frame.column_count {
+                            column.current += 1;
+                            column.start = current.len();
+                            last = None;
+                        } else {
+                            close_page(
+                                &mut pages,
+                                &mut current,
+                                &mut page_section,
+                                doc,
+                                &mut first_page_of_section,
+                                &mut column,
+                                &mut notes,
+                            );
+                            page_section = current_section;
+                            last = None;
+                        }
                     }
 
                     let line = &para.lines[li];

@@ -41,6 +41,7 @@ fn line(width: i32) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: width,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -77,6 +78,7 @@ fn frame_single(break_kind: SectionBreakKind) -> SectionFrame {
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -95,6 +97,7 @@ fn frame_two(break_kind: SectionBreakKind) -> SectionFrame {
         column_width_tw: 2800,
         column_count: 2,
         column_gap_tw: 400,
+        column_widths_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,

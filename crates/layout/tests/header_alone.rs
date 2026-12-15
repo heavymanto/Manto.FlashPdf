@@ -44,6 +44,7 @@ fn frame() -> SectionFrame {
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -69,6 +70,7 @@ fn body_line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -111,6 +113,7 @@ fn row(header: bool) -> TableRowFlow {
                     box_left_tw: 108,
                     box_width_tw: 2784,
                     page_break_after: false,
+                    column_break_after: false,
                 }],
             }],
             blocks: Vec::new(),

@@ -52,6 +52,7 @@ fn frame() -> SectionFrame {
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -66,6 +67,7 @@ fn two_column_frame() -> SectionFrame {
         column_count: 2,
         column_width_tw: 2940,
         column_gap_tw: 120,
+        column_widths_tw: Vec::new(),
         ..frame()
     }
 }
@@ -88,6 +90,7 @@ fn line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 

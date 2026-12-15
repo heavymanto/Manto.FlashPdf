@@ -45,6 +45,7 @@ fn frame() -> SectionFrame {
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -73,6 +74,7 @@ fn line(metrics: LineMetrics) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
     }
 }
 
@@ -642,6 +644,7 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
         column_width_tw: 5000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -759,6 +762,7 @@ fn box_places_the_line_in_the_column() {
         box_left_tw: 720,
         box_width_tw: 5000,
         page_break_after: false,
+        column_break_after: false,
     }])]));
     let placed: &Box = &pages[0].lines[0].box_tw;
     assert_eq!(

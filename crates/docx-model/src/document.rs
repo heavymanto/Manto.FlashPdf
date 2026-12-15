@@ -174,6 +174,10 @@ pub struct Section {
     /// explicit unequal grid keeps its `Feature::MultiColumn`
     /// reason.
     pub columns: ColumnLayout,
+    /// Explicit per-column widths of the unequal grid (L-COLW, I-02
+    /// amendment): one `w:col/@w:w` per column, in order. Empty for
+    /// the equal grid, so every pre-existing section is unchanged.
+    pub column_widths: Vec<mantoconvert_units::Twips>,
     /// The decorative page borders of `w:pgBorders` (h24, law
     /// L-PGBORDERS): `None` leaves the section unframed. Only the
     /// `single` style is modeled - any other non-nil style keeps
