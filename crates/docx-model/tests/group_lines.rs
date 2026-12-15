@@ -46,6 +46,14 @@ fn lines_couple() -> String {
                 r#"<a:pathLst><a:path w="{cx}"><a:moveTo><a:pt x="0" y="0"/></a:moveTo>"#,
                 r#"<a:lnTo><a:pt x="{last}" y="0"/></a:lnTo></a:path></a:pathLst></a:custGeom>"#,
                 r#"<a:noFill/><a:ln w="7239"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>"#,
+                // The L5-227 members carry an `a:extLst` AFTER the
+                // line - its `a:ext uri` element (the hiddenFill
+                // extension) is the REGRESSION PIN of the extent law:
+                // an `a:ext` without `cx`/`cy` never zeroes the box.
+                r#"<a:extLst><a:ext uri="{{909E8E84-426E-40DD-AFC4-6F175D3DCCD1}}">"#,
+                r#"<a14:hiddenFill xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">"#,
+                r#"<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a14:hiddenFill>"#,
+                r#"</a:ext></a:extLst>"#,
                 r#"</wps:spPr><wps:bodyPr/></wps:wsp></wpg:grpSp>"#,
             ),
             id = id,

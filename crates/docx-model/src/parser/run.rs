@@ -3652,8 +3652,22 @@ fn collect_wpg_group(
                                     Event::Start(ref el) | Event::Empty(ref el)
                                         if el.name().as_ref() == "a:ext" =>
                                     {
-                                        child.2 = int_attr(scanner, el, "cx");
-                                        child.3 = int_attr(scanner, el, "cy");
+                                        // The xfrm extent carries `cx`/`cy`;
+                                        // an `a:extLst` EXTENSION element is
+                                        // also spelled `a:ext` - it carries a
+                                        // `uri` and arrives AFTER the xfrm
+                                        // (the L5-227 members: the hiddenFill
+                                        // extension). Reading it as an extent
+                                        // zeroes the member's box (the guard
+                                        // then drops every line): only an
+                                        // element carrying the extent
+                                        // attributes updates the box.
+                                        let cx = int_attr(scanner, el, "cx");
+                                        let cy = int_attr(scanner, el, "cy");
+                                        if cx > 0 || cy > 0 {
+                                            child.2 = cx;
+                                            child.3 = cy;
+                                        }
                                         scanner.skip_content(empty)?;
                                     }
                                     Event::Start(ref el)
