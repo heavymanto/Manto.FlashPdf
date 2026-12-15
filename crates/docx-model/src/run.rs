@@ -189,6 +189,9 @@ pub enum RunContent {
     /// The textbox contains its own paragraphs with independent
     /// formatting, positioned absolutely via the VML shape attributes.
     Textbox(Textbox),
+    /// A `wps:wsp` connector (L-CONNECTOR-MAP2): the textless straight
+    /// shape served as a painted segment, see [`Connector`].
+    Connector(Connector),
     /// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale
     /// `TMP\g3\wt-vline-anchor\verbale.md`): the stroke-box barrier
     /// of the topAndBottom wrap, the declared lacuna 1 of the
@@ -492,6 +495,28 @@ pub struct Textbox {
     /// reads it: `rect` (or `None`) places, every other preset keeps
     /// the honest reason (the L5-230 arrows).
     pub prst_geom: Option<String>,
+}
+
+/// A `wps:wsp` connector (L-CONNECTOR-MAP2, I-02 additive): a textless
+/// shape with a straight preset (`straightConnector1` or `line`). The
+/// segment runs along the box diagonal; the paint is the `a:ln` solid
+/// colour as hex, verbatim; `head_triangle` marks an `a:tailEnd`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Connector {
+    /// The anchor-relative box of the connector.
+    pub position: TextboxPosition,
+    /// The `a:ln` solid colour as six-digit hex, verbatim.
+    pub stroke_hex: Option<String>,
+    /// The `a:ln/@w` stroke width in twips (EMU / 635).
+    pub stroke_width_tw: i32,
+    /// Whether the `a:tailEnd` draws a triangle head.
+    pub head_triangle: bool,
+    /// The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
+    /// L-CONNECTOR-INK): the theme reference the REAL carriers'
+    /// bare `a:ln` hangs its paint on (10/10 connectors of L5-201:
+    /// `accent1`). The theme resolves the name downstream; the
+    /// explicit `a:ln` paint, when present, keeps winning.
+    pub style_scheme: Option<String>,
 }
 
 /// A `v:line` shape (G3, law L-VLINE-WRAP, lotto 25, verbale

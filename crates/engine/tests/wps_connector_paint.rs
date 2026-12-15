@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the GNU Affero General Public License, version 3 only, as published
+// by the Free Software Foundation. See the GNU Affero General Public
+// License for more details. You should have received a copy of the GNU
+// Affero General Public License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the painted `wps:wsp` connector (L-CONNECTOR-PAINT, the
+//! paint of the served primitive of L-CONNECTOR-MAP2): the connector is
+//! a freeform of the painted channel - one open two-point subpath
+//! stroked in the `a:ln` colour and width (the segment), plus one
+//! closed triangle filled in the same colour when the `a:tailEnd` draws
+//! a head. The measured law (verbale `TMP\l-connector-map2\verbale-round2.md`):
+//! the ink is accent1 solid (79,129,189), the body 2.5 pt, the head a
+//! triangle of 5.9 pt base. A connector the paint cannot place keeps an
+//! honest reason, never a silent drop.
+
+mod support;
+
+use engine::{Composed, Engine, EngineOptions, FallbackDecision};
+use mantoconvert_units::Twips;
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+const W_NS_STYLES: &str = support::W_NS;
+
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        W_NS_STYLES
+    )
+}
+
+fn compose(spec: DocxSpec, dir: &TempDir) -> Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// A vertical connector (cx=0) of 317500 EMU (25 pt) at the page
+/// anchor (1000000 EMU = 1575 tw from the column, 2000000 EMU = 3150 tw
+/// from the paragraph), a:ln 32512 EMU (2.56 pt = 51 tw), accent1 solid,
+/// a triangle tail.
+const CONNECTOR_WSP: &str = concat!(
+    r#"<mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>"#,
+    r#"<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+    r#"<wp:simplePos x="0" y="0"/>"#,
+    r#"<wp:positionH relativeFrom="page"><wp:posOffset>1000000</wp:posOffset></wp:positionH>"#,
+    r#"<wp:positionV relativeFrom="page"><wp:posOffset>2000000</wp:posOffset></wp:positionV>"#,
+    r#"<wp:extent cx="0" cy="317500"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>"#,
+    r#"<wp:docPr id="1" name="Straight Arrow Connector 1"/><wp:cNvGraphicFramePr/>"#,
+    r#"<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
+    r#"<wps:wsp><wps:cNvCnPr/>"#,
+    r#"<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="317500"/></a:xfrm>"#,
+    r#"<a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>"#,
+    r#"<a:ln w="32512"><a:solidFill><a:srgbClr val="4F81BD"/></a:solidFill>"#,
+    r#"<a:tailEnd type="triangle"/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp>"#,
+    r#"</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent>"#,
+);
+
+fn body_with(shape: &str) -> DocxSpec {
+    DocxSpec::a4(&["corpo"])
+        .with_extra_body(&format!("<w:p><w:r>{shape}</w:r></w:p>"))
+        .with_styles(&styles())
+}
+
+#[test]
+fn a_textless_connector_paints_a_stroked_segment_in_its_ink() {
+    // The segment: one open two-point subpath along the box diagonal
+    // (a vertical connector runs the full height at x = 0), stroked in
+    // accent1 at the a:ln width. No fill for the bare segment.
+    let dir = TempDir::new("wpsconn-segment");
+    let composed = compose(body_with(CONNECTOR_WSP), &dir);
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a painted connector is no reason"
+    );
+    let page = &composed.document.pages[0];
+    let segment = page
+        .freeforms
+        .iter()
+        .find(|f| f.stroke.is_some() && f.subpaths.iter().any(|s| s.len() == 2))
+        .expect("the connector segment is a painted freeform");
+    assert_eq!(segment.width_tw, Twips::new(0), "cx=0 -> a vertical box");
+    assert_eq!(segment.height_tw, Twips::new(317500 / 635));
+    assert_eq!(segment.x_tw, Twips::new(1000000 / 635), "page-relative posOffset");
+    assert_eq!(segment.y_tw, Twips::new(2000000 / 635), "page-relative posOffset");
+    assert_eq!(segment.stroke_width_tw, Twips::new(32512 / 635), "a:ln/@w in twips");
+    let stroke = segment.stroke.expect("accent1 stroke");
+    assert_eq!((stroke.r * 255.0).round() as u8, 0x4F);
+    assert_eq!((stroke.g * 255.0).round() as u8, 0x81);
+    assert_eq!((stroke.b * 255.0).round() as u8, 0xBD);
+    assert_eq!(segment.subpaths_closed, vec![false], "the segment is open");
+    assert!(segment.fill.is_none(), "the bare segment fills nothing");
+}
+
+#[test]
+fn a_connector_with_a_tail_triangle_paints_a_filled_head() {
+    // The head: one closed three-point subpath filled in the same ink,
+    // no stroke of its own (the head is the a:tailEnd triangle - the
+    // measured 5.9 pt base, decreasing to the tip).
+    let dir = TempDir::new("wpsconn-head");
+    let composed = compose(body_with(CONNECTOR_WSP), &dir);
+    let page = &composed.document.pages[0];
+    let head = page
+        .freeforms
+        .iter()
+        .find(|f| f.fill.is_some())
+        .expect("the tail triangle is a painted freeform");
+    assert_eq!(head.subpaths.len(), 1, "one triangle subpath");
+    assert_eq!(head.subpaths[0].len(), 3, "a triangle has three points");
+    assert_eq!(head.subpaths_closed, vec![true]);
+    assert!(head.stroke.is_none(), "the head is filled, not stroked");
+    let fill = head.fill.expect("accent1 fill");
+    assert_eq!((fill.r * 255.0).round() as u8, 0x4F);
+}
+
+#[test]
+fn a_connector_without_a_tail_draws_no_head() {
+    // No a:tailEnd -> the segment alone: no filled freeform.
+    let no_head = CONNECTOR_WSP.replace(r#"<a:tailEnd type="triangle"/>"#, "");
+    let dir = TempDir::new("wpsconn-nohead");
+    let composed = compose(body_with(&no_head), &dir);
+    let page = &composed.document.pages[0];
+    assert!(
+        page.freeforms.iter().all(|f| f.fill.is_none()),
+        "no head, no filled freeform"
+    );
+    assert_eq!(page.freeforms.len(), 1, "the segment only");
+}
+
+/// The REAL carrier form (L5-201, 10/10 connectors): the `a:ln` is
+/// BARE (no `w`, no solidFill) and the paint lives in the
+/// `wps:style/a:lnRef` - idx="2" schemeClr="accent1". The measured
+/// law (L-CONNECTOR-INK, verbale `TMP\l-connector-map2\
+/// verbale-round2.md`): the ink is the THEME's accent1 (4F81BD in
+/// the carrier, full coverage), the width the lnRef lane (2.5 pt =
+/// 50 tw, the only lane measured), the head the usual triangle.
+const CONNECTOR_LNREF_WSP: &str = concat!(
+    r#"<mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>"#,
+    r#"<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+    r#"<wp:simplePos x="0" y="0"/>"#,
+    r#"<wp:positionH relativeFrom="page"><wp:posOffset>1000000</wp:posOffset></wp:positionH>"#,
+    r#"<wp:positionV relativeFrom="page"><wp:posOffset>2000000</wp:posOffset></wp:positionV>"#,
+    r#"<wp:extent cx="0" cy="317500"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>"#,
+    r#"<wp:docPr id="1" name="Straight Arrow Connector 2"/><wp:cNvGraphicFramePr/>"#,
+    r#"<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
+    r#"<wps:wsp><wps:cNvCnPr/>"#,
+    r#"<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="317500"/></a:xfrm>"#,
+    r#"<a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>"#,
+    r#"<a:ln><a:tailEnd type="triangle"/></a:ln></wps:spPr>"#,
+    r#"<wps:style><a:lnRef idx="2"><a:schemeClr val="accent1"/></a:lnRef>"#,
+    r#"<a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef>"#,
+    r#"</wps:style><wps:bodyPr/></wps:wsp>"#,
+    r#"</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent>"#,
+);
+
+/// The carrier theme (L5-201): the standard Office colour scheme
+/// with accent1 4F81BD - the ink the golden draws.
+const CARRIER_THEME: &str = concat!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+    r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#,
+    r#"<a:themeElements><a:clrScheme name="Office">"#,
+    r#"<a:accent1><a:srgbClr val="4F81BD"/></a:accent1>"#,
+    r#"</a:clrScheme></a:themeElements></a:theme>"#,
+);
+
+#[test]
+fn a_lnref_connector_paints_in_the_theme_accent1_at_the_lane_width() {
+    // L-CONNECTOR-INK: the bare `a:ln` + `a:lnRef schemeClr
+    // "accent1"` draws in the THEME's accent1 (not the black
+    // fallback) at the lnRef lane width (2.5 pt = 50 tw, the
+    // measured idx-2 lane); the head fills in the same ink.
+    let dir = TempDir::new("wpsconn-lnref");
+    let spec = DocxSpec::a4(&["corpo"])
+        .with_extra_body(&format!(r#"<w:p><w:r>{CONNECTOR_LNREF_WSP}</w:r></w:p>"#))
+        .with_styles(&styles())
+        .with_theme(CARRIER_THEME);
+    let composed = compose(spec, &dir);
+    let page = &composed.document.pages[0];
+    let segment = page
+        .freeforms
+        .iter()
+        .find(|f| f.stroke.is_some() && f.subpaths.iter().any(|s| s.len() == 2))
+        .expect("the lnRef connector paints a stroked segment");
+    assert_eq!(
+        segment.stroke_width_tw,
+        Twips::new(50),
+        "the bare a:ln takes the lnRef lane (the measured 2.5 pt)"
+    );
+    let stroke = segment.stroke.expect("theme accent1 stroke");
+    assert_eq!((stroke.r * 255.0).round() as u8, 0x4F);
+    assert_eq!((stroke.g * 255.0).round() as u8, 0x81);
+    assert_eq!((stroke.b * 255.0).round() as u8, 0xBD);
+    let head = page
+        .freeforms
+        .iter()
+        .find(|f| f.fill.is_some())
+        .expect("the tail triangle paints in the same ink");
+    let fill = head.fill.expect("theme accent1 fill");
+    assert_eq!((fill.r * 255.0).round() as u8, 0x4F);
+}

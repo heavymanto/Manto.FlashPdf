@@ -77,6 +77,12 @@ pub(crate) struct Theme {
     /// resolve through. `None` when the settings part, the element
     /// or the attribute is absent.
     bidi_lang: Option<String>,
+    /// The `a:clrScheme/a:accent1` slot (G3 law L-CONNECTOR-INK):
+    /// the colour behind the `wps:style/a:lnRef
+    /// schemeClr="accent1"` references - the L5-201 connectors'
+    /// ink (4F81BD, the standard Office scheme). `None` when the
+    /// scheme, the slot or the value is absent.
+    accent1: Option<[u8; 3]>,
 }
 
 impl Theme {
@@ -112,6 +118,13 @@ impl Theme {
                         }
                         "a:minorFont" => {
                             theme.read_font_side(&mut scanner, false, "a:minorFont", empty)?;
+                        }
+                        // G3 (law L-CONNECTOR-INK): the colour
+                        // scheme - only the accent1 slot the law
+                        // consults. The rest of the scheme's slots
+                        // walk through untouched.
+                        "a:clrScheme" => {
+                            theme.read_clr_scheme(&mut scanner, empty)?;
                         }
                         // Everything else (`a:theme`, `a:themeElements`,
                         // `a:fontScheme`, the per-script `a:font`
@@ -212,6 +225,44 @@ impl Theme {
         Ok(())
     }
 
+    /// The `a:clrScheme/a:accent1` slot (G3 law L-CONNECTOR-INK):
+    /// read until the scheme's matching `End`, resolving only the
+    /// accent1 slot - the colour the `wps:style/a:lnRef
+    /// schemeClr="accent1"` references draw in (the L5-201
+    /// connectors' ink, 4F81BD in the carrier's standard Office
+    /// scheme). A missing slot or value resolves nothing - never
+    /// an error (the font-scheme precedent).
+    fn read_clr_scheme(
+        &mut self,
+        scanner: &mut Scanner<'_>,
+        empty: bool,
+    ) -> Result<(), StylesError> {
+        if empty {
+            return Ok(());
+        }
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    if element.name().as_ref() == "a:accent1" {
+                        self.accent1 = read_scheme_colour(scanner, empty)?;
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "a:clrScheme" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The accent1 colour of the parsed theme, if the scheme
+    /// declared one.
+    pub(crate) fn accent1(&self) -> Option<[u8; 3]> {
+        self.accent1
+    }
+
     /// Resolve one theme font reference (ST_ThemeFont, R-01
     /// par. 4.4): `None` when the slot is absent or the theme is
     /// missing. Exception (G3 L-EMPTYFONT): the complex-script
@@ -284,6 +335,57 @@ fn typeface(
 ) -> Result<Option<String>, StylesError> {
     Ok(attribute(scanner, element, "typeface")?.filter(|name| !name.is_empty()))
 }
+
+/// The colour of one scheme slot (G3 law L-CONNECTOR-INK):
+/// `a:srgbClr/@val` (the hex form) or `a:sysClr/@lastClr` (the
+/// system form Word writes for the standard slots). The first
+/// colour element of the slot wins; a slot carrying neither
+/// spelling resolves nothing.
+fn read_scheme_colour(
+    scanner: &mut Scanner<'_>,
+    slot_empty: bool,
+) -> Result<Option<[u8; 3]>, StylesError> {
+    let mut colour = None;
+    if !slot_empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    match element.name().as_ref() {
+                        "a:srgbClr" => {
+                            if let Some(raw) = attribute(scanner, &element, "val")? {
+                                colour = theme_hex(&raw);
+                            }
+                        }
+                        "a:sysClr" => {
+                            if let Some(raw) = attribute(scanner, &element, "lastClr")? {
+                                colour = theme_hex(&raw);
+                            }
+                        }
+                        _ => {}
+                    }
+                    scanner.skip_content(empty)?;
+                }
+                Event::End(element) if element.name().as_ref() == "a:accent1" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(colour)
+}
+
+/// A six-digit `RRGGBB` hex colour, case-insensitive; `None` when
+/// malformed (a declared approximation, never an error).
+fn theme_hex(raw: &str) -> Option<[u8; 3]> {
+    if raw.len() != 6 || !raw.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |range: &str| u8::from_str_radix(range, 16).ok();
+    Some([byte(&raw[0..2])?, byte(&raw[2..4])?, byte(&raw[4..6])?])
+}
+
 
 /// The ISO 15924 script of one language's primary subtag, for the
 /// scripts the Office font schemes carry per-script entries for

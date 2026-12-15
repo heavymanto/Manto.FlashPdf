@@ -23,7 +23,7 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
-    BreakKind, CheckBox, Color, FieldRef, FontHint, FootnoteId, PositionalTab, PtabAlignment,
+    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, PositionalTab, PtabAlignment,
     PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind,
     UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine,
 };
@@ -2612,6 +2612,17 @@ struct WpsChoice {
     /// The `a:prstGeom/@prst` preset (G3 lotto 33, law
     /// L-ANCSHAPE-CELL): `None` when absent.
     prst_geom: Option<String>,
+    /// The `a:ln/a:tailEnd` triangle head (L-CONNECTOR-MAP2).
+    head_triangle: bool,
+    /// Whether the `a:ln` colour was explicit (a parsed
+    /// `a:solidFill`) or the black Word default (G3 law
+    /// L-CONNECTOR-INK: under an lnRef the default defers to the
+    /// theme reference).
+    stroke_explicit: bool,
+    /// The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
+    /// L-CONNECTOR-INK): `None` without the style block or the
+    /// reference (the explicit `a:ln` paint keeps winning).
+    style_scheme: Option<String>,
     /// Whether the Choice can SERVE a shape alone (G3 lotto 33): the
     /// historical condition - a txbxContent, a wrap or the inline
     /// form. The Choice data now collects REGARDLESS (a painted
@@ -2709,6 +2720,17 @@ fn parse_wps_choice(
     let mut stroke_width_tw: i32 = 0;
     // The `a:prstGeom/@prst` of the shape (G3 lotto 33).
     let mut prst_geom: Option<String> = None;
+    // The `a:ln/a:tailEnd` triangle of the shape (L-CONNECTOR-MAP2).
+    let mut head_triangle = false;
+    // Whether the `a:ln` colour was EXPLICIT (a parsed `a:solidFill`
+    // child) or the black Word default the bare element carries (G3
+    // law L-CONNECTOR-INK: under an lnRef the default never reaches
+    // the vocabulary - the theme reference owns the paint).
+    let mut stroke_explicit = false;
+    // The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
+    // L-CONNECTOR-INK): the theme reference the bare `a:ln` hangs
+    // its paint on.
+    let mut style_scheme: Option<String> = None;
     // The `a:xfrm/@rot` of the shape, verbatim.
     let mut rotation_60000: i64 = 0;
     // Which position axis the next `wp:posOffset` belongs to (false
@@ -3086,6 +3108,7 @@ fn parse_wps_choice(
                                                                         )?
                                                                     {
                                                                         stroke = Some(color);
+                                                                        stroke_explicit = true;
                                                                     }
                                                                 }
                                                                 // An explicit
@@ -3097,6 +3120,14 @@ fn parse_wps_choice(
                                                                 // paint phantom rects).
                                                                 "a:noFill" => {
                                                                     stroke = None;
+                                                                    scanner
+                                                                        .skip_content(ln_empty)?;
+                                                                }
+                                                                "a:tailEnd" => {
+                                                                    head_triangle = scanner
+                                                                        .attribute(element, "type")?
+                                                                        .as_deref()
+                                                                        == Some("triangle");
                                                                     scanner
                                                                         .skip_content(ln_empty)?;
                                                                 }
@@ -3129,6 +3160,62 @@ fn parse_wps_choice(
                                 Event::End(_) if scanner.depth < sp_depth => break,
                                 Event::Eof => return Err(scanner.xml_error()),
                                 _ => {}
+                            }
+                        }
+                    }
+                    // G3 (law L-CONNECTOR-INK): the `wps:style` theme
+                    // references - the paint source of the REAL
+                    // connectors' BARE `a:ln` (10/10 of L5-201: lnRef
+                    // idx="2" schemeClr="accent1", the theme's
+                    // accent1). Only the scheme NAME of the line
+                    // reference is captured - the theme resolves the
+                    // name downstream; the fill/effect/font references
+                    // walk through untouched.
+                    "wps:style" => {
+                        if !element_empty {
+                            let style_depth = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let ref_empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref element)
+                                    | Event::Empty(ref element) => {
+                                        if element.name().as_ref() == "a:lnRef" && !ref_empty {
+                                            let ref_depth = scanner.depth;
+                                            loop {
+                                                let event = scanner.next()?;
+                                                let clr_empty = matches!(event, Event::Empty(_));
+                                                match event {
+                                                    Event::Start(ref element)
+                                                    | Event::Empty(ref element) => {
+                                                        if element.name().as_ref()
+                                                            == "a:schemeClr"
+                                                            && let Some(name) = scanner
+                                                                .attribute(element, "val")?
+                                                        {
+                                                            style_scheme = Some(name);
+                                                        }
+                                                        scanner.skip_content(clr_empty)?;
+                                                    }
+                                                    Event::End(_)
+                                                        if scanner.depth < ref_depth =>
+                                                    {
+                                                        break;
+                                                    }
+                                                    Event::Eof => {
+                                                        return Err(scanner.xml_error());
+                                                    }
+                                                    _ => {}
+                                                }
+                                            }
+                                        } else {
+                                            scanner.skip_content(ref_empty)?;
+                                        }
+                                    }
+                                    Event::End(_) if scanner.depth < style_depth => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
                             }
                         }
                     }
@@ -3202,7 +3289,13 @@ fn parse_wps_choice(
         // no-fallback path reads `served`.
         position.inline = inline_shape;
         position.rotation_60000 = rotation_60000;
-        let served = seen_shape || wrap != AnchorWrap::None || inline_shape;
+        let served = seen_shape
+            || wrap != AnchorWrap::None
+            || inline_shape
+            || matches!(
+                prst_geom.as_deref(),
+                Some("straightConnector1" | "line")
+            );
         position.wrap = wrap;
         *choice = Some(WpsChoice {
             position,
@@ -3212,6 +3305,9 @@ fn parse_wps_choice(
             stroke,
             stroke_width_tw,
             prst_geom,
+            head_triangle,
+            stroke_explicit,
+            style_scheme,
             served,
         });
     }
@@ -3758,7 +3854,7 @@ fn parse_alternate_content(
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.wrap != AnchorWrap::None)
-                            // G3 (lotto 32, law INLINE-WPS - the
+                            // G3 (lotto 33, law INLINE-WPS - the
                             // errata of the causa-3c law): an INLINE
                             // wps choice WINS over the fallback -
                             // LibreOffice renders the Choice half
@@ -3775,6 +3871,24 @@ fn parse_alternate_content(
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.inline)
+                            // G3 (law L-CONNECTOR-AC): a Choice
+                            // carrying a TEXTLESS straight connector
+                            // wins over the fallback - the golden's
+                            // ink sits at the Choice's XML positions
+                            // (the cross-correlation probe, 8/8
+                            // carriers of L5-201) and the twin is a
+                            // stale geometry copy whose theme-suffixed
+                            // strokecolor draws nothing. The connector
+                            // primitive (L-CONNECTOR-MAP2) serves the
+                            // Choice; a connector WITH text keeps the
+                            // causa-3c law (the fallback twin wins).
+                            || choice.as_ref().is_some_and(|c| {
+                                matches!(
+                                    c.prst_geom.as_deref(),
+                                    Some("straightConnector1" | "line")
+                                ) && c.paragraphs.is_empty()
+                                    && c.blocks.is_empty()
+                            })
                         {
                             scanner.skip_content(element_empty)?;
                         } else if !group_images.is_empty() {
@@ -3888,15 +4002,39 @@ fn parse_alternate_content(
             // generic reason on this path; its data still fed the
             // stamp above when a fallback twin won.
             let inline = wps.position.inline;
-            run.content.push(RunContent::Textbox(Textbox {
-                paragraphs: wps.paragraphs,
-                blocks: wps.blocks,
-                position: wps.position,
-                fill: if inline { wps.fill } else { None },
-                stroke: if inline { wps.stroke } else { None },
-                stroke_width_tw: if inline { wps.stroke_width_tw } else { 0 },
-                prst_geom: wps.prst_geom,
-            }));
+            let straight = matches!(
+                wps.prst_geom.as_deref(),
+                Some("straightConnector1" | "line")
+            );
+            if straight && wps.paragraphs.is_empty() && wps.blocks.is_empty() {
+                run.content.push(RunContent::Connector(Connector {
+                    position: wps.position,
+                    // G3 (law L-CONNECTOR-INK): under an lnRef the
+                    // bare `a:ln`'s black default never reaches the
+                    // vocabulary - the theme reference owns the paint
+                    // (the explicit `a:solidFill` keeps winning).
+                    stroke_hex: if wps.style_scheme.is_some() && !wps.stroke_explicit {
+                        None
+                    } else {
+                        wps.stroke.map(|color| {
+                            format!("{:02X}{:02X}{:02X}", color.r, color.g, color.b)
+                        })
+                    },
+                    stroke_width_tw: wps.stroke_width_tw,
+                    head_triangle: wps.head_triangle,
+                    style_scheme: wps.style_scheme,
+                }));
+            } else {
+                run.content.push(RunContent::Textbox(Textbox {
+                    paragraphs: wps.paragraphs,
+                    blocks: wps.blocks,
+                    position: wps.position,
+                    fill: if inline { wps.fill } else { None },
+                    stroke: if inline { wps.stroke } else { None },
+                    stroke_width_tw: if inline { wps.stroke_width_tw } else { 0 },
+                    prst_geom: wps.prst_geom,
+                }));
+            }
         } else if !rendered_group_images {
             // The honest generic reason only when nothing rendered:
             // the group's pics already joined the content.
