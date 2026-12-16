@@ -3830,13 +3830,15 @@ fn collect_wpg_group(
                     .collect()
             })
             .collect();
-        let mut position = TextboxPosition::default();
-        position.left_tw = (origin_x / 635.0).round() as i32;
-        position.top_tw = (origin_y / 635.0).round() as i32;
-        position.width_tw = (group.child_ext.0 as f64 * scale_x / 635.0).round() as i32;
-        position.height_tw = (group.child_ext.1 as f64 * scale_y / 635.0).round() as i32;
-        position.h_relative = wps_relative(&anchor.relative_h);
-        position.v_relative = wps_relative(&anchor.relative_v);
+        let position = TextboxPosition {
+            left_tw: (origin_x / 635.0).round() as i32,
+            top_tw: (origin_y / 635.0).round() as i32,
+            width_tw: (group.child_ext.0 as f64 * scale_x / 635.0).round() as i32,
+            height_tw: (group.child_ext.1 as f64 * scale_y / 635.0).round() as i32,
+            h_relative: wps_relative(&anchor.relative_h),
+            v_relative: wps_relative(&anchor.relative_v),
+            ..TextboxPosition::default()
+        };
         group_lines_out.push(WpgLine {
             position,
             subpaths,
