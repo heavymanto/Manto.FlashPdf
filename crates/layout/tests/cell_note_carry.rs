@@ -213,9 +213,9 @@ fn committed_cell_notes_are_not_recounted_by_the_next_candidate() {
 /// page 2 while the row stays on page 1 (the L4-162 golden: "Brief
 /// Purpose" on p12, its note 7 in the note area of p13).
 fn wall_document(body: usize) -> Document {
-    let paragraphs: Vec<ParagraphFlow> = (0..body + 1).map(|_| paragraph(vec![line()])).collect();
+    let paragraphs: Vec<ParagraphFlow> = (0..body + 6).map(|_| paragraph(vec![line()])).collect();
     let footnotes = vec![NoteFlow {
-        paragraphs: vec![body],
+        paragraphs: (body..body + 6).collect(),
     }];
     let mut blocks: Vec<FlowBlock> = (0..body).map(FlowBlock::Paragraph).collect();
     blocks.push(FlowBlock::Table(0));

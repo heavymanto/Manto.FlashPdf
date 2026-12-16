@@ -1614,13 +1614,35 @@ fn close_page(
         let mut flows = page_footnotes(doc, &pairs);
         // L-NOTETBL: the placed cell lines' notes join the column's
         // stack, in walk order (the flow index is the sequence).
-        merge_cell_flows(
-            &mut flows,
-            placed_cell_note_flows(doc, tables.iter(), left_bound, column_right)
-                .into_iter()
-                .filter(|flow| !notes.printed.contains(flow))
-                .collect(),
-        );
+        let cell_notes: Vec<usize> = placed_cell_note_flows(doc, tables.iter(), left_bound, column_right)
+            .into_iter()
+            .filter(|flow| !notes.printed.contains(flow))
+            .collect();
+        // L-NOTEFOLLOW (ratifica differita): a placed cell note the
+        // note area cannot hold follows to the next page's area; the
+        // reference stays on its line. Only cell flows defer here -
+        // body notes keep the T31l/T31m path untouched.
+        let mut admitted = flows.clone();
+        let mut carried_cell = Vec::new();
+        for flow in cell_notes {
+            let mut probe = admitted.clone();
+            probe.push(flow);
+            let body_bottom = lines
+                .iter()
+                .filter(|line| line_in_column(line.box_tw.x0_tw, left_bound, column_right))
+                .map(|line| line.baseline_tw)
+                .max()
+                .unwrap_or(i32::MIN);
+            let fits = note_floor_flows(doc, &probe, area_bottom)
+                .is_none_or(|floor| floor >= body_bottom);
+            if fits {
+                admitted.push(flow);
+            } else {
+                carried_cell.push(flow);
+            }
+        }
+        flows = admitted;
+        notes.deferred.extend(carried_cell);
         flows.retain(|flow| !notes.deferred.contains(flow));
         if col == 0 && !notes.carry.is_empty() {
             let mut with_carry = notes.carry.clone();
@@ -5237,7 +5259,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let col_lo = frame.column_left_tw(column.current);
                         let col_hi = col_lo + frame.column_width_tw;
                         let left_bound = column_left_bound(frame, column.current);
-                        let mut flows = placed_cell_note_flows(
+                        let flows = placed_cell_note_flows(
                             doc,
                             current.iter().filter_map(|item| match item {
                                 Placed::Table(table) => Some(table),
@@ -5246,17 +5268,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             left_bound,
                             col_hi,
                         );
-                        for cell in &table.rows[active].cells {
-                            for paragraph in &cell.paragraphs {
-                                for line_flows in &paragraph.note_flows {
-                                    for &flow in line_flows {
-                                        if !flows.contains(&flow) && !notes.printed.contains(&flow) {
-                                            flows.push(flow);
-                                        }
-                                    }
-                                }
-                            }
-                        }
                         flows
                     };
                     let mut fit_bottom = area_bottom;
@@ -6414,6 +6425,36 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         &mut column,
         &mut notes,
     );
+    // L-NOTEFOLLOW (ratifica differita): a cell note deferred past the
+    // last placed page must still print. One trailing page carries the
+    // pending notes in its note area, printed in full - no further
+    // deferral, so the loop cannot repeat (the guard against empty
+    // page chains).
+    if !notes.deferred.is_empty() || !notes.carry.is_empty() {
+        let mut carried = std::mem::take(&mut notes.carry);
+        carried.append(&mut notes.deferred);
+        let section = page_section;
+        let frame = &doc.sections[section];
+        let (_, area_bottom) =
+            effective_area(frame, first_page_of_section, page_number(&pages));
+        let flows_per_column: Vec<Vec<usize>> = vec![carried];
+        let (footnotes, footnote_separators) =
+            footnote_area(doc, &flows_per_column, area_bottom, frame);
+        pages.push(Page {
+            index: pages.len(),
+            section,
+            lines: Vec::new(),
+            rules: Vec::new(),
+            tables: Vec::new(),
+            footnotes,
+            footnote_separators,
+            endnotes: Vec::new(),
+            endnote_separator: None,
+            anchored_images: Vec::new(),
+            textboxes: Vec::new(),
+            freeforms: Vec::new(),
+        });
+    }
     // G3 (law L-FINALSECT-EMPTY, rule B): every next-page section
     // owns a page, even when nothing of it ever placed -
     // LibreOffice materializes the page the section's break opens:
