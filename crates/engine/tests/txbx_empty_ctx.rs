@@ -25,7 +25,7 @@
 mod support;
 
 use engine::{Engine, EngineOptions, FallbackDecision};
-use support::{DocxSpec, TempDir, docx_bytes, font_config, write_probe_font};
+use support::{docx_bytes, font_config, write_probe_font, DocxSpec, TempDir};
 
 fn box_of(paragraphs: &[String]) -> String {
     let head = r##"<w:p><w:r><w:pict><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>"##;
@@ -102,11 +102,7 @@ fn styles(contextual: bool) -> String {
 #[test]
 fn empty_paragraph_exit_obeys_contextual_spacing() {
     let listen = r#"<w:pStyle w:val="Listenabsatz"/>"#;
-    let ctx_body = box_of(&[
-        para(listen, "Goals"),
-        para(listen, ""),
-        para("", "Welfare"),
-    ]);
+    let ctx_body = box_of(&[para(listen, "Goals"), para(listen, ""), para("", "Welfare")]);
     let got = baselines("txbx-empty-ctx", &ctx_body, &styles(true));
 
     let plain_body = box_of(&[para("", "Goals"), para("", ""), para("", "Welfare")]);
