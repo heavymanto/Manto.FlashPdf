@@ -4384,8 +4384,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             baseline_tw: baseline,
                             box_tw: Box {
                                 // T22a law L1: the line places in the
-                                // current column.
-                                x0_tw: frame.column_left_tw(column.current) + line.box_left_tw,
+                                // current column. L4-160 law: a single-
+                                // column line on a page opened by another
+                                // section keeps that section's frame.
+                                x0_tw: if frame.column_count == 1 {
+                                    doc.sections[page_section].column_left_tw(column.current)
+                                } else {
+                                    frame.column_left_tw(column.current)
+                                } + line.box_left_tw,
                                 y0_tw: baseline - ascent_tw(&eff),
                                 width_tw: line.box_width_tw,
                                 height_tw: ascent_tw(&eff) + descent_tw(&eff),
