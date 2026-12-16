@@ -15570,8 +15570,19 @@ fn compose_textbox_paragraph(
             .ok_or_else(|| EngineError::Incoherent("pilcrow probe produced no line".to_string()))?
             .metrics;
         if let Some(prev) = boundary.take() {
+            let same_style = prev.style_id == para.style_id;
+            let after_term = if same_style && prev.contextual {
+                0
+            } else {
+                prev.after_tw
+            };
+            let before_term = if same_style && prev.contextual && contextual {
+                0
+            } else {
+                before_tw
+            };
             *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
-                + prev.after_tw.max(before_tw);
+                + after_term.max(before_term);
         } else if *first_line {
             *current_baseline_tw += ascent_tw(&metrics);
             *first_line = false;
