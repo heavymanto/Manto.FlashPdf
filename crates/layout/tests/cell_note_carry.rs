@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L-NOTECARRY: a table cell's committed footnotes must not be counted
+//! again in a later candidate row's floor (L4-162 "Brief Purpose").
+//! Fixture shape mirrors `notecarry.rs` (body paragraphs first, notes
+//! after `Notes.start`) and the real L4-162 table 1: row 0 cell holds
+//! four consecutive references (flows 0..2 here), table 2 is the
+//! candidate row re-reading the same flows.
+
+use docx_model::VAlign;
+use layout::{
+    CellParagraphFlow, Document, FlowBlock, LineFlow, NoteFlow, Notes, ParagraphFlow,
+    SectionFrame, TableCellFlow, TableFlow, TableRowFlow, paginate,
+};
+use shaping::{LineMetrics, LineRule};
+
+/// Body paragraphs placed before the note paragraphs (indices 0..BODY).
+const BODY: usize = 10;
+
+fn frame() -> SectionFrame {
+    SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
+        text_top_tw: 1000,
+        text_bottom_tw: 5000,
+        text_left_tw: 1000,
+        column_width_tw: 6000,
+        column_count: 1,
+        column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        header_extent_bottom_tw: None,
+        footer_extent_top_tw: None,
+        title_page: false,
+        hf_variants: Default::default(),
+    }
+}
+
+fn body() -> LineMetrics {
+    LineMetrics {
+        ascent_pt: 10.0,
+        descent_pt: 5.0,
+        single_tw: 300,
+    }
+}
+
+fn single() -> LineRule {
+    LineRule::Auto { line: 240 }
+}
+
+fn line() -> LineFlow {
+    LineFlow {
+        metrics: body(),
+        box_left_tw: 0,
+        box_width_tw: 6000,
+        page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
+    }
+}
+
+fn paragraph(lines: Vec<LineFlow>) -> ParagraphFlow {
+    ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
+        section: 0,
+        spacing_before_tw: 0,
+        spacing_after_tw: 0,
+        line_rule: single(),
+        keep_with_next: false,
+        keep_lines: false,
+        contextual_spacing: false,
+        num_id: None,
+        style_key: None,
+        widow_control: true,
+        border_bottom: None,
+        mark_revision: false,
+        lines,
+        page_break_before: false,
+    }
+}
+
+fn cell_paragraph(lines: Vec<LineFlow>, note_flows: Vec<Vec<usize>>) -> CellParagraphFlow {
+    CellParagraphFlow {
+        lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
+        note_flows,
+        ink_exceed_tw: 0,
+        line_rule: single(),
+        spacing_before_tw: 0,
+        spacing_after_tw: 0,
+        border_bottom: None,
+        lines,
+    }
+}
+
+fn row(paragraphs: Vec<CellParagraphFlow>) -> TableRowFlow {
+    TableRowFlow {
+        cells: vec![TableCellFlow {
+            paragraphs,
+            blocks: Vec::new(),
+            v_align: VAlign::Top,
+            vmerge_host: false,
+        }],
+        tr_height: None,
+        tbl_header: false,
+        cant_split: false,
+        border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
+        border_bottom_tw: 10,
+        cells_bottom_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
+        has_empty_cell: false,
+    }
+}
+
+fn table(rows: Vec<TableRowFlow>) -> TableFlow {
+    TableFlow {
+        floating_y_tw: None,
+        top_float: None,
+        section: 0,
+        border_bottom_tw: 10,
+        left_offset_tw: -108,
+        grid: vec![6000],
+        entry_bt_tw: 10,
+        rows,
+        nested: None,
+    }
+}
+
+/// Table 1: row 0, one cell, one paragraph of three lines carrying the
+/// consecutive references 4..6 (flows 0..2).
+fn table_one() -> TableFlow {
+    let lines = vec![line(), line(), line()];
+    let notes = vec![vec![0], vec![1], vec![2]];
+    table(vec![row(vec![cell_paragraph(lines, notes)])])
+}
+
+/// Table 2: the candidate row, its cell re-reading flows 0..2.
+fn table_two() -> TableFlow {
+    let notes = vec![vec![0, 1, 2]];
+    table(vec![row(vec![cell_paragraph(vec![line()], notes)])])
+}
+
+fn document() -> Document {
+    let start = BODY;
+    let mut paragraphs: Vec<ParagraphFlow> = (0..BODY).map(|_| paragraph(vec![line()])).collect();
+    paragraphs.extend((0..3).map(|_| paragraph(vec![line()])));
+    let footnotes: Vec<NoteFlow> = (0..3)
+        .map(|i| NoteFlow {
+            paragraphs: vec![start + i],
+        })
+        .collect();
+    let mut blocks = vec![FlowBlock::Table(0)];
+    blocks.extend((0..BODY).map(FlowBlock::Paragraph));
+    blocks.push(FlowBlock::Table(1));
+    Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
+        textboxes: Vec::new(),
+        freeforms: Vec::new(),
+        anchored_images: Vec::new(),
+        sections: vec![frame()],
+        notes: Notes {
+            start,
+            footnotes,
+            endnotes: Vec::new(),
+            refs: Vec::new(),
+        },
+        paragraphs,
+        tables: vec![table_one(), table_two()],
+        blocks,
+    }
+}
+
+#[test]
+fn committed_cell_notes_are_not_recounted_by_the_next_candidate() {
+    let pages = paginate(&document()).expect("a valid document must paginate");
+    let mut seen: Vec<usize> = Vec::new();
+    for page in &pages {
+        for note in &page.footnotes {
+            assert!(
+                !seen.contains(&note.paragraph),
+                "note {} rendered twice",
+                note.paragraph
+            );
+            seen.push(note.paragraph);
+        }
+    }
+}
