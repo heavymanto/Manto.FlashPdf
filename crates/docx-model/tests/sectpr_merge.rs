@@ -43,6 +43,7 @@ use ooxml_pkg::Package;
 const A_FULL: &str = r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2410" w:right="567" w:bottom="1701" w:left="567" w:header="680" w:footer="602" w:gutter="0"/><w:titlePg/></w:sectPr>"#;
 const B_LR: &str = r#"<w:sectPr><w:pgMar w:right="668" w:left="668" w:header="842" w:footer="490" w:gutter="0"/></w:sectPr>"#;
 const PARAS: &str = r#"<w:p><w:r><w:t>uno</w:t></w:r></w:p><w:p><w:r><w:t>due</w:t></w:r></w:p>"#;
+const B_TOP: &str = r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838" w:code="9"/><w:pgMar w:top="1644" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/><w:titlePg/></w:sectPr>"#;
 const A4_SECTPR_FULL_MAR: &str = r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1418" w:right="1134" w:bottom="1418" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>"#;
 
 fn parse_body(inner: &str) -> Document {
@@ -174,6 +175,23 @@ fn bare_trailing_sectpr_keeps_earlier_props() {
     assert_eq!(page.width, Twips::new(11906));
     assert_eq!(page.margins.left, Twips::new(567), "A's pgMar stands");
     assert_eq!(page.margins.top, Twips::new(2410));
+}
+
+#[test]
+fn in_paragraph_section_keeps_its_margins_when_a_top_level_sectpr_trails() {
+    // L4-160 (verbatim): ¶ closes section 1 with a 1440 pgMar; the
+    // trailing top-level sectPr carries 1644/1134. The merge belongs
+    // to the FINAL section only: section 1 must keep 1440.
+    let document = parse_body(&format!(
+        r#"{PARAS}<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="624" w:footer="709" w:gutter="0"/></w:sectPr></w:pPr></w:p>{PARAS}{B_TOP}"#
+    ));
+    assert_eq!(document.sections.len(), 2);
+    let closed = &document.sections[0].page.margins;
+    assert_eq!(closed.left, Twips::new(1440), "in-pPr section keeps 1440");
+    assert_eq!(closed.top, Twips::new(1440));
+    let last = &document.sections[1].page.margins;
+    assert_eq!(last.left, Twips::new(1134), "final section takes the trailing merge");
+    assert_eq!(last.top, Twips::new(1644));
 }
 
 #[test]
