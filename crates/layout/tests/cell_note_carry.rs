@@ -206,3 +206,54 @@ fn committed_cell_notes_are_not_recounted_by_the_next_candidate() {
         }
     }
 }
+
+/// L-NOTEFOLLOW: a cell note whose reference rides the candidate row
+/// does not block that row's fit. The body fills page 1 to the foot;
+/// the row fits on page 1, its note does not, so the note follows to
+/// page 2 while the row stays on page 1 (the L4-162 golden: "Brief
+/// Purpose" on p12, its note 7 in the note area of p13).
+fn wall_document(body: usize) -> Document {
+    let paragraphs: Vec<ParagraphFlow> = (0..body + 1).map(|_| paragraph(vec![line()])).collect();
+    let footnotes = vec![NoteFlow {
+        paragraphs: vec![body],
+    }];
+    let mut blocks: Vec<FlowBlock> = (0..body).map(FlowBlock::Paragraph).collect();
+    blocks.push(FlowBlock::Table(0));
+    Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
+        textboxes: Vec::new(),
+        freeforms: Vec::new(),
+        anchored_images: Vec::new(),
+        sections: vec![frame()],
+        notes: Notes {
+            start: body,
+            footnotes,
+            endnotes: Vec::new(),
+            refs: Vec::new(),
+        },
+        paragraphs,
+        tables: vec![table(vec![row(vec![cell_paragraph(
+            vec![line()],
+            vec![vec![0]],
+        )])])],
+        blocks,
+    }
+}
+
+#[test]
+fn a_pending_cell_note_does_not_block_its_candidate_row() {
+    let pages = paginate(&wall_document(12)).expect("a valid document must paginate");
+    let row_page = pages
+        .iter()
+        .position(|page| page.tables.iter().any(|t| t.rows.iter().any(|r| r.row == 0)))
+        .expect("the candidate row must be placed");
+    let note_page = pages
+        .iter()
+        .position(|page| page.footnotes.iter().any(|l| l.paragraph == 12))
+        .expect("the cell note must be printed");
+    assert_eq!(row_page, 0, "the row stays on the page its body fills");
+    assert_eq!(note_page, 1, "the note follows to the next page");
+}
