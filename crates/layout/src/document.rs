@@ -3895,7 +3895,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // boundaries absorb it equivalently,
                             // T31i-c1; the corpus cells carry
                             // after=0 by style, byte-immune).
-                            let trailing_after = if prev_line + 1 == cell_para.lines.len() {
+                            // T31i-c-2 (law L-EXACT-AFTER, L4-082): in an
+                            // exact row the declared box already reserves
+                            // the whole row, so the trailing after does not
+                            // extend the exit (the row height keeps it).
+                            let row_exact = doc.tables[table].rows[row]
+                                .tr_height
+                                .is_some_and(|tr| tr.rule == HeightRule::Exact);
+                            let trailing_after = if prev_line + 1 == cell_para.lines.len()
+                                && !row_exact
+                            {
                                 cell_para.spacing_after_tw.max(0)
                             } else {
                                 0
