@@ -202,6 +202,7 @@ struct NoteState {
     deferred: Vec<usize>,
     carry: Vec<usize>,
     joined: Vec<Vec<usize>>,
+    printed: Vec<usize>,
 }
 
 /// The effective text area of one page of the section (T20a, law
@@ -1615,7 +1616,10 @@ fn close_page(
         // stack, in walk order (the flow index is the sequence).
         merge_cell_flows(
             &mut flows,
-            placed_cell_note_flows(doc, tables.iter(), left_bound, column_right),
+            placed_cell_note_flows(doc, tables.iter(), left_bound, column_right)
+                .into_iter()
+                .filter(|flow| !notes.printed.contains(flow))
+                .collect(),
         );
         flows.retain(|flow| !notes.deferred.contains(flow));
         if col == 0 && !notes.carry.is_empty() {
@@ -1633,6 +1637,7 @@ fn close_page(
         footnote_area(doc, &flows_per_column, area_bottom, frame);
     // The deferrals of THIS page become the next page's carry, and
     // the next page's column 0 seeds its joined stack with them.
+    notes.printed.extend(flows_per_column.iter().flatten().copied());
     notes.carry = std::mem::take(&mut notes.deferred);
     notes.joined = vec![notes.carry.clone()];
     // The endnote separator (laws L3/L4): only the page where the
@@ -5245,7 +5250,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             for paragraph in &cell.paragraphs {
                                 for line_flows in &paragraph.note_flows {
                                     for &flow in line_flows {
-                                        if !flows.contains(&flow) {
+                                        if !flows.contains(&flow) && !notes.printed.contains(&flow) {
                                             flows.push(flow);
                                         }
                                     }
