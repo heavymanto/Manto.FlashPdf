@@ -3902,8 +3902,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let row_exact = doc.tables[table].rows[row]
                                 .tr_height
                                 .is_some_and(|tr| tr.rule == HeightRule::Exact);
+                            // T31i-c-3 (law L-ATLEAST-AFTER, L4-107): an
+                            // atLeast row whose declared H dominates the
+                            // content already holds the trailing after
+                            // inside its box (the box is max(content, H)
+                            // and the after is part of that content) - the
+                            // exit must not add it again.
+                            let row_atleast_dominated = doc.tables[table].rows[row]
+                                .tr_height
+                                .is_some_and(|tr| tr.rule == HeightRule::AtLeast)
+                                && slack_tw > 0;
                             let trailing_after = if prev_line + 1 == cell_para.lines.len()
                                 && !row_exact
+                                && !row_atleast_dominated
                             {
                                 cell_para.spacing_after_tw.max(0)
                             } else {

@@ -191,3 +191,13 @@ fn atleast_box_that_dominates_absorbs_the_cell_trailing_after() {
         "atLeast box that dominates: the cell's trailing after is already in the box"
     );
 }
+#[test]
+fn atleast_box_below_the_content_keeps_the_cell_trailing_after() {
+    // Control: H 100 is below the content (300 + after 200), so the box
+    // is the content itself and the after sits below it - the exit keeps
+    // it. Content top 1010; content 500 (300 + after 200) dominates H 100,
+    // so the row box ends 1010 + 500 = 1510 with the after in it, plus the
+    // bottom border 10 = 1520; baseline 1520 + A 200 = 1720.
+    let pages = run(&doc(vec![table(row(200, atleast(100)))]));
+    assert_eq!(pages[0].lines[0].baseline_tw, 1720);
+}
