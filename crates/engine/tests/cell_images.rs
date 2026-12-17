@@ -331,6 +331,45 @@ fn an_absent_dist_image_pads_and_clamps_like_the_reference() {
 }
 
 #[test]
+fn a_left_aligned_explicit_dist_image_sits_at_the_box_edge() {
+    // L-IMGDISTLEFT (L2-037 chirurgia, 2026-12-17): on the golden
+    // master an inline image with an EXPLICIT distL=114300 (9 pt)
+    // in a paragraph with no w:jc (Left) sits at the margin edge
+    // itself (90.00 pt = 1800 tw, the raster column 125 px). The
+    // padded-object law T31q-A2 was measured only under w:jc=center;
+    // the Left branch of place_images adds +distL and lands 9 pt
+    // right of the margin (98.64 pt measured). Here: a cell with no
+    // jc, explicit distL/distR 114300 - the image must sit at the
+    // content box left (720), not at 720 + 180.
+    let dir = TempDir::new("cell-image-left-dist");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let drawing = inline_drawing("rIdMedia1")
+        .replace(
+            r#"<wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+            r#"<wp:inline distT="0" distB="0" distL="114300" distR="114300">"#,
+        )
+        .replace(r#"cx="1905000""#, r#"cx="2667000""#)
+        .replace(r#"cy="952500""#, r#"cy="1823113""#);
+    let cell = format!(r#"<w:p>{drawing}</w:p>"#);
+    let body = table_with_cell(&cell);
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let image_line = composed.document.pages[0]
+        .lines
+        .iter()
+        .find(|line| !line.images.is_empty())
+        .expect("the image line renders");
+    assert_eq!(
+        image_line.images[0].x_tw,
+        Twips::new(720),
+        "a Left-aligned image with explicit distL sits at the box edge, no +distL"
+    );
+}
+
+#[test]
 fn cell_math_renders_its_atoms() {
     // Errata T31c: the zones inside cells COMPOSED since T31c but
     // the cell-line render dropped them (math: Vec::new()) — the
