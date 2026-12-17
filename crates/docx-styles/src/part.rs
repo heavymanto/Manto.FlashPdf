@@ -486,7 +486,20 @@ fn parse_pbdr(
                     }
                     scanner.skip_content(empty)?;
                 }
-                "w:top" | "w:left" | "w:right" | "w:between" => {
+                "w:top" => {
+                    if let Some(border) = parse_border_bottom(
+                        scanner,
+                        &element,
+                        dropped,
+                        border_color_theme_without_val,
+                    )? {
+                        paragraph.border_top = Some(border);
+                    } else {
+                        drop_one(dropped, Property::ParagraphBorder);
+                    }
+                    scanner.skip_content(empty)?;
+                }
+                "w:left" | "w:right" | "w:between" => {
                     drop_one(dropped, Property::ParagraphBorder);
                     scanner.skip_content(empty)?;
                 }

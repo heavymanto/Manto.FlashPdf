@@ -39,6 +39,7 @@ fn paragraph_carries_style_props_and_tabs() {
         mark_revision: false,
         after_toc_field: false,
         props: ParagraphProps {
+            border_top: None,
             after_autospacing: None,
             before_autospacing: None,
             before_declared_directly: false,

@@ -109,6 +109,10 @@ pub struct ParagraphProps {
     /// of 11 Nov 2026): feeds the paragraph-boundary step (R-04
     /// section 4.1 errata). `None` = inherit from the style chain.
     pub border_bottom: Option<BorderBottom>,
+    /// Top paragraph border (`w:pBdr/w:top`, L-SSIM-136-P41 law
+    /// L-BORDERTOP, I-02 amendment pending ratification): feeds the
+    /// arriving-side term of the paragraph boundary. `None` = inherit.
+    pub border_top: Option<BorderBottom>,
     /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
     /// verbale-passo0.md`): `w:beforeAutospacing` declared on this
     /// paragraph's `w:spacing`. `Some` means PRESENT - the value is

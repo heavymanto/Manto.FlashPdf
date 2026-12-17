@@ -103,6 +103,8 @@ pub(crate) struct CascadeParagraph {
     /// Bottom paragraph border (I-02 amendment, 11 Nov 2026): a
     /// declared `Nil` is a value and suppresses a lower `Single`.
     pub border_bottom: Option<BorderBottom>,
+    /// Top paragraph border (L-BORDERTOP): same precedence as the bottom.
+    pub border_top: Option<BorderBottom>,
     /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
     /// verbale-passo0.md`): `w:beforeAutospacing` declared at this
     /// level. `Some` = present (the value is inert for the boundary,
@@ -143,6 +145,7 @@ impl CascadeParagraph {
         };
         self.outline_lvl = higher.outline_lvl.or(self.outline_lvl);
         self.border_bottom = higher.border_bottom.clone().or(self.border_bottom.take());
+        self.border_top = higher.border_top.clone().or(self.border_top.take());
         self.before_autospacing = higher.before_autospacing.or(self.before_autospacing);
         self.after_autospacing = higher.after_autospacing.or(self.after_autospacing);
         merge_tabs(&mut self.tabs, &higher.tabs);
@@ -220,6 +223,10 @@ impl CascadeParagraph {
                 .border_bottom
                 .clone()
                 .or_else(|| self.border_bottom.clone()),
+            border_top: direct
+                .border_top
+                .clone()
+                .or_else(|| self.border_top.clone()),
             // ERRATA L-LISTSPACING: the direct declaration wins, an
             // absent attribute inherits - and the merged PRESENCE is
             // the payload (LibreOffice ignores the value: a direct
