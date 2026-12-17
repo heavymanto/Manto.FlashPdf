@@ -1310,7 +1310,11 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                         Alignment::Right => slack_tw,
                         _ => 0,
                     };
-                    box_left_tw + shift_tw + image.dist_left_tw
+                    let dist_tw = match line.alignment {
+                        Alignment::Left => 0,
+                        _ => image.dist_left_tw,
+                    };
+                    box_left_tw + shift_tw + dist_tw
                 }
             };
             RenderImage {
