@@ -412,7 +412,9 @@ fn parse_ppr(
                         props.props.numbering = parse_numpr(scanner, context, empty)?;
                     }
                     "w:pBdr" => {
-                        props.props.border_bottom = parse_pbdr(scanner, context, empty)?;
+                        let (bottom, top) = parse_pbdr(scanner, context, empty)?;
+                props.props.border_bottom = bottom;
+                props.props.border_top = top;
                     }
                     // I-02 amendment (T28m, law M1): the
                     // paragraph-mark rPr parses with the run parser
@@ -479,8 +481,9 @@ fn parse_pbdr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
-) -> Result<Option<BorderBottom>, ModelError> {
+) -> Result<(Option<BorderBottom>, Option<BorderBottom>), ModelError> {
     let mut bottom = None;
+    let mut top = None;
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -501,7 +504,10 @@ fn parse_pbdr(
                             scanner.skip_content(empty)?;
                         }
                         "w:top" => {
-                            context.note_skipped("w:pBdr/w:top");
+                            top = parse_border_bottom(scanner, &element, context)?;
+                            if top.is_none() {
+                                context.note_skipped("w:pBdr/w:top");
+                            }
                             scanner.skip_content(empty)?;
                         }
                         "w:left" => {
@@ -532,7 +538,7 @@ fn parse_pbdr(
             }
         }
     }
-    Ok(bottom)
+    Ok((bottom, top))
 }
 
 /// Parse one `w:bottom` side (I-02 amendment): `w:val` (style),
