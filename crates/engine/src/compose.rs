@@ -3110,12 +3110,29 @@ pub(crate) fn compose_document(
                     }
                     if let Some(index) = table_index {
                         if let Some(props) = &docx_table.props.floating {
+                            // L-TBLPXSPEC: the centred offset is
+                            // (text column - grid) / 2, the margin
+                            // frame origin (the golden's centring).
+                            let text_column = {
+                                let page = &document.sections[section_index].page;
+                                page.width.get()
+                                    - page.margins.left.get()
+                                    - page.margins.right.get()
+                            };
+                            let grid_sum: i32 = tables[index].grid.iter().map(|g| g.get()).sum();
+                            let centred_x = if props.tblp_x_spec_center {
+                                Some((text_column - grid_sum) / 2)
+                            } else {
+                                None
+                            };
                             // G3 L-PGFLOAT: the anchor frames travel
                             // with the offsets - a page-anchored X
                             // reads the page edge, a page-anchored Y
                             // the page top (the layout's laws).
                             tables[index].top_float = Some(layout::TopFloat {
-                                x_tw: props.tblp_x.map(|tw| tw.get()).unwrap_or_default(),
+                                x_tw: centred_x
+                                    .or(props.tblp_x.map(|tw| tw.get()))
+                                    .unwrap_or_default(),
                                 y_tw: props.tblp_y.get(),
                                 x_page: props.horz_anchor == docx_model::HorzAnchor::Page,
                                 y_page: props.vert_anchor == docx_model::VertAnchor::Page,

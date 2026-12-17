@@ -264,6 +264,10 @@ pub struct FloatingTableProps {
     /// The horizontal offset (`w:tblpX`): outside the vocabulary
     /// when declared, kept for the shape.
     pub tblp_x: Option<Twips>,
+    /// The centring qualification (`w:tblpXSpec="center"`, L-TBLPXSPEC,
+    /// ratifica differita): with no `tblpX`, the table centres on the
+    /// text column. `None` for every other value.
+    pub tblp_x_spec_center: bool,
     /// The vertical offset (`w:tblpY`, dxa): shifts the table
     /// DOWN from the anchor, linearly.
     pub tblp_y: Twips,

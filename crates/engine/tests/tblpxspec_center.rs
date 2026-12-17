@@ -80,6 +80,10 @@ fn compose(dir: &TempDir, body: &str) -> Composed {
         page: (11906, 16838),
         paragraphs: vec!["Body text".to_string()],
         extra_body: body.to_string(),
+        sectpr: Some(
+            r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>"#
+                .to_string(),
+        ),
         ..DocxSpec::a4(&[])
     };
     let docx = dir.write("input.docx", &docx_bytes(&spec));

@@ -351,6 +351,7 @@ fn parse_tblppr(
                 vert_anchor: VertAnchor::Text,
                 horz_anchor: HorzAnchor::AnchorText,
                 tblp_x,
+                tblp_x_spec_center: false,
                 tblp_y: scanner
                     .attribute_twips(element, "w:tblpY")?
                     .unwrap_or_default(),
@@ -364,10 +365,17 @@ fn parse_tblppr(
         context.note_unsupported(Feature::Table);
         return Ok(());
     }
+    // L-TBLPXSPEC: `w:tblpXSpec="center"` (margin-anchored, body top
+    // level, no `w:tblpX`) centres on the text column.
+    let tblp_x_spec_center = body_top
+        && tblp_x.is_none()
+        && horz == Some(HorzAnchor::Margin)
+        && scanner.attribute(element, "w:tblpXSpec")?.as_deref() == Some("center");
     table.props.floating = Some(FloatingTableProps {
         vert_anchor: vert.expect("checked above"),
         horz_anchor: horz.expect("checked above"),
         tblp_x,
+        tblp_x_spec_center,
         tblp_y: scanner
             .attribute_twips(element, "w:tblpY")?
             .unwrap_or_default(),
