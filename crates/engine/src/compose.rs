@@ -805,7 +805,9 @@ pub fn assemble_document(
                         if let Some(rule) = hf_line.top_rule {
                             hf_rules.push(RenderRule {
                                 x0_tw: mantoconvert_units::Twips::new(hf_line.box_left_tw),
-                                x1_tw: mantoconvert_units::Twips::new(hf_line.box_left_tw + hf_line.box_width_tw),
+                                x1_tw: mantoconvert_units::Twips::new(
+                                    hf_line.box_left_tw + hf_line.box_width_tw,
+                                ),
                                 top_tw: mantoconvert_units::Twips::new(rule.top_tw),
                                 thickness_tw: mantoconvert_units::Twips::new(rule.thickness_tw),
                                 color: rule.color.map(|color| fill_color(Some(color))),
@@ -4704,7 +4706,9 @@ pub(crate) fn compose_document(
                     // presence drives the same-list drop, Some(true)
                     // drives the HTML constant.
                     after_autospacing: resolved.after_autospacing,
-                    before_autospacing: resolved.before_autospacing.filter(|_| !resolved.before_declared_directly),
+                    before_autospacing: resolved
+                        .before_autospacing
+                        .filter(|_| !resolved.before_declared_directly),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     border_top: resolved.border_top.clone(),
@@ -4734,7 +4738,9 @@ pub(crate) fn compose_document(
                     // presence drives the same-list drop, Some(true)
                     // drives the HTML constant.
                     after_autospacing: resolved.after_autospacing,
-                    before_autospacing: resolved.before_autospacing.filter(|_| !resolved.before_declared_directly),
+                    before_autospacing: resolved
+                        .before_autospacing
+                        .filter(|_| !resolved.before_declared_directly),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     border_top: resolved.border_top.clone(),
@@ -6148,7 +6154,9 @@ fn compose_note_flow(
             // inside the note areas (the terms stay declared there
             // under Some(false) - no list identity, no drop).
             after_autospacing: resolved.after_autospacing,
-            before_autospacing: resolved.before_autospacing.filter(|_| !resolved.before_declared_directly),
+            before_autospacing: resolved
+                .before_autospacing
+                .filter(|_| !resolved.before_declared_directly),
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: resolved.border_bottom.clone(),
             border_top: resolved.border_top.clone(),
@@ -10078,7 +10086,14 @@ fn compose_cell_paragraph(
                 );
                 ink_exceed_tw =
                     ink_exceed_tw.max(run.baseline_offset_tw + va_ascent_tw - ascent_tw);
-                eprintln!("DBG off={} va={} asc={} amb={} size={}", run.baseline_offset_tw, va_ascent_tw, ascent_tw, flow.metrics.ambient_ascent_pt, run.size_pt);
+                eprintln!(
+                    "DBG off={} va={} asc={} amb={} size={}",
+                    run.baseline_offset_tw,
+                    va_ascent_tw,
+                    ascent_tw,
+                    flow.metrics.ambient_ascent_pt,
+                    run.size_pt
+                );
             }
         }
     }
