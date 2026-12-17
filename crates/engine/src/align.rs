@@ -1311,7 +1311,7 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                         _ => 0,
                     };
                     let dist_tw = match line.alignment {
-                        Alignment::Left => 0,
+                        Alignment::Left | Alignment::Justify => 0,
                         _ => image.dist_left_tw,
                     };
                     box_left_tw + shift_tw + dist_tw
