@@ -345,7 +345,7 @@ fn parse_ppr(
                         props.props.after_autospacing =
                             on_off_attribute(scanner, &element, "w:afterAutospacing")?;
                         props.props.before_declared_directly = props.props.spacing_before.is_some()
-                            && props.props.before_autospacing != Some(true);
+                            && props.props.before_autospacing.is_none();
                         if let Some(line) = scanner.attribute_twips(&element, "w:line")? {
                             props.props.line_spacing =
                                 match scanner.attribute(&element, "w:lineRule")?.as_deref() {

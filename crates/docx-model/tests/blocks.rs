@@ -41,6 +41,7 @@ fn paragraph_carries_style_props_and_tabs() {
         props: ParagraphProps {
             after_autospacing: None,
             before_autospacing: None,
+            before_declared_directly: false,
             alignment: Some(Alignment::Justify),
             line_spacing: Some(LineSpacing::Multiple(1.15)),
             spacing_before: Some(Twips::new(240)),
