@@ -370,6 +370,40 @@ fn a_left_aligned_explicit_dist_image_sits_at_the_box_edge() {
 }
 
 #[test]
+fn a_justified_explicit_dist_image_sits_at_the_box_edge() {
+    // L-IMGDISTLEFT, the L2-037 caso reale: the image paragraph
+    // inherits w:jc=both from the Normal style (Justify, the
+    // parser default) - a single image line does not justify, so
+    // it sits at the box edge like Left, not at +distL.
+    let dir = TempDir::new("cell-image-justify-dist");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let drawing = inline_drawing("rIdMedia1")
+        .replace(
+            r#"<wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+            r#"<wp:inline distT="0" distB="0" distL="114300" distR="114300">"#,
+        )
+        .replace(r#"cx="1905000""#, r#"cx="2667000""#)
+        .replace(r#"cy="952500""#, r#"cy="1823113""#);
+    let cell = format!(r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>{drawing}</w:p>"#);
+    let body = table_with_cell(&cell);
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let image_line = composed.document.pages[0]
+        .lines
+        .iter()
+        .find(|line| !line.images.is_empty())
+        .expect("the image line renders");
+    assert_eq!(
+        image_line.images[0].x_tw,
+        Twips::new(720),
+        "a justified single image line sits at the box edge, no +distL"
+    );
+}
+
+#[test]
 fn cell_math_renders_its_atoms() {
     // Errata T31c: the zones inside cells COMPOSED since T31c but
     // the cell-line render dropped them (math: Vec::new()) — the
