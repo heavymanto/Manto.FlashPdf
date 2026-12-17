@@ -253,6 +253,20 @@ fn parse_tblpr(
                             }
                             scanner.skip_content(element_empty)?;
                         }
+                        // L4-104 (verbatim black-box): every floating
+                        // table carries `w:tblOverlap w:val="never"`,
+                        // the ECMA default for a floating table, a
+                        // no-op in the reference. `overlap` stays
+                        // honest (unmeasured).
+                        "w:tblOverlap" => {
+                            let val = scanner.attribute(&child, "w:val")?;
+                            if val.as_deref() == Some("never") {
+                                context.note_skipped("w:tblOverlap");
+                            } else {
+                                context.note_unsupported(Feature::Table);
+                            }
+                            scanner.skip_content(element_empty)?;
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
