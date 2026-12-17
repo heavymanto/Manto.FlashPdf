@@ -139,3 +139,46 @@ fn plain_paragraphs_stay_off() {
     assert_eq!(props.after_autospacing, None);
     assert_eq!(props.spacing_after, Some(Twips::new(160)));
 }
+
+#[test]
+fn direct_before_marks_the_paragraph_against_inherited_autospacing() {
+    // The X4 shape (verbale L4-136, probes `TMP\l-ssim-083-136\probe1`):
+    // the style declares beforeAutospacing="1"; the paragraph declares
+    // its own w:before="240" without any autospacing attribute. The
+    // inherited flag stays Some(true), and LibreOffice keeps the
+    // DECLARED before (681 vs 679 with the constant): the direct w:before
+    // is the flag the layout reads to skip the HTML constant.
+    let styles = base_styles(concat!(
+        r#"<w:style w:type="paragraph" w:customStyle="1" w:styleId="paragraph">"#,
+        r#"<w:name w:val="paragraph"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:spacing w:before="100" w:beforeAutospacing="1" w:after="100" w:afterAutospacing="1"/></w:pPr>"#,
+        r#"</w:style>"#,
+    ));
+    let (document, resolver) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="paragraph"/><w:spacing w:before="240" w:after="240"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &styles,
+    );
+    let props = resolved_props(&document, &resolver);
+    assert_eq!(props.before_autospacing, Some(true));
+    assert!(props.before_declared_directly);
+}
+
+#[test]
+fn style_only_before_is_not_marked_as_direct() {
+    // Negative pin: the before comes from the style alone (no direct
+    // w:before on the paragraph) - the flag stays off and the constant
+    // applies.
+    let styles = base_styles(concat!(
+        r#"<w:style w:type="paragraph" w:customStyle="1" w:styleId="paragraph">"#,
+        r#"<w:name w:val="paragraph"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:spacing w:before="100" w:beforeAutospacing="1" w:after="100" w:afterAutospacing="1"/></w:pPr>"#,
+        r#"</w:style>"#,
+    ));
+    let (document, resolver) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="paragraph"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &styles,
+    );
+    let props = resolved_props(&document, &resolver);
+    assert_eq!(props.before_autospacing, Some(true));
+    assert!(!props.before_declared_directly);
+}
