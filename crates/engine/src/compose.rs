@@ -15639,3 +15639,15 @@ fn compose_textbox_paragraph(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod cut_region_top_tests {
+    use super::cut_region_top;
+
+    #[test]
+    fn a_zero_height_last_row_anchors_the_region_at_its_restart() {
+        let natural_top = 12777;
+        let top = cut_region_top(true, Some((14213, 0)), 10, 0, natural_top);
+        assert_eq!(top, natural_top);
+    }
+}
