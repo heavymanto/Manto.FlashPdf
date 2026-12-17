@@ -761,6 +761,7 @@ pub fn assemble_document(
             // T20b: a per-page slot places the line of this page -
             // a value that wrapped leaves the page without its
             // line (the honest multi-line reason).
+            let mut hf_rules: Vec<RenderRule> = Vec::new();
             if let Some(section_hf) = hf.get(page.section) {
                 let first_of_section = page_in_section[index] == 0;
                 // T28d (laws HF-L1/HF-L2): the slot pair a page
@@ -801,6 +802,15 @@ pub fn assemble_document(
                             .unwrap_or(&[]),
                     };
                     for hf_line in hf_lines {
+                        if let Some(rule) = hf_line.top_rule {
+                            hf_rules.push(RenderRule {
+                                x0_tw: mantoconvert_units::Twips::new(hf_line.box_left_tw),
+                                x1_tw: mantoconvert_units::Twips::new(hf_line.box_left_tw + hf_line.box_width_tw),
+                                top_tw: mantoconvert_units::Twips::new(rule.top_tw),
+                                thickness_tw: mantoconvert_units::Twips::new(rule.thickness_tw),
+                                color: rule.color.map(|color| fill_color(Some(color))),
+                            });
+                        }
                         // The hf lines refine first (the
                         // reference paints them before the body
                         // - a footer cluster can define the
@@ -1289,6 +1299,7 @@ pub fn assemble_document(
                 color: rule.color.map(|color| fill_color(Some(color))),
             };
             let mut rules: Vec<RenderRule> = page.rules.iter().map(to_render_rule).collect();
+            rules.extend(hf_rules);
             // T21b (laws L3/L4): the separator bands of the note
             // areas ride the same rule channel as the pBdr strokes
             // - a 10-twip black band is a rule like any other. The
@@ -2522,6 +2533,17 @@ pub struct HfLine {
     /// `Footer`/`Header` (the built-in pair LibreOffice excludes;
     /// table lines stay out, an unmeasured shape).
     pub numbered: bool,
+    /// Footer top border (L4-088 Footer-CMAAddress): the rule drawn
+    /// above the line, None when the paragraph declares none.
+    pub top_rule: Option<HfRule>,
+}
+
+/// A top border rule of a header/footer line, page coordinates.
+#[derive(Debug, Clone, Copy)]
+pub struct HfRule {
+    pub top_tw: i32,
+    pub thickness_tw: i32,
+    pub color: Option<docx_model::Color>,
 }
 
 /// One composed table (T17c, I-08 amendment - ratifica differita
@@ -6815,6 +6837,7 @@ fn compose_hf_lines(
         after_tw: i32,
         before_tw: i32,
         border: Option<BorderBottom>,
+        border_top: Option<BorderBottom>,
         /// G3 (law L-LN3-bis): whether this paragraph's lines join
         /// the hf numbering (the pStyle discriminant, computed
         /// once here where the styles closure is at hand).
@@ -6988,6 +7011,7 @@ fn compose_hf_lines(
                         after_tw: 0,
                         before_tw: 0,
                         border: None,
+                        border_top: None,
                         // A table group's cell lines stay out of the
                         // hf numbering (an unmeasured shape, zero
                         // instances in the park).
@@ -7079,6 +7103,7 @@ fn compose_hf_lines(
             after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
             before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             border: resolved.border_bottom.clone(),
+            border_top: resolved.border_top.clone(),
             numbered,
         });
         // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
@@ -7754,6 +7779,16 @@ fn compose_hf_lines(
         match unit {
             StackUnit::Line(inner) => {
                 let (rhythm, flow, line) = *inner;
+                let top_rule = rhythms[rhythm].border_top.as_ref().and_then(|border| {
+                    (border.style != docx_model::BorderStyle::Nil).then(|| HfRule {
+                        top_tw: baselines[j]
+                            + ascent_tw(&flow.metrics)
+                            + round_twips(border.space_pt as f64)
+                            + round_twips(border.width_eighths as f64 / 16.0),
+                        thickness_tw: round_twips(border.width_eighths as f64 / 8.0),
+                        color: border.color,
+                    })
+                });
                 placed.push(HfLine {
                     line,
                     baseline_tw: baselines[j],
@@ -7761,6 +7796,7 @@ fn compose_hf_lines(
                     box_width_tw: flow.box_width_tw,
                     clamp_tw,
                     numbered: rhythms[rhythm].numbered,
+                    top_rule,
                 })
             }
             StackUnit::Table(group) => {
@@ -7772,6 +7808,7 @@ fn compose_hf_lines(
                         box_width_tw: entry.flow.box_width_tw,
                         clamp_tw,
                         numbered: false,
+                        top_rule: None,
                     });
                 }
             }
@@ -7798,6 +7835,7 @@ fn compose_hf_lines(
                 box_width_tw: entry.flow.box_width_tw,
                 clamp_tw,
                 numbered: false,
+                top_rule: None,
             });
         }
     }
