@@ -1112,13 +1112,13 @@ pub fn assemble_document(
                         let natural_top = fragment.rows[start].top_tw
                             + restart.border_top_tw
                             + restart.margin_top_tw;
-                        let region_top = if cut {
-                            let (top_tw, _) =
-                                last_placed.expect("a cut region tracks its last row");
-                            top_tw + last_composed.border_top_tw + last_composed.margin_top_tw
-                        } else {
-                            natural_top
-                        };
+                        let region_top = cut_region_top(
+                            cut,
+                            last_placed,
+                            last_composed.border_top_tw,
+                            last_composed.margin_top_tw,
+                            natural_top,
+                        );
                         let region_box =
                             (region_bottom - last_composed.margin_bottom_tw) - region_top;
                         if stack >= region_box {
@@ -2267,6 +2267,23 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
 /// `single sz=4` is 10 tw, `nil` and absence nothing. Declared
 /// duplication of `table_flow` (the T11a precedent: the consumers
 /// pin the rule independently).
+fn cut_region_top(
+    cut: bool,
+    last_placed: Option<(i32, i32)>,
+    border_top_tw: i32,
+    margin_top_tw: i32,
+    natural_top: i32,
+) -> i32 {
+    if !cut {
+        return natural_top;
+    }
+    let (top_tw, height_tw) = last_placed.expect("a cut region tracks its last row");
+    if height_tw == 0 {
+        return natural_top;
+    }
+    top_tw + border_top_tw + margin_top_tw
+}
+
 fn table_border_tw(composed: &ComposedTable) -> i32 {
     side_border_tw(&composed.resolution.borders.top)
 }
@@ -15624,4 +15641,16 @@ fn compose_textbox_paragraph(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod cut_region_top_tests {
+    use super::cut_region_top;
+
+    #[test]
+    fn a_zero_height_last_row_anchors_the_region_at_its_restart() {
+        let natural_top = 12777;
+        let top = cut_region_top(true, Some((14213, 0)), 10, 0, natural_top);
+        assert_eq!(top, natural_top);
+    }
 }
