@@ -164,6 +164,28 @@ fn direct_before_marks_the_paragraph_against_inherited_autospacing() {
 }
 
 #[test]
+fn direct_before_with_own_autospacing_on_is_not_kept() {
+    // Probe `TMP\l-ssim-083-136\probe2\direct_before_plus_attr`: the
+    // paragraph declares its own w:before AND w:beforeAutospacing="1".
+    // LibreOffice then replaces the declared term with the HTML
+    // constant (679 pt, not 681): the keep law needs the paragraph
+    // NOT to switch the autospacing on itself.
+    let styles = base_styles(concat!(
+        r#"<w:style w:type="paragraph" w:customStyle="1" w:styleId="paragraph">"#,
+        r#"<w:name w:val="paragraph"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:spacing w:before="100" w:beforeAutospacing="1" w:after="100" w:afterAutospacing="1"/></w:pPr>"#,
+        r#"</w:style>"#,
+    ));
+    let (document, resolver) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="paragraph"/><w:spacing w:before="240" w:beforeAutospacing="1" w:after="240"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &styles,
+    );
+    let props = resolved_props(&document, &resolver);
+    assert_eq!(props.before_autospacing, Some(true));
+    assert!(!props.before_declared_directly);
+}
+
+#[test]
 fn style_only_before_is_not_marked_as_direct() {
     // Negative pin: the before comes from the style alone (no direct
     // w:before on the paragraph) - the flag stays off and the constant
