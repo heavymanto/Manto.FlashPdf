@@ -72,6 +72,7 @@ fn shape_one(spec: &FaceSpec, text: &str, kern: bool, tracking_pt: f64) -> shapi
             tracking_pt,
             scale_percent: 100,
             advance_tw: None,
+            box_size_pt: None,
         }])
         .expect("the fixture face shapes")
 }
@@ -198,6 +199,7 @@ fn kern_across_runs_stays_per_run() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             },
             ShapeRun {
                 text: "V".to_string(),
@@ -207,6 +209,7 @@ fn kern_across_runs_stays_per_run() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             },
         ])
         .expect("the two runs shape");

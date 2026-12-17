@@ -777,6 +777,7 @@ fn segment_lines(
             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
             scale_percent: 100,
             advance_tw: None,
+            box_size_pt: None,
         });
     }
     if runs.is_empty() {
@@ -825,6 +826,7 @@ fn pilcrow_metrics(
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            box_size_pt: None,
         }])
         .unwrap_or_else(|err| panic!("{label}: pilcrow shape failed: {err}"));
     shaped

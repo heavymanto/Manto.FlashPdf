@@ -199,7 +199,13 @@ impl Shaper {
             let descender = f64::from(face.descender());
             let gap = f64::from(face.line_gap());
             let size = run.size_pt;
-            let ascent_pt = (ascender + gap) / upem * size;
+            let box_size = run.box_size_pt.unwrap_or(size);
+            let ascent_pt = (ascender + gap) / upem * box_size;
+            let ambient_ascent_pt = if run.box_size_pt.is_some() {
+                f64::NEG_INFINITY
+            } else {
+                (ascender + gap) / upem * size
+            };
             // L-LINEQ (G3 diag-c4 law 3, matrix `TMP/g3/lineq/`): the
             // reference's single-line pitch is the round of the hhea
             // total PLUS one twip on the measured (metrics, size)
@@ -213,11 +219,11 @@ impl Shaper {
                 face.line_gap(),
                 face.descender(),
                 u16::try_from(face.units_per_em()).unwrap_or(1000),
-                run.size_pt,
+                box_size,
             );
-            let descent_pt = -descender / upem * size + f64::from(bump) * 0.05;
+            let descent_pt = -descender / upem * box_size + f64::from(bump) * 0.05;
             let single_tw =
-                ((ascender + gap - descender) / upem * size * 20.0).round() as i32 + bump;
+                ((ascender + gap - descender) / upem * box_size * 20.0).round() as i32 + bump;
 
             // Segment properties from the content itself, so the plan
             // always matches the buffer (shape_with_plan asserts it).
@@ -275,6 +281,8 @@ impl Shaper {
                 face: run.face.clone(),
                 size_pt: size,
                 ascent_pt,
+                ambient_ascent_pt,
+                box_nominal: run.box_size_pt.is_some(),
                 descent_pt,
                 single_tw,
                 units_per_em: u16::try_from(face.units_per_em()).unwrap_or(1000),

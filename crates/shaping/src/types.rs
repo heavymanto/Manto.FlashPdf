@@ -122,6 +122,13 @@ pub struct ShapeRun {
     /// the T22g integer-pen law telescopes over the atom at the same
     /// width. `None` on every ordinary run.
     pub advance_tw: Option<i32>,
+    /// Nominal body size of the line box in pt (T12d-lone-bis, I-05
+    /// amendment additive, ratifica differita). `None` - every
+    /// ordinary run - reads `size_pt`. A vertAlign run sets `Some` of
+    /// its unreduced body: the line box (ascent, descent, single)
+    /// keeps the nominal size while the glyphs, the advances and the
+    /// superscript exceed keep the reduced `size_pt` (law T12d-lone).
+    pub box_size_pt: Option<f64>,
 }
 
 /// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,
@@ -226,6 +233,13 @@ pub(crate) struct RunInfo {
     pub(crate) size_pt: f64,
     /// R-02 par. 4.1: hhea ascent with the gap folded in.
     pub(crate) ascent_pt: f64,
+    /// Ascent at the run's own size (T12d-lone-bis, I-05 amendment
+    /// additive, ratifica differita): the ambient line the vertAlign
+    /// exceed is measured against, unaffected by `box_size_pt`.
+    pub(crate) ambient_ascent_pt: f64,
+    /// True on a vertAlign run carrying the nominal box (T12d-lone-bis):
+    /// its box ascent joins the line only when no ambient run does.
+    pub(crate) box_nominal: bool,
     /// R-02 par. 4.1: hhea descent, positive.
     pub(crate) descent_pt: f64,
     /// R-02 par. 4.4: `round((asc + gap - desc) / upem * size * 20)`.
@@ -355,6 +369,11 @@ pub enum BreakKind {
 pub struct LineMetrics {
     /// Max of the run ascents (hhea, gap included).
     pub ascent_pt: f64,
+    /// Max of the run ascents at their own size, ignoring the
+    /// nominal line box (T12d-lone-bis, I-05 amendment additive,
+    /// ratifica differita): the ambient reference of the vertAlign
+    /// exceed (law L-INKSTACK).
+    pub ambient_ascent_pt: f64,
     /// Max of the run descents (hhea, positive).
     pub descent_pt: f64,
     /// Max of the run singles, in twips.

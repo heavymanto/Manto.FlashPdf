@@ -444,6 +444,7 @@ fn line_number_run(
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        box_size_pt: None,
     }])?;
     let upem = render_font.units_per_em.max(1);
     let mut glyphs = Vec::with_capacity(shaped.glyph_count());
@@ -4220,6 +4221,7 @@ pub(crate) fn compose_document(
                                     flow_lines[index].metrics,
                                     LineMetrics {
                                         ascent_pt: composed.box_ascent_pt,
+                                        ambient_ascent_pt: 0.0,
                                         descent_pt: composed.box_descent_pt,
                                         single_tw: 0,
                                     },
@@ -6494,6 +6496,7 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
             let ascent_tw = (twips as f64 * 0.8).round() as i32;
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
@@ -6502,6 +6505,7 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
             let (ascent_tw, descent_tw) = shaping::auto_box_tw(line.metrics.single_tw, n);
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
@@ -6978,6 +6982,7 @@ fn compose_hf_lines(
                         // table's content height.
                         metrics: LineMetrics {
                             ascent_pt: 0.0,
+                            ambient_ascent_pt: 0.0,
                             descent_pt: f64::from(height_tw) / 20.0,
                             single_tw: 0,
                         },
@@ -9616,6 +9621,7 @@ fn compose_cell_paragraph(
                             flow_lines[index].metrics,
                             LineMetrics {
                                 ascent_pt: composed.box_ascent_pt,
+                                ambient_ascent_pt: 0.0,
                                 descent_pt: composed.box_descent_pt,
                                 single_tw: 0,
                             },
@@ -10004,7 +10010,7 @@ fn compose_cell_paragraph(
     // untouched (T12d holds - only the centering reads this).
     let mut ink_exceed_tw = 0;
     for (flow, placed) in flow_lines.iter().zip(&placed_lines) {
-        let ascent_tw = round_twips(flow.metrics.ascent_pt);
+        let ascent_tw = round_twips(flow.metrics.ambient_ascent_pt);
         for run in &placed.runs {
             if run.baseline_offset_tw > 0 {
                 let metrics = fonts.face_metrics(run.font);
@@ -10014,6 +10020,7 @@ fn compose_cell_paragraph(
                 );
                 ink_exceed_tw =
                     ink_exceed_tw.max(run.baseline_offset_tw + va_ascent_tw - ascent_tw);
+                eprintln!("DBG off={} va={} asc={} amb={} size={}", run.baseline_offset_tw, va_ascent_tw, ascent_tw, flow.metrics.ambient_ascent_pt, run.size_pt);
             }
         }
     }
@@ -10640,6 +10647,7 @@ impl Walk<'_> {
                     tracking_pt: 0.0,
                     scale_percent: 100,
                     advance_tw: Some(line_height_tw),
+                    box_size_pt: None,
                 });
                 blank_blocked.push(false);
                 no_break.push(false);
@@ -10808,6 +10816,7 @@ impl Walk<'_> {
                             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                             scale_percent: props.text_scale.unwrap_or(100),
                             advance_tw: None,
+                            box_size_pt: None,
                         });
                         // L-SDT-ROOM: the small-caps transform keeps the
                         // spaces at full size - a blocked spaces segment
@@ -10851,8 +10860,8 @@ impl Walk<'_> {
                     tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                     scale_percent: props.text_scale.unwrap_or(100),
                     advance_tw: None,
+                    box_size_pt: placement.map(|_| size_pt),
                 });
-                blank_blocked.push(chunk.sdt_blocked);
                 no_break.push(chunk.no_break_hyphen);
                 line_runs.push(LineRun {
                     font: font_index,
@@ -11043,6 +11052,7 @@ impl Walk<'_> {
         };
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(f64::from(height_tw) / 20.0),
+            ambient_ascent_pt: 0.0,
             descent_pt,
             single_tw: 0,
         };
@@ -11117,6 +11127,7 @@ impl Walk<'_> {
             LineFlow {
                 metrics: LineMetrics {
                     ascent_pt: f64::from(ascent_tw) / 20.0,
+                    ambient_ascent_pt: 0.0,
                     descent_pt: f64::from(descent_tw) / 20.0,
                     single_tw: 0,
                 },
@@ -11173,6 +11184,7 @@ impl Walk<'_> {
         let pilcrow = self.pilcrow_metrics(table)?;
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(f64::from(height_tw) / 20.0),
+            ambient_ascent_pt: 0.0,
             descent_pt: 0.0,
             single_tw: 0,
         };
@@ -11240,6 +11252,7 @@ impl Walk<'_> {
         let pilcrow = self.pilcrow_metrics(table)?;
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(box_ascent_pt),
+            ambient_ascent_pt: 0.0,
             descent_pt: pilcrow.descent_pt.max(box_descent_pt),
             single_tw: pilcrow.single_tw,
         };
@@ -11342,6 +11355,7 @@ impl Walk<'_> {
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
+            box_size_pt: None,
         }])?;
         shaped
             .break_lines(self.width_pt)
@@ -11462,6 +11476,7 @@ impl Walk<'_> {
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
+            box_size_pt: None,
         }])?;
         // Every marker glyph on one line: the break has no room to
         // act on (an unbreakable prefix).
@@ -11545,6 +11560,7 @@ impl Walk<'_> {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             }])?;
             space
                 .break_lines(f64::INFINITY)
@@ -13584,6 +13600,7 @@ fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
             let ascent_tw = (twips as f64 * 0.8).round() as i32;
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: metrics.single_tw,
             }
@@ -13592,6 +13609,7 @@ fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
             let (ascent_tw, descent_tw) = shaping::auto_box_tw(metrics.single_tw, n);
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: metrics.single_tw,
             }
@@ -13800,6 +13818,7 @@ fn compose_segment(
 fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
     LineMetrics {
         ascent_pt: a.ascent_pt.max(b.ascent_pt),
+        ambient_ascent_pt: 0.0,
         descent_pt: a.descent_pt.max(b.descent_pt),
         single_tw: a.single_tw.max(b.single_tw),
     }
@@ -13938,6 +13957,7 @@ fn tab_segment(
                 metrics,
                 LineMetrics {
                     ascent_pt: f64::from(height_tw) / 20.0,
+                    ambient_ascent_pt: 0.0,
                     descent_pt: 0.0,
                     single_tw: 0,
                 },
@@ -14031,6 +14051,7 @@ fn tab_segment(
                     tracking_pt: 0.0,
                     scale_percent: 100,
                     advance_tw: None,
+                    box_size_pt: None,
                 }],
                 &[true],
             )?;
@@ -14048,6 +14069,7 @@ fn tab_segment(
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            box_size_pt: None,
         }])?;
         let dot_line = dot
             .break_lines(f64::INFINITY)
@@ -14392,6 +14414,7 @@ fn tab_segment(
                             line_metrics,
                             LineMetrics {
                                 ascent_pt: f64::from(height_tw) / 20.0,
+                                ambient_ascent_pt: 0.0,
                                 descent_pt: 0.0,
                                 single_tw: 0,
                             },
@@ -14569,6 +14592,7 @@ fn tab_segment(
                                     line_metrics,
                                     LineMetrics {
                                         ascent_pt: f64::from(height_tw) / 20.0,
+                                        ambient_ascent_pt: 0.0,
                                         descent_pt: 0.0,
                                         single_tw: 0,
                                     },
@@ -15354,6 +15378,7 @@ fn compose_textbox_paragraph(
                 tracking_pt: 0.0,
                 scale_percent: props.text_scale.unwrap_or(100),
                 advance_tw: None,
+                box_size_pt: None,
             }])?;
             let metrics = shaped
                 .break_lines(wrap_width_pt)
@@ -15562,6 +15587,7 @@ fn compose_textbox_paragraph(
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
+            box_size_pt: None,
         }])?;
         let metrics = shaped
             .break_lines(wrap_width_pt)

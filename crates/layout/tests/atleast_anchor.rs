@@ -81,6 +81,7 @@ fn frame_bottom(bottom: i32) -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -92,6 +93,7 @@ fn body() -> LineMetrics {
 fn narrow_single() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 250,
     }

@@ -93,6 +93,7 @@ fn shape_one(text: &str) -> shaping::ShapedText {
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            box_size_pt: None,
         }])
         .expect("the fixture face shapes")
 }
@@ -232,6 +233,7 @@ fn ghost_line_carries_the_run_metrics() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             },
             ShapeRun {
                 text: "\u{a0} ".to_string(),
@@ -241,6 +243,7 @@ fn ghost_line_carries_the_run_metrics() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             },
         ])
         .expect("the fixture face shapes");

@@ -63,6 +63,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 8.45,
+        ambient_ascent_pt: 0.0,
         descent_pt: 1.9,
         single_tw: 207,
     }

@@ -57,6 +57,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -165,6 +166,7 @@ fn intra_paragraph_steps_follow_per_line_metrics() {
         line(body()),
         line(LineMetrics {
             ascent_pt: 20.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 6.0,
             single_tw: 400,
         }),
@@ -240,12 +242,14 @@ fn boundary_extra_uses_the_departing_paragraph_single() {
             line_rule: LineRule::Auto { line: 276 },
             ..para(vec![line(LineMetrics {
                 ascent_pt: 10.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: 5.0,
                 single_tw: 240,
             })])
         },
         para(vec![line(LineMetrics {
             ascent_pt: 10.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 5.0,
             single_tw: 480,
         })]),
@@ -785,6 +789,7 @@ fn line_taller_than_the_page_is_placed_anyway() {
     // 200+1000 twips line on a 300-twip text area, one per page.
     let tall = LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 50.0,
         single_tw: 1200,
     };
@@ -837,16 +842,19 @@ fn sweep_three_hundred_paragraphs_keeps_invariants() {
     let metrics = [
         LineMetrics {
             ascent_pt: 10.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 5.0,
             single_tw: 300,
         },
         LineMetrics {
             ascent_pt: 12.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 6.0,
             single_tw: 360,
         },
         LineMetrics {
             ascent_pt: 8.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 4.0,
             single_tw: 240,
         },

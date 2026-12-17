@@ -43,6 +43,7 @@ fn shape_one(spec: &FaceSpec, text: &str, size_pt: f64) -> shaping::ShapedText {
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            box_size_pt: None,
         }])
         .expect("shape must succeed on a valid fixture face")
 }
@@ -107,6 +108,7 @@ fn glyph_data_indexes_runs_in_document_order() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             },
             ShapeRun {
                 text: "b".to_string(),
@@ -116,6 +118,7 @@ fn glyph_data_indexes_runs_in_document_order() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             },
         ])
         .expect("shape must succeed");
@@ -149,6 +152,7 @@ fn run_accessors_expose_face_and_size() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             },
             ShapeRun {
                 text: "b".to_string(),
@@ -158,6 +162,7 @@ fn run_accessors_expose_face_and_size() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                box_size_pt: None,
             },
         ])
         .expect("shape must succeed");

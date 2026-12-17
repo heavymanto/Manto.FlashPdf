@@ -1191,6 +1191,9 @@ impl ShapedText {
         let mut ascent = f64::NEG_INFINITY;
         let mut descent = f64::NEG_INFINITY;
         let mut single = i32::MIN;
+        let mut ambient = f64::NEG_INFINITY;
+        let mut nominal_ascent = f64::NEG_INFINITY;
+        let mut nominal_descent = f64::NEG_INFINITY;
         let mut contributed = false;
         for glyph in &self.glyphs[start..end] {
             let info = &self.runs[glyph.run];
@@ -1198,9 +1201,15 @@ impl ShapedText {
                 continue;
             }
             contributed = true;
-            ascent = ascent.max(info.ascent_pt);
-            descent = descent.max(info.descent_pt);
+            if info.box_nominal {
+                nominal_ascent = nominal_ascent.max(info.ascent_pt);
+                nominal_descent = nominal_descent.max(info.descent_pt);
+            } else {
+                ascent = ascent.max(info.ascent_pt);
+                descent = descent.max(info.descent_pt);
+            }
             single = single.max(info.single_tw);
+            ambient = ambient.max(info.ambient_ascent_pt);
         }
         if !contributed {
             for glyph in &self.glyphs[start..end] {
@@ -1208,7 +1217,12 @@ impl ShapedText {
                 ascent = ascent.max(info.ascent_pt);
                 descent = descent.max(info.descent_pt);
                 single = single.max(info.single_tw);
+                ambient = ambient.max(info.ambient_ascent_pt);
             }
+        }
+        if !ascent.is_finite() {
+            ascent = nominal_ascent;
+            descent = nominal_descent;
         }
         Line {
             glyph_start: start,
@@ -1219,6 +1233,7 @@ impl ShapedText {
             compressed,
             metrics: LineMetrics {
                 ascent_pt: ascent,
+                ambient_ascent_pt: if ambient.is_finite() { ambient } else { ascent },
                 descent_pt: descent,
                 single_tw: single,
             },

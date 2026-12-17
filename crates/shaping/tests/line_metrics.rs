@@ -64,6 +64,7 @@ fn cambria_metrics() -> LineMetrics {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        box_size_pt: None,
     }])
 }
 
@@ -105,6 +106,7 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        box_size_pt: None,
     };
     let large = ShapeRun {
         text: "bb".to_string(),
@@ -114,6 +116,7 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        box_size_pt: None,
     };
     let metrics = metrics_of(vec![small, large]);
     assert!(
@@ -146,6 +149,7 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        box_size_pt: None,
     };
     let space = ShapeRun {
         text: " ".to_string(),
@@ -155,6 +159,7 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        box_size_pt: None,
     };
     let metrics = metrics_of(vec![text, space]);
     assert!(
@@ -192,6 +197,7 @@ fn an_all_whitespace_line_keeps_its_metrics() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        box_size_pt: None,
     };
     let metrics = metrics_of(vec![space]);
     assert!(
@@ -233,6 +239,7 @@ fn line_advance_at_least_never_shrinks_below_the_natural_step() {
     // arriving line; a smaller N leaves the natural step.
     let metrics = LineMetrics {
         ascent_pt: 10.45,
+        ambient_ascent_pt: 0.0,
         descent_pt: 2.45,
         single_tw: 258,
     };
@@ -248,6 +255,7 @@ fn line_advance_exact_is_exact_even_below_the_natural_step() {
     // negative - no clamp.
     let metrics = LineMetrics {
         ascent_pt: 10.45,
+        ambient_ascent_pt: 0.0,
         descent_pt: 2.45,
         single_tw: 258,
     };
@@ -267,11 +275,13 @@ fn line_advance_uses_the_ascent_of_the_arriving_line() {
     // 16.0) = 369 tw, auto single so no extra.
     let above = LineMetrics {
         ascent_pt: 10.45,
+        ambient_ascent_pt: 0.0,
         descent_pt: 2.45,
         single_tw: 258,
     };
     let below = LineMetrics {
         ascent_pt: 16.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 4.0,
         single_tw: 400,
     };

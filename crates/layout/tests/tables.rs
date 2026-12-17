@@ -81,6 +81,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -586,6 +587,7 @@ fn the_progress_rule_places_a_line_that_fits_no_page() {
     // stalls, exactly like the paragraph progress rule.
     let huge = LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 240.0,
         single_tw: 300,
     };

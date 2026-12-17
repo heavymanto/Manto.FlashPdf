@@ -44,6 +44,7 @@ fn frame(text_left_tw: i32, break_kind: docx_model::SectionBreakKind) -> Section
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }

@@ -259,6 +259,7 @@ fn shape_chunk_list(
             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
             scale_percent: 100,
             advance_tw: None,
+            box_size_pt: None,
         });
     }
     runs

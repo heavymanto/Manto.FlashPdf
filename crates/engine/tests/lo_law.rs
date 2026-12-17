@@ -511,6 +511,7 @@ fn the_numbering_marker_keeps_natural_advances() {
         // T28v field feeds the composition merge, not the pen).
         marker_metrics: shaping::LineMetrics {
             ascent_pt: 0.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 0.0,
             single_tw: 0,
         },

@@ -796,6 +796,7 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
             let ascent_tw = (twips as f64 * 0.8).round() as i32;
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
@@ -804,6 +805,7 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
             let (ascent_tw, descent_tw) = shaping::auto_box_tw(line.metrics.single_tw, n);
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
@@ -2522,6 +2524,7 @@ fn apply_valign(
         let offset = if cell.v_align == VAlign::Bottom {
             box_tw - stack
         } else {
+            eprintln!("DBG2 ci={} box={} stack={} exceed={}", ci, box_tw, stack, exceed_tw);
             (box_tw - stack + exceed_tw) / 2
         };
         for line in lines.iter_mut().filter(|line| line.cell == ci) {
