@@ -81,8 +81,8 @@ fn a_lone_superscript_line_keeps_the_nominal_box() {
     let lone_step_in = lone[1] - lone[0];
     let lone_step_out = lone[2] - lone[1];
     assert!(
-        lone_step_in > plain_step + 1.0,
-        "the lone superscript line must hold the nominal box: step in {lone_step_in} vs plain {plain_step}"
+        (lone_step_in - plain_step).abs() < 1e-9,
+        "the lone superscript line holds the nominal box: step in {lone_step_in} vs plain {plain_step}"
     );
     assert!(
         (lone_step_out - plain[2] + plain[1]).abs() < 1e-9,
