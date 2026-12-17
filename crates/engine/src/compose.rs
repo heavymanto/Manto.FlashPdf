@@ -9636,7 +9636,7 @@ fn compose_cell_paragraph(
         // the image now owns its line. A non-inline wrap produces
         // nothing: its trailing segment stays, keeping the paragraph
         // in the layout - the T22f pattern.)
-        if segment.chunks.is_empty()
+        if (segment.chunks.is_empty() || segment.is_space_only())
             && segment.image.is_none()
             && segment.math.is_none()
             && !segment.closes_page
@@ -12414,6 +12414,19 @@ impl<'a> Segment<'a> {
             math: None,
             column_break_after: false,
         }
+    }
+
+    /// The unit carries only ASCII space text: a trailing such unit after
+    /// a cell image owns no line.
+    fn is_space_only(&self) -> bool {
+        !self.chunks.is_empty()
+            && self.chunks.iter().all(|c| {
+                c.text.chars().all(|ch| ch == ' ')
+                    && !c.tab
+                    && c.ptab.is_none()
+                    && c.note.is_none()
+                    && c.image.is_none()
+            })
     }
 }
 

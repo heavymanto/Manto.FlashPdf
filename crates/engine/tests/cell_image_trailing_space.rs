@@ -28,8 +28,6 @@ use engine::{Engine, EngineOptions};
 
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, ttf};
 
-
-
 /// The images.rs corpus styles: docDefaults (Probe 11 pt, after=200,
 /// line=276), the Grigliatabella chain with the cell pPr rhythm
 /// (after=0, line=240).
@@ -137,10 +135,10 @@ fn a_trailing_space_after_a_cell_image_owns_no_line() {
         lines.len(),
         2,
         "the body line plus the image line only - the space owns no line: {:?}",
-        lines.iter().map(|l| l.baseline_tw.get()).collect::<Vec<_>>()
+        lines
+            .iter()
+            .map(|l| l.baseline_tw.get())
+            .collect::<Vec<_>>()
     );
     assert_eq!(lines[1].images.len(), 1, "the image sits on the row line");
 }
-
-
-
