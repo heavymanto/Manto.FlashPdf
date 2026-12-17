@@ -226,6 +226,7 @@ impl CascadeParagraph {
             // "0" over a style "1" keeps the auto mode on, matrix
             // b-noauto-style / auto0-both).
             before_autospacing: direct.before_autospacing.or(self.before_autospacing),
+            before_declared_directly: direct.before_declared_directly,
             after_autospacing: direct.after_autospacing.or(self.after_autospacing),
         }
     }

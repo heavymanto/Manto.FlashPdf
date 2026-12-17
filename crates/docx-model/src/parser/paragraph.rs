@@ -335,6 +335,7 @@ fn parse_ppr(
                     "w:spacing" => {
                         props.props.spacing_before =
                             scanner.attribute_twips(&element, "w:before")?;
+                        props.props.before_declared_directly = props.props.spacing_before.is_some();
                         props.props.spacing_after = scanner.attribute_twips(&element, "w:after")?;
                         // ERRATA L-LISTSPACING (batch 10): the
                         // autospacing attributes ride the same

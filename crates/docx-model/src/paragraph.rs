@@ -122,6 +122,12 @@ pub struct ParagraphProps {
     /// `w:afterAutospacing`, same contract as
     /// [`ParagraphProps::before_autospacing`].
     pub after_autospacing: Option<bool>,
+    /// The paragraph's own `w:spacing` declares `w:before` (not
+    /// inherited from the style). Under an inherited active
+    /// `beforeAutospacing`, LibreOffice keeps this declared term
+    /// instead of the HTML constant (verbale L4-136, probes
+    /// `TMP\l-ssim-083-136\probe1`).
+    pub before_declared_directly: bool,
 }
 
 /// Horizontal alignment (I-02 minor enum, decision 6).

@@ -476,6 +476,7 @@ impl Styles {
             .map(|entry| &entry.para_merge)
             .unwrap_or(&self.base_paragraph);
         let mut props = base.finish(&paragraph.props);
+        props.before_declared_directly = paragraph.props.before_declared_directly;
         // Causa C2 (law L-C2, `TMP\docx-new2\verbale-c2.md`): on a
         // document carrying a TOC field, LibreOffice resolves the
         // direct `w:spacing` before/after of the paragraphs after

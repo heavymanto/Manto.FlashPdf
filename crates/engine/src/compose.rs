@@ -4682,7 +4682,7 @@ pub(crate) fn compose_document(
                     // presence drives the same-list drop, Some(true)
                     // drives the HTML constant.
                     after_autospacing: resolved.after_autospacing,
-                    before_autospacing: resolved.before_autospacing,
+                    before_autospacing: resolved.before_autospacing.filter(|_| !resolved.before_declared_directly),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
@@ -4711,7 +4711,7 @@ pub(crate) fn compose_document(
                     // presence drives the same-list drop, Some(true)
                     // drives the HTML constant.
                     after_autospacing: resolved.after_autospacing,
-                    before_autospacing: resolved.before_autospacing,
+                    before_autospacing: resolved.before_autospacing.filter(|_| !resolved.before_declared_directly),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
@@ -6124,7 +6124,7 @@ fn compose_note_flow(
             // inside the note areas (the terms stay declared there
             // under Some(false) - no list identity, no drop).
             after_autospacing: resolved.after_autospacing,
-            before_autospacing: resolved.before_autospacing,
+            before_autospacing: resolved.before_autospacing.filter(|_| !resolved.before_declared_directly),
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: resolved.border_bottom.clone(),
             mark_revision: cloned.mark_revision,
