@@ -533,3 +533,31 @@ fn sectpr_inside_a_cell_keeps_the_feature() {
         "a cell sectPr must not close the body section"
     );
 }
+
+#[test]
+fn table_overlap_never_is_benign_not_a_fallback_reason() {
+    // DOCX-G3 L4-104 (verbatim, black-box): every floating table of the
+    // form carries `w:tblOverlap w:val="never"` next to its `w:tblpPr`.
+    // The value is the ECMA default for a floating table (the table
+    // never overlaps its neighbours) and LibreOffice reads it as a
+    // no-op. Before this law the element fell into the unknown-property
+    // arm and dragged the whole document to the honest `Feature::Table`
+    // fallback (the L4-104 SSIM 0,86 `Table@body` reason). `overlap` is
+    // not measured and stays honest.
+    let document = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblOverlap w:val="never"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "tblOverlap never is not a fallback reason, got {:?}",
+        features(&document)
+    );
+    let document = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblOverlap w:val="overlap"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        features(&document).contains(&&Feature::Table),
+        "tblOverlap overlap stays honest, got {:?}",
+        features(&document)
+    );
+}
