@@ -2524,7 +2524,6 @@ fn apply_valign(
         let offset = if cell.v_align == VAlign::Bottom {
             box_tw - stack
         } else {
-            eprintln!("DBG2 ci={} box={} stack={} exceed={}", ci, box_tw, stack, exceed_tw);
             (box_tw - stack + exceed_tw) / 2
         };
         for line in lines.iter_mut().filter(|line| line.cell == ci) {
