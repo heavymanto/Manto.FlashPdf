@@ -319,6 +319,9 @@ pub struct ParagraphFlow {
     /// The paragraph bottom border (R-04 section 4.1 errata):
     /// `None` and `Nil` contribute nothing.
     pub border_bottom: Option<BorderBottom>,
+    /// The paragraph top border (L-SSIM-136-P41, law L-BORDERTOP):
+    /// the arriving-side term of the boundary, same contract.
+    pub border_top: Option<BorderBottom>,
     /// The change-bar flag (DOCX-NEW causa 19, law L-CHANGE-BAR):
     /// this paragraph carries a tracked change - the assembly
     /// draws one 0.1 pt vertical bar per changed paragraph.
@@ -770,6 +773,12 @@ fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
     }
 }
 
+/// The top-border term of the arriving paragraph (L-SSIM-136-P41,
+/// law L-BORDERTOP): the same `space + width/8` law, above the line.
+fn border_top_tw(border: Option<&BorderBottom>) -> i32 {
+    border_bottom_tw(border)
+}
+
 /// The effective vertical metrics of a line (R-02 section 4.7
 /// errata, task T12a): under `exact { twips: N }` the line box is
 /// N tall with the baseline at 80% - `a = round(0.8 * N)` and
@@ -1021,6 +1030,7 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
                 after.max(before)
             }
             + border_bottom_tw(prev_para.border_bottom.as_ref())
+            + border_top_tw(next_para.border_top.as_ref())
     }
 }
 

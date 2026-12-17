@@ -97,6 +97,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
         mark_revision: false,
         lines,
         page_break_before: false,
@@ -151,6 +152,7 @@ fn rule_follows_the_ratified_law() {
         after_autospacing: None,
         before_autospacing: None,
         border_bottom: Some(title_border(accent())),
+        border_top: None,
         mark_revision: false,
         ..para(lines(body(), 1))
     }]));
@@ -176,6 +178,7 @@ fn rule_sits_under_the_last_line_only() {
         after_autospacing: None,
         before_autospacing: None,
         border_bottom: Some(title_border(accent())),
+        border_top: None,
         mark_revision: false,
         ..para(lines(body(), 2))
     }]));
@@ -214,6 +217,7 @@ fn rule_lands_on_the_page_where_the_paragraph_ends() {
             after_autospacing: None,
             before_autospacing: None,
             border_bottom: Some(title_border(accent())),
+            border_top: None,
             mark_revision: false,
             ..para(lines(body(), 1))
         },
@@ -235,6 +239,7 @@ fn exact_rule_uses_the_box_descent() {
         before_autospacing: None,
         line_rule: LineRule::Exact { twips: 400 },
         border_bottom: Some(title_border(accent())),
+        border_top: None,
         mark_revision: false,
         ..para(lines(body(), 1))
     }]));
@@ -251,6 +256,7 @@ fn rule_without_color_carries_none() {
         after_autospacing: None,
         before_autospacing: None,
         border_bottom: Some(title_border(None)),
+        border_top: None,
         mark_revision: false,
         ..para(lines(body(), 1))
     }]));
@@ -268,6 +274,7 @@ fn rules_are_pure_output_for_a_single_paragraph() {
         after_autospacing: None,
         before_autospacing: None,
         border_bottom: Some(title_border(accent())),
+        border_top: None,
         mark_revision: false,
         ..para(lines(body(), 3))
     }]));

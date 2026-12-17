@@ -148,6 +148,7 @@ fn para(lines: usize) -> ParagraphFlow {
         style_key: None,
         widow_control: false,
         border_bottom: None,
+        border_top: None,
         mark_revision: false,
         page_break_before: false,
         lines: (0..lines)

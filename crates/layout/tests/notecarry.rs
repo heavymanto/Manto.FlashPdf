@@ -130,6 +130,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
         mark_revision: false,
         lines,
         page_break_before: false,

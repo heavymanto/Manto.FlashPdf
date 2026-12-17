@@ -91,6 +91,7 @@ fn para(lines: usize) -> ParagraphFlow {
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
         mark_revision: false,
         page_break_before: false,
         lines: (0..lines).map(|_| body_line()).collect(),

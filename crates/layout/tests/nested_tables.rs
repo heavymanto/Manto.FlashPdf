@@ -265,6 +265,7 @@ fn para() -> ParagraphFlow {
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
         mark_revision: false,
         lines: vec![LineFlow {
             metrics: body(),

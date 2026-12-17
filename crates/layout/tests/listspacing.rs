@@ -108,6 +108,7 @@ fn para(
         keep_lines: false,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
         mark_revision: false,
         lines: vec![line()],
         page_break_before: false,

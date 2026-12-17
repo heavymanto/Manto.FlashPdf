@@ -171,6 +171,7 @@ fn flow_para() -> ParagraphFlow {
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
         mark_revision: false,
         lines: vec![flow_line()],
         page_break_before: false,
