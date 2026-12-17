@@ -2277,7 +2277,10 @@ fn cut_region_top(
     if !cut {
         return natural_top;
     }
-    let (top_tw, _) = last_placed.expect("a cut region tracks its last row");
+    let (top_tw, height_tw) = last_placed.expect("a cut region tracks its last row");
+    if height_tw == 0 {
+        return natural_top;
+    }
     top_tw + border_top_tw + margin_top_tw
 }
 
