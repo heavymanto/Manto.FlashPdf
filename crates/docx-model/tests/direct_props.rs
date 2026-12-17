@@ -337,6 +337,26 @@ fn pbdr_bottom_is_parsed() {
 }
 
 #[test]
+fn pbdr_top_is_parsed() {
+    // L-SSIM-136-P41 (L-BORDERTOP, I-02 amendment pending
+    // ratification): the top paragraph border feeds the
+    // paragraph-boundary step of the arriving side. A direct
+    // `w:pBdr/w:top` must reach `ParagraphProps::border_top`.
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>"#,
+    );
+    assert_eq!(
+        paragraph(&document, 0).props.border_top,
+        Some(BorderBottom {
+            style: BorderStyle::Single,
+            width_eighths: 4,
+            space_pt: 1,
+            color: None
+        })
+    );
+}
+
+#[test]
 fn pbdr_sides_other_than_bottom_are_counted() {
     // Only `bottom` is modeled (I-02 amendment): the other sides
     // stay out of MVP and are counted under their qualified names,
@@ -353,7 +373,7 @@ fn pbdr_sides_other_than_bottom_are_counted() {
             color: None
         })
     );
-    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), Some(1));
+    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), None);
     assert_eq!(skipped_count(&document, "w:pBdr/w:left"), Some(1));
     assert_eq!(skipped_count(&document, "w:pBdr/w:right"), Some(1));
     assert_eq!(skipped_count(&document, "w:pBdr"), None);
@@ -365,7 +385,7 @@ fn pbdr_without_bottom_parses_no_border() {
         r#"<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="1"/></w:pBdr></w:pPr></w:p>"#,
     );
     assert_eq!(paragraph(&document, 0).props.border_bottom, None);
-    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), Some(1));
+    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), None);
 }
 
 #[test]
