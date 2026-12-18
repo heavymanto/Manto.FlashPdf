@@ -413,8 +413,8 @@ fn parse_ppr(
                     }
                     "w:pBdr" => {
                         let (bottom, top) = parse_pbdr(scanner, context, empty)?;
-                props.props.border_bottom = bottom;
-                props.props.border_top = top;
+                        props.props.border_bottom = bottom;
+                        props.props.border_top = top;
                     }
                     // I-02 amendment (T28m, law M1): the
                     // paragraph-mark rPr parses with the run parser

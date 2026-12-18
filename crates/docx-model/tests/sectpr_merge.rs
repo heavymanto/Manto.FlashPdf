@@ -190,7 +190,11 @@ fn in_paragraph_section_keeps_its_margins_when_a_top_level_sectpr_trails() {
     assert_eq!(closed.left, Twips::new(1440), "in-pPr section keeps 1440");
     assert_eq!(closed.top, Twips::new(1440));
     let last = &document.sections[1].page.margins;
-    assert_eq!(last.left, Twips::new(1134), "final section takes the trailing merge");
+    assert_eq!(
+        last.left,
+        Twips::new(1134),
+        "final section takes the trailing merge"
+    );
     assert_eq!(last.top, Twips::new(1644));
 }
 
