@@ -4352,6 +4352,7 @@ fn vml_coord_x(raw: Option<&str>) -> Option<i32> {
 /// Parse VML color string (e.g., "#F2F2F2" or "red")
 fn parse_vml_color(s: &str) -> Option<Color> {
     let s = s.trim();
+    let s = s.split_once(' ').map_or(s, |(hex, _)| hex);
     if s.starts_with('#') && s.len() == 7 {
         let r = u8::from_str_radix(&s[1..3], 16).ok()?;
         let g = u8::from_str_radix(&s[3..5], 16).ok()?;
