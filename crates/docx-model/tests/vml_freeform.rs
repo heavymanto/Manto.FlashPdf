@@ -282,22 +282,22 @@ fn group_members_keep_the_raw_geometry_and_the_transform() {
 }
 
 #[test]
-fn an_unparsable_color_keeps_the_honest_reason() {
-    // The perimeter: a declared color the vocabulary cannot parse
-    // (the L5-230 theme syntax `#0a121c [484]`) keeps the shape out -
-    // the honest `Other(w:pict)` reason stays (the reference draws
-    // the theme-resolved strokes; dropping just one channel would be
-    // unfaithful).
+fn a_theme_suffixed_fillcolor_keeps_its_hex() {
+    // ERRATA (L-SSIM-191): this test used to pin the honest reason
+    // for theme-suffixed colours (`#0a121c [484]`). The measured law
+    // supersedes it: Word's theme hint after the hex is ignored and
+    // the declared hex is kept (family evidence: 10 documents improve,
+    // 0 regress, and L5-230 - the document the old pin protected -
+    // is byte-stable at 0.8059). The freeform now enters the
+    // vocabulary carrying its declared fill.
     let themed = BANNER.replace(r##"fillcolor="#0072bc""##, r##"fillcolor="#0a121c [484]""##);
     let document = parse_body(&format!(r#"<w:p><w:r>{themed}</w:r></w:p>"#));
-    assert!(
-        freeforms(&document).is_empty(),
-        "the theme color stays outside the vocabulary"
-    );
-    assert!(
-        features(&document)
-            .iter()
-            .any(|feature| matches!(feature, Feature::Other(name) if name == "w:pict")),
-        "the honest pict reason covers the unparseable paint"
-    );
+    let shapes = freeforms(&document);
+    let freeform = shapes
+        .first()
+        .expect("the theme-suffixed colour keeps the shape in the vocabulary");
+    let fill = freeform
+        .fill
+        .expect("the declared fill survives the theme hint");
+    assert_eq!((fill.r, fill.g, fill.b), (0x0a, 0x12, 0x1c));
 }
