@@ -61,6 +61,7 @@ fn an_rtl_run_shapes_and_breaks_without_panicking() {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     }];
     let shaped = Shaper::new().shape(&runs).expect("the RTL run shapes");
     // The thread fits all five 1 pt glyphs: one line.
@@ -92,6 +93,7 @@ fn an_rtl_run_broken_mid_run_never_panics_and_loses_no_character() {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     }];
     let shaped = Shaper::new().shape(&runs).expect("the RTL run shapes");
     // 11 pt of glyphs on a 5 pt thread: the run must wrap.

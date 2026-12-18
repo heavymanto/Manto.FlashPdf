@@ -65,6 +65,7 @@ fn cambria_metrics() -> LineMetrics {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     }])
 }
 
@@ -107,6 +108,7 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     };
     let large = ShapeRun {
         text: "bb".to_string(),
@@ -117,6 +119,7 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     };
     let metrics = metrics_of(vec![small, large]);
     assert!(
@@ -150,6 +153,7 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     };
     let space = ShapeRun {
         text: " ".to_string(),
@@ -160,6 +164,7 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     };
     let metrics = metrics_of(vec![text, space]);
     assert!(
@@ -198,6 +203,7 @@ fn an_all_whitespace_line_keeps_its_metrics() {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     };
     let metrics = metrics_of(vec![space]);
     assert!(

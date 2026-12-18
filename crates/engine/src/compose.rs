@@ -445,6 +445,7 @@ fn line_number_run(
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     }])?;
     let upem = render_font.units_per_em.max(1);
     let mut glyphs = Vec::with_capacity(shaped.glyph_count());
@@ -10738,6 +10739,7 @@ impl Walk<'_> {
                     scale_percent: 100,
                     advance_tw: Some(line_height_tw),
                     box_size_pt: None,
+                    space_advance_em: None,
                 });
                 blank_blocked.push(false);
                 no_break.push(false);
@@ -10907,6 +10909,7 @@ impl Walk<'_> {
                             scale_percent: props.text_scale.unwrap_or(100),
                             advance_tw: None,
                             box_size_pt: None,
+                            space_advance_em: None,
                         });
                         // L-SDT-ROOM: the small-caps transform keeps the
                         // spaces at full size - a blocked spaces segment
@@ -10942,6 +10945,13 @@ impl Walk<'_> {
                 // (the L-SCRIPTSLOT split) renders like the reference
                 // does (the `lo-ctl3` case 08 spaces).
                 let zero_ink = !chunk.mirror && chunk.text.bytes().all(|byte| byte == b' ');
+                // L-SSIM-037-QUATER: the eastAsia space of a `w:hint`
+                // run with the eastAsia slot absent advances 0.5 em of
+                // the body (the bench lacks the golden's NSimSun).
+                let space_advance_em = (class == script::ScriptClass::EastAsia
+                    && props.font_hint == Some(docx_model::FontHint::EastAsia)
+                    && props.font_family_east_asia.is_none())
+                .then_some(0.5);
                 shape_runs.push(ShapeRun {
                     text,
                     face,
@@ -10951,6 +10961,7 @@ impl Walk<'_> {
                     scale_percent: props.text_scale.unwrap_or(100),
                     advance_tw: None,
                     box_size_pt: placement.map(|_| size_pt),
+                    space_advance_em,
                 });
                 no_break.push(chunk.no_break_hyphen);
                 line_runs.push(LineRun {
@@ -11446,6 +11457,7 @@ impl Walk<'_> {
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         }])?;
         shaped
             .break_lines(self.width_pt)
@@ -11567,6 +11579,7 @@ impl Walk<'_> {
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         }])?;
         // Every marker glyph on one line: the break has no room to
         // act on (an unbreakable prefix).
@@ -11651,6 +11664,7 @@ impl Walk<'_> {
                 scale_percent: 100,
                 advance_tw: None,
                 box_size_pt: None,
+                space_advance_em: None,
             }])?;
             space
                 .break_lines(f64::INFINITY)
@@ -14155,6 +14169,7 @@ fn tab_segment(
                     scale_percent: 100,
                     advance_tw: None,
                     box_size_pt: None,
+                    space_advance_em: None,
                 }],
                 &[true],
             )?;
@@ -14173,6 +14188,7 @@ fn tab_segment(
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         }])?;
         let dot_line = dot
             .break_lines(f64::INFINITY)
@@ -15482,6 +15498,7 @@ fn compose_textbox_paragraph(
                 scale_percent: props.text_scale.unwrap_or(100),
                 advance_tw: None,
                 box_size_pt: None,
+                space_advance_em: None,
             }])?;
             let metrics = shaped
                 .break_lines(wrap_width_pt)
@@ -15691,6 +15708,7 @@ fn compose_textbox_paragraph(
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         }])?;
         let metrics = shaped
             .break_lines(wrap_width_pt)

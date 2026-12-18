@@ -260,6 +260,7 @@ fn shape_chunk_list(
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         });
     }
     runs

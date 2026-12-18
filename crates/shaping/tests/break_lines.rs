@@ -54,6 +54,7 @@ fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     }];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
     shaped.break_lines(width_pt)
@@ -398,6 +399,7 @@ fn full_text_returns_the_runs_in_order() {
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
         ShapeRun {
             text: "\u{a0}cd".to_string(),
@@ -408,6 +410,7 @@ fn full_text_returns_the_runs_in_order() {
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
     ];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
@@ -434,6 +437,7 @@ fn empty_runs_are_transparent_to_the_line_law() {
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
         ShapeRun {
             text: String::new(),
@@ -444,6 +448,7 @@ fn empty_runs_are_transparent_to_the_line_law() {
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
         ShapeRun {
             text: "bbbb".to_string(),
@@ -454,6 +459,7 @@ fn empty_runs_are_transparent_to_the_line_law() {
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
     ];
     let control = vec![
@@ -466,6 +472,7 @@ fn empty_runs_are_transparent_to_the_line_law() {
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
         ShapeRun {
             text: "bbbb".to_string(),
@@ -476,6 +483,7 @@ fn empty_runs_are_transparent_to_the_line_law() {
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
     ];
     let broken_with = Shaper::new()
@@ -512,6 +520,7 @@ fn break_uniform_with(text: &str, first_width_pt: f64, rest_width_pt: f64) -> Ve
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     }];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
     shaped.break_lines_with(first_width_pt, rest_width_pt)

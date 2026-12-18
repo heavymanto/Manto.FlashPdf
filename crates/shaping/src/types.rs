@@ -129,6 +129,13 @@ pub struct ShapeRun {
     /// keeps the nominal size while the glyphs, the advances and the
     /// superscript exceed keep the reduced `size_pt` (law T12d-lone).
     pub box_size_pt: Option<f64>,
+    /// L-SSIM-037-QUATER (I-05 amendment additive, ratifica
+    /// differita): the advance of every space glyph of the run, in em
+    /// of the body, replacing the face's natural space advance. `None`
+    /// on every ordinary run; `Some(0.5)` on a `w:hint="eastAsia"`
+    /// run whose eastAsia slot is absent (the bench fallback of the
+    /// golden's NSimSun). Letters keep their natural advance.
+    pub space_advance_em: Option<f64>,
 }
 
 /// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,

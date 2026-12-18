@@ -58,6 +58,7 @@ fn run(spec: &FaceSpec, size_pt: f64) -> Vec<ShapeRun> {
         // atom); a plain text run keeps it unset.
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     }]
 }
 

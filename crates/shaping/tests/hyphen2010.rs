@@ -75,6 +75,7 @@ fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
         scale_percent: 100,
         advance_tw: None,
         box_size_pt: None,
+        space_advance_em: None,
     }];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
     shaped.break_lines(width_pt)
@@ -95,6 +96,7 @@ fn break_uniform_two_runs(first: &str, second: &str, width_pt: f64) -> Vec<Line>
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
         ShapeRun {
             text: second.to_string(),
@@ -105,6 +107,7 @@ fn break_uniform_two_runs(first: &str, second: &str, width_pt: f64) -> Vec<Line>
             scale_percent: 100,
             advance_tw: None,
             box_size_pt: None,
+            space_advance_em: None,
         },
     ];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");

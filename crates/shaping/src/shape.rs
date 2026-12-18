@@ -342,6 +342,27 @@ impl Shaper {
                 }
             }
 
+            // L-SSIM-037-QUATER: the eastAsia space advance replaces the
+            // face's natural space advance (0.5 em of the body) on the
+            // space glyphs only; letters keep their advance.
+            if let Some(space_em) = run.space_advance_em {
+                for (index, advance) in advances.iter_mut().enumerate() {
+                    let cluster = glyph_infos[index].cluster as usize;
+                    let next = if index + 1 < count {
+                        glyph_infos[index + 1].cluster as usize
+                    } else {
+                        run.text.len()
+                    };
+                    let space = next > cluster
+                        && run.text.as_bytes()[cluster..next]
+                            .iter()
+                            .all(|&b| b == b' ');
+                    if space {
+                        *advance = space_em * size;
+                    }
+                }
+            }
+
             // T1/T2 (T12e) + the T28t space floor: the tracking adds
             // to every glyph of the run, EXCEPT that a negative
             // tracking never reaches a plain space glyph (U+0020) -
