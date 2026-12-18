@@ -1719,6 +1719,15 @@ fn parse_pict(
                     // data of an image shape - the r:id resolves at
                     // the frame's close (the style carries the
                     // dimensions).
+                    // L-VML-FILL: a text-path (the header watermark) is
+                    // not a box; its fill never paints (the frame is
+                    // marked and the subtree is consumed as before).
+                    "v:textpath" => {
+                        if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
+                            shape.text_path = true;
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
                     "v:imagedata" => {
                         if let Some(rid) = scanner.attribute(element, "r:id")?
                             && let Some(VmlFrame::Shape(shape)) = frames.last_mut()
@@ -2294,6 +2303,7 @@ struct ShapeFrame {
     blocks: Vec<crate::document::Block>,
     paragraphs: Vec<Paragraph>,
     image_rid: Option<String>,
+    text_path: bool,
 }
 
 /// Open one typed shape frame (L-VMLRECT): a top-level shape carries
@@ -2368,6 +2378,7 @@ fn open_shape_frame(
         blocks: Vec::new(),
         paragraphs: Vec::new(),
         image_rid: None,
+        text_path: false,
     })
 }
 
@@ -2566,7 +2577,7 @@ fn finish_shape(
     if !shape.blocks.is_empty()
         || !shape.paragraphs.is_empty()
         || shape.stroke.is_some()
-        || (top_level && shape.fill.is_some())
+        || (top_level && shape.fill.is_some() && !shape.text_path)
     {
         run.content.push(RunContent::Textbox(Textbox {
             paragraphs: shape.paragraphs,
@@ -3604,6 +3615,7 @@ fn collect_wpg_group(
                                 blocks: Vec::new(),
                                 paragraphs: Vec::new(),
                                 image_rid: None,
+                                text_path: false,
                             })];
                             let mut child = (0i64, 0i64, 0i64, 0i64);
                             let mut has_text = false;
