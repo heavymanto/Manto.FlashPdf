@@ -54,7 +54,7 @@ fn title_and_body() -> String {
             r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="0" w:line="240" w:lineRule="auto"/>{t}</w:pPr>"#,
             r#"<w:r>{t}<w:br/></w:r><w:r>{t}<w:t>Checklist second line</w:t></w:r></w:p>"#,
             r#"<w:p><w:pPr><w:spacing w:after="300" w:line="240" w:lineRule="auto"/>{b}</w:pPr>"#,
-            r#"<w:r>{b}<w:br/></w:r><w:r>{b}<w:t xml:space="preserve">aaaaaa</w:t></w:r></w:p>"#,
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/></w:rPr><w:br/></w:r><w:r>{b}<w:t xml:space="preserve">aaaaaa</w:t></w:r></w:p>"#,
         ),
         t = RPR_TITLE,
         b = RPR_BODY,
