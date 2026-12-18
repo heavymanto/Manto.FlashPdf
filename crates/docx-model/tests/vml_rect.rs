@@ -285,3 +285,39 @@ fn d_plain_vml_frame_emits_its_outline_and_no_fallback() {
         "a plain frame must not land in the unsupported list"
     );
 }
+
+/// The L5-191 carrier (verbatim): a `v:rect` with a `fillcolor` and no
+/// text, no `path`, no `v:imagedata` - the barra gialla of the cover.
+/// It paints its fill (the golden draws the yellow bar): the bare
+/// filled frame emits its box with the fill, as the plain outline
+/// emits its stroke. The strokes stay off (`stroked="f"`).
+const FILLED_BAR_PICT: &str = concat!(
+    r##"<w:p><w:r><w:pict>"##,
+    r##"<v:rect id="Rectangle 2" style="position:absolute;margin-left:-12.9pt;margin-top:272.95pt;width:464.25pt;height:3.6pt;z-index:251658240;visibility:visible" fillcolor="#fc0 [3209]" stroked="f" strokeweight="1.5pt"><w10:wrap anchorx="margin"/></v:rect>"##,
+    r#"</w:pict></w:r></w:p>"#
+);
+
+/// The filled bare frame paints its fill: the barra gialla of L5-191
+/// (`#fc0 [3209]`, the theme-suffixed hex) lands as a Textbox whose
+/// fill is the parsed color and whose box is the VML style geometry.
+#[test]
+fn e_filled_bare_vml_frame_paints_its_fill() {
+    let document = parse_body(FILLED_BAR_PICT);
+
+    let Some(textbox) = body_textbox(&document) else {
+        panic!("a filled bare v:rect must paint its fill, not vanish");
+    };
+    assert!(textbox.paragraphs.is_empty() && textbox.blocks.is_empty());
+    assert_eq!(
+        textbox.fill,
+        Some(docx_model::Color {
+            r: 0xff,
+            g: 0xcc,
+            b: 0x00
+        }),
+        "fillcolor #fc0 is the golden's 1 0.8 0 rg yellow"
+    );
+    assert_eq!(textbox.stroke, None, "stroked=f draws no outline");
+    assert_eq!(textbox.position.width_tw, 9285, "width 464.25pt");
+    assert_eq!(textbox.position.height_tw, 72, "height 3.6pt");
+}
