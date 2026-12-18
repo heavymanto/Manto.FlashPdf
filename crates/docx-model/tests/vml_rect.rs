@@ -297,6 +297,25 @@ const FILLED_BAR_PICT: &str = concat!(
     r#"</w:pict></w:r></w:p>"#
 );
 
+/// The header watermark (verbatim census carrier): a `v:shape` with a
+/// `fillcolor` and a `v:textpath` child is a text-path, not a box. Its
+/// fill must NOT paint: the text-path territory is separate (L-VML-FILL
+/// scoping, the five L-regressions of the blast).
+const WATERMARK_PICT: &str = concat!(
+    r##"<w:p><w:r><w:pict>"##,
+    r##"<v:shape id="PowerPlusWaterMarkObject1" style="position:absolute;margin-left:0;margin-top:0;width:412.4pt;height:247.4pt;rotation:315;z-index:-251657216" o:allowincell="f" fillcolor="#bfbfbf [2412]" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Calibri&quot;;font-size:1pt" string="DRAFT"/></v:shape>"##,
+    r#"</w:pict></w:r></w:p>"#
+);
+
+#[test]
+fn f_filled_watermark_with_textpath_stays_silent() {
+    let document = parse_body(WATERMARK_PICT);
+    assert!(
+        body_textbox(&document).is_none(),
+        "a text-path watermark must not paint its fill"
+    );
+}
+
 /// The filled bare frame paints its fill: the barra gialla of L5-191
 /// (`#fc0 [3209]`, the theme-suffixed hex) lands as a Textbox whose
 /// fill is the parsed color and whose box is the VML style geometry.
