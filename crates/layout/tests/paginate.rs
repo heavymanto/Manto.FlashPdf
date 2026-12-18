@@ -688,6 +688,66 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
     assert_eq!(pages[1].lines[0].box_tw.x0_tw, 2000);
 }
 
+#[test]
+fn section_break_page_top_applies_the_before() {
+    // L-SSIM-229-TER: a page opened by a section break applies the
+    // first paragraph's before (LibreOffice, measured 1pt per 20tw).
+    // Second section starts at 600 + 200 (its ascent) + 200 (before).
+    let second = SectionFrame {
+        text_top_tw: 600,
+        text_left_tw: 2000,
+        column_width_tw: 5000,
+        ..frame()
+    };
+    let paragraphs = vec![
+        para(lines(body(), 1)),
+        ParagraphFlow {
+            section: 1,
+            spacing_before_tw: 200,
+            ..para(lines(body(), 1))
+        },
+    ];
+    let doc = Document {
+        sections: vec![frame(), second],
+        notes: Notes::none(paragraphs.len()),
+        paragraphs,
+        ..document(Vec::new())
+    };
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[1]), vec![1000]);
+}
+
+#[test]
+fn natural_break_page_top_still_suppresses_the_before() {
+    // Control: a natural break (no section boundary) keeps R-12 D4.
+    let pages = run(&document(vec![
+        para(lines(body(), 13)),
+        ParagraphFlow {
+            spacing_before_tw: 500,
+            ..para(lines(body(), 1))
+        },
+    ]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+}
+
+#[test]
+fn explicit_break_page_top_still_suppresses_the_before() {
+    // Control: a w:br type=page ends the page; the before is not applied.
+    let mut first = para(lines(body(), 1));
+    first.lines[0].page_break_after = true;
+    let pages = run(&document(vec![
+        first,
+        ParagraphFlow {
+            spacing_before_tw: 500,
+            ..para(lines(body(), 1))
+        },
+    ]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+}
+
 // --- I-06: rejection of incoherent composition ----------------------------
 
 #[test]
