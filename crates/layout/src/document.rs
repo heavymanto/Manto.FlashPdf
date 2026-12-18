@@ -3499,6 +3499,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // start - never again, not even when a paragraph restarts
     // from the top of a fresh page.
     let mut at_document_start = true;
+    // L-SSIM-229-TER: the page a section break opened applies the
+    // first paragraph's before (LibreOffice honours it there; a
+    // natural or explicit break suppresses it, R-12 D4).
+    let mut section_page_top = false;
     // T20a, law L5: the page under construction is the first
     // page of `current_section` - the clamp lifts there under
     // `title_page` (law L2). True at the start (section 0's
@@ -3707,6 +3711,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             page_section = current_section;
                             first_page_of_section = true;
                             last = None;
+                            section_page_top = true;
                         }
                     }
 
@@ -3849,7 +3854,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let mut baseline = top
                                 + ascent_tw(&eff)
                                 + at_least_shift_tw(&para.line_rule, &line.metrics);
-                            if at_document_start {
+                            if at_document_start || section_page_top {
                                 // G3 (law L-AUTOSPACE,
                                 // `TMP\g3\autospace\verbale-passo0.md`
                                 // seat B): the OPENING paragraph's
@@ -4453,6 +4458,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             baseline_tw: baseline,
                         });
                         at_document_start = false;
+                        section_page_top = false;
                         li += 1;
                         continue;
                     }
@@ -5974,6 +5980,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             last = Some(unit);
                             table_started = true;
                             at_document_start = false;
+                            section_page_top = false;
                         }
                         e_prev = Some(content_bottom);
                         // C1 (G3, L4-081): a HEADER COPY never
