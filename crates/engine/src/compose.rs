@@ -4583,6 +4583,9 @@ pub(crate) fn compose_document(
                         compose_segment_bands(
                             &walk, &mirrored, number, first_box, bands, &mut table, seg_final,
                         )?
+                    } else if let (true, Some(run)) = (mirrored.is_empty(), segment.break_run) {
+                        let (flow, placed) = walk.break_pilcrow(run, &mut table)?;
+                        vec![(flow, placed)]
                     } else {
                         compose_segment(&walk, &mirrored, number, first_box, &mut table, seg_final)?
                     }
@@ -11434,7 +11437,30 @@ impl Walk<'_> {
     /// the style cascade and shaped on a probe glyph.
     fn pilcrow_metrics(&self, table: &mut FontTable) -> Result<LineMetrics, EngineError> {
         let probe = self.paragraph.mark.clone().unwrap_or_default();
-        let props = self.styles.resolve_run(self.paragraph, &probe);
+        self.pilcrow_metrics_of(&probe, table)
+    }
+
+    /// L-SSIM-002: the pilcrow line of an empty unit a hard line break
+    /// opened - sized from the run that carries the break (its own
+    /// size, inherited through the cascade), not from the paragraph
+    /// mark.
+    fn break_pilcrow(
+        &self,
+        run: &Run,
+        table: &mut FontTable,
+    ) -> Result<(LineFlow, ComposedLine), EngineError> {
+        let metrics = self.pilcrow_metrics_of(run, table)?;
+        let (mut flow, placed) = self.pilcrow(table)?;
+        flow.metrics = metrics;
+        Ok((flow, placed))
+    }
+
+    fn pilcrow_metrics_of(
+        &self,
+        probe: &Run,
+        table: &mut FontTable,
+    ) -> Result<LineMetrics, EngineError> {
+        let props = self.styles.resolve_run(self.paragraph, probe);
         let family = ldef_family(&props, self.styles);
         let size_pt = ldef_size(&props);
         let (face, _) = table.select(
@@ -12432,6 +12458,11 @@ struct Segment<'a> {
     /// break - its last line carries `column_break_after`, the layout
     /// opens the next column at its top.
     column_break_after: bool,
+    /// L-SSIM-002: the run that carries the hard line break opening
+    /// this unit. An empty unit's pilcrow is sized from this run's
+    /// own formatting (the golden sizes the bare break line by the
+    /// run it sits in, not by the paragraph mark).
+    break_run: Option<&'a Run>,
 }
 
 impl<'a> Segment<'a> {
@@ -12444,6 +12475,7 @@ impl<'a> Segment<'a> {
             image: None,
             math: None,
             column_break_after: false,
+            break_run: None,
         }
     }
 
@@ -12904,6 +12936,8 @@ fn segments_with<'a>(
                 // carries the marker - no inline graft may cross a
                 // hard line break.
                 RunContent::Break(WordBreak::Line) => {
+                    let closed = out.last_mut().expect("the first segment opens the list");
+                    closed.break_run = Some(run);
                     out.push(Segment::new(false));
                     out.last_mut().expect("just pushed").after_line_break = true;
                 }
@@ -13210,6 +13244,7 @@ fn segments_with<'a>(
                             image: Some(image.clone()),
                             math: None,
                             column_break_after: false,
+                            break_run: None,
                         });
                     }
                     out.push(Segment::new(false));
@@ -13234,6 +13269,7 @@ fn segments_with<'a>(
                             image: None,
                             math: Some(zone.clone()),
                             column_break_after: false,
+                            break_run: None,
                         });
                     }
                     out.push(Segment::new(false));
@@ -13262,6 +13298,7 @@ fn segments_with<'a>(
                             image: Some(image_ref),
                             math: None,
                             column_break_after: false,
+                            break_run: None,
                         });
                     }
                     out.push(Segment::new(false));
