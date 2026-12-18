@@ -1578,9 +1578,11 @@ fn parse_pict(
                             // L-PICT round 8 (law L-PICT-CHOICE): inside
                             // a fallback whose Choice owns the paint the
                             // bare frame is the VML twin - dead markup.
+                            let top_level = frames.is_empty();
                             let shape = open_shape_frame(scanner, element, &frames)?;
                             if !dead_wrap {
-                                emitted |= finish_shape(shape, run, context, suppress_images);
+                                emitted |=
+                                    finish_shape(shape, run, context, suppress_images, top_level);
                             }
                         }
                     }
@@ -1777,7 +1779,9 @@ fn parse_pict(
                     if scanner.depth < content_depth {
                         match frames.pop() {
                             Some(VmlFrame::Shape(shape)) => {
-                                emitted |= finish_shape(shape, run, context, suppress_images);
+                                let top_level = frames.is_empty();
+                                emitted |=
+                                    finish_shape(shape, run, context, suppress_images, top_level);
                             }
                             // A closed group emits nothing of its own.
                             Some(VmlFrame::Group(_)) => {}
@@ -2553,10 +2557,17 @@ fn finish_shape(
     run: &mut Run,
     context: &ParseContext,
     suppress_images: bool,
+    top_level: bool,
 ) -> bool {
     // L-PICT round 6 (law L-PICT-FRAME): a plain frame (no content,
-    // painted) is an outline - the golden draws it as a path.
-    if !shape.blocks.is_empty() || !shape.paragraphs.is_empty() || shape.stroke.is_some() {
+    // painted) is an outline - the golden draws it as a path. L-VML-FILL:
+    // a top-level filled frame paints its box even without a stroke (the
+    // barra gialla); a group member keeps its pinned silence.
+    if !shape.blocks.is_empty()
+        || !shape.paragraphs.is_empty()
+        || shape.stroke.is_some()
+        || (top_level && shape.fill.is_some())
+    {
         run.content.push(RunContent::Textbox(Textbox {
             paragraphs: shape.paragraphs,
             blocks: shape.blocks,
@@ -4353,7 +4364,14 @@ fn vml_coord_x(raw: Option<&str>) -> Option<i32> {
 fn parse_vml_color(s: &str) -> Option<Color> {
     let s = s.trim();
     let s = s.split_once(' ').map_or(s, |(hex, _)| hex);
-    if s.starts_with('#') && s.len() == 7 {
+    if s.starts_with('#') && s.len() == 4 {
+        let digit = |i: usize| u8::from_str_radix(&s[i..i + 1], 16).ok().map(|d| d * 17);
+        Some(Color {
+            r: digit(1)?,
+            g: digit(2)?,
+            b: digit(3)?,
+        })
+    } else if s.starts_with('#') && s.len() == 7 {
         let r = u8::from_str_radix(&s[1..3], 16).ok()?;
         let g = u8::from_str_radix(&s[3..5], 16).ok()?;
         let b = u8::from_str_radix(&s[5..7], 16).ok()?;
