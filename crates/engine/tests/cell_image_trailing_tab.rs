@@ -99,9 +99,7 @@ fn table_with_cell(content: &str) -> String {
 /// The image followed by `tail` runs, all in one cell paragraph.
 fn image_paragraph(embed: &str, tail: &str) -> String {
     format!(
-        concat!(
-            r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{}{}</w:p>"#,
-        ),
+        concat!(r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{}{}</w:p>"#,),
         inline_drawing(embed),
         tail
     )

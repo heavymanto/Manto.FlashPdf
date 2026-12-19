@@ -174,10 +174,7 @@ fn e_the_first_paragraph_before_seats_the_first_line() {
     // the body's first line of a page does. Golden L5-170: the
     // "What is the survey about?" box (before = 79 tw) sits 5.6 pt
     // below our seat; the title box (before = 20 tw) 1.2 pt.
-    let body = format!(
-        r#"<w:p>{}</w:p>"#,
-        pict(&para_before("ALPHA", 300))
-    );
+    let body = format!(r#"<w:p>{}</w:p>"#, pict(&para_before("ALPHA", 300)));
     let composed = compose_body("txbx-first-before", &body);
     assert_eq!(
         baselines(&composed),

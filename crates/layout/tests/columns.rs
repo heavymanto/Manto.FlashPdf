@@ -383,5 +383,8 @@ fn explicit_column_break_advances_to_the_next_column_top() {
     doc.sections = vec![frame];
     let pages = run(&doc);
     assert_eq!(pages.len(), 1);
-    assert_eq!(placed(&pages[0]), vec![(1000, 1200), (4330, 1200), (4330, 1500)]);
+    assert_eq!(
+        placed(&pages[0]),
+        vec![(1000, 1200), (4330, 1200), (4330, 1500)]
+    );
 }

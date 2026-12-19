@@ -23,8 +23,8 @@
 
 use docx_model::VAlign;
 use layout::{
-    CellParagraphFlow, Document, FlowBlock, LineFlow, NoteFlow, Notes, ParagraphFlow,
-    SectionFrame, TableCellFlow, TableFlow, TableRowFlow, paginate,
+    CellParagraphFlow, Document, FlowBlock, LineFlow, NoteFlow, Notes, ParagraphFlow, SectionFrame,
+    TableCellFlow, TableFlow, TableRowFlow, paginate,
 };
 use shaping::{LineMetrics, LineRule};
 
@@ -250,7 +250,11 @@ fn a_pending_cell_note_does_not_block_its_candidate_row() {
     let pages = paginate(&wall_document(12)).expect("a valid document must paginate");
     let row_page = pages
         .iter()
-        .position(|page| page.tables.iter().any(|t| t.rows.iter().any(|r| r.row == 0)))
+        .position(|page| {
+            page.tables
+                .iter()
+                .any(|t| t.rows.iter().any(|r| r.row == 0))
+        })
         .expect("the candidate row must be placed");
     let note_page = pages
         .iter()

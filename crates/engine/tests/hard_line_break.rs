@@ -291,7 +291,11 @@ fn column_break_in_a_single_column_closes_the_page() {
     let body = para_br(r#""#, r#"<w:br w:type="column"/>"#, &words(2), &words(2));
     let composed = compose(&dir, &body);
     let pages = &composed.document.pages;
-    assert_eq!(pages.len(), 2, "the column break closes the single column's page");
+    assert_eq!(
+        pages.len(),
+        2,
+        "the column break closes the single column's page"
+    );
     assert_eq!(
         glyph_count(&pages[0].lines[0]),
         13,

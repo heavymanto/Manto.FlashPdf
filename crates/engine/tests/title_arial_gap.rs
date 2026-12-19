@@ -33,7 +33,12 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 const PAGE_W: i32 = 5000;
 
 fn arial_metrics_face() -> FaceSpec {
-    { let mut f = FaceSpec::probe(); f.hhea = (1854, -434, 67); f.units_per_em = 2048; f }
+    {
+        let mut f = FaceSpec::probe();
+        f.hhea = (1854, -434, 67);
+        f.units_per_em = 2048;
+        f
+    }
 }
 
 const RPR_TITLE: &str = concat!(
@@ -98,13 +103,9 @@ fn title_to_body_distance_matches_the_golden() {
     let dir = TempDir::new("title-arial");
     let composed = compose(&dir, &title_and_body());
     let lines = &composed.document.pages[0].lines;
-    
+
     let title2 = lines[lines.len() - 3].baseline_tw.get();
     let body = lines[lines.len() - 1].baseline_tw.get();
     // Golden (LibreOffice): 29,85 pt = 597 tw.
     assert_eq!(body - title2, 597);
 }
-
-
-
-

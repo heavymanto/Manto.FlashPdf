@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 heavymanto
 //
 // This program is free software: you can redistribute it and/or modify it
@@ -34,11 +34,11 @@
 //! of the atLeast box, so the paragraph baseline reads 2420.
 
 use docx_model::{HeightRule, TrHeight, VAlign};
-use mantoconvert_units::Twips;
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, ParagraphFlow, SectionFrame,
     TableCellFlow, TableFlow, TableRowFlow, paginate,
 };
+use mantoconvert_units::Twips;
 use shaping::{LineMetrics, LineRule};
 
 fn frame() -> SectionFrame {

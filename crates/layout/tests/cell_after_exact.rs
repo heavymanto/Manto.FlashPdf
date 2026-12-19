@@ -26,11 +26,11 @@
 //! exact box, so the trailing paragraph lands 160 tw lower than LO.
 
 use docx_model::{HeightRule, TrHeight, VAlign};
-use mantoconvert_units::Twips;
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, ParagraphFlow, SectionFrame,
     TableCellFlow, TableFlow, TableRowFlow, paginate,
 };
+use mantoconvert_units::Twips;
 use shaping::{LineMetrics, LineRule};
 
 fn frame() -> SectionFrame {

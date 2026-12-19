@@ -109,5 +109,9 @@ fn trailing_section_line_on_a_closed_page_keeps_the_closing_frame() {
     assert_eq!(pages.len(), 1);
     assert_eq!(pages[0].section, 0);
     let xs: Vec<i32> = pages[0].lines.iter().map(|l| l.box_tw.x0_tw).collect();
-    assert_eq!(xs, vec![1440, 1440], "every line of the page uses the closing frame");
+    assert_eq!(
+        xs,
+        vec![1440, 1440],
+        "every line of the page uses the closing frame"
+    );
 }

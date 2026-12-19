@@ -114,11 +114,14 @@ fn compose(body: &str, dir: &TempDir) -> Composed {
         extra_body: body.to_string(),
         styles_xml: Some(styles()),
         media: vec![("word/media/image1.png".to_string(), flat_png(6, 3, 2, 0x7B))],
-        sectpr: Some(concat!(
-            r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
-            r#"<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134""#,
-            r#" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr>"#,
-        ).to_string()),
+        sectpr: Some(
+            concat!(
+                r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+                r#"<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134""#,
+                r#" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr>"#,
+            )
+            .to_string(),
+        ),
         ..DocxSpec::a4(&[])
     };
     let docx = dir.write("input.docx", &docx_bytes(&spec));
