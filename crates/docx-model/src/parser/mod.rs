@@ -179,7 +179,6 @@ const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     // Benign editing/compat state.
     "w:noProof",
     "w:snapToGrid",
-    "w:vanish",
     "w:webHidden",
     "w:specVanish",
     "w:rtl",

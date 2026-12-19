@@ -39,6 +39,10 @@ pub struct Run {
     /// runs; the marks render from it (author color, strike,
     /// underline - the measured laws of `verbale-c19-passo0.md`).
     pub revision: Option<Revision>,
+    /// Hidden text (L-FIX-210, law L-HIDDEN): the run's own `w:vanish`
+    /// is on. Its content is dropped at parse time; the flag records
+    /// that the run was hidden.
+    pub hidden: bool,
 }
 
 /// The tracked-change mark of a run (I-02 amendment, causa 19).
