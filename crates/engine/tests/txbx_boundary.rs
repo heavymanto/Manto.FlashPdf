@@ -167,6 +167,26 @@ fn b_a_direct_before_wins_the_max() {
 }
 
 #[test]
+fn e_the_first_paragraph_before_seats_the_first_line() {
+    // L-TXBX-FIRST-BEFORE (G3, L5-170): the box's first paragraph
+    // carries its own `w:spacing before` below the top inset - the
+    // first line sits at inset + before + one effective ascent, as
+    // the body's first line of a page does. Golden L5-170: the
+    // "What is the survey about?" box (before = 79 tw) sits 5.6 pt
+    // below our seat; the title box (before = 20 tw) 1.2 pt.
+    let body = format!(
+        r#"<w:p>{}</w:p>"#,
+        pict(&para_before("ALPHA", 300))
+    );
+    let composed = compose_body("txbx-first-before", &body);
+    assert_eq!(
+        baselines(&composed),
+        vec![TINS_TW + 300 + ASCENT_11PT_TW],
+        "the first paragraph's before offsets the first line"
+    );
+}
+
+#[test]
 fn c_the_intra_paragraph_pitch_is_untouched() {
     // The pin: lines of ONE paragraph keep the T22f step law (the
     // hard break opens a fresh line at the intra advance).

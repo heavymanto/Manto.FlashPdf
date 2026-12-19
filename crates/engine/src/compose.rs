@@ -15597,8 +15597,9 @@ fn compose_textbox_paragraph(
             } else if *first_line {
                 // G3 (law L-ANCHOR-TXBX): the box's first line is a
                 // normal first line - one effective ascent below the
-                // top inset, not a baseline glued to it.
-                *current_baseline_tw += ascent_tw(&flow.metrics);
+                // top inset, not a baseline glued to it. The paragraph's
+                // own `before` offsets it (L-TXBX-FIRST-BEFORE, L5-170).
+                *current_baseline_tw += before_tw.max(0) + ascent_tw(&flow.metrics);
                 *first_line = false;
             } else if let Some(prev) = boundary.take() {
                 // G3 (lotto 33, L-TXBX-BOUNDARY + L-TXBX-PARAFTER
