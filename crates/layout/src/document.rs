@@ -4494,6 +4494,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && doc.mark_only.contains(&pi)
                         && let Some(next) = next_section[bi]
                         && next != para.section
+                        && doc.sections[next].break_kind == docx_model::SectionBreakKind::Continuous
+                        && !current.is_empty()
+                    {
+                        // L-FIX-195: a continuous section break absorbs
+                        // the host mark - LibreOffice gives it no
+                        // height, the continuous flow starts where the
+                        // mark would have stood.
+                        break;
+                    }
+                    if li == 0
+                        && para.lines.len() == 1
+                        && doc.mark_only.contains(&pi)
+                        && let Some(next) = next_section[bi]
+                        && next != para.section
                         && doc.sections[next].break_kind == docx_model::SectionBreakKind::NextPage
                         && column.current + 1 >= frame.column_count
                     {

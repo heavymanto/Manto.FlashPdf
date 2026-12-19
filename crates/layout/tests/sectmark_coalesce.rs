@@ -274,11 +274,12 @@ fn a_trailing_empty_host_keeps_its_page() {
     assert_eq!(lines_of(&pages[1]), vec![(1, 1200)]);
 }
 
-/// Guard pin: a `continuous` following section keeps today's behavior
-/// (unmeasured territory, the step14 import quirk) - the mark moves
-/// to the fresh page and the continuous flow continues below it.
+/// L-FIX-195: a mark-only host whose following section is `continuous`
+/// takes no height - LibreOffice renders the NormalWeb mark with its
+/// autospacing as nothing, so the continuous flow starts where the
+/// host would have stood (the L5-195 Introduction at LO's y).
 #[test]
-fn a_continuous_next_section_keeps_the_mark() {
+fn a_continuous_next_section_mark_takes_no_height() {
     let doc = document(
         vec![
             frame(SectionBreakKind::NextPage),
@@ -288,10 +289,15 @@ fn a_continuous_next_section_keeps_the_mark() {
         vec![1],
     );
     let pages = run(&doc);
-    assert_eq!(pages.len(), 2);
+    assert!(
+        pages
+            .iter()
+            .all(|p| p.lines.iter().all(|l| l.paragraph != 1)),
+        "the continuous host's mark never places"
+    );
     assert_eq!(
         lines_of(&pages[1]),
-        vec![(1, 1200), (2, 1500)],
-        "the mark opens the page and the continuous flow continues below it"
+        vec![(2, 1200)],
+        "the continuous flow starts at the page top the filler closed"
     );
 }
