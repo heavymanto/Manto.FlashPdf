@@ -531,6 +531,9 @@ pub(crate) fn parse_run(
             _ => {}
         }
     }
+    if run.hidden {
+        run.content.clear();
+    }
     Ok(run)
 }
 
@@ -1160,6 +1163,13 @@ pub(crate) fn parse_rpr(
                     }
                     "w:b" => {
                         run.props.bold = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    // L-FIX-210 (law L-HIDDEN): a run whose own rPr
+                    // carries `w:vanish` is hidden text - LibreOffice
+                    // does not print it (golden L5-210 `Betreff:`).
+                    "w:vanish" => {
+                        run.hidden = on_off(scanner, &element)?;
                         scanner.skip_content(empty)?;
                     }
                     "w:i" => {

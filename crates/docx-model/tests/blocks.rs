@@ -119,6 +119,7 @@ fn run_carries_formatting() {
     let run = Run {
         style_id: Some("Emphasis".to_owned()),
         revision: None,
+        hidden: false,
         props: RunProps {
             bold: Some(true),
             italic: Some(false),
@@ -191,6 +192,7 @@ fn run_content_covers_the_contract_kinds() {
             runs: vec![Run {
                 style_id: None,
                 revision: None,
+        hidden: false,
                 props: RunProps::default(),
                 content: vec![RunContent::Text("link text".to_owned())],
             }],
@@ -405,6 +407,7 @@ fn full_document_assembles() {
                     runs: vec![Run {
                         style_id: None,
                         revision: None,
+        hidden: false,
                         props: RunProps::default(),
                         content: vec![RunContent::Text("body text".to_owned())],
                     }],
