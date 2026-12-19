@@ -462,7 +462,20 @@ impl FontStore {
         // 3. The substitution table (R-10 par. 4.3): only when the
         //    family is absent everywhere; the substitute is looked up
         //    in the same cascade.
-        if let Some(hit) = self.table_hit(family, &requested, &SUBSTITUTIONS) {
+        if let Some(mut hit) = self.table_hit(family, &requested, &SUBSTITUTIONS) {
+            // L-FIX-108-C: a flat row keeps the voice class of the
+            // family, so the BOLD switch (M1) still reads its class.
+            if hit.class.is_none() && structural {
+                hit.class = context::current()
+                    .and_then(|context| context.voice_class(family))
+                    .and_then(|class| match class {
+                        crate::context::FontClass::Swiss => Some(ClassResolution::Swiss {
+                            fixed_pitch: false,
+                        }),
+                        crate::context::FontClass::Script => Some(ClassResolution::Script),
+                        _ => None,
+                    });
+            }
             return hit;
         }
         // 3b. The THEME-ONLY rows (G3 L-FONTTABLE (b)): the ADV1-B
