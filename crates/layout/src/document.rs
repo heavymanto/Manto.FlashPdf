@@ -1626,10 +1626,11 @@ fn close_page(
         let mut flows = page_footnotes(doc, &pairs);
         // L-NOTETBL: the placed cell lines' notes join the column's
         // stack, in walk order (the flow index is the sequence).
-        let cell_notes: Vec<usize> = placed_cell_note_flows(doc, tables.iter(), left_bound, column_right)
-            .into_iter()
-            .filter(|flow| !notes.printed.contains(flow))
-            .collect();
+        let cell_notes: Vec<usize> =
+            placed_cell_note_flows(doc, tables.iter(), left_bound, column_right)
+                .into_iter()
+                .filter(|flow| !notes.printed.contains(flow))
+                .collect();
         // L-NOTEFOLLOW (ratifica differita): a placed cell note the
         // note area cannot hold follows to the next page's area; the
         // reference stays on its line. Only cell flows defer here -
@@ -1645,8 +1646,8 @@ fn close_page(
                 .map(|line| line.baseline_tw)
                 .max()
                 .unwrap_or(i32::MIN);
-            let fits = note_floor_flows(doc, &probe, area_bottom)
-                .is_none_or(|floor| floor >= body_bottom);
+            let fits =
+                note_floor_flows(doc, &probe, area_bottom).is_none_or(|floor| floor >= body_bottom);
             if fits {
                 admitted.push(flow);
             } else {
@@ -1671,7 +1672,9 @@ fn close_page(
         footnote_area(doc, &flows_per_column, area_bottom, frame);
     // The deferrals of THIS page become the next page's carry, and
     // the next page's column 0 seeds its joined stack with them.
-    notes.printed.extend(flows_per_column.iter().flatten().copied());
+    notes
+        .printed
+        .extend(flows_per_column.iter().flatten().copied());
     notes.carry = std::mem::take(&mut notes.deferred);
     notes.joined = vec![notes.carry.clone()];
     // The endnote separator (laws L3/L4): only the page where the
@@ -4390,11 +4393,23 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // D2 bottom form.
                     let fits_area = baseline + descent_tw(&eff) <= fit_bottom
                         && line.image_height_tw.is_none_or(|_| {
-                            baseline - ascent_tw(&eff) >= float_reserve_bottom(&current, column.start)
+                            baseline - ascent_tw(&eff)
+                                >= float_reserve_bottom(&current, column.start)
                         });
                     let fits_notes =
                         !note_blocked && note_floor_tw.is_none_or(|floor| baseline <= floor);
-                    if (fits_area && fits_notes) || current.len() == column.start {
+                    // L-FIX-195 follow-up: the unconditional
+                    // first-line anchor belongs to a REAL column top
+                    // (a fresh page or a column break, top_override
+                    // None). A mid-page continuous section's phantom
+                    // column (L-WT2, top_override = content bottom)
+                    // must respect the fit floor: before this guard
+                    // its first line placed PAST the text-area bottom
+                    // (probe: baseline 5100 with bottom 5000) once
+                    // L-FIX-195 absorbed the host mark.
+                    if (fits_area && fits_notes)
+                        || (current.len() == column.start && column.top_override.is_none())
+                    {
                         // T31w law 3 (the re-test, ratifica
                         // differita): the tentative joins commit
                         // only if they still fit under the body
@@ -6468,8 +6483,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         carried.append(&mut notes.deferred);
         let section = page_section;
         let frame = &doc.sections[section];
-        let (_, area_bottom) =
-            effective_area(frame, first_page_of_section, page_number(&pages));
+        let (_, area_bottom) = effective_area(frame, first_page_of_section, page_number(&pages));
         let flows_per_column: Vec<Vec<usize>> = vec![carried];
         let (footnotes, footnote_separators) =
             footnote_area(doc, &flows_per_column, area_bottom, frame);
