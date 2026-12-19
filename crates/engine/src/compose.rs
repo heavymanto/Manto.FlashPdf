@@ -2313,6 +2313,18 @@ fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
     }
 }
 
+/// The row-pitch contribution of one border side (L-DOUBLE): the
+/// single's `sz/8`, a `double` carries three pens' worth (`3*sz/8`).
+/// The pen's own width stays `side_border_tw`.
+fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
+    match border {
+        Some(b) if b.style == docx_model::BorderStyle::Double => {
+            round_twips(3.0 * b.size_eighths as f64 / 8.0)
+        }
+        _ => side_border_tw(border),
+    }
+}
+
 /// G3 (law L-FILETTO-RSIDE): the constant of the mode-15 wrap-room
 /// floor, `max(cm_l + cm_r, f_l/2 + 5)` - the `+ 5` measured at two
 /// left filetti (herm10: sz-4 floors at 10, sz-16 at 25).
@@ -8810,7 +8822,7 @@ fn compose_table<'w>(
         // loop - the row's top reads its own boundary, the bottom
         // the next one (the departing condition's bottom owning
         // it, `nil` suppressing).
-        let mut border_top_tw = side_border_tw(&boundaries[ri]);
+        let mut border_top_tw = side_pitch_tw(&boundaries[ri]);
         // G3 (law L-ENTRY-BT-BIS): the CELLS-only conflict max -
         // the same per-column conflicts the aggregate merges, with
         // NO unconditional table-side seed (the style's insideH
@@ -8825,14 +8837,14 @@ fn compose_table<'w>(
         let mut cells_own_top_tw = 0;
         // L-EMPTYROW-H: the own top starts from the same table
         // side but never merges the row above's bottoms.
-        let mut own_border_top_tw = side_border_tw(&boundaries[ri]);
+        let mut own_border_top_tw = side_pitch_tw(&boundaries[ri]);
         // T28s-bis stadio 2b: the row's effective bottom band - the
         // table side the row faces (`bottom` for the last row,
         // `insideH` otherwise) max the cells' direct bottoms. The
         // table-exit step of a following paragraph reserves this
         // band instead of the table-level pile (the REN3 outer
         // shape: table `none` + cell sz-4 filets).
-        let mut border_bottom_tw = side_border_tw(&boundaries[ri + 1]);
+        let mut border_bottom_tw = side_pitch_tw(&boundaries[ri + 1]);
         // G3 (law L-FLOAT-Y-ENTRY): the CELLS-only bottom max - no
         // table-side seed (the L4-169 `nil`+`nil` mutation: LO's
         // float-entry band reads 0 there, the aggregate keeps the
@@ -8841,7 +8853,7 @@ fn compose_table<'w>(
         let mut column = 0usize;
         for cell in &row.cells {
             let end = (column + cell.span.max(1) as usize).min(table.grid.len());
-            own_border_top_tw = own_border_top_tw.max(side_border_tw(&cell.borders.top));
+            own_border_top_tw = own_border_top_tw.max(side_pitch_tw(&cell.borders.top));
             let top = if ri == 0 {
                 cell.borders.top.clone()
             } else {
@@ -8861,11 +8873,11 @@ fn compose_table<'w>(
                     .unwrap_or(None);
                 stronger(&above, &cell.borders.top)
             };
-            border_top_tw = border_top_tw.max(side_border_tw(&top));
-            cells_top_tw = cells_top_tw.max(side_border_tw(&top));
-            cells_own_top_tw = cells_own_top_tw.max(side_border_tw(&cell.borders.top));
-            border_bottom_tw = border_bottom_tw.max(side_border_tw(&cell.borders.bottom));
-            cells_bottom_tw = cells_bottom_tw.max(side_border_tw(&cell.borders.bottom));
+            border_top_tw = border_top_tw.max(side_pitch_tw(&top));
+            cells_top_tw = cells_top_tw.max(side_pitch_tw(&top));
+            cells_own_top_tw = cells_own_top_tw.max(side_pitch_tw(&cell.borders.top));
+            border_bottom_tw = border_bottom_tw.max(side_pitch_tw(&cell.borders.bottom));
+            cells_bottom_tw = cells_bottom_tw.max(side_pitch_tw(&cell.borders.bottom));
             column = end;
         }
         let model = &table.rows[ri];
