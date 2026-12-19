@@ -10104,14 +10104,6 @@ fn compose_cell_paragraph(
                 );
                 ink_exceed_tw =
                     ink_exceed_tw.max(run.baseline_offset_tw + va_ascent_tw - ascent_tw);
-                eprintln!(
-                    "DBG off={} va={} asc={} amb={} size={}",
-                    run.baseline_offset_tw,
-                    va_ascent_tw,
-                    ascent_tw,
-                    flow.metrics.ambient_ascent_pt,
-                    run.size_pt
-                );
             }
         }
     }
