@@ -712,3 +712,34 @@ fn context_guard_restores_the_previous_state() {
         "after the guard drops there is no context"
     );
 }
+
+/// L-FIX-108-C: a swiss voice whose family is a FLAT substitution row
+/// (Humnst777 Lt BT -> Liberation Sans) keeps its class, so the BOLD
+/// usage still reads Arial Black (M1). The flat row used to drop the
+/// class and the bold switch never fired (L4-108 p3 headers).
+#[test]
+fn flat_row_swiss_voice_keeps_the_bold_class() {
+    let dir = bench_park("ft-flat-row-bold");
+    let store = open_store(&dir);
+    let _guard = set_document_context(context_with_voices(vec![(
+        "Humnst777 Lt BT",
+        Some(FontClass::Swiss),
+        None,
+    )]));
+    assert_eq!(
+        selected_family(&store, "Humnst777 Lt BT", FontStyle::default()),
+        "Liberation Sans"
+    );
+    assert_eq!(
+        selected_family(
+            &store,
+            "Humnst777 Lt BT",
+            FontStyle {
+                bold: true,
+                italic: false
+            }
+        ),
+        "Arial Black",
+        "the swiss BOLD usage of a flat-row family reads Arial Black (M1)"
+    );
+}
