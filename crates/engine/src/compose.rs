@@ -10026,14 +10026,21 @@ fn compose_cell_paragraph(
             }
             grafted
         } else {
-            compose_segment(
+            let mut pairs = compose_segment(
                 &walk,
                 &mirrored,
                 number,
                 first_box.as_ref(),
                 fonts,
                 seg_final,
-            )?
+            )?;
+            if segment.is_space_only() && segment.image.is_none() && segment.math.is_none() {
+                let mark = walk.pilcrow_metrics(fonts)?;
+                for (flow, _) in &mut pairs {
+                    flow.metrics = merge_metrics(flow.metrics, mark);
+                }
+            }
+            pairs
         };
         // L-NOTETBL: the line-level footnote references of this
         // segment - the body's NoteMark walk, mirrored (a number is
