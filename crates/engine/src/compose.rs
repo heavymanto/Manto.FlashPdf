@@ -3313,6 +3313,7 @@ pub(crate) fn compose_document(
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
                 cond_run: Default::default(),
                 dark_cell: false,
+                in_cell: false,
                 // L-NBSPGLUE (re-diagnosis): the document's mode gate.
                 glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
             };
@@ -6120,6 +6121,7 @@ fn compose_note_flow(
             justify_compression: false,
             cond_run: Default::default(),
             dark_cell: false,
+            in_cell: false,
             glue_modern,
         };
 
@@ -7239,6 +7241,7 @@ fn compose_hf_lines(
             justify_compression: false,
             cond_run: Default::default(),
             dark_cell: false,
+            in_cell: false,
             // L-NBSPGLUE (re-diagnosis): the part's paragraphs share
             // the document's compatibility-mode gate.
             glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
@@ -9430,6 +9433,8 @@ fn compose_cell_paragraph(
         // G3 (law L-AUTOCONTRAST): the dark-cell flag rides the walk
         // - the effective background the caller resolved.
         dark_cell: ctx.dark_cell,
+        // L-TRAILSPACE-C: a table-cell paragraph breaks in cell mode.
+        in_cell: true,
         // L-NBSPGLUE (re-diagnosis): the document's mode gate.
         glue_modern: ctx.glue_modern,
     };
@@ -10548,6 +10553,12 @@ struct Walk<'a> {
     /// `auto`-colored run (a `None` through the whole cascade) fills
     /// WHITE here. `false` on every non-cell paragraph.
     dark_cell: bool,
+    /// L-TRAILSPACE-C (G3 lotto 20, additive I-05 amendment): this
+    /// paragraph sits in a table cell - its breaks read
+    /// `break_lines_in_cell_tail_glue_with`, where a remainder of
+    /// spaces alone never opens a line of its own. `false` on every
+    /// other paragraph.
+    in_cell: bool,
     /// L-NBSPGLUE (G3 batch 12 re-diagnosis): the document runs a
     /// MODERN compatibility mode (`compatibilityMode` absent or >=
     /// 15) - the paragraph-end NBSP tail machine may fire. A legacy
@@ -10572,6 +10583,28 @@ impl Walk<'_> {
         } else {
             shaping::TailGlue::Full
         }
+    }
+}
+
+/// L-TRAILSPACE-C: the paragraph's break entry point - the table-cell
+/// machine when the walk sits in a cell, the ordinary body law
+/// otherwise.
+fn break_cell_or_body(
+    shaped: &shaping::ShapedText,
+    walk: &Walk<'_>,
+    first_width_pt: f64,
+    rest_width_pt: f64,
+    glue: shaping::TailGlue,
+) -> Vec<shaping::Line> {
+    if walk.in_cell {
+        shaped.break_lines_in_cell_tail_glue_with(
+            first_width_pt,
+            rest_width_pt,
+            walk.compression(),
+            glue,
+        )
+    } else {
+        shaped.break_lines_tail_glue_with(first_width_pt, rest_width_pt, walk.compression(), glue)
     }
 }
 
@@ -13956,19 +13989,9 @@ fn compose_segment(
             let broken = if number == 0
                 && let Some(first) = first_box
             {
-                shaped.break_lines_tail_glue_with(
-                    first.width_pt,
-                    walk.width_pt,
-                    walk.compression(),
-                    tail_glue,
-                )
+                break_cell_or_body(shaped, walk, first.width_pt, walk.width_pt, tail_glue)
             } else {
-                shaped.break_lines_tail_glue_with(
-                    walk.width_pt,
-                    walk.width_pt,
-                    walk.compression(),
-                    tail_glue,
-                )
+                break_cell_or_body(shaped, walk, walk.width_pt, walk.width_pt, tail_glue)
             };
             if broken.is_empty() {
                 pairs.push(walk.pilcrow(table)?);
@@ -15283,6 +15306,7 @@ fn compose_textbox_paragraph(
         justify_compression: false,
         cond_run: Default::default(),
         dark_cell: false,
+        in_cell: false,
         glue_modern,
     };
 

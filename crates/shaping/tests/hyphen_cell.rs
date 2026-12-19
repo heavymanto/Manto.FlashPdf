@@ -254,7 +254,7 @@ fn numeric_break_needs_the_word_to_overflow() {
 fn cell_trailing_space_never_opens_its_own_line() {
     let runs = vec![run("20-29 ")];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
-    let cell = shaped.break_lines_in_cell(5.5);
+    let cell = shaped.break_lines_in_cell_tail_glue_with(5.5, 5.5, 0.0, shaping::TailGlue::Off);
     assert_eq!(cell.len(), 1, "the space hangs on the token line: {cell:?}");
     assert_eq!(cell[0].text, "20-29");
 }

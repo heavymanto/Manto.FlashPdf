@@ -154,7 +154,21 @@ impl ShapedText {
         compression: f64,
         glue: TailGlue,
     ) -> Vec<Line> {
-        self.break_range(0, first_width_pt, rest_width_pt, compression, glue)
+        self.break_range(0, first_width_pt, rest_width_pt, compression, glue, false)
+    }
+
+    /// L-TRAILSPACE-C (G3 lotto 20, the L2-058 header cell '20-29 '):
+    /// [`break_lines`] for a table cell, where a remainder of spaces
+    /// alone never opens a line of its own - the trailing space hangs
+    /// on the last line. The body keeps the ordinary law.
+    pub fn break_lines_in_cell_tail_glue_with(
+        &self,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+        glue: TailGlue,
+    ) -> Vec<Line> {
+        self.break_range(0, first_width_pt, rest_width_pt, compression, glue, true)
     }
 
     /// N2-1 stage B (law L-W4, `TMP\docx-new2\verbale-n2-1.md`):
@@ -180,7 +194,7 @@ impl ShapedText {
         compression: f64,
         glue: TailGlue,
     ) -> Vec<Line> {
-        self.break_range(start, width_pt, width_pt, compression, glue)
+        self.break_range(start, width_pt, width_pt, compression, glue, false)
     }
 
     /// The break entry point over `[start, total)`: the full
@@ -194,6 +208,7 @@ impl ShapedText {
         rest_width_pt: f64,
         compression: f64,
         glue: TailGlue,
+        cell: bool,
     ) -> Vec<Line> {
         // L-NBSPGLUE (G3 batch 12, verbale `TMP\g3\nbspglue\
         // verbale.md`, gates from the re-diagnosis `TMP\g3\
@@ -223,6 +238,7 @@ impl ShapedText {
             compression,
             BreakKind::ParagraphEnd,
             true,
+            cell,
         )
     }
 
@@ -246,6 +262,7 @@ impl ShapedText {
         compression: f64,
         close_kind: BreakKind,
         end_budget: bool,
+        cell: bool,
     ) -> Vec<Line> {
         let opportunities = self.opportunities();
         let mut lines = Vec::new();
@@ -266,6 +283,12 @@ impl ShapedText {
             } else {
                 rest_width_pt
             };
+            // L-TRAILSPACE-C (cell only): a remainder of spaces alone
+            // never opens a line of its own after an emitted line - the
+            // trailing space hangs on the last line.
+            if cell && !lines.is_empty() && (start..total).all(|index| self.is_space_glyph(index)) {
+                break;
+            }
             // The whole remainder fits: the range ends here.
             if self.prefix[total] - self.prefix[start] <= width_pt {
                 lines.push(self.line(start, total, close_kind, false));
@@ -650,6 +673,7 @@ impl ShapedText {
                             compression,
                             BreakKind::Space,
                             false,
+                            false,
                         );
                     }
                     // The forced line: the last word with its glued
@@ -664,6 +688,7 @@ impl ShapedText {
                         rest_width_pt,
                         compression,
                         BreakKind::ParagraphEnd,
+                        false,
                         false,
                     );
                 }
