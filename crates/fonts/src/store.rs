@@ -469,9 +469,9 @@ impl FontStore {
                 hit.class = context::current()
                     .and_then(|context| context.voice_class(family))
                     .and_then(|class| match class {
-                        crate::context::FontClass::Swiss => Some(ClassResolution::Swiss {
-                            fixed_pitch: false,
-                        }),
+                        crate::context::FontClass::Swiss => {
+                            Some(ClassResolution::Swiss { fixed_pitch: false })
+                        }
                         crate::context::FontClass::Script => Some(ClassResolution::Script),
                         _ => None,
                     });
