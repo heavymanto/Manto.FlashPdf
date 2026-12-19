@@ -4407,6 +4407,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // its first line placed PAST the text-area bottom
                     // (probe: baseline 5100 with bottom 5000) once
                     // L-FIX-195 absorbed the host mark.
+                    if li == 0
+                        && para.lines.len() == 1
+                        && doc.mark_only.contains(&pi)
+                        && let Some(next) = next_section[bi]
+                        && next != para.section
+                        && doc.sections[next].break_kind == docx_model::SectionBreakKind::Continuous
+                        && !current.is_empty()
+                    {
+                        // L-FIX-195: a continuous section break absorbs
+                        // the host mark - LibreOffice gives it no
+                        // height, the continuous flow starts where the
+                        // mark would have stood.
+                        break;
+                    }
                     if (fits_area && fits_notes)
                         || (current.len() == column.start && column.top_override.is_none())
                     {

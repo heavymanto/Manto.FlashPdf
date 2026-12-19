@@ -255,6 +255,43 @@ fn an_empty_host_that_fits_consumes_its_step() {
     assert_eq!(lines_of(&pages[1]), vec![(2, 1200)]);
 }
 
+/// L-FIX-195 (mid-page): a mark-only host of a `continuous` next
+/// section takes no height even when it FITS - LibreOffice gives the
+/// NormalWeb mark its autospacing as nothing (the L5-195 Introduction
+/// at LO's y 682,5 with the host present). The continuous follower
+/// takes the thirteenth slot the mark would have consumed.
+#[test]
+fn a_continuous_host_that_fits_takes_no_height() {
+    let mut twelve = filler(0);
+    twelve.lines.truncate(12);
+    let doc = document(
+        vec![
+            frame(SectionBreakKind::NextPage),
+            frame(SectionBreakKind::Continuous),
+        ],
+        vec![twelve, para(0), para(1)],
+        vec![1],
+    );
+    let pages = run(&doc);
+    assert!(
+        pages
+            .iter()
+            .all(|p| p.lines.iter().all(|l| l.paragraph != 1)),
+        "the continuous host's mark never places, fitting or not"
+    );
+    assert_eq!(
+        lines_of(&pages[0]).len(),
+        13,
+        "twelve fillers plus the follower in the thirteenth slot"
+    );
+    assert_eq!(placed_last(&pages[0]), (2, 4800));
+}
+
+fn placed_last(page: &Page) -> (usize, i32) {
+    let l = page.lines.last().expect("a line on the page");
+    (l.paragraph, l.baseline_tw)
+}
+
 /// w-endbody pin: a trailing empty host (no block follows, the final
 /// section is empty) keeps today's page count - the page a trailing
 /// empty section opens belongs to the empty-section family, not to
