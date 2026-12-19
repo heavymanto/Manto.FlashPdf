@@ -62,6 +62,21 @@ fn uniform_face(text: &str) -> fonts::FontFace {
     face(&spec)
 }
 
+/// One run of `text` in the probe face, default body size.
+fn run(text: &str) -> ShapeRun {
+    ShapeRun {
+        text: text.to_string(),
+        face: uniform_face(text),
+        size_pt: SIZE,
+        kern: false,
+        tracking_pt: 0.0,
+        scale_percent: 100,
+        advance_tw: None,
+        box_size_pt: None,
+        space_advance_em: None,
+    }
+}
+
 /// One run of `text`, every character 1 pt wide, broken on a thread
 /// of `width_pt` points.
 fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
@@ -228,6 +243,32 @@ fn numeric_break_needs_the_word_to_overflow() {
         "the overflowing word takes the structural break: {divided:?}"
     );
     assert_eq!(divided[0].break_kind, BreakKind::HyphenDivision);
+}
+
+/// L-TRAILSPACE-C (the L2-058 header cell '20-29 ', G3 lotto 20): in a
+/// table cell a remainder of spaces alone never opens a line of its
+/// own - the trailing space hangs on the token's line. The body
+/// keeps the ordinary law (the global form broke the L4-162 body
+/// pages, the verbale `TMP\fix-058b\verbale-revert.md`).
+#[test]
+fn cell_trailing_space_never_opens_its_own_line() {
+    let runs = vec![run("20-29 ")];
+    let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
+    let cell = shaped.break_lines_in_cell(5.5);
+    assert_eq!(cell.len(), 1, "the space hangs on the token line: {cell:?}");
+    assert_eq!(cell[0].text, "20-29");
+}
+
+/// The body side of L-TRAILSPACE-C: the same overflowing trailing
+/// space keeps the ordinary break law, pinned on the current engine.
+#[test]
+fn body_trailing_space_keeps_the_ordinary_break() {
+    let runs = vec![run("20-29 ")];
+    let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
+    let body = shaped.break_lines(5.5);
+    assert_eq!(body.len(), 2, "the body breaks the space off: {body:?}");
+    assert_eq!(body[0].text, "20-29");
+    assert_eq!(body[1].text, " ");
 }
 
 /// The R-03 par. 4.3 razor for every OTHER hyphen, pinned verbatim on
