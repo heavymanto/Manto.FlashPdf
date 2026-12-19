@@ -275,6 +275,9 @@ pub struct FloatingTableProps {
     pub left_from_text: Option<Twips>,
     /// The right text clearance (`w:rightFromText`).
     pub right_from_text: Option<Twips>,
+    /// Additive I-06/I-07 amendment (L-FIX-173-C): `w:horzAnchor` was
+    /// ABSENT - the float inherits its width from the next table's tblW.
+    pub horz_anchor_absent: bool,
 }
 
 /// The vertical anchor frame of a floating table (T28h law L1).
