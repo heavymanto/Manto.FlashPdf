@@ -26,17 +26,17 @@
 //! the single's `[b, b+w]` band, the second sits at `[b+2w, b+3w]`
 //! - same boundary top, 3x the single's total ink.
 //!
-//! Scope (emission only, per the task mandate): the law touches
-//! the STROKE EMISSION of `render_table`, never the metrics -
-//! `side_border_tw` (bt, boxes, anchors, fit) keeps reading
-//! `sz/8` for a double, so every coincident-coordinate metric is
-//! byte-identical. The relation with T28k: the shared-edge
-//! conflict still resolves to ONE winner at the coincident
-//! coordinate (a double-vs-double boundary draws two pens, not
-//! four); the only conflict amendment is a TIE-BREAK - at equal
+//! Scope: the law touches the STROKE EMISSION of `render_table` and,
+//! since L-DOUBLE, the ROW PITCH of the interior advance: the
+//! `side_pitch_tw` metric (3*sz/8 for a double) feeds the row
+//! boundaries, while `side_border_tw` (the pen width, boxes,
+//! anchors) keeps reading `sz/8`. The relation with T28k: the
+//! shared-edge conflict still resolves to ONE winner at the
+//! coincident coordinate (a double-vs-double boundary draws two
+//! pens, not four); the only conflict amendment is a TIE-BREAK - at equal
 //! thickness the `double` style wins (the measured L2-057 16/17
 //! boundary: chain insideH single sz=4 above, double sz=4 below)
-//! - the thickness is identical, so the metrics do not move.
+//! - the thickness is identical, so the pen width does not move.
 //!
 //! Fixture numbers: the T17e/T28k probe face (text left 720,
 //! L = 612, R = 4612, X1 = 2612, b0 = 1173, chain bt = 10,
@@ -188,13 +188,16 @@ const DOUBLE_TOP: &str =
 
 #[test]
 fn a_double_boundary_draws_both_pens() {
-    // The law (anchor probe, rows pinned by hRule=exact): a
-    // resolved `double` horizontal renders TWO pens of sz/8 - the
-    // first on the single's own band [b, b+w], the second at
-    // [b+2w, b+3w]. Declared by the above row's bottom (sz=4,
-    // w=10: pens at 1403 and 1423 over the interior width
-    // [617, 4607]); the metrics do not move (same bt, same
-    // baselines, same closing as the plain table).
+    // The law (L-DOUBLE, golden master): a resolved `double`
+    // boundary renders TWO pens of sz/8 - the first on the
+    // single's own band [b, b+w], the second at [b+2w, b+3w]. The
+    // row pitch reads the separate `side_pitch_tw` (3*sz/8 for a
+    // double), so the interior row 2 moves by the golden amount:
+    // single4 1589 (LO 745,24), double4 1609 (LO 744,24, +20 tw),
+    // double8 1639 (LO 742,74, +50 tw) - the golden deltas, exact.
+    // The closing filet follows the same pitch (1633 -> 1653 at
+    // double4). The `hRule` of the fixture is unset: the rows
+    // are auto, the pitch is the border law alone.
     let dir = TempDir::new("dbl-bottom");
     let body = table(
         &[2000, 2000],
@@ -208,13 +211,13 @@ fn a_double_boundary_draws_both_pens() {
             (607, 4617, 1173, 10),
             (617, 4607, 1403, 10),
             (617, 4607, 1423, 10),
-            (607, 4617, 1633, 10)
+            (607, 4617, 1653, 10)
         ]
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 1359, 1359, 1589, 1589],
-        "the double pen is emission only: the row metrics stay"
+        vec![896, 1359, 1359, 1609, 1609],
+        "the row 2 baseline moves by the golden double4 delta (+20 tw)"
     );
 
     // The T28k relation: at the coincident coordinate the conflict
