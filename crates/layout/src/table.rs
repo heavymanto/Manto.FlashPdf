@@ -137,6 +137,11 @@ pub struct TopFloat {
     /// `y_page` GENUINE opening - a continuation fragment anchors
     /// at the plain area top and keeps the ordinary bottom.
     pub page_height_tw: i32,
+    /// Additive I-06/I-07 amendment (L-FIX-173-C): the width the float
+    /// takes when it INHERITS its successor's `tblW` (an absent
+    /// `horzAnchor` floating table whose bar the golden draws at the
+    /// next table's width). `None` keeps the table's own width.
+    pub width_tw: Option<i32>,
 }
 
 /// The host geometry of a nested table (I-06 amendment, T22b, laws

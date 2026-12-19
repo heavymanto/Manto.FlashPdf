@@ -115,6 +115,27 @@ fn tblppr_defaults_when_attributes_are_absent() {
 }
 
 #[test]
+fn tblppr_without_horz_anchor_floats_at_the_margin() {
+    // L-FIX-173-C: an absent `w:horzAnchor` on a body top-level table
+    // defaults to the margin (ECMA), so the table floats - the L5-173
+    // golden draws its title bar at the margin with the successor's
+    // width (474,9 pt), which the parser used to drop into flow.
+    let doc = parse_body(&tbl(
+        r#"<w:tblpPr w:leftFromText="180" w:rightFromText="180" w:vertAnchor="text" w:tblpX="-289" w:tblpY="-449"/>"#,
+    ));
+    let floating = first_table(&doc)
+        .props
+        .floating
+        .as_ref()
+        .expect("a body tblpPr with no horzAnchor floats");
+    assert_eq!(floating.vert_anchor, VertAnchor::Text);
+    assert_eq!(floating.horz_anchor, HorzAnchor::Margin);
+    assert_eq!(floating.tblp_x, Some(Twips::new(-289)));
+    assert_eq!(floating.tblp_y, Twips::new(-449));
+    assert!(features(&doc).is_empty(), "no honest reason");
+}
+
+#[test]
 fn tblppr_paragraph_and_margin_vert_anchors_are_vocabulary() {
     for anchor in ["paragraph", "margin"] {
         let doc = parse_body(&tbl(&format!(

@@ -187,6 +187,7 @@ fn float(y_tw: i32, page_h: i32) -> TopFloat {
         x_page: true,
         y_page: true,
         page_height_tw: page_h,
+        width_tw: None,
     }
 }
 

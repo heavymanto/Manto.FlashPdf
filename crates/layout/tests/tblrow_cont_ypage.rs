@@ -180,6 +180,7 @@ fn page_float_continuation_anchors_at_the_area_top() {
         x_page: false,
         y_page: true,
         page_height_tw: 6000,
+        width_tw: None,
     };
     let pages = run(&doc(vec![row(false); 16], Some(float)));
     assert_eq!(pages.len(), 2, "twelve translated rows + four resumed");
@@ -216,6 +217,7 @@ fn page_float_header_copy_anchors_at_the_area_top() {
         x_page: false,
         y_page: true,
         page_height_tw: 6000,
+        width_tw: None,
     };
     let rows: Vec<TableRowFlow> = std::iter::once(row(true))
         .chain((0..23).map(|_| row(false)))
@@ -247,6 +249,7 @@ fn text_float_header_copy_anchors_at_the_area_top() {
         x_page: false,
         y_page: false,
         page_height_tw: 6000,
+        width_tw: None,
     };
     let rows: Vec<TableRowFlow> = std::iter::once(row(true))
         .chain((0..23).map(|_| row(false)))
@@ -276,6 +279,7 @@ fn margin_float_continuation_anchors_at_the_area_top() {
         x_page: false,
         y_page: false,
         page_height_tw: 6000,
+        width_tw: None,
     };
     let pages = run(&doc(vec![row(false); 16], Some(float)));
     assert_eq!(pages.len(), 2, "eight shifted rows + eight resumed");

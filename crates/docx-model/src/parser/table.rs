@@ -360,6 +360,9 @@ fn parse_tblppr(
     // (L-PGFLOAT gates the vocabulary to the body top level) and
     // any other unknown `horzAnchor` value keep the honest reason.
     if horz_attribute.is_none() {
+        let tblp_y_negative = scanner
+            .attribute_twips(element, "w:tblpY")?
+            .is_some_and(|y| y.get() < 0);
         if context.is_part() && vert == Some(VertAnchor::Text) {
             table.props.floating = Some(FloatingTableProps {
                 vert_anchor: VertAnchor::Text,
@@ -371,6 +374,24 @@ fn parse_tblppr(
                     .unwrap_or_default(),
                 left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
                 right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+                horz_anchor_absent: false,
+            });
+        } else if !context.is_part()
+            && body_top
+            && vert == Some(VertAnchor::Text)
+            && tblp_y_negative
+        {
+            table.props.floating = Some(FloatingTableProps {
+                vert_anchor: VertAnchor::Text,
+                horz_anchor: HorzAnchor::Margin,
+                tblp_x,
+                tblp_x_spec_center: false,
+                tblp_y: scanner
+                    .attribute_twips(element, "w:tblpY")?
+                    .unwrap_or_default(),
+                left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
+                right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+                horz_anchor_absent: true,
             });
         }
         return Ok(());
@@ -395,6 +416,7 @@ fn parse_tblppr(
             .unwrap_or_default(),
         left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
         right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+        horz_anchor_absent: false,
     });
     Ok(())
 }

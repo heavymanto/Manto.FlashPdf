@@ -3142,7 +3142,24 @@ pub(crate) fn compose_document(
                             // with the offsets - a page-anchored X
                             // reads the page edge, a page-anchored Y
                             // the page top (the layout's laws).
+                            // Additive I-06/I-07 amendment (L-FIX-173-C):
+                            // an absent-horzAnchor float inherits the
+                            // NEXT table's tblW as its width.
+                            let successor_width = match section.body.get(block_index + 1) {
+                                Some(Block::Table(next)) if props.horz_anchor_absent => {
+                                    match next.props.width {
+                                        docx_model::TableWidth::Fixed(w) if w.get() > 0 => Some(w.get()),
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            };
+                            if let Some(width) = successor_width {
+                                let scaled = scale_grid_to(&tables[index].grid, i64::from(width));
+                                tables[index].grid = scaled;
+                            }
                             tables[index].top_float = Some(layout::TopFloat {
+                                width_tw: successor_width,
                                 x_tw: centred_x
                                     .or(props.tblp_x.map(|tw| tw.get()))
                                     .unwrap_or_default(),
