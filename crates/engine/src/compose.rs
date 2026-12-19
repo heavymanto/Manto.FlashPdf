@@ -9654,7 +9654,7 @@ fn compose_cell_paragraph(
         // the image now owns its line. A non-inline wrap produces
         // nothing: its trailing segment stays, keeping the paragraph
         // in the layout - the T22f pattern.)
-        if (segment.chunks.is_empty() || segment.is_space_only())
+        if (segment.chunks.is_empty() || segment.is_space_only() || segment.is_tab_only())
             && segment.image.is_none()
             && segment.math.is_none()
             && !segment.closes_page
@@ -12446,6 +12446,18 @@ impl<'a> Segment<'a> {
             && self.chunks.iter().all(|c| {
                 c.text.chars().all(|ch| ch == ' ')
                     && !c.tab
+                    && c.ptab.is_none()
+                    && c.note.is_none()
+                    && c.image.is_none()
+            })
+    }
+
+    /// L-SSIM-077: a segment of bare tabs with no post text (the
+    /// trailing tab after an inline image) - LibreOffice ignores it.
+    fn is_tab_only(&self) -> bool {
+        self.chunks.iter().any(|c| c.tab)
+            && self.chunks.iter().all(|c| {
+                (c.tab || c.text.is_empty())
                     && c.ptab.is_none()
                     && c.note.is_none()
                     && c.image.is_none()
