@@ -348,3 +348,28 @@ fn a_mid_paragraph_resume_re_applies_the_paragraph_before() {
          before at the fragment top"
     );
 }
+
+#[test]
+fn a_first_line_with_before_that_overflows_moves_the_whole_row() {
+    // L-ROWSPLIT-WHOLE (probe `TMP\rowsplit\probe`, the real L4-085 row
+    // 9): cell0's first line carries `w:spacing w:before` and its box
+    // overflows the fit bottom; cell1's own first line would fit.
+    // LibreOffice moves the WHOLE row to the next page; the per-cell
+    // cut kept cell1's line on this page.
+    let rows: Vec<TableRowFlow> = (0..10)
+        .map(|_| filler())
+        .chain([split_row(vec![
+            cell(vec![cell_para(1, 1000)]),
+            cell(vec![cell_para(2, 0)]),
+        ])])
+        .collect();
+    let pages = run(&doc(vec![table(rows)]));
+    assert_eq!(pages.len(), 2, "the row moves to the next page");
+    assert_eq!(
+        pages[0].tables[0].rows.len(),
+        10,
+        "no fragment of the row stays on the first page"
+    );
+    let moved = &pages[1].tables[0].rows[0];
+    assert!(!moved.split, "the moved row is whole");
+}

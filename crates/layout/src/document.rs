@@ -2159,6 +2159,27 @@ fn place_row_lines(
                             // (cell5 '-' and cell6 '0+0' at the page
                             // bottom) while its empty cell3 rides
                             // along.
+                            // L-ROWSPLIT-WHOLE (probe rowsplit, real
+                            // L4-085 row 9): when the FIRST line of
+                            // the row's first content, carrying its
+                            // `w:before`, overflows before any line
+                            // placed, the whole row moves - the
+                            // per-cell cut would keep the later
+                            // cells' lines on the page, LibreOffice
+                            // does not.
+                            if lines.is_empty()
+                                && cb == 0
+                                && cl == 0
+                                && para.spacing_before_tw > 0
+                            {
+                                return RowPlacement {
+                                    lines: Vec::new(),
+                                    nested: Vec::new(),
+                                    content_bottom,
+                                    remaining: vec![(ci, cb, cl)],
+                                    trailing_split: false,
+                                };
+                            }
                             remaining.push((ci, cb, cl));
                             let after_driven =
                                 row.has_empty_cell && baseline + descent_tw(&eff) <= bottom;
