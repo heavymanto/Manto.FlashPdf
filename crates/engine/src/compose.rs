@@ -3022,6 +3022,9 @@ pub(crate) fn compose_document(
     // L-NBSPGLUE (re-diagnosis): the document's compatibility-mode
     // gate - shared by the body walk, the tables and the note flows.
     let glue_modern = document.compatibility_mode.is_none_or(|mode| mode >= 15);
+    // L-CELL-COMPRESS (T31x): the explicit >= 15 gate the body reads
+    // for the justified-compression budget - absent means no budget.
+    let cell_compression = document.compatibility_mode.is_some_and(|mode| mode >= 15);
 
     for (section_index, section) in document.sections.iter().enumerate() {
         // N2-1 stage B: the region never crosses a section (the
@@ -3113,6 +3116,7 @@ pub(crate) fn compose_document(
                         Some(&note_numbers),
                         legacy_cellmar,
                         glue_modern,
+                        cell_compression,
                         &mut tables,
                         &mut cell_math,
                         &mut cell_images,
@@ -3148,7 +3152,9 @@ pub(crate) fn compose_document(
                             let successor_width = match section.body.get(block_index + 1) {
                                 Some(Block::Table(next)) if props.horz_anchor_absent => {
                                     match next.props.width {
-                                        docx_model::TableWidth::Fixed(w) if w.get() > 0 => Some(w.get()),
+                                        docx_model::TableWidth::Fixed(w) if w.get() > 0 => {
+                                            Some(w.get())
+                                        }
                                         _ => None,
                                     }
                                 }
@@ -3853,6 +3859,7 @@ pub(crate) fn compose_document(
                                 &mut fallback_reasons,
                                 legacy_cellmar,
                                 glue_modern,
+                                document.compatibility_mode.is_some_and(|mode| mode >= 15),
                                 document.default_tab_stop,
                             )?;
                             let degrees = (textbox.position.rotation_60000 / 60_000) % 360;
@@ -3918,6 +3925,7 @@ pub(crate) fn compose_document(
                             &mut fallback_reasons,
                             legacy_cellmar,
                             glue_modern,
+                            document.compatibility_mode.is_some_and(|mode| mode >= 15),
                             document.default_tab_stop,
                         )?;
                         // C3b (G3): the walk pushes the lines and
@@ -7017,6 +7025,9 @@ fn compose_hf_lines(
                     // L-NBSPGLUE (re-diagnosis): and the same mode
                     // gates the cell paragraphs' tail machine.
                     document.compatibility_mode.is_none_or(|mode| mode >= 15),
+                    // L-CELL-COMPRESS (T31x): the part tables read the
+                    // same explicit gate for the cell budget.
+                    document.compatibility_mode.is_some_and(|mode| mode >= 15),
                     &mut part_tables,
                     &mut cell_math,
                     &mut cell_images,
@@ -7322,6 +7333,8 @@ fn compose_hf_lines(
                         // L-NBSPGLUE (re-diagnosis): the box
                         // paragraphs' tails follow it too.
                         document.compatibility_mode.is_none_or(|mode| mode >= 15),
+                        // L-CELL-COMPRESS (T31x): the explicit gate.
+                        document.compatibility_mode.is_some_and(|mode| mode >= 15),
                         document.default_tab_stop,
                     )?;
                     let page_textbox = matches!(
@@ -8171,6 +8184,9 @@ struct CellContext<'a, 'i, 'c> {
     /// paragraphs' end-of-flow tails may take the glue machine (the
     /// L4-121 mode-14 cells are the measured legacy carrier).
     glue_modern: bool,
+    /// L-CELL-COMPRESS (T31x): an explicit compatibilityMode >= 15 -
+    /// the cell paragraphs read the justified-compression budget.
+    cell_compression: bool,
     /// L-CELLMARK (G3): the numbering services shared with the
     /// owning walk - the counters, the honest reasons and the tab
     /// stop of the numbering pen. Two lifetimes (the `CellImages`
@@ -8260,6 +8276,9 @@ fn compose_table<'w>(
     // (absent or >= 15) - the cell paragraphs' end-of-flow tails
     // may take the glue machine.
     glue_modern: bool,
+    // L-CELL-COMPRESS (T31x): an explicit compatibilityMode >= 15 -
+    // the justified-compression budget the body walk reads.
+    cell_compression: bool,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
     // L-CELLMARK: the two cell services share the walk's region
@@ -8707,6 +8726,8 @@ fn compose_table<'w>(
                         // L-NBSPGLUE (re-diagnosis): the modern-mode
                         // gate for the cell paragraphs' tails.
                         glue_modern,
+                        // L-CELL-COMPRESS (T31x): the explicit >= 15 gate.
+                        cell_compression,
                         numbering,
                         // G3 (law L-AUTOCONTRAST).
                         dark_cell,
@@ -9259,6 +9280,7 @@ fn compose_cell_blocks(
                     ctx.notes,
                     ctx.legacy_cellmar,
                     ctx.glue_modern,
+                    ctx.cell_compression,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -9318,6 +9340,7 @@ fn compose_cell_blocks(
                     ctx.notes,
                     ctx.legacy_cellmar,
                     ctx.glue_modern,
+                    ctx.cell_compression,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -9445,9 +9468,9 @@ fn compose_cell_paragraph(
         box_left_tw: box_left_tw + thread.left_tw,
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
-        justify_compression: false,
+        justify_compression: ctx.cell_compression && resolved.alignment == Some(Alignment::Justify),
         cond_run: ctx.cond_run.clone(),
-        // G3 (law L-AUTOCONTRAST): the dark-cell flag rides the walk
+        // G3 (law L-AUTOCONTRAST)
         // - the effective background the caller resolved.
         dark_cell: ctx.dark_cell,
         // L-TRAILSPACE-C: a table-cell paragraph breaks in cell mode.
@@ -15053,6 +15076,8 @@ fn compose_textbox(
     // the box paragraphs' end-of-flow tails may take the glue
     // machine.
     glue_modern: bool,
+    // L-CELL-COMPRESS (T31x): the explicit >= 15 gate for the cell budget.
+    cell_compression: bool,
     // L-TXBX-MARK (G3): the document's default tab stop - the
     // numbering pen law (L-NUMTAB) reads it like the body walk's.
     default_tab_stop: Option<u32>,
@@ -15198,6 +15223,7 @@ fn compose_textbox(
             // the document's compatibility gate like the body ones.
             legacy_cellmar,
             glue_modern,
+            cell_compression,
             &mut box_tables,
             &mut cell_math,
             &mut cell_images,
@@ -15243,7 +15269,8 @@ fn compose_textbox(
     // delta, so the first baseline rises one line advance per extra
     // line.
     if textbox.position.text_bottom_anchored && !composed_lines.is_empty() {
-        let delta = (textbox.position.height_tw - textbox.position.inset_bottom_tw) - flow_bottom_tw;
+        let delta =
+            (textbox.position.height_tw - textbox.position.inset_bottom_tw) - flow_bottom_tw;
         for entry in &mut composed_lines {
             for run in &mut entry.line.runs {
                 run.baseline_offset_tw += delta;
