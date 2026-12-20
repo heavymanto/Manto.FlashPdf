@@ -15237,6 +15237,20 @@ fn compose_textbox(
         table_bottom = Some(flow_bottom_tw);
     }
 
+    // L-WPS-BOTTOM: a bottom-anchored shape hangs its stack from the
+    // box bottom - the running flow bottom (the last baseline plus its
+    // descent) rides `height - bIns`, every line moves by the same
+    // delta, so the first baseline rises one line advance per extra
+    // line.
+    if textbox.position.text_bottom_anchored && !composed_lines.is_empty() {
+        let delta = (textbox.position.height_tw - textbox.position.inset_bottom_tw) - flow_bottom_tw;
+        for entry in &mut composed_lines {
+            for run in &mut entry.line.runs {
+                run.baseline_offset_tw += delta;
+            }
+        }
+    }
+
     Ok(composed_lines)
 }
 

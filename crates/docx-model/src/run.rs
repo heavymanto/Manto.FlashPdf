@@ -440,6 +440,11 @@ pub struct TextboxPosition {
     pub inset_top_tw: i32,
     pub inset_right_tw: i32,
     pub inset_bottom_tw: i32,
+    /// L-WPS-BOTTOM (I-02 amendment): the `wps:bodyPr/@anchor="b"` of
+    /// an anchored shape - the text stack hangs from the box bottom
+    /// (the last baseline rides `height - bIns`), not from the top
+    /// inset. `false` for every other shape.
+    pub text_bottom_anchored: bool,
     /// The wrap style of the anchor (N2-5 stage B, law L-WPS3): the
     /// DrawingML `wp:anchor` wrap element, parsed as DATA - the
     /// image law L-HFANCHOR mirror, the consumers decide. The VML

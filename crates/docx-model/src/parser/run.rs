@@ -3073,6 +3073,24 @@ fn parse_wps_choice(
                         }
                         scanner.skip_content(element_empty)?;
                     }
+                    // L-WPS-BOTTOM: the ANCHORED shape's bodyPr keeps its
+                    // vertical insets and the bottom anchor (`anchor="b"`);
+                    // the horizontal insets and the rest stay on today's
+                    // default-inset shape.
+                    "wps:bodyPr" if saw_wps_shape => {
+                        if let Some(raw) = scanner.attribute(element, "tIns")? {
+                            position.inset_top_tw =
+                                (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                        }
+                        if let Some(raw) = scanner.attribute(element, "bIns")? {
+                            position.inset_bottom_tw =
+                                (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                        }
+                        if scanner.attribute(element, "anchor")?.as_deref() == Some("b") {
+                            position.text_bottom_anchored = true;
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
                     // G3 (lotto 32, law INLINE-WPS; lotto 33, law
                     // L-ANCSHAPE-CELL extends it past the inline
                     // twin): the shape properties parse for EVERY
@@ -4188,6 +4206,14 @@ fn parse_alternate_content(
             .find(|content| matches!(content, RunContent::Textbox(_)))
     {
         textbox.prst_geom = wps.prst_geom.clone();
+        // L-WPS-BOTTOM: the anchored wps bodyPr's text-stack law rides
+        // onto the VML twin's box (the same carrier the prst_geom copy
+        // uses) - the VML fallback owns the text, the wps owns the anchor.
+        if wps.position.text_bottom_anchored {
+            textbox.position.text_bottom_anchored = true;
+            textbox.position.inset_top_tw = wps.position.inset_top_tw;
+            textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
+        }
         if wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0) {
             textbox.fill = wps.fill;
             textbox.stroke = wps.stroke;

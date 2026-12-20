@@ -37,6 +37,19 @@ const RPR: &str = concat!(
 /// with a VML fallback, both carrying the text: a wrapNone textbox,
 /// page-relative vertically at `v_offset_emu`.
 fn footer_wps(text: &str, v_offset_emu: i64) -> String {
+    footer_wps_body(
+        text,
+        v_offset_emu,
+        r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#,
+        1,
+    )
+}
+
+/// The same footer with a caller-chosen bodyPr and paragraph count
+/// (L-WPS-BOTTOM fixtures: one or two lines in the same box).
+fn footer_wps_body(text: &str, v_offset_emu: i64, body_pr: &str, paragraphs: usize) -> String {
+    let one = format!(r#"<w:p><w:r>{rpr}<w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#, rpr = RPR, text = text);
+    let content = one.repeat(paragraphs);
     format!(
         concat!(
             r#"<?xml version="1.0"?><w:ftr xmlns:w="{w}" "#,
@@ -58,17 +71,18 @@ fn footer_wps(text: &str, v_offset_emu: i64) -> String {
             r#"<wps:wsp><wps:cNvSpPr txBox="1"/>"#,
             r#"<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="7560310" cy="266700"/></a:xfrm>"#,
             r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>"#,
-            r#"<wps:txbx><w:txbxContent><w:p><w:r>{rpr}<w:t xml:space="preserve">{text}</w:t></w:r></w:p></w:txbxContent></wps:txbx>"#,
-            r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#,
+            r#"<wps:txbx><w:txbxContent>{content}</w:txbxContent></wps:txbx>"#,
+            r#"{body_pr}"#,
             r#"</wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>"#,
             r#"<mc:Fallback><w:pict><v:shape style="position:absolute;margin-left:0;margin-top:805.9pt;width:595.3pt;height:21pt;mso-position-horizontal-relative:page;mso-position-vertical-relative:page">"#,
-            r#"<v:textbox inset=",0,,0"><w:txbxContent><w:p><w:r>{rpr}<w:t xml:space="preserve">{text}</w:t></w:r></w:p></w:txbxContent></v:textbox>"#,
+            r#"<v:textbox inset=",0,,0"><w:txbxContent>{content}</w:txbxContent></v:textbox>"#,
             r#"</v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p></w:ftr>"#,
         ),
         w = support::W_NS,
         rpr = RPR,
         v = v_offset_emu,
-        text = text
+        content = content,
+        body_pr = body_pr
     )
 }
 
@@ -122,5 +136,90 @@ fn footer_wps_textbox_left_is_page_absolute_when_page_relative() {
         page.textboxes[0].x_tw.get(),
         0,
         "a page-relative H offset is the absolute page x, not the margin plus it"
+    );
+}
+
+/// The first composed line's box-relative baseline of a page textbox.
+fn first_baseline_tw(page: &pdf_out::RenderPage) -> i32 {
+    let line = &page.textboxes[0].lines[0];
+    line.baseline_tw.get()
+}
+
+#[test]
+fn footer_wps_bottom_anchor_places_the_single_line_on_the_box_bottom() {
+    // L-WPS-BOTTOM: anchor="b" with bIns 0 - the one line's baseline
+    // sits at the box bottom less its descent, not at the top inset.
+    let dir = TempDir::new("hf-txbx-wps-bottom-1");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let body = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#;
+    let spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 1));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let page = &composed.document.pages[0];
+    assert_eq!(page.textboxes.len(), 1, "the footer wps textbox places once");
+    let box_h = page.textboxes[0].height_tw.get();
+    let baseline = first_baseline_tw(page);
+    assert!(
+        baseline > box_h / 2,
+        "a bottom-anchored line rides the box bottom, baseline {baseline} of box {box_h}"
+    );
+}
+
+#[test]
+fn footer_wps_bottom_anchor_rises_per_line_from_the_bottom() {
+    // L-WPS-BOTTOM: two lines in the same bottom-anchored box - the
+    // last line keeps the bottom position and the first rises by one
+    // line advance, so the first baseline is strictly above the
+    // one-line baseline.
+    let dir = TempDir::new("hf-txbx-wps-bottom-2");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let body = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#;
+    let one = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 1));
+    let two = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 2));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let one_docx = dir.write("one.docx", &docx_bytes(&one));
+    let two_docx = dir.write("two.docx", &docx_bytes(&two));
+    let one_page = engine.compose(&one_docx).expect("one composes").document.pages[0].clone();
+    let two_page = engine.compose(&two_docx).expect("two composes").document.pages[0].clone();
+    let one_baseline = first_baseline_tw(&one_page);
+    let two_first = first_baseline_tw(&two_page);
+    assert!(
+        two_first < one_baseline,
+        "two lines in a bottom-anchored box rise: first baseline {two_first} above one-line {one_baseline} in top-down y"
+    );
+}
+
+#[test]
+fn footer_wps_bottom_anchor_honours_the_bottom_inset() {
+    // L-WPS-BOTTOM: bIns 190500 EMU (= 300 tw) lifts the text's bottom
+    // edge off the box bottom - the one-line baseline moves up by the
+    // inset relative to bIns 0.
+    let dir = TempDir::new("hf-txbx-wps-bottom-ins");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let zero = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#;
+    let inset = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="190500" rtlCol="0" anchor="b"/>"#;
+    let zero_spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, zero, 1));
+    let inset_spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, inset, 1));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let zero_docx = dir.write("zero.docx", &docx_bytes(&zero_spec));
+    let inset_docx = dir.write("inset.docx", &docx_bytes(&inset_spec));
+    let zero_page = engine.compose(&zero_docx).expect("zero composes").document.pages[0].clone();
+    let inset_page = engine.compose(&inset_docx).expect("inset composes").document.pages[0].clone();
+    let zero_b = first_baseline_tw(&zero_page);
+    let inset_b = first_baseline_tw(&inset_page);
+    assert_eq!(
+        zero_b - inset_b,
+        300,
+        "bIns 190500 EMU lifts the bottom-anchored baseline by 300 tw"
     );
 }
