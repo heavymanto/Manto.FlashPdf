@@ -5840,6 +5840,8 @@ struct NoteFlowDraft<'a> {
     text: String,
     /// The entry's paragraphs, in order.
     paragraphs: &'a [Paragraph],
+    /// The marker run's character properties (T31x, law L6bis).
+    mark_props: Option<&'a Run>,
     /// The section of the paragraph carrying the first reference.
     section: usize,
 }
@@ -6018,6 +6020,7 @@ fn assign_note_numbers<'a>(
                     id: entry.id,
                     text,
                     paragraphs: &entry.paragraphs,
+                    mark_props: entry.mark_props.as_ref(),
                     section: section_index,
                 };
                 if is_endnote {
@@ -6111,14 +6114,18 @@ fn compose_note_flow(
         paragraphs: Vec::with_capacity(draft.paragraphs.len()),
     };
     for (index, original) in draft.paragraphs.iter().enumerate() {
-        // The auto-mark (law L6): the sequence number as a default
-        // run of the note's first paragraph - the cascade resolves
-        // it to the note's own defaults (full size, no superscript).
+        // The auto-mark (law L6, errata T31x law L6bis): the sequence
+        // number as a run of the note's first paragraph, in the
+        // marker's own character style (`footnotemark` in the L4-162
+        // golden) - the cascade default when the entry carries none.
         let mut cloned = original.clone();
         if index == 0 {
+            let marker = draft.mark_props.cloned().unwrap_or_default();
             cloned.runs.insert(
                 0,
                 Run {
+                    style_id: marker.style_id,
+                    props: marker.props,
                     content: vec![RunContent::Text(draft.text.clone())],
                     ..Run::default()
                 },

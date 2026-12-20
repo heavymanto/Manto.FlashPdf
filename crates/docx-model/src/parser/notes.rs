@@ -119,6 +119,7 @@ fn handle_notes_element(
         _ => NoteKind::Normal,
     };
     let mut paragraphs = Vec::new();
+    let mut mark_props = None;
     if !empty {
         // The entry's own closing tag ends the walk: a child pair
         // that opens and closes returns to the entry depth, so the
@@ -133,6 +134,13 @@ fn handle_notes_element(
                     match child.name().as_ref() {
                         "w:p" => {
                             let (paragraph, _) = parse_paragraph(scanner, context, empty)?;
+                            if mark_props.is_none() {
+                                mark_props = paragraph
+                                    .runs
+                                    .iter()
+                                    .find(|run| run.content.is_empty())
+                                    .cloned();
+                            }
                             paragraphs.push(paragraph);
                         }
                         name if is_allowlisted(name) => {
@@ -156,6 +164,7 @@ fn handle_notes_element(
         id,
         kind,
         paragraphs,
+        mark_props,
     });
     Ok(())
 }
