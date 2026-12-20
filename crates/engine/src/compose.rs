@@ -11002,7 +11002,7 @@ impl Walk<'_> {
                             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                             scale_percent: props.text_scale.unwrap_or(100),
                             advance_tw: None,
-                            box_size_pt: None,
+                            box_size_pt: Some(run_size_pt),
                             space_advance_em: None,
                         });
                         // L-SDT-ROOM: the small-caps transform keeps the
