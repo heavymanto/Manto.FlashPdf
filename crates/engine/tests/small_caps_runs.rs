@@ -145,3 +145,75 @@ fn small_caps_off_keeps_the_text() {
     );
     assert_eq!(line_runs(&composed), vec![(ids("Mixed"), 11.0)]);
 }
+
+/// The baselines of the first page's text lines, top to bottom (twips).
+fn first_page_baselines(composed: &engine::Composed) -> Vec<i32> {
+    composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect()
+}
+
+#[test]
+fn small_caps_line_pitch_follows_the_declared_body_not_the_reduced_segment() {
+    // Law L-SMALLCAPS-PITCH (L5-220 diagnosis, probe2 2026-12-20): in
+    // a double-spaced paragraph (auto 480) whose lines carry only
+    // small-caps runs, LibreOffice keeps the pitch of the DECLARED
+    // body (12 pt x 2.3 = 27.6 pt = 552 tw), while the reduced 9.6 pt
+    // segments used to pull the line box down to 22.1 pt. The body
+    // size is the one the pitch reads.
+    let dir = TempDir::new("smcp-pitch");
+    let text = "variation in evolutionary rates estimated by different models fit to data simulated while varying relative optima and relative rates parameters variation in evolutionary rates estimated by different models fit to data simulated while varying relative optima and relative rates parameters";
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:line="480" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:r><w:rPr><w:smallCaps/><w:sz w:val="24"/></w:rPr>"#,
+            r#"<w:t>{}</w:t></w:r></w:p>"#,
+        ),
+        text
+    );
+    let composed = compose(&dir, &body);
+    let baselines = first_page_baselines(&composed);
+    assert!(baselines.len() >= 3, "the title wraps: {baselines:?}");
+    let plain_body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:line="480" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:r><w:rPr><w:sz w:val="24"/></w:rPr>"#,
+            r#"<w:t>{}</w:t></w:r></w:p>"#,
+        ),
+        text
+    );
+    let plain = first_page_baselines(&compose(&TempDir::new("smcp-pitch-plain"), &plain_body));
+    assert_eq!(
+        baselines[1] - baselines[0],
+        plain[1] - plain[0],
+        "the small-caps pitch equals the 12 pt plain body pitch: {baselines:?} vs {plain:?}"
+    );
+}
+
+#[test]
+fn an_explicit_reduced_run_without_small_caps_still_pulls_the_pitch_down() {
+    // Discriminant of L-SMALLCAPS-PITCH: a run declared at 9.5 pt
+    // with NO small-caps keeps its own size in the pitch (LibreOffice
+    // measures the same drop on this control), so the small-caps
+    // exemption is what the previous test pins, not a general rule.
+    let dir = TempDir::new("smcp-pitch-ctrl");
+    let text = "variation in evolutionary rates estimated by different models fit to data simulated while varying relative optima and relative rates parameters variation in evolutionary rates estimated by different models fit to data simulated while varying relative optima and relative rates parameters";
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:line="480" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:r><w:rPr><w:sz w:val="19"/></w:rPr>"#,
+            r#"<w:t>{}</w:t></w:r></w:p>"#,
+        ),
+        text
+    );
+    let composed = compose(&dir, &body);
+    let baselines = first_page_baselines(&composed);
+    assert!(baselines.len() >= 3, "the control wraps: {baselines:?}");
+    assert!(
+        baselines[1] - baselines[0] < 552,
+        "the explicit 9.5 pt run keeps its own pitch: {baselines:?}"
+    );
+}
+
