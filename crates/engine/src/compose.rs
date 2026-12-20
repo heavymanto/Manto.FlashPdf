@@ -3659,7 +3659,8 @@ pub(crate) fn compose_document(
             // paragraph that takes the tab path keeps its inline
             // images in the chunks (the signature shape).
             let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
-            let mut segment_list = segments_with(paragraph, None, Some(&note_numbers), tabs_flow);
+            let mut segment_list =
+                segments_with(paragraph, None, Some(&note_numbers), tabs_flow, false);
             // G3 (law L-BRSEG): set when the leading empty
             // page-break segment is skipped below - the close rides
             // the paragraph's own pageBreakBefore.
@@ -6163,7 +6164,7 @@ fn compose_note_flow(
         // perimeter holds - the note-level reason owns it, zero
         // instances); the zone-free view keeps the T27a pilcrow
         // when nothing remains.
-        let segment_list = segments_with(&cloned, None, None, false);
+        let segment_list = segments_with(&cloned, None, None, false, false);
         let kept = segments_without_math(&segment_list);
         // L-NBSPGLUE: the note's flow ends on a plain text segment
         // (the `kept` view drops the zones - a note paragraph ending
@@ -7287,7 +7288,7 @@ fn compose_hf_lines(
         // already says so, zero instances in the corpus); the
         // zone-free view keeps the T27a pilcrow when nothing
         // remains.
-        let segment_list = segments_with(paragraph, values, None, false);
+        let segment_list = segments_with(paragraph, values, None, false, false);
         let kept = segments_without_math(&segment_list);
         // L-NBSPGLUE (re-diagnosis): the part's flow ends on a plain
         // text segment of the `kept` view (a zone drops out with its
@@ -9372,7 +9373,7 @@ fn compose_cell_blocks(
 /// part PAGE cell) is NOT empty - the values the caller carries
 /// decide, mirroring `compose_cell_paragraph`.
 fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bool {
-    segments_with(paragraph, values.as_ref(), None, false)
+    segments_with(paragraph, values.as_ref(), None, false, true)
         .iter()
         .all(|segment| {
             segment.image.is_none()
@@ -9665,7 +9666,7 @@ fn compose_cell_paragraph(
     // reference that resolves becomes its sequence-number chunk (the
     // body law of T21b, mirrored), and the placed lines record the
     // note flows they carry for the layout's note areas.
-    let segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false);
+    let segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
     let mut graft: Option<(usize, i32)> = None;
     let mut produced = false;
     // L-NOTETBL: the (line, flows) pairs of this paragraph's placed
@@ -12996,6 +12997,7 @@ fn segments_with<'a>(
     values: Option<&FieldValues>,
     notes: Option<&NoteNumbers>,
     tabs_flow: bool,
+    in_cell: bool,
 ) -> Vec<Segment<'a>> {
     fn walk<'a>(
         run: &'a Run,
@@ -13003,6 +13005,7 @@ fn segments_with<'a>(
         values: Option<&FieldValues>,
         notes: Option<&NoteNumbers>,
         tabs_flow: bool,
+        in_cell: bool,
     ) {
         for content in &run.content {
             match content {
@@ -13196,6 +13199,10 @@ fn segments_with<'a>(
                 // unit it closes carries the flag onto its last line, the
                 // layout opens the next column at its top (no mirror space:
                 // the break is structure, not text).
+                // L-BRCELL-COL: inside a table cell the column break
+                // is no structure at all (the cell has no columns):
+                // it adds no line, measured on L5-189 against LO.
+                RunContent::Break(WordBreak::Column) if in_cell => {}
                 RunContent::Break(WordBreak::Column) => {
                     out.last_mut()
                         .expect("the first segment opens the list")
@@ -13205,7 +13212,7 @@ fn segments_with<'a>(
                 }
                 RunContent::Hyperlink(hyperlink) => {
                     for nested in &hyperlink.runs {
-                        walk(nested, out, values, notes, tabs_flow);
+                        walk(nested, out, values, notes, tabs_flow, in_cell);
                     }
                 }
                 // T20b (law L6): with the page's field values, the
@@ -13412,7 +13419,7 @@ fn segments_with<'a>(
     }
     let mut out = vec![Segment::new(false)];
     for run in &paragraph.runs {
-        walk(run, &mut out, values, notes, tabs_flow);
+        walk(run, &mut out, values, notes, tabs_flow, in_cell);
     }
     // G3 (law L-SDT-ROOM): the blocked-blank flags are computed on
     // the WHOLE segment chunk list, before any consumer splits it
@@ -15570,7 +15577,7 @@ fn compose_textbox_paragraph(
     // that takes the tab path keeps its images in the chunks.
     let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
     // Split paragraph into segments (hard breaks, etc.)
-    let segment_list = segments_with(para, None, None, tabs_flow);
+    let segment_list = segments_with(para, None, None, tabs_flow, false);
 
     // The step law of the box (T22f second cycle, R-02/I-05): the
     // resolved spacing of the content paragraph - the auto multiple
