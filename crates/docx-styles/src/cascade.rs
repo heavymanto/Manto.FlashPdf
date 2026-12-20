@@ -96,6 +96,10 @@ pub(crate) struct CascadeParagraph {
     pub keep_lines: Option<bool>,
     pub widow_control: Option<bool>,
     pub numbering: Option<CascadeNumbering>,
+    /// Paragraph frame (`w:framePr`, L-DIAG-210): merged field by
+    /// field, so a direct frame carrying only x/y/wrap inherits the
+    /// size and anchors of its style.
+    pub frame: Option<docx_model::FrameProps>,
     /// The outline level (`w:outlineLvl`, T31s): the chapter
     /// classification the note-numbering restart reads - a style
     /// property, never folded into the I-02 formatting vocabulary.
@@ -133,6 +137,7 @@ impl CascadeParagraph {
         self.keep_with_next = higher.keep_with_next.or(self.keep_with_next);
         self.keep_lines = higher.keep_lines.or(self.keep_lines);
         self.widow_control = higher.widow_control.or(self.widow_control);
+        self.frame = merge_frame(higher.frame.as_ref(), self.frame.as_ref());
         // L-NUMPARTIAL: the numPr components merge per component -
         // the leaf's declared numId (resp. level) wins, the other
         // slot survives from the chain.
@@ -202,6 +207,7 @@ impl CascadeParagraph {
             keep_with_next: self.keep_with_next.unwrap_or(false) || direct.keep_with_next,
             keep_lines: self.keep_lines.unwrap_or(false) || direct.keep_lines,
             widow_control: direct.widow_control.or(self.widow_control),
+            frame: merge_frame(direct.frame.as_ref(), self.frame.as_ref()),
             // The direct numPr is complete by vocabulary (I-02: a
             // missing ilvl parses as 0) and wins wholesale - the
             // per-component law lives in the style cascade only.
@@ -501,4 +507,25 @@ pub(crate) fn merge_tabs(base: &mut Vec<TabStop>, higher: &[TabStop]) {
         }
     }
     base.sort_by_key(|stop| stop.position.get());
+}
+
+/// Field-by-field merge of two frame declarations: the higher wins
+/// each field it declares, the lower fills the gaps (L-DIAG-210).
+fn merge_frame(
+    higher: Option<&docx_model::FrameProps>,
+    lower: Option<&docx_model::FrameProps>,
+) -> Option<docx_model::FrameProps> {
+    match (higher, lower) {
+        (None, None) => None,
+        (Some(only), None) | (None, Some(only)) => Some(only.clone()),
+        (Some(high), Some(low)) => Some(docx_model::FrameProps {
+            width: high.width.or(low.width),
+            height: high.height.or(low.height),
+            x: high.x.or(low.x),
+            y: high.y.or(low.y),
+            h_anchor: high.h_anchor.clone().or_else(|| low.h_anchor.clone()),
+            v_anchor: high.v_anchor.clone().or_else(|| low.v_anchor.clone()),
+            wrap: high.wrap.clone().or_else(|| low.wrap.clone()),
+        }),
+    }
 }

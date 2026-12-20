@@ -57,8 +57,8 @@ pub use image::{
 };
 pub use math::{MathNode, MathZone};
 pub use paragraph::{
-    Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
-    TabAlignment, TabLeader, TabStop,
+    Alignment, BorderBottom, FrameProps, Indent, LineSpacing, NumberingRef, Paragraph,
+    ParagraphProps, TabAlignment, TabLeader, TabStop,
 };
 pub use parser::parse;
 pub use run::{

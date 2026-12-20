@@ -22,8 +22,8 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::math::MathZone;
 use crate::paragraph::{
-    Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
-    TabAlignment, TabLeader, TabStop,
+    Alignment, BorderBottom, FrameProps, Indent, LineSpacing, NumberingRef, Paragraph,
+    ParagraphProps, TabAlignment, TabLeader, TabStop,
 };
 use crate::run::{FieldRef, Hyperlink, Revision, RevisionKind, Run, RunContent};
 use crate::table::BorderStyle;
@@ -404,6 +404,10 @@ fn parse_ppr(
                         props.props.keep_lines = on_off(scanner, &element)?;
                         scanner.skip_content(empty)?;
                     }
+                    "w:framePr" => {
+                        props.props.frame = parse_frame_pr(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
                     "w:widowControl" => {
                         props.props.widow_control = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
@@ -477,6 +481,24 @@ struct ParagraphProperties {
 /// section 4.1 errata). The other sides are counted under their
 /// qualified names, never silent (R-01 D9); anything unknown
 /// inside the subtree becomes `Feature::Other`.
+/// `w:framePr` attributes (I-02 amendment L-DIAG-210). Every attribute
+/// is optional: an absent one is inherited from the style chain.
+fn parse_frame_pr(
+    scanner: &mut Scanner<'_>,
+    element: &BytesStart<'_>,
+) -> Result<Option<FrameProps>, ModelError> {
+    let frame = FrameProps {
+        width: scanner.attribute_twips(element, "w:w")?,
+        height: scanner.attribute_twips(element, "w:h")?,
+        x: scanner.attribute_twips(element, "w:x")?,
+        y: scanner.attribute_twips(element, "w:y")?,
+        h_anchor: scanner.attribute(element, "w:hAnchor")?,
+        v_anchor: scanner.attribute(element, "w:vAnchor")?,
+        wrap: scanner.attribute(element, "w:wrap")?,
+    };
+    Ok(Some(frame))
+}
+
 fn parse_pbdr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
