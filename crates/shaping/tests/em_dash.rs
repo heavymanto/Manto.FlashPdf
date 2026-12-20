@@ -159,13 +159,14 @@ fn em_dash_breaks_before_when_the_after_piece_does_not_fit() {
 #[test]
 fn em_dash_after_break_needs_the_word_to_overflow() {
     // 'ab—cd ' = 6 pt: the word 'ab—cd' (5 pt) fits a 5.5 pt thread,
-    // only the trailing space overflows - no break is needed.
+    // only the trailing space overflows - the space hangs (R-03
+    // amendment) and the whole word closes the paragraph.
     let whole = break_uniform("ab\u{2014}cd ", 5.5);
     assert_eq!(
-        whole[0].text, "ab\u{2014}cd",
+        whole[0].text, "ab\u{2014}cd ",
         "the trailing space alone never splits a fitting token: {whole:?}"
     );
-    assert_eq!(whole[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(whole[0].break_kind, BreakKind::ParagraphEnd);
     // On a 4 pt thread the word itself overflows: the rightmost
     // fitting division is the after-break ('ab—' = 3 pt).
     let divided = break_uniform("ab\u{2014}cd ", 4.0);
@@ -183,13 +184,14 @@ fn em_dash_after_break_needs_the_word_to_overflow() {
 #[test]
 fn em_dash_before_break_needs_the_word_to_overflow() {
     // 'aaaa—bb ' = 8 pt: the word 'aaaa—bb' (7 pt) fits a 7.5 pt
-    // thread, only the trailing space overflows - no break is needed.
+    // thread, only the trailing space overflows - the space hangs
+    // (R-03 amendment) and the whole word closes the paragraph.
     let whole = break_uniform("aaaa\u{2014}bb ", 7.5);
     assert_eq!(
-        whole[0].text, "aaaa\u{2014}bb",
+        whole[0].text, "aaaa\u{2014}bb ",
         "the trailing space alone never splits a fitting token: {whole:?}"
     );
-    assert_eq!(whole[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(whole[0].break_kind, BreakKind::ParagraphEnd);
     // On a 4.5 pt thread the after-piece 'aaaa—' (5 pt) does not fit
     // but the before-piece 'aaaa' (4 pt) does: the before-break fires.
     let divided = break_uniform("aaaa\u{2014}bb ", 4.5);

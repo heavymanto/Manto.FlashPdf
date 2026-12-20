@@ -179,7 +179,7 @@ fn u2010_break_needs_the_word_to_overflow() {
     // needed.
     let whole = break_uniform("ab\u{2010}cd ", 5.5);
     assert_eq!(
-        whole[0].text, "ab\u{2010}cd",
+        whole[0].text, "ab\u{2010}cd ",
         "the trailing space alone never splits a fitting token: {whole:?}"
     );
     // On a 4 pt thread the word itself overflows: the division fires.

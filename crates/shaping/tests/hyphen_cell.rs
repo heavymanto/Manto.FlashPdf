@@ -232,10 +232,10 @@ fn numeric_break_needs_the_word_to_overflow() {
     // only the trailing space overflows - no break is needed.
     let whole = break_uniform("20-29 ", 5.5);
     assert_eq!(
-        whole[0].text, "20-29",
+        whole[0].text, "20-29 ",
         "the trailing space alone never splits a fitting token: {whole:?}"
     );
-    assert_eq!(whole[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(whole[0].break_kind, BreakKind::ParagraphEnd);
     // On a 4 pt thread the word itself overflows: the division fires.
     let divided = break_uniform("20-29 ", 4.0);
     assert_eq!(
@@ -245,30 +245,30 @@ fn numeric_break_needs_the_word_to_overflow() {
     assert_eq!(divided[0].break_kind, BreakKind::HyphenDivision);
 }
 
-/// L-TRAILSPACE-C (the L2-058 header cell '20-29 ', G3 lotto 20): in a
-/// table cell a remainder of spaces alone never opens a line of its
-/// own - the trailing space hangs on the token's line. The body
-/// keeps the ordinary law (the global form broke the L4-162 body
-/// pages, the verbale `TMP\fix-058b\verbale-revert.md`).
+/// R-03 trailing-space law (general form of L-TRAILSPACE-C, the L2-058
+/// header cell '20-29 '): a remainder of spaces alone never opens a
+/// line of its own - the trailing space hangs on the token's line. This
+/// cell pin is now a particular case of the general law, which holds in
+/// the body too (see `body_trailing_space_hangs_on_the_token_line`).
 #[test]
 fn cell_trailing_space_never_opens_its_own_line() {
     let runs = vec![run("20-29 ")];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
     let cell = shaped.break_lines_in_cell_tail_glue_with(5.5, 5.5, 0.0, shaping::TailGlue::Off);
     assert_eq!(cell.len(), 1, "the space hangs on the token line: {cell:?}");
-    assert_eq!(cell[0].text, "20-29");
+    assert_eq!(cell[0].text, "20-29 ");
 }
 
-/// The body side of L-TRAILSPACE-C: the same overflowing trailing
-/// space keeps the ordinary break law, pinned on the current engine.
+/// The body side of the general trailing-space law: the overflowing
+/// trailing space hangs on the token's line (verbatim LO behaviour,
+/// Taxa golden), replacing the former pin that broke the space off.
 #[test]
-fn body_trailing_space_keeps_the_ordinary_break() {
+fn body_trailing_space_hangs_on_the_token_line() {
     let runs = vec![run("20-29 ")];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
     let body = shaped.break_lines(5.5);
-    assert_eq!(body.len(), 2, "the body breaks the space off: {body:?}");
-    assert_eq!(body[0].text, "20-29");
-    assert_eq!(body[1].text, " ");
+    assert_eq!(body.len(), 1, "the space hangs on the token line: {body:?}");
+    assert_eq!(body[0].text, "20-29 ");
 }
 
 /// The R-03 par. 4.3 razor for every OTHER hyphen, pinned verbatim on

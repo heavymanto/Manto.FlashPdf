@@ -289,8 +289,10 @@ impl ShapedText {
             if cell && !lines.is_empty() && (start..total).all(|index| self.is_space_glyph(index)) {
                 break;
             }
-            // The whole remainder fits: the range ends here.
-            if self.prefix[total] - self.prefix[start] <= width_pt {
+            // The whole remainder fits: the range ends here. The
+            // trailing space glyphs hang and never count (R-03
+            // amendment, the general form of L-TRAILSPACE-C).
+            if self.prefix[self.text_end(start, total)] - self.prefix[start] <= width_pt {
                 lines.push(self.line(start, total, close_kind, false));
                 break;
             }
@@ -755,6 +757,17 @@ impl ShapedText {
             && self.text.as_bytes()[glyph.byte_start..glyph.byte_end]
                 .iter()
                 .all(|&b| b == b' ')
+    }
+
+    /// The end of `[start, total)` without its trailing space glyphs
+    /// (R-03 amendment): the spaces that close a line hang and never
+    /// count in the fit check.
+    fn text_end(&self, start: usize, total: usize) -> usize {
+        let mut end = total;
+        while end > start && self.is_space_glyph(end - 1) {
+            end -= 1;
+        }
+        end
     }
 
     /// The natural advance of every space glyph in `[start, end)`

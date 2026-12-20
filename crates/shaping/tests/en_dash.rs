@@ -140,10 +140,10 @@ fn en_dash_break_needs_the_word_to_overflow() {
     // only the trailing space overflows - no break is needed.
     let whole = break_uniform("ab\u{2013}cd ", 5.5);
     assert_eq!(
-        whole[0].text, "ab\u{2013}cd",
+        whole[0].text, "ab\u{2013}cd ",
         "the trailing space alone never splits a fitting token: {whole:?}"
     );
-    assert_eq!(whole[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(whole[0].break_kind, BreakKind::ParagraphEnd);
     // On a 4 pt thread the word itself overflows: the division fires.
     let divided = break_uniform("ab\u{2013}cd ", 4.0);
     assert_eq!(
