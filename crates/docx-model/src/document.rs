@@ -503,6 +503,11 @@ pub struct NoteEntry {
     pub kind: NoteKind,
     /// The note's paragraphs, in order.
     pub paragraphs: Vec<Paragraph>,
+    /// The character properties of the marker run (`w:footnoteRef`
+    /// in the note's first paragraph, I-02 amendment T31x, law
+    /// L6bis): the auto-mark renders in the reference style. `None`
+    /// when the entry carries no marker run.
+    pub mark_props: Option<crate::run::Run>,
 }
 
 /// Column layout of a section (I-02 minor enum, decision 6; T22a
