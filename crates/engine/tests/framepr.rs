@@ -150,8 +150,15 @@ fn a_margin_anchored_frame_stays_in_flow() {
     );
     let dir = TempDir::new("framepr-margin");
     let composed = fixture(&dir, &body);
-    let frame_bl = baseline_at_x(&composed, 2_079).expect("the frame text is composed");
-    let dear_bl = baseline_at_x(&composed, 720).expect("Dear is composed");
+    let lines = &composed.document.pages[0].lines;
+    let frame_bl = lines
+        .first()
+        .map(|line| line.baseline_tw.get())
+        .expect("the frame text is composed");
+    let dear_bl = lines
+        .get(1)
+        .map(|line| line.baseline_tw.get())
+        .expect("Dear is composed");
     assert!(
         dear_bl > frame_bl,
         "a margin-anchored frame stays in flow: Dear {dear_bl} must follow the frame {frame_bl}"

@@ -4701,7 +4701,12 @@ pub(crate) fn compose_document(
                     Some(*style_keys.entry(Some(id.clone())).or_insert(next))
                 }
             };
-            blocks.push(FlowBlock::Paragraph(paragraphs.len()));
+            // L-DIAG-210 (ii): a framed paragraph leaves the document
+            // flow; its index is still the paragraph's own (numbering
+            // unchanged) and its lines are collected aside for (iii).
+            if !frame_leaves_flow(resolved.frame.as_ref()) {
+                blocks.push(FlowBlock::Paragraph(paragraphs.len()));
+            }
             // C3c (G3, law L-TFPUSH): the first paragraph WITH
             // CONTENT after a top-level float takes the push mark
             // (the empty ones flow under the overlay and keep the
@@ -4763,6 +4768,8 @@ pub(crate) fn compose_document(
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     border_top: resolved.border_top.clone(),
+                    out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
+                    frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
                     // G3 (law L-PBB): the resolved pageBreakBefore
                     // (direct or through the style chain); G3 (law
@@ -4795,6 +4802,8 @@ pub(crate) fn compose_document(
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     border_top: resolved.border_top.clone(),
+                    out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
+                    frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
                     // G3 (law L-PBB): the resolved pageBreakBefore
                     // (direct or through the style chain); G3 (law
@@ -6212,6 +6221,8 @@ fn compose_note_flow(
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: resolved.border_bottom.clone(),
             border_top: resolved.border_top.clone(),
+            out_of_flow: false,
+            frame_at: None,
             mark_revision: cloned.mark_revision,
             lines: flow_lines,
             page_break_before: false,
@@ -12355,6 +12366,31 @@ fn thread(resolved: &ParagraphProps, wrap_width_tw: i32, wrap_width_pt: f64) -> 
         width_pt,
         first,
     }
+}
+
+/// Whether a paragraph's resolved frame takes the paragraph out of the
+/// flow (L-DIAG-210, perimeter c): `notBeside` wrap with PAGE anchors.
+/// Margin anchors and every other wrap stay in the flow.
+fn frame_leaves_flow(frame: Option<&docx_model::FrameProps>) -> bool {
+    frame.is_some_and(|f| {
+        f.wrap.as_deref() == Some("notBeside")
+            && f.h_anchor.as_deref() == Some("page")
+            && f.v_anchor.as_deref() == Some("page")
+    })
+}
+
+/// The absolute position of an out-of-flow frame (L-DIAG-210): the
+/// page-anchored x and y in twips. `None` for every paragraph that
+/// stays in the flow.
+fn frame_position(frame: Option<&docx_model::FrameProps>) -> Option<layout::FramePosition> {
+    if !frame_leaves_flow(frame) {
+        return None;
+    }
+    let f = frame?;
+    Some(layout::FramePosition {
+        x_tw: f.x?.get(),
+        y_tw: f.y?.get(),
+    })
 }
 
 /// The line-spacing rule of a paragraph (R-02): the resolved I-02

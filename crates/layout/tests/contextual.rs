@@ -88,6 +88,8 @@ fn para(style_key: Option<u32>, contextual: bool) -> ParagraphFlow {
         widow_control: true,
         border_bottom: None,
         border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines: vec![line()],
         page_break_before: false,

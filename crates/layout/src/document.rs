@@ -322,6 +322,15 @@ pub struct ParagraphFlow {
     /// The paragraph top border (L-SSIM-136-P41, law L-BORDERTOP):
     /// the arriving-side term of the boundary, same contract.
     pub border_top: Option<BorderBottom>,
+    /// Out-of-flow frame (L-DIAG-210, I-06 additive): a paragraph
+    /// whose frame is `notBeside` with PAGE anchors is taken out of
+    /// the flow - it reserves no height and its lines sit at the
+    /// absolute frame position. `false` for every other paragraph,
+    /// so the certified corpus is unchanged.
+    pub out_of_flow: bool,
+    /// The absolute position of the out-of-flow frame (L-DIAG-210,
+    /// I-06 additive): `None` unless `out_of_flow`.
+    pub frame_at: Option<FramePosition>,
     /// The change-bar flag (DOCX-NEW causa 19, law L-CHANGE-BAR):
     /// this paragraph carries a tracked change - the assembly
     /// draws one 0.1 pt vertical bar per changed paragraph.
@@ -334,6 +343,17 @@ pub struct ParagraphFlow {
     /// The broken lines, in order. Never empty: the composition
     /// synthesizes one line for an empty paragraph (R-04 D3).
     pub lines: Vec<LineFlow>,
+}
+
+/// The absolute position of an out-of-flow frame (L-DIAG-210, I-06
+/// additive): the frame's left edge and its top, both from the page
+/// origin, in twips. The frame's lines stack down from `y_tw`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FramePosition {
+    /// Left edge of the frame box from the page left, twips.
+    pub x_tw: i32,
+    /// Top edge of the frame box from the page top, twips.
+    pub y_tw: i32,
 }
 
 /// One broken line ready for pagination (I-06): vertical metrics,
@@ -2965,7 +2985,8 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
         if let Some(i) = seen
             .iter()
             .take(doc.notes.start)
-            .position(|referenced| !referenced)
+            .enumerate()
+            .position(|(i, referenced)| !referenced && !doc.paragraphs[i].out_of_flow)
         {
             return Err(LayoutError::InvalidDocument(format!(
                 "paragraph {i} is referenced by no block"
