@@ -144,6 +144,7 @@ fn row_va(bt: i32, ct: i32, tr_height: Option<i32>, v_align: VAlign) -> TableRow
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 

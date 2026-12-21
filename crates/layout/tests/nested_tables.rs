@@ -170,6 +170,7 @@ fn nested_row(count: usize) -> TableRowFlow {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -231,6 +232,7 @@ fn host_row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -596,6 +598,7 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
             margin_top_tw: 0,
             margin_bottom_tw: 0,
             has_empty_cell: false,
+            anchor_footprint_tw: None,
         }],
         nested: Some(NestedGeometry {
             left_rel_tw: 108,

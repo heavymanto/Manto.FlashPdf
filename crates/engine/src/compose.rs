@@ -9288,6 +9288,19 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                         .iter()
                         .all(|p| p.lines.iter().all(|l| l.glyphs.is_empty()))
                 }),
+                // L-TBLROW-112 (G-1 anchor footprint): the margin-relative
+                // in-cell anchors of this row carry their box - the row
+                // measures at least posOffsetV + extent. Paragraph-relative
+                // anchors are a declared gap (unmeasured definition).
+                anchor_footprint_tw: composed
+                    .cell_shapes
+                    .iter()
+                    .filter(|shape| shape.row == ri)
+                    .filter(|shape| {
+                        shape.position.v_relative == docx_model::TextboxRelative::Margin
+                    })
+                    .map(|shape| shape.position.top_tw + shape.position.height_tw)
+                    .max(),
                 cells: row
                     .cells
                     .iter()

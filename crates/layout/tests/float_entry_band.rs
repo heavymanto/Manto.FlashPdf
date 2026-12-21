@@ -129,6 +129,7 @@ fn row(bt: i32, bb: i32, cb: i32) -> TableRowFlow {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 

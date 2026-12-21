@@ -135,6 +135,7 @@ fn row(rule: LineRule, lead: i32) -> TableRowFlow {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -249,6 +250,7 @@ fn the_lead_reads_each_paragraphs_own_style_chain_single() {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     };
     let document = Document {
         float_push: Vec::new(),

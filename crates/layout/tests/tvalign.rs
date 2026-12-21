@@ -149,6 +149,7 @@ fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -242,6 +243,7 @@ fn center_under_atleast_reads_the_declared_box() {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2060]);
@@ -268,6 +270,7 @@ fn center_rounds_the_offset_down() {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2060]);
@@ -293,6 +296,7 @@ fn bottom_attests_to_the_stack_box_floor() {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2910]);
@@ -324,6 +328,7 @@ fn margins_do_not_enter_the_centering_box() {
         margin_top_tw: 200,
         margin_bottom_tw: 200,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2260]);
@@ -366,6 +371,7 @@ fn the_cell_hosting_a_table_does_not_center() {
             margin_top_tw: 0,
             margin_bottom_tw: 0,
             has_empty_cell: false,
+            anchor_footprint_tw: None,
         }],
         nested: Some(NestedGeometry {
             left_rel_tw: 108,
@@ -479,6 +485,7 @@ fn atleast_below_the_fragment_keeps_the_fragment_box() {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     assert_eq!(pages.len(), 2);
     let first = &pages[0].tables[0].rows[0];
@@ -508,6 +515,7 @@ fn atleast_above_the_fragment_clamps_to_the_fit_bottom() {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     assert_eq!(pages.len(), 2);
     let first = &pages[0].tables[0].rows[0];
