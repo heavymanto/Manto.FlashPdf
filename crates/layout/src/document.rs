@@ -322,6 +322,15 @@ pub struct ParagraphFlow {
     /// The paragraph top border (L-SSIM-136-P41, law L-BORDERTOP):
     /// the arriving-side term of the boundary, same contract.
     pub border_top: Option<BorderBottom>,
+    /// Out-of-flow frame (L-DIAG-210, I-06 additive): a paragraph
+    /// whose frame is `notBeside` with PAGE anchors is taken out of
+    /// the flow - it reserves no height and its lines sit at the
+    /// absolute frame position. `false` for every other paragraph,
+    /// so the certified corpus is unchanged.
+    pub out_of_flow: bool,
+    /// The absolute position of the out-of-flow frame (L-DIAG-210,
+    /// I-06 additive): `None` unless `out_of_flow`.
+    pub frame_at: Option<FramePosition>,
     /// The change-bar flag (DOCX-NEW causa 19, law L-CHANGE-BAR):
     /// this paragraph carries a tracked change - the assembly
     /// draws one 0.1 pt vertical bar per changed paragraph.
@@ -334,6 +343,17 @@ pub struct ParagraphFlow {
     /// The broken lines, in order. Never empty: the composition
     /// synthesizes one line for an empty paragraph (R-04 D3).
     pub lines: Vec<LineFlow>,
+}
+
+/// The absolute position of an out-of-flow frame (L-DIAG-210, I-06
+/// additive): the frame's left edge and its top, both from the page
+/// origin, in twips. The frame's lines stack down from `y_tw`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FramePosition {
+    /// Left edge of the frame box from the page left, twips.
+    pub x_tw: i32,
+    /// Top edge of the frame box from the page top, twips.
+    pub y_tw: i32,
 }
 
 /// One broken line ready for pagination (I-06): vertical metrics,
@@ -2965,7 +2985,8 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
         if let Some(i) = seen
             .iter()
             .take(doc.notes.start)
-            .position(|referenced| !referenced)
+            .enumerate()
+            .position(|(i, referenced)| !referenced && !doc.paragraphs[i].out_of_flow)
         {
             return Err(LayoutError::InvalidDocument(format!(
                 "paragraph {i} is referenced by no block"
@@ -3216,6 +3237,41 @@ fn assign_textboxes(
             }
 
             pages[page_idx].textboxes.push(tb);
+        }
+    }
+}
+
+/// Place the out-of-flow frame paragraphs (L-DIAG-210, law of the
+/// `w:framePr`): each line sits at the frame's absolute x and stacks
+/// down from the frame's declared y. The paragraph reserves no height
+/// in the flow, so its lines go on the first page of its section.
+fn assign_frame_paragraphs(pages: &mut [Page], doc: &Document) {
+    for (pi, para) in doc.paragraphs.iter().enumerate() {
+        let Some(at) = para.frame_at else {
+            continue;
+        };
+        let Some(first) = para.lines.first() else {
+            continue;
+        };
+        let Some(page_idx) = pages.iter().position(|p| p.section == para.section) else {
+            continue;
+        };
+        let mut baseline = at.y_tw + ascent_tw(&first.metrics);
+        for (li, line) in para.lines.iter().enumerate() {
+            if li > 0 {
+                baseline += descent_tw(&para.lines[li - 1].metrics) + ascent_tw(&line.metrics);
+            }
+            pages[page_idx].lines.push(PageLine {
+                paragraph: pi,
+                line: li,
+                baseline_tw: baseline,
+                box_tw: Box {
+                    x0_tw: at.x_tw,
+                    y0_tw: baseline - ascent_tw(&line.metrics),
+                    width_tw: line.box_width_tw,
+                    height_tw: ascent_tw(&line.metrics) + descent_tw(&line.metrics),
+                },
+            });
         }
     }
 }
@@ -6588,6 +6644,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     assign_anchored_images(&mut pages, doc, &barrier_tops);
     // T22e: assign VML textboxes to their pages
     assign_textboxes(&mut pages, doc, &textbox_tops);
+    // L-DIAG-210 (iii): the out-of-flow frame paragraphs sit at their
+    // absolute frame position.
+    assign_frame_paragraphs(&mut pages, doc);
     // G3 (lotto 30, law L-VMFREEFORM): place the painted freeforms
     // on their anchor paragraphs' pages - the textbox twin law.
     assign_freeforms(&mut pages, doc);

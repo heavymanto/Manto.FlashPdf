@@ -132,7 +132,6 @@ const ALLOWLISTED_ELEMENTS: &[&str] = &[
 /// `Feature::Other`.
 const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     "w:keepLines",
-    "w:framePr",
     "w:suppressLineNumbers",
     // `w:pBdr` left this list in T11a (I-02 amendment, 11 Nov
     // 2026): its bottom side is parsed; the other sides are

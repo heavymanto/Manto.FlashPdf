@@ -58,6 +58,7 @@ fn paragraph_carries_style_props_and_tabs() {
             page_break_before: Some(true),
             keep_with_next: true,
             keep_lines: true,
+            frame: None,
             widow_control: Some(false),
             numbering: Some(NumberingRef {
                 num_id: 3,

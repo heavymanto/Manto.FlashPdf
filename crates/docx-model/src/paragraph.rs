@@ -60,6 +60,29 @@ pub struct Paragraph {
     pub runs: Vec<Run>,
 }
 
+/// Paragraph frame (`w:framePr`, I-02 amendment L-DIAG-210): the
+/// absolute or margin-relative placement of a paragraph taken out of
+/// the flow. Each field is optional; the style chain fills the gaps
+/// (the Briefdatum shape carries x/y/wrap directly, the size and the
+/// anchors from the style).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FrameProps {
+    /// Frame width in twips (`w:w`).
+    pub width: Option<Twips>,
+    /// Frame height in twips (`w:h`).
+    pub height: Option<Twips>,
+    /// Horizontal position in twips (`w:x`), from the anchor.
+    pub x: Option<Twips>,
+    /// Vertical position in twips (`w:y`), from the anchor.
+    pub y: Option<Twips>,
+    /// Horizontal anchor: `page`, `margin` or `text`.
+    pub h_anchor: Option<String>,
+    /// Vertical anchor: `page`, `margin` or `text`.
+    pub v_anchor: Option<String>,
+    /// Text wrapping (`w:wrap`): `notBeside`, `around`, ...
+    pub wrap: Option<String>,
+}
+
 /// Direct paragraph formatting (I-02). Every field is optional:
 /// `None` means "inherit from the style chain".
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -98,6 +121,9 @@ pub struct ParagraphProps {
     /// `keep_with_next`: an explicit off cannot suppress a chain
     /// declaration (OR merge, declared T08 limitation).
     pub keep_lines: bool,
+    /// Paragraph frame (`w:framePr`, I-02 amendment L-DIAG-210, ratifica
+    /// differita). `None` = inherit from the style chain.
+    pub frame: Option<FrameProps>,
     /// Widow/orphan control (`w:widowControl`). `None` = inherit.
     pub widow_control: Option<bool>,
     /// List membership (`w:numPr`, decision 9): parsed now,

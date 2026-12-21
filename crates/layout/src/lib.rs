@@ -32,7 +32,7 @@ mod page;
 mod table;
 
 pub use document::{
-    AnchoredImage, Document, Freeform, HfVariantClamps, LineFlow, LineNoteRef, NoteFlow, Notes,
+    AnchoredImage, Document, Freeform, FramePosition, HfVariantClamps, LineFlow, LineNoteRef, NoteFlow, Notes,
     ParagraphFlow, SectionFrame, Textbox, VmlLineBarrier, paginate,
 };
 pub use error::LayoutError;

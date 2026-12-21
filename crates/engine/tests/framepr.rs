@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the `w:framePr` paragraph frame (L-DIAG-210, the
+//! L5-210 golden law, measured black-box on the sonda sintetica
+//! `TMP\diag-210\fp\` and the sweep `sw_*`):
+//! - a paragraph carrying a frame whose anchors are PAGE is taken
+//!   out of the flow: the following paragraph starts on the first
+//!   body line, the frame reserves no height;
+//! - the frame sits at its absolute position (x, y in twips from
+//!   the page anchors) and composes at the declared width;
+//! - the width, height and anchors may come from the paragraph
+//!   style when the direct declaration omits them (the Briefdatum
+//!   shape: the direct frame carries x/y/wrap only);
+//! - a frame anchored to the MARGIN stays in flow (the golden
+//!   sweep `sw_y4261_margin`).
+//!
+//! The probe values: page x = 1359 tw (68,0 pt); the page-anchored
+//! frame's baseline lands at 568,5 pt in the golden.
+
+mod support;
+
+use engine::{Composed, Engine, EngineOptions};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr>"#,
+            r#"<w:spacing w:after="200" w:line="276" w:lineRule="auto"/>"#,
+            r#"</w:pPr></w:pPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Briefdatum">"#,
+            r#"<w:name w:val="Briefdatum"/><w:basedOn w:val="Normal"/>"#,
+            r#"<w:pPr><w:framePr w:w="4082" w:h="578" w:hRule="exact""#,
+            r#" w:wrap="around" w:vAnchor="page" w:hAnchor="page""#,
+            r#" w:x="1430" w:y="5132"/></w:pPr></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+fn para_styled(style: &str, frame: &str, text: &str) -> String {
+    let style_xml = if style.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<w:pStyle w:val="{style}"/>"#)
+    };
+    format!(
+        concat!(
+            r#"<w:p><w:pPr>{}{}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        style_xml, frame, text
+    )
+}
+
+fn fixture(dir: &TempDir, body: &str) -> Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(&DocxSpec {
+            page: (11906, 16838),
+            paragraphs: vec![],
+            extra_body: body.to_string(),
+            styles_xml: Some(styles()),
+            numbering_xml: None,
+            media: Vec::new(),
+            ..DocxSpec::a4(&[])
+        }),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// Baseline (twips) and text of the first line of the given text.
+/// Baseline of the first line whose pen starts at the given x (tw).
+/// The fixtures place each paragraph at a distinct x, so this
+/// identifies the paragraph without reading glyph characters.
+fn baseline_at_x(composed: &Composed, x_tw: i32) -> Option<i32> {
+    composed.document.pages[0]
+        .lines
+        .iter()
+        .find(|line| line.runs.iter().any(|run| run.x_tw.get() == x_tw))
+        .map(|line| line.baseline_tw.get())
+}
+
+#[test]
+fn a_page_anchored_frame_leaves_the_flow_and_sits_at_its_position() {
+    // Briefdatum shape: the style carries w/h/anchors, the direct
+    // frame carries only x/y/wrap. The frame text is one line and
+    // the following "Dear" paragraph starts on the first body line
+    // (the frame reserves no height).
+    let frame = r#"<w:framePr w:wrap="notBeside" w:x="1359" w:y="4261"/>"#;
+    let body = format!(
+        "{}{}",
+        para_styled("Briefdatum", frame, "FRAMEDATE"),
+        para_styled("", "", "Dear")
+    );
+    let dir = TempDir::new("framepr-page");
+    let composed = fixture(&dir, &body);
+    let frame_bl = baseline_at_x(&composed, 1361).expect("the frame text is composed");
+    let dear_bl = baseline_at_x(&composed, 722).expect("Dear is composed");
+    // The frame sits at the declared absolute position: baseline
+    // The golden baseline 568,5 pt is measured from the BOTTOM of a
+    // Letter page (792 pt): 223,5 pt = 4470 tw from the top edge.
+    assert!(
+        (frame_bl - 4_470).abs() < 60,
+        "frame baseline {frame_bl}, golden 4470 from the top"
+    );
+    // Dear starts at the top of the body: it is NOT pushed below
+    // the frame's 578-twip footprint.
+    assert!(
+        dear_bl < 1_500,
+        "Dear must sit on the first body line, got {dear_bl}"
+    );
+}
+
+#[test]
+fn a_margin_anchored_frame_stays_in_flow() {
+    // sw_y4261_margin: the frame anchored to the margin keeps its
+    // place in the flow, so "Dear" follows it.
+    let frame = r#"<w:framePr w:w="4082" w:h="578" w:hRule="exact" w:wrap="notBeside" w:vAnchor="margin" w:hAnchor="margin" w:x="1359" w:y="4261"/>"#;
+    let body = format!(
+        "{}{}",
+        para_styled("", frame, "FRAMEDATE"),
+        para_styled("", "", "Dear")
+    );
+    let dir = TempDir::new("framepr-margin");
+    let composed = fixture(&dir, &body);
+    let lines = &composed.document.pages[0].lines;
+    let frame_bl = lines
+        .first()
+        .map(|line| line.baseline_tw.get())
+        .expect("the frame text is composed");
+    let dear_bl = lines
+        .get(1)
+        .map(|line| line.baseline_tw.get())
+        .expect("Dear is composed");
+    assert!(
+        dear_bl > frame_bl,
+        "a margin-anchored frame stays in flow: Dear {dear_bl} must follow the frame {frame_bl}"
+    );
+}

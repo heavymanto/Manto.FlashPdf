@@ -430,6 +430,18 @@ fn parse_ppr(
                         paragraph.keep_lines = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
+                    "w:framePr" => {
+                        paragraph.frame = Some(docx_model::FrameProps {
+                            width: attribute_twips(scanner, &element, "w:w")?,
+                            height: attribute_twips(scanner, &element, "w:h")?,
+                            x: attribute_twips(scanner, &element, "w:x")?,
+                            y: attribute_twips(scanner, &element, "w:y")?,
+                            h_anchor: attribute(scanner, &element, "w:hAnchor")?,
+                            v_anchor: attribute(scanner, &element, "w:vAnchor")?,
+                            wrap: attribute(scanner, &element, "w:wrap")?,
+                        });
+                        scanner.skip_content(empty)?;
+                    }
                     "w:tabs" => {
                         // C3c (G3, law L-STYLETABS): the style
                         // stops join the cascade - merged by
