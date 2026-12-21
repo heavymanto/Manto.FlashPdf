@@ -276,6 +276,8 @@ pub fn compose_document(
                 style_key,
                 num_id: styles.effective_num_id(&resolved),
                 widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
+                out_of_flow: false,
+                frame_at: None,
                 border_bottom: resolved.border_bottom.clone(),
                 border_top: resolved.border_top.clone(),
                 mark_revision: false,
