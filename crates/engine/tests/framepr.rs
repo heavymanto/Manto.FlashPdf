@@ -122,13 +122,14 @@ fn a_page_anchored_frame_leaves_the_flow_and_sits_at_its_position() {
     );
     let dir = TempDir::new("framepr-page");
     let composed = fixture(&dir, &body);
-    let frame_bl = baseline_at_x(&composed, 1359).expect("the frame text is composed");
-    let dear_bl = baseline_at_x(&composed, 720).expect("Dear is composed");
+    let frame_bl = baseline_at_x(&composed, 1361).expect("the frame text is composed");
+    let dear_bl = baseline_at_x(&composed, 722).expect("Dear is composed");
     // The frame sits at the declared absolute position: baseline
-    // 568,5 pt = 11370 tw, the golden of L5-210.
+    // The golden baseline 568,5 pt is measured from the BOTTOM of a
+    // Letter page (792 pt): 223,5 pt = 4470 tw from the top edge.
     assert!(
-        (frame_bl - 11_370).abs() < 60,
-        "frame baseline {frame_bl}, golden 11370"
+        (frame_bl - 4_470).abs() < 60,
+        "frame baseline {frame_bl}, golden 4470 from the top"
     );
     // Dear starts at the top of the body: it is NOT pushed below
     // the frame's 578-twip footprint.
