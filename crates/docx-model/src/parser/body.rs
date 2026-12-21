@@ -191,6 +191,7 @@ impl OpenSection {
             footnote_num_restart: props.footnote_num_restart.unwrap_or_default(),
             page_num_start: props.page_num_start,
             column_widths: props.column_widths,
+            column_spaces: props.column_spaces,
             page_num_fmt: props.page_num_fmt.unwrap_or_default(),
             break_kind: props.break_kind.unwrap_or_default(),
             line_numbering: props.line_numbering,

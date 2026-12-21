@@ -216,4 +216,3 @@ fn an_explicit_reduced_run_without_small_caps_still_pulls_the_pitch_down() {
         "the explicit 9.5 pt run keeps its own pitch: {baselines:?}"
     );
 }
-

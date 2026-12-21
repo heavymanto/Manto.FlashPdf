@@ -57,6 +57,7 @@ fn frame() -> SectionFrame {
         column_count: 2,
         column_gap_tw: 400,
         column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -366,6 +367,27 @@ fn explicit_unequal_columns_place_each_column_at_its_own_origin() {
     let pages = run(&doc);
     assert_eq!(pages.len(), 1);
     assert_eq!(placed(&pages[0])[13], (4330, 1200));
+}
+
+#[test]
+fn per_column_gaps_place_column_two_at_width_plus_its_own_space() {
+    // L-COLWIDTH (law, measured on LibreOffice and on the L5-187
+    // section 5): column k opens at text_left + sum(w_j + space_j) for
+    // j < k, each gap being the `w:space` of its own `w:col`. Here
+    // col1 = 5233 with space 386 - column 2 opens at 1000 + 5233 + 386
+    // = 6619, not at the uniform-gap 1000 + 5233 + 720.
+    let mut frame = frame();
+    frame.column_count = 2;
+    frame.column_widths_tw = vec![5233, 5310];
+    frame.column_gap_tw = 720;
+    frame.column_gaps_tw = vec![386, 720];
+    let mut para = para(lines(body(), 14));
+    para.widow_control = false;
+    let mut doc = document(vec![para]);
+    doc.sections = vec![frame];
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(placed(&pages[0])[13], (6619, 1200));
 }
 
 #[test]

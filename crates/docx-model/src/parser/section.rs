@@ -68,6 +68,7 @@ pub(crate) struct SectionProps {
     /// L-COLW: the per-column widths of the first `w:cols` (empty
     /// for the equal grid); they travel with `columns`.
     pub(crate) column_widths: Vec<Twips>,
+    pub(crate) column_spaces: Vec<Twips>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -105,6 +106,7 @@ impl Default for SectionProps {
             line_numbering: None,
             page_borders: None,
             column_widths: Vec::new(),
+            column_spaces: Vec::new(),
         }
     }
 }
@@ -155,6 +157,7 @@ impl SectionProps {
         self.title_page |= later.title_page;
         if !later.column_widths.is_empty() {
             self.column_widths = later.column_widths.clone();
+            self.column_spaces = later.column_spaces.clone();
         }
         if later.footnote_num_restart.is_some() {
             self.footnote_num_restart = later.footnote_num_restart;
@@ -302,6 +305,7 @@ fn handle_section_element(
             // equal grid is benign - no reason stands.
             let mut explicit_cols = false;
             let mut widths: Vec<Twips> = Vec::new();
+            let mut spaces: Vec<Twips> = Vec::new();
             if !empty {
                 let depth = scanner.depth;
                 loop {
@@ -312,6 +316,11 @@ fn handle_section_element(
                                 if let Some(width) = scanner.attribute_twips(&child, "w:w")? {
                                     widths.push(width);
                                 }
+                                spaces.push(
+                                    scanner
+                                        .attribute_twips(&child, "w:space")?
+                                        .unwrap_or(space_tw),
+                                );
                             }
                         }
                         Event::End(_) if scanner.depth < depth => break,
@@ -324,6 +333,7 @@ fn handle_section_element(
                 props.columns = ColumnLayout::Multiple { count, space_tw };
                 if explicit_cols {
                     props.column_widths = widths;
+                    props.column_spaces = spaces;
                 }
             } else {
                 props.columns = ColumnLayout::Single;

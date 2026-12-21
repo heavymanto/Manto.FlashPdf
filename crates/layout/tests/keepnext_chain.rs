@@ -53,6 +53,7 @@ fn frame() -> SectionFrame {
         column_count: 1,
         column_gap_tw: 0,
         column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -68,6 +69,7 @@ fn two_column_frame() -> SectionFrame {
         column_width_tw: 2940,
         column_gap_tw: 120,
         column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         ..frame()
     }
 }
