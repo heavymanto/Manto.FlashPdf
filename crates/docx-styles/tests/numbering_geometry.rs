@@ -231,6 +231,7 @@ fn numbering_instance_exposes_the_parsed_levels() {
             left_tw: Twips::new(720),
             hanging_tw: Twips::new(720),
             first_line_tw: None,
+            tab_stop_tw: None,
             suffix: docx_styles::NumberSuffix::Tab,
             start: 1,
             marker_font: None,

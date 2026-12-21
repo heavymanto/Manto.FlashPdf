@@ -3358,6 +3358,7 @@ pub(crate) fn compose_document(
             let mut numbering_first: Option<FirstLineBox> = None;
             let mut marker_x_tw: i32 = 0;
             let mut numbering_suffix = NumberSuffix::Tab;
+    let mut numbering_tab_stop: Option<i32> = None;
             if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
                 && let Some(instance) = styles.numbering_instance(numbering.num_id)
             {
@@ -3397,6 +3398,7 @@ pub(crate) fn compose_document(
                     };
                     marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
                     numbering_suffix = level.suffix;
+            numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
                     if counts || literal {
                         // Use-then-increment: the marker just shaped
                         // read `value`; the next paragraph of this level
@@ -3480,6 +3482,18 @@ pub(crate) fn compose_document(
                     NumberSuffix::Space => marker_end + marker.space_tw,
                     NumberSuffix::Nothing => marker_end,
                     NumberSuffix::Tab => {
+                        // L-NUMTAB-STOP (diag-130, probes Q/R under
+                        // `TMP\diag-130\probe\`): the level's
+                        // `w:tab w:val="num"` stop is the tab stop
+                        // of the numbering. Measured: a stop strictly
+                        // past the pen end and strictly below the
+                        // left filo owns the text (720 < 864 -> 720);
+                        // a stop above the filo is inert (1200 with
+                        // filo 864 -> the filo); a pen past the stop
+                        // falls to the grid law below.
+                        match numbering_tab_stop {
+                            Some(stop) if stop > marker_end && stop < left => stop,
+                            _ => {
                         // A firstLine level has NO implicit stop - the
                         // marker zone IS the first line, so the text
                         // lands on the grid (goldens L2-16 k=2, L4-69
@@ -3533,12 +3547,17 @@ pub(crate) fn compose_document(
                                 k.max(1) * dts
                             }
                         }
+                            }
+                        }
                     }
                 };
                 // The pen never leaves the thread box (a stop past
                 // the right edge or a glued hanging marker clamp to
                 // the box; declared edge, zero measured instances).
-                let pen = pen.clamp(left, left + thread.width_tw);
+                let pen = match numbering_tab_stop {
+                    Some(stop) if matches!(numbering_suffix, NumberSuffix::Tab) && stop > marker_end && stop < left => stop,
+                    _ => pen.clamp(left, left + thread.width_tw),
+                };
                 let first_width_tw = thread.width_tw - (pen - left);
                 numbering_first = Some(FirstLineBox {
                     left_tw: pen,
@@ -9586,6 +9605,7 @@ fn compose_cell_paragraph(
     let mut numbering_first: Option<FirstLineBox> = None;
     let mut marker_x_tw: i32 = 0;
     let mut numbering_suffix = NumberSuffix::Tab;
+    let mut numbering_tab_stop: Option<i32> = None;
     if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
         && let Some(instance) = ctx.styles.numbering_instance(numbering.num_id)
     {
@@ -9622,6 +9642,7 @@ fn compose_cell_paragraph(
             };
             marker = walk.marker(instance, ilvl, value, counters, &mut *fonts)?;
             numbering_suffix = level.suffix;
+            numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
             if counts || literal {
                 // Use-then-increment, the shallower paragraph
                 // resets the deeper levels (law L2). G3 (law
@@ -9715,7 +9736,10 @@ fn compose_cell_paragraph(
         };
         // The pen never leaves the thread box (the body law,
         // declared edge, zero measured instances).
-        let pen = pen.clamp(left, left + thread.width_tw);
+        let pen = match numbering_tab_stop {
+            Some(stop) if matches!(numbering_suffix, NumberSuffix::Tab) && stop > marker_end && stop < left => stop,
+            _ => pen.clamp(left, left + thread.width_tw),
+        };
         let first_width_tw = thread.width_tw - (pen - left);
         numbering_first = Some(FirstLineBox {
             left_tw: box_left_tw + pen,
@@ -15525,6 +15549,7 @@ fn compose_textbox_paragraph(
     let mut numbering_first: Option<FirstLineBox> = None;
     let mut marker_x_tw: i32 = 0;
     let mut numbering_suffix = NumberSuffix::Tab;
+    let mut numbering_tab_stop: Option<i32> = None;
     if let Some(num) = resolved.numbering.filter(|n| n.num_id != 0)
         && let Some(instance) = styles.numbering_instance(num.num_id)
     {
@@ -15556,6 +15581,7 @@ fn compose_textbox_paragraph(
             };
             marker = walk.marker(instance, ilvl, value, counters, table)?;
             numbering_suffix = level.suffix;
+            numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
             if counts || literal {
                 // Use-then-increment, the shallower paragraph
                 // resets the deeper levels (law L2). G3 (law
@@ -15645,7 +15671,10 @@ fn compose_textbox_paragraph(
         };
         // The pen never leaves the thread box (the body law,
         // declared edge, zero measured instances).
-        let pen = pen.clamp(left, left + thread.width_tw);
+        let pen = match numbering_tab_stop {
+            Some(stop) if matches!(numbering_suffix, NumberSuffix::Tab) && stop > marker_end && stop < left => stop,
+            _ => pen.clamp(left, left + thread.width_tw),
+        };
         let first_width_tw = thread.width_tw - (pen - left);
         numbering_first = Some(FirstLineBox {
             left_tw: pen,
