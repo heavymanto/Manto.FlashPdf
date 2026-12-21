@@ -81,6 +81,10 @@ pub struct FrameProps {
     pub v_anchor: Option<String>,
     /// Text wrapping (`w:wrap`): `notBeside`, `around`, ...
     pub wrap: Option<String>,
+    /// Horizontal alignment within the anchor (`w:xAlign`): `left`,
+    /// `center`, `right`. L-DIAG-093-B: the footer frame's x follows
+    /// it (right = the right margin), the body frame ignores it.
+    pub x_align: Option<String>,
 }
 
 /// Direct paragraph formatting (I-02). Every field is optional:

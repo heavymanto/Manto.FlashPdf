@@ -439,6 +439,7 @@ fn parse_ppr(
                             h_anchor: attribute(scanner, &element, "w:hAnchor")?,
                             v_anchor: attribute(scanner, &element, "w:vAnchor")?,
                             wrap: attribute(scanner, &element, "w:wrap")?,
+                            x_align: attribute(scanner, &element, "w:xAlign")?,
                         });
                         scanner.skip_content(empty)?;
                     }

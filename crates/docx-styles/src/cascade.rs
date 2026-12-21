@@ -526,6 +526,7 @@ fn merge_frame(
             h_anchor: high.h_anchor.clone().or_else(|| low.h_anchor.clone()),
             v_anchor: high.v_anchor.clone().or_else(|| low.v_anchor.clone()),
             wrap: high.wrap.clone().or_else(|| low.wrap.clone()),
+            x_align: high.x_align.clone().or_else(|| low.x_align.clone()),
         }),
     }
 }

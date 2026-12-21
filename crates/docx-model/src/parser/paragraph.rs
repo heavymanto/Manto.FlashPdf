@@ -495,6 +495,7 @@ fn parse_frame_pr(
         h_anchor: scanner.attribute(element, "w:hAnchor")?,
         v_anchor: scanner.attribute(element, "w:vAnchor")?,
         wrap: scanner.attribute(element, "w:wrap")?,
+        x_align: scanner.attribute(element, "w:xAlign")?,
     };
     Ok(Some(frame))
 }
