@@ -126,6 +126,26 @@ fn duplicated_cols_first_wins() {
 }
 
 #[test]
+fn explicit_col_children_carry_their_own_spaces() {
+    // L-COLWIDTH: the `w:space` of each `w:col` is the gap AFTER that
+    // column (the L5-187 section 5 shape: col1 5233 + space 386, then
+    // col2 5310 with no space). The per-column gaps travel with the
+    // widths; the section-level `w:space` is the default for a gap
+    // the `w:col` does not declare.
+    let document = parse_body(concat!(
+        r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr>"#,
+        r#"<w:cols w:num="2" w:space="720">"#,
+        r#"<w:col w:w="5233" w:space="386"/>"#,
+        r#"<w:col w:w="5310"/>"#,
+        r#"</w:cols></w:sectPr>"#,
+    ));
+    assert_eq!(
+        document.sections[0].column_spaces,
+        vec![Twips::new(386), Twips::new(720)]
+    );
+}
+
+#[test]
 fn explicit_col_children_carry_their_widths_and_no_reason() {
     // L-COLW (I-02 amendment): an explicit unequal grid is modeled -
     // the per-column widths travel with the section, and the
