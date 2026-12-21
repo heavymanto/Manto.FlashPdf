@@ -6925,6 +6925,10 @@ fn compose_hf_lines(
         before_tw: i32,
         border: Option<BorderBottom>,
         border_top: Option<BorderBottom>,
+        /// L-DIAG-093-B: the paragraph's `w:framePr` when it leaves the
+        /// footer flow (`around` wrap, margin anchors); its lines then
+        /// take no stack line and sit on the next baseline.
+        frame: Option<docx_model::FrameProps>,
         /// G3 (law L-LN3-bis): whether this paragraph's lines join
         /// the hf numbering (the pStyle discriminant, computed
         /// once here where the styles closure is at hand).
@@ -7102,6 +7106,7 @@ fn compose_hf_lines(
                         before_tw: 0,
                         border: None,
                         border_top: None,
+                        frame: None,
                         // A table group's cell lines stay out of the
                         // hf numbering (an unmeasured shape, zero
                         // instances in the park).
@@ -7194,6 +7199,10 @@ fn compose_hf_lines(
             before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             border: resolved.border_bottom.clone(),
             border_top: resolved.border_top.clone(),
+            frame: resolved
+                .frame
+                .clone()
+                .filter(|frame| frame_leaves_part_flow(Some(frame))),
             numbered,
         });
         // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
@@ -7684,6 +7693,27 @@ fn compose_hf_lines(
             }
         }
     }
+    // L-DIAG-093-B: a framed part paragraph leaves the stack - it
+    // takes no line and no step. Its units wait in `framed` for the
+    // baselines of the flow, below.
+    let mut framed: Vec<(usize, usize, StackUnit)> = Vec::new();
+    let mut flow_stack: Vec<StackUnit> = Vec::new();
+    for unit in stack {
+        let is_framed = matches!(
+            &unit,
+            StackUnit::Line(inner) if rhythms[inner.0].frame.is_some()
+        );
+        if is_framed {
+            let StackUnit::Line(inner) = &unit else {
+                unreachable!("the framed check matched a line")
+            };
+            framed.push((flow_stack.len(), inner.0, unit));
+        } else {
+            flow_stack.push(unit);
+        }
+    }
+    let flow_len = flow_stack.len();
+    let stack = flow_stack;
     if stack.is_empty() {
         return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     }
@@ -7906,6 +7936,38 @@ fn compose_hf_lines(
                 }
             }
         }
+    }
+    // L-DIAG-093-B: a framed part paragraph sits on the baseline of
+    // the flow unit that follows it (the last unit when none does),
+    // its box at the frame's horizontal anchor (`xAlign`, measured on
+    // the L4-093 golden).
+    for (next, rhythm, unit) in framed {
+        let StackUnit::Line(inner) = unit else {
+            continue;
+        };
+        let (_, flow, line) = *inner;
+        let index = next.min(flow_len.saturating_sub(1));
+        let frame = rhythms[rhythm].frame.as_ref();
+        let frame_width_tw = frame
+            .and_then(|f| f.width)
+            .map(|w| w.get())
+            .unwrap_or(flow.box_width_tw);
+        let (box_left_tw, box_width_tw) = match frame.and_then(|f| f.x_align.as_deref()) {
+            Some("right") => (
+                page.width.get() - page.margins.right.get() - frame_width_tw,
+                frame_width_tw,
+            ),
+            _ => (page.margins.left.get(), flow.box_width_tw),
+        };
+        placed.push(HfLine {
+            line,
+            baseline_tw: baselines[index],
+            box_left_tw,
+            box_width_tw,
+            clamp_tw,
+            numbered: rhythms[rhythm].numbered,
+            top_rule: None,
+        });
     }
     // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating tables
     // place OUT of the stack - the table TOP at the anchor
@@ -12407,6 +12469,18 @@ fn frame_leaves_flow(frame: Option<&docx_model::FrameProps>) -> bool {
         f.wrap.as_deref() == Some("notBeside")
             && f.h_anchor.as_deref() == Some("page")
             && f.v_anchor.as_deref() == Some("page")
+    })
+}
+
+/// Whether a part paragraph's frame takes it out of the footer flow
+/// (L-DIAG-093-B, measured on the L4-093 golden): the `around` wrap
+/// with a text vertical anchor and a margin horizontal anchor. The
+/// body keeps its own rule (`frame_leaves_flow`, L-DIAG-210).
+fn frame_leaves_part_flow(frame: Option<&docx_model::FrameProps>) -> bool {
+    frame.is_some_and(|f| {
+        f.wrap.as_deref() == Some("around")
+            && f.v_anchor.as_deref() == Some("text")
+            && f.h_anchor.as_deref() == Some("margin")
     })
 }
 
