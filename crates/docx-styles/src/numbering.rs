@@ -190,6 +190,10 @@ pub struct NumberingLevel {
     /// golden L2-16: the override marker at 99.30 pt = filo + 432 +
     /// 135 tw) - `None` = the hanging geometry.
     pub first_line_tw: Option<Twips>,
+    /// The `w:tab w:val="num"` stop declared in the level `w:pPr`
+    /// (law L-NUMTAB-STOP, DOCX-NEW diag-130): the numbering tab
+    /// stop of the level. `None` = no declaration.
+    pub tab_stop_tw: Option<Twips>,
     /// The `w:suff` separator after the marker (law L-NUMTAB): `tab`
     /// (the default - the text lands on the first stop past the pen
     /// end: the implicit `left` stop or the default grid), `space`
@@ -471,6 +475,7 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
         left_tw: Twips::new(DEFAULT_LEFT_TW),
         hanging_tw: Twips::new(DEFAULT_HANGING_TW),
         first_line_tw: None,
+        tab_stop_tw: None,
         suffix: NumberSuffix::Tab,
         start: 1,
         marker_font: None,
@@ -642,6 +647,18 @@ fn parse_level_ind(
             Event::Eof => return Err(scanner.xml_error()),
             _ => continue,
         };
+        if element.name().as_ref() == "w:tabs" {
+            continue;
+        }
+        if element.name().as_ref() == "w:tab" {
+            if attribute(scanner, element, "w:val")?.as_deref() == Some("num")
+                && let Some(pos) = attribute_twips(scanner, element, "w:pos")?
+            {
+                level.tab_stop_tw = Some(pos);
+            }
+            scanner.skip_content(self_empty)?;
+            continue;
+        }
         if element.name().as_ref() == "w:ind" {
             // Causa 7 (law L-UMASURE): the universal-measure
             // suffixes and the strict `w:start` synonym of
