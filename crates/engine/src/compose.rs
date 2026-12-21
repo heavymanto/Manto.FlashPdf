@@ -7322,7 +7322,11 @@ fn compose_hf_lines(
             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
             continue;
         }
+        let mut image_group_done = 0usize;
         for (number, segment) in kept.iter().enumerate() {
+            if number < image_group_done {
+                continue;
+            }
             // T28d (law HF-L4): an INLINE drawing composes on its
             // own line, like a body figure (T19 law 5.2). An
             // anchored or textbox wrap inside a part keeps the
@@ -7563,15 +7567,53 @@ fn compose_hf_lines(
                             Some(index) => {
                                 let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
                                 let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
-                                let (flow, placed) = walk.part_image_line(
+                                let mut group = vec![(
                                     index,
                                     width_tw,
                                     height_tw,
                                     dist_left_tw,
                                     dist_right_tw,
                                     image_ref.src_rect,
-                                    table,
-                                )?;
+                                )];
+                                let mut next = number + 1;
+                                while let Some(adjacent) = kept.get(next) {
+                                    if adjacent.image.is_none()
+                                        && adjacent.math.is_none()
+                                        && adjacent.chunks.iter().all(|chunk| {
+                                            chunk.text.chars().all(|c| c == ' ')
+                                                && !chunk.tab
+                                                && chunk.ptab.is_none()
+                                        })
+                                        && !adjacent.chunks.is_empty()
+                                    {
+                                        next += 1;
+                                        continue;
+                                    }
+                                    let Some(next_ref) = adjacent.image.as_ref() else {
+                                        break;
+                                    };
+                                    if !adjacent.chunks.is_empty()
+                                        || !matches!(next_ref.wrap, WrapKind::Inline)
+                                    {
+                                        break;
+                                    }
+                                    let Some(next_index) =
+                                        images.intern(package, &next_ref.part, name, fallback_reasons)?
+                                    else {
+                                        break;
+                                    };
+                                    group.push((
+                                        next_index,
+                                        emu_to_twips(next_ref.dimensions.width.get()),
+                                        emu_to_twips(next_ref.dimensions.height.get()),
+                                        emu_to_twips(next_ref.dist_left.get()),
+                                        emu_to_twips(next_ref.dist_right.get()),
+                                        next_ref.src_rect,
+                                    ));
+                                    next += 1;
+                                }
+                                image_group_done = next;
+                                let (flow, placed) = walk.part_image_group_line(&group, table)?;
                                 stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                             }
                             // A rejected channel (alpha, palette,
@@ -11435,36 +11477,32 @@ impl Walk<'_> {
         )
     }
 
-    /// The flow/placement pair of one image line INSIDE a
-    /// header/footer part (T28d, law HF-L4): the body twin of
-    /// [`image_line`](Self::image_line) with the measured part
-    /// divergence - the descent is ZERO (the DOCK-ADV footer
-    /// banner bottom sits on the anchor within 1 tw; the body law
-    /// keeps the pilcrow's descent, both measured on their own
-    /// ground). Declared duplication of `image_line`: the body
-    /// path is frozen corpus ground, the divergence belongs to
-    /// the parts alone. L-SRCRECT note: the `src_rect` parameter
-    /// joins the body twin's signature (the parts share the crop
-    /// law); the argument count follows the duplication
-    /// precedent.
-    #[allow(clippy::too_many_arguments)]
-    fn part_image_line(
+    /// The flow/placement pair of a header/footer line carrying
+    /// several adjacent inline images (L4-074, golden master): the
+    /// images share ONE baseline, the line owns the tallest ascent,
+    /// the widths sum across the line. One image is the
+    /// [`part_image_line`](Self::part_image_line) shape exactly.
+    fn part_image_group_line(
         &self,
-        image: usize,
-        width_tw: i32,
-        height_tw: i32,
-        dist_left_tw: i32,
-        dist_right_tw: i32,
-        src_rect: Option<docx_model::SrcRect>,
+        images: &[(usize, i32, i32, i32, i32, Option<docx_model::SrcRect>)],
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
+        let tallest_tw = images
+            .iter()
+            .map(|image| image.2)
+            .max()
+            .unwrap_or(0);
         let metrics = LineMetrics {
-            ascent_pt: pilcrow.ascent_pt.max(f64::from(height_tw) / 20.0),
+            ascent_pt: pilcrow.ascent_pt.max(f64::from(tallest_tw) / 20.0),
             ambient_ascent_pt: 0.0,
             descent_pt: 0.0,
             single_tw: 0,
         };
+        let width_tw: i32 = images
+            .iter()
+            .map(|image| image.1 + image.3 + image.4)
+            .sum();
         Ok((
             LineFlow {
                 metrics,
@@ -11481,22 +11519,26 @@ impl Walk<'_> {
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
-                images: vec![LineImage {
-                    image,
-                    width_tw,
-                    height_tw,
-                    x_offset_tw: None,
-                    dist_left_tw,
-                    dist_right_tw,
-                    // L-SRCRECT: the parts share the body law.
-                    crop: src_rect
-                        .and_then(|src| crate::align::crop_extents(src, width_tw, height_tw)),
-                }],
+                images: images
+                    .iter()
+                    .map(|&(image, width_tw, height_tw, dist_left_tw, dist_right_tw, src_rect)| {
+                        LineImage {
+                            image,
+                            width_tw,
+                            height_tw,
+                            x_offset_tw: None,
+                            dist_left_tw,
+                            dist_right_tw,
+                            crop: src_rect
+                                .and_then(|src| crate::align::crop_extents(src, width_tw, height_tw)),
+                        }
+                    })
+                    .collect(),
                 math: Vec::new(),
                 glyphs: Vec::new(),
                 actual: Vec::new(),
                 uses: Vec::new(),
-                width_pt: f64::from(width_tw + dist_left_tw + dist_right_tw) / 20.0,
+                width_pt: f64::from(width_tw) / 20.0,
                 checkboxes: Vec::new(),
             },
         ))
