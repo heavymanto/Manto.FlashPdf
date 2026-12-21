@@ -346,3 +346,54 @@ fn justified_first_line_stretches_against_the_first_box() {
         advance_sum(&lines[2])
     );
 }
+
+/// A level with `left=720 firstLine=360` (L4-093 abstract 6, level 0),
+/// numId 13 defined - a paragraph that overrides it with a direct hanging.
+fn firstline_level_numbering() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:numbering xmlns:w="{}">"#,
+            r#"<w:abstractNum w:abstractNumId="6">"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+            r#"<w:lvlText w:val="%1."/>"#,
+            r#"<w:pPr><w:ind w:left="720" w:firstLine="360"/></w:pPr></w:lvl>"#,
+            r#"</w:abstractNum>"#,
+            r#"<w:num w:numId="13"><w:abstractNumId w:val="6"/></w:num>"#,
+            r#"</w:numbering>"#,
+        ),
+        support::W_NS
+    )
+}
+
+#[test]
+fn direct_hanging_replaces_the_inherited_first_line() {
+    // L4-093 (55 paragraphs): the level carries `firstLine=360`, the
+    // paragraph a direct `hanging=360`. The direct hanging replaces the
+    // level's firstLine (golden: marker at left-hanging, text at left),
+    // so the first line sits one hanging left of the thread.
+    let dir = TempDir::new("direct-hanging-level");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let body = para(
+        r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="13"/></w:numPr><w:ind w:hanging="360"/>"#,
+        &words(10),
+    );
+    let mut spec = DocxSpec::a4(&[])
+        .with_extra_body(&body)
+        .with_styles(&styles())
+        .with_numbering(&firstline_level_numbering());
+    spec.page = (PAGE_W, 16838);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    assert!(lines.len() >= 2, "the paragraph wraps");
+    assert_eq!(
+        lines[1].runs[0].x_tw.get() - lines[0].runs[0].x_tw.get(),
+        360,
+        "the first line sits one hanging left of the thread"
+    );
+}

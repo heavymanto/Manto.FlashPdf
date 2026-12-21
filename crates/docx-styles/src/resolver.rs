@@ -526,10 +526,13 @@ impl Styles {
                         crate::numbering::level_first_line_tw(instance, numbering.level);
                     let cascade = props.indent;
                     let direct = paragraph.props.indent;
+                    let direct_hanging = direct.and_then(|ind| ind.hanging).is_some();
                     props.indent = Some(Indent {
                         left: direct.and_then(|ind| ind.left).or(Some(level_left)),
                         right: cascade.and_then(|ind| ind.right),
-                        first_line: direct.and_then(|ind| ind.first_line).or(level_first),
+                        first_line: direct
+                            .and_then(|ind| ind.first_line)
+                            .or(if direct_hanging { None } else { level_first }),
                         hanging: direct.and_then(|ind| ind.hanging),
                     });
                 }
