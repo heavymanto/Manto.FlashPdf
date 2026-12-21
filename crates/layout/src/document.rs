@@ -3241,6 +3241,41 @@ fn assign_textboxes(
     }
 }
 
+/// Place the out-of-flow frame paragraphs (L-DIAG-210, law of the
+/// `w:framePr`): each line sits at the frame's absolute x and stacks
+/// down from the frame's declared y. The paragraph reserves no height
+/// in the flow, so its lines go on the first page of its section.
+fn assign_frame_paragraphs(pages: &mut [Page], doc: &Document) {
+    for (pi, para) in doc.paragraphs.iter().enumerate() {
+        let Some(at) = para.frame_at else {
+            continue;
+        };
+        let Some(first) = para.lines.first() else {
+            continue;
+        };
+        let Some(page_idx) = pages.iter().position(|p| p.section == para.section) else {
+            continue;
+        };
+        let mut baseline = at.y_tw + ascent_tw(&first.metrics);
+        for (li, line) in para.lines.iter().enumerate() {
+            if li > 0 {
+                baseline += descent_tw(&para.lines[li - 1].metrics) + ascent_tw(&line.metrics);
+            }
+            pages[page_idx].lines.push(PageLine {
+                paragraph: pi,
+                line: li,
+                baseline_tw: baseline,
+                box_tw: Box {
+                    x0_tw: at.x_tw,
+                    y0_tw: baseline - ascent_tw(&line.metrics),
+                    width_tw: line.box_width_tw,
+                    height_tw: ascent_tw(&line.metrics) + descent_tw(&line.metrics),
+                },
+            });
+        }
+    }
+}
+
 /// Assign the painted VML freeforms to their pages (G3, lotto 30,
 /// law L-VMFREEFORM): the textbox twin - the box resolves through
 /// the same `resolve_horizontal`/`resolve_vertical` law, the
@@ -6609,6 +6644,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     assign_anchored_images(&mut pages, doc, &barrier_tops);
     // T22e: assign VML textboxes to their pages
     assign_textboxes(&mut pages, doc, &textbox_tops);
+    // L-DIAG-210 (iii): the out-of-flow frame paragraphs sit at their
+    // absolute frame position.
     // G3 (lotto 30, law L-VMFREEFORM): place the painted freeforms
     // on their anchor paragraphs' pages - the textbox twin law.
     assign_freeforms(&mut pages, doc);
