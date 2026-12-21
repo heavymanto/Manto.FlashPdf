@@ -805,9 +805,15 @@ fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
 }
 
 /// The top-border term of the arriving paragraph (L-SSIM-136-P41,
-/// law L-BORDERTOP): the same `space + width/8` law, above the line.
+/// law L-BORDERTOP; L-EXIT-TOPBORDER for the double style): single
+/// is `space + width/8`, double is `space + 3*width/8` above the line.
 fn border_top_tw(border: Option<&BorderBottom>) -> i32 {
-    border_bottom_tw(border)
+    match border {
+        Some(border) if border.style == BorderStyle::Double => {
+            round_twips(border.space_pt as f64 + 3.0 * border.width_eighths as f64 / 8.0)
+        }
+        _ => border_bottom_tw(border),
+    }
 }
 
 /// The effective vertical metrics of a line (R-02 section 4.7
@@ -4109,7 +4115,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 + exit_border_pile_tw(doc, &host_of, table, row)
                                 + doc.tables[table].rows[row].margin_bottom_tw
                                 + slack_tw
-                                + trailing_after;
+                                + trailing_after
+                                + border_top_tw(para.border_top.as_ref());
                             baseline_tw + step
                         }
                     };
