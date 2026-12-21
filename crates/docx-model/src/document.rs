@@ -178,6 +178,11 @@ pub struct Section {
     /// amendment): one `w:col/@w:w` per column, in order. Empty for
     /// the equal grid, so every pre-existing section is unchanged.
     pub column_widths: Vec<mantoconvert_units::Twips>,
+    /// Per-column gaps of the unequal grid (L-COLWIDTH, I-02
+    /// amendment): the `w:space` of each `w:col`, the gap AFTER that
+    /// column. A `w:col` without `w:space` takes the section-level
+    /// gap. Empty for the equal grid.
+    pub column_spaces: Vec<mantoconvert_units::Twips>,
     /// The decorative page borders of `w:pgBorders` (h24, law
     /// L-PGBORDERS): `None` leaves the section unframed. Only the
     /// `single` style is modeled - any other non-nil style keeps

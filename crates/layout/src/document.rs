@@ -51,6 +51,9 @@ pub struct SectionFrame {
     /// unequal `w:cols` grid, one per column. Empty for the equal
     /// grid, where every column is `column_width_tw` wide.
     pub column_widths_tw: Vec<i32>,
+    /// L-COLWIDTH: the gap AFTER each explicit column (the `w:space`
+    /// of its `w:col`). Empty keeps the uniform `column_gap_tw`.
+    pub column_gaps_tw: Vec<i32>,
     /// The content bottom of the default header, when the
     /// section carries one (T20a, law L5): the text area of a
     /// page with a header starts at `max(text_top, this)`.
@@ -118,11 +121,19 @@ impl SectionFrame {
         if self.column_widths_tw.is_empty() {
             return self.text_left_tw + column as i32 * (self.column_width_tw + self.column_gap_tw);
         }
-        let before: i32 = self.column_widths_tw[..column as usize]
-            .iter()
-            .map(|w| w + self.column_gap_tw)
+        let before: i32 = (0..column as usize)
+            .map(|j| self.column_widths_tw[j] + self.column_gap_after_tw(j))
             .sum();
         self.text_left_tw + before
+    }
+
+    /// The gap after explicit column `j` (L-COLWIDTH): its own
+    /// `w:space` when declared, else the uniform gap.
+    fn column_gap_after_tw(&self, j: usize) -> i32 {
+        self.column_gaps_tw
+            .get(j)
+            .copied()
+            .unwrap_or(self.column_gap_tw)
     }
 
     /// The width of column `column` (L-COLW): the explicit width of an
@@ -1202,7 +1213,7 @@ fn column_left_bound(frame: &SectionFrame, column: u32) -> i32 {
     if column == 0 {
         i32::MIN
     } else {
-        frame.column_left_tw(column) - frame.column_gap_tw
+        frame.column_left_tw(column) - frame.column_gap_after_tw((column - 1) as usize)
     }
 }
 
@@ -2187,10 +2198,7 @@ fn place_row_lines(
                             // per-cell cut would keep the later
                             // cells' lines on the page, LibreOffice
                             // does not.
-                            if lines.is_empty()
-                                && cb == 0
-                                && cl == 0
-                                && para.spacing_before_tw > 0
+                            if lines.is_empty() && cb == 0 && cl == 0 && para.spacing_before_tw > 0
                             {
                                 return RowPlacement {
                                     lines: Vec::new(),

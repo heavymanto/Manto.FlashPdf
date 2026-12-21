@@ -48,7 +48,11 @@ fn footer_wps(text: &str, v_offset_emu: i64) -> String {
 /// The same footer with a caller-chosen bodyPr and paragraph count
 /// (L-WPS-BOTTOM fixtures: one or two lines in the same box).
 fn footer_wps_body(text: &str, v_offset_emu: i64, body_pr: &str, paragraphs: usize) -> String {
-    let one = format!(r#"<w:p><w:r>{rpr}<w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#, rpr = RPR, text = text);
+    let one = format!(
+        r#"<w:p><w:r>{rpr}<w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#,
+        rpr = RPR,
+        text = text
+    );
     let content = one.repeat(paragraphs);
     format!(
         concat!(
@@ -152,7 +156,8 @@ fn footer_wps_bottom_anchor_places_the_single_line_on_the_box_bottom() {
     let dir = TempDir::new("hf-txbx-wps-bottom-1");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let body = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#;
-    let spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 1));
+    let spec =
+        DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 1));
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
@@ -160,7 +165,11 @@ fn footer_wps_bottom_anchor_places_the_single_line_on_the_box_bottom() {
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
     let page = &composed.document.pages[0];
-    assert_eq!(page.textboxes.len(), 1, "the footer wps textbox places once");
+    assert_eq!(
+        page.textboxes.len(),
+        1,
+        "the footer wps textbox places once"
+    );
     let box_h = page.textboxes[0].height_tw.get();
     let baseline = first_baseline_tw(page);
     assert!(
@@ -178,16 +187,28 @@ fn footer_wps_bottom_anchor_rises_per_line_from_the_bottom() {
     let dir = TempDir::new("hf-txbx-wps-bottom-2");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let body = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#;
-    let one = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 1));
-    let two = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 2));
+    let one =
+        DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 1));
+    let two =
+        DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, body, 2));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
     })
     .expect("the hermetic engine builds");
     let one_docx = dir.write("one.docx", &docx_bytes(&one));
     let two_docx = dir.write("two.docx", &docx_bytes(&two));
-    let one_page = engine.compose(&one_docx).expect("one composes").document.pages[0].clone();
-    let two_page = engine.compose(&two_docx).expect("two composes").document.pages[0].clone();
+    let one_page = engine
+        .compose(&one_docx)
+        .expect("one composes")
+        .document
+        .pages[0]
+        .clone();
+    let two_page = engine
+        .compose(&two_docx)
+        .expect("two composes")
+        .document
+        .pages[0]
+        .clone();
     let one_baseline = first_baseline_tw(&one_page);
     let two_first = first_baseline_tw(&two_page);
     assert!(
@@ -205,16 +226,32 @@ fn footer_wps_bottom_anchor_honours_the_bottom_inset() {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let zero = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#;
     let inset = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="190500" rtlCol="0" anchor="b"/>"#;
-    let zero_spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, zero, 1));
-    let inset_spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, inset, 1));
+    let zero_spec =
+        DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, zero, 1));
+    let inset_spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body(
+        "Officialword",
+        10_234_930,
+        inset,
+        1,
+    ));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
     })
     .expect("the hermetic engine builds");
     let zero_docx = dir.write("zero.docx", &docx_bytes(&zero_spec));
     let inset_docx = dir.write("inset.docx", &docx_bytes(&inset_spec));
-    let zero_page = engine.compose(&zero_docx).expect("zero composes").document.pages[0].clone();
-    let inset_page = engine.compose(&inset_docx).expect("inset composes").document.pages[0].clone();
+    let zero_page = engine
+        .compose(&zero_docx)
+        .expect("zero composes")
+        .document
+        .pages[0]
+        .clone();
+    let inset_page = engine
+        .compose(&inset_docx)
+        .expect("inset composes")
+        .document
+        .pages[0]
+        .clone();
     let zero_b = first_baseline_tw(&zero_page);
     let inset_b = first_baseline_tw(&inset_page);
     assert_eq!(

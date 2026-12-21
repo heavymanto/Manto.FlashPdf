@@ -2875,7 +2875,8 @@ pub(crate) fn compose_document(
                 },
                 column_count,
                 column_gap_tw,
-                column_widths_tw: Vec::new(),
+                column_widths_tw: section.column_widths.iter().map(|w| w.get()).collect(),
+                column_gaps_tw: section.column_spaces.iter().map(|s| s.get()).collect(),
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
@@ -9527,9 +9528,11 @@ fn compose_cell_paragraph(
                 resolved.indent = Some(docx_model::Indent {
                     left: direct.and_then(|ind| ind.left).or(Some(level_left)),
                     right: cascade.and_then(|ind| ind.right),
-                    first_line: direct
-                        .and_then(|ind| ind.first_line)
-                        .or(if direct_hanging { None } else { level_first }),
+                    first_line: direct.and_then(|ind| ind.first_line).or(if direct_hanging {
+                        None
+                    } else {
+                        level_first
+                    }),
                     hanging: direct.and_then(|ind| ind.hanging),
                 });
             }
@@ -11844,19 +11847,18 @@ impl Walk<'_> {
         // semantics, no measured instance - declared lacuna).
         let direct_indent = self.paragraph.props.indent.as_ref();
         let direct_first_line = direct_indent.and_then(|ind| ind.first_line);
-        let x_offset_tw = match direct_first_line.or(
-            if direct_indent.and_then(|ind| ind.hanging).is_some() {
+        let x_offset_tw =
+            match direct_first_line.or(if direct_indent.and_then(|ind| ind.hanging).is_some() {
                 None
             } else {
                 level.first_line_tw
-            },
-        ) {
-            Some(first_line) => first_line.get(),
-            None => -direct_indent
-                .and_then(|ind| ind.hanging)
-                .map(|hanging| hanging.get())
-                .unwrap_or(level.hanging_tw.get()),
-        };
+            }) {
+                Some(first_line) => first_line.get(),
+                None => -direct_indent
+                    .and_then(|ind| ind.hanging)
+                    .map(|hanging| hanging.get())
+                    .unwrap_or(level.hanging_tw.get()),
+            };
         // Law L-NUMTAB, `w:suff space` (golden L5-60): the separator
         // is one space of the marker's own face and size.
         let space_tw = if level.suffix == NumberSuffix::Space {

@@ -193,7 +193,7 @@ fn run_content_covers_the_contract_kinds() {
             runs: vec![Run {
                 style_id: None,
                 revision: None,
-        hidden: false,
+                hidden: false,
                 props: RunProps::default(),
                 content: vec![RunContent::Text("link text".to_owned())],
             }],
@@ -395,6 +395,7 @@ fn full_document_assembles() {
             footnote_num_restart: FootnoteNumRestart::Continuous,
             page_num_start: None,
             column_widths: Vec::new(),
+            column_spaces: Vec::new(),
             page_num_fmt: PageNumFmt::Decimal,
             break_kind: SectionBreakKind::NextPage,
             line_numbering: None,
@@ -408,7 +409,7 @@ fn full_document_assembles() {
                     runs: vec![Run {
                         style_id: None,
                         revision: None,
-        hidden: false,
+                        hidden: false,
                         props: RunProps::default(),
                         content: vec![RunContent::Text("body text".to_owned())],
                     }],
