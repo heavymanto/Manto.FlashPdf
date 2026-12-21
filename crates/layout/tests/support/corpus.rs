@@ -480,6 +480,7 @@ fn compose_table(
             // faithful there - the same convention as the T28k
             // cell overlay.
             has_empty_cell: false,
+            anchor_footprint_tw: None,
         });
     }
     // T28k law L7: the border edge at `tblInd` minus the FIRST

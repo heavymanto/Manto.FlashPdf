@@ -1915,10 +1915,11 @@ fn declared_box_tw(
             // T28k law L6: the margins wrap the content box - the
             // top below the filetto, the bottom below the stack
             // (per row now, the aggregate of the cells).
+            let footprint = tables[ti].rows[ri].anchor_footprint_tw.unwrap_or(0);
             Some(
                 own_bt
                     + tables[ti].rows[ri].margin_top_tw
-                    + (dry.content_bottom - content_top).max(h)
+                    + (dry.content_bottom - content_top).max(h).max(footprint)
                     + tables[ti].rows[ri].margin_bottom_tw,
             )
         }
@@ -5972,10 +5973,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             });
                         let row_slack = if declared_box.is_some() || floor_extended {
                             (content_bottom
-                                - table.rows[active].margin_bottom_tw
-                                - dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom)
-                                - dep_lead_tw)
-                                .max(0)
+                                .wrapping_sub(table.rows[active].margin_bottom_tw)
+                                .wrapping_sub(dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
+                                .wrapping_sub(dep_lead_tw))
+                            .max(0)
                         } else {
                             // G3 (law L-EXIT-AUTOBOX,
                             // `TMP\g3\exitautobox\`): a NATURAL

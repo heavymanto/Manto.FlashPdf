@@ -264,6 +264,11 @@ pub struct TableRowFlow {
     /// (the real 4.3's DDR5 row with its empty fourth cell; a text
     /// paragraph followed by an empty one does NOT trigger this).
     pub has_empty_cell: bool,
+    /// L-TBLROW-112: the largest footprint (posOffsetV + extent, tw)
+    /// of the row's margin-relative anchors placed in its cells. An
+    /// `atLeast` row measures at least this (the anchor's box is
+    /// carried by the row); `None` when the row holds none.
+    pub anchor_footprint_tw: Option<i32>,
 }
 
 /// One table cell (I-06 amendment, T17d): its composed paragraphs. A

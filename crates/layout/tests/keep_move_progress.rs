@@ -103,6 +103,7 @@ fn row(lines: usize, tbl_header: bool) -> TableRowFlow {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 

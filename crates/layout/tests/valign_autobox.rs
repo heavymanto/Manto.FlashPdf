@@ -144,6 +144,7 @@ fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -281,6 +282,7 @@ fn bottom_autoline_under_declared_box_reads_the_default_single_lead() {
             margin_top_tw: 0,
             margin_bottom_tw: 0,
             has_empty_cell: false,
+            anchor_footprint_tw: None,
         },
         tail_row(),
     ])]));
