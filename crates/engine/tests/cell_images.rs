@@ -549,3 +549,64 @@ fn an_anchored_square_image_in_a_cell_places_page_absolute() {
     // Y = 1173 + posOffset 472 = 1645.
     assert_eq!(floating[0].y_tw, Twips::new(1173 + 472));
 }
+
+fn margin_anchored_square_drawing(embed: &str, posoffset_emu: i64) -> String {
+    anchored_square_drawing(embed).replace(
+        r#"<wp:positionH relativeFrom="column"><wp:posOffset>600000</wp:posOffset></wp:positionH>"#,
+        &format!(
+            r#"<wp:positionH relativeFrom="margin"><wp:posOffset>{}</wp:posOffset></wp:positionH>"#,
+            posoffset_emu
+        ),
+    )
+}
+
+#[test]
+fn a_margin_anchored_cell_image_is_placed_from_the_cell_left() {
+    // L-CELLIMG-MARGIN (L-WRAPBAND, verbale `TMP\wrapband\verbale-finale.md`):
+    // with layoutInCell="1" the golden places a margin-relative picture
+    // at the CELL content left plus posOffset, clamped to the cell's right
+    // edge. Measured black-box on L4-112: offset 0 -> x 391.8 pt = cell 1
+    // left edge; offset 1191260 EMU -> 484.4 pt (clamped to the cell).
+    let dir = TempDir::new("cell-image-margin-left");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let anchored = format!(
+        r#"<w:p>{}</w:p>"#,
+        margin_anchored_square_drawing("rIdMedia1", 600000)
+    );
+    let body = table_with_cell(&(anchored + &caption_paragraph()));
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let floating: Vec<&RenderImage> = composed.document.pages[0].anchored_images.iter().collect();
+    assert_eq!(floating.len(), 1, "one floating picture: {floating:?}");
+    // Derived: content left 720 (border 612 + cellMar 108), posOffset
+    // 600000 EMU = 944 tw (truncation `/635`) -> 720 + 944 = 1664.
+    assert_eq!(floating[0].x_tw, Twips::new(720 + 944));
+}
+
+#[test]
+fn a_margin_anchored_cell_image_clamps_to_the_cell_right_edge() {
+    // The same law past the cell's right edge. Derived: content left
+    // 720, content width 4675 - 108 - 108 = 4459, image width 1905000
+    // EMU = 3000 tw; the clamp is 720 + 4459 - 3000 = 2179.
+    let dir = TempDir::new("cell-image-margin-clamp");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let anchored = format!(
+        r#"<w:p>{}</w:p>"#,
+        margin_anchored_square_drawing("rIdMedia1", 5000000)
+    );
+    let body = table_with_cell(&(anchored + &caption_paragraph()));
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let floating: Vec<&RenderImage> = composed.document.pages[0].anchored_images.iter().collect();
+    assert_eq!(floating.len(), 1, "one floating picture: {floating:?}");
+    // Derived: content left 720, content width 4675 - 108 - 108 = 4459, image width 1905000
+    // EMU = 3000 tw. The clamp runs to the cell's outer right edge (content + right cell
+    // margin 108 = 4567): 720 + 4567 - 3000 = 2287.
+    assert_eq!(floating[0].x_tw, Twips::new(720 + 4567 - 3000));
+}
