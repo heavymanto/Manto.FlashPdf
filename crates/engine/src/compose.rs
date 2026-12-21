@@ -601,7 +601,11 @@ fn cell_anchor_images(
                 continue;
             };
             let x_tw = match shape.position.h_relative {
-                docx_model::TextboxRelative::Margin => frame.text_left_tw + shape.position.left_tw,
+                docx_model::TextboxRelative::Margin => {
+                    let cell_left_tw = entry.left_tw + shape.column_left_rel_tw;
+                    (cell_left_tw + shape.position.left_tw)
+                        .min(cell_left_tw + shape.content_width_tw - shape.position.width_tw)
+                }
                 docx_model::TextboxRelative::Page => shape.position.left_tw,
                 _ => entry.left_tw + shape.column_left_rel_tw + shape.position.left_tw,
             };
@@ -2641,6 +2645,9 @@ pub struct CellAnchorShape {
     /// border 1140 + cellMar 108 = 1248 tw, exact on every wide
     /// shape).
     pub column_left_rel_tw: i32,
+    /// L-CELLIMG-MARGIN: the cell's content width, the right clamp of
+    /// a margin-relative picture (layoutInCell).
+    pub content_width_tw: i32,
     /// The shape geometry: the VML twin's position (offsets,
     /// extent) and relatives.
     pub position: docx_model::TextboxPosition,
@@ -8304,6 +8311,7 @@ struct CellShapeSeat {
     row: usize,
     cell: usize,
     column_left_rel_tw: i32,
+    content_width_tw: i32,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -8801,6 +8809,7 @@ fn compose_table<'w>(
                             row: ri,
                             cell: ci,
                             column_left_rel_tw: start_tw + cell_margins.left.get(),
+                            content_width_tw: width_tw - cell_margins.left.get(),
                         },
                         cond_run,
                         // C3c (law L-BTLR): the rotated cell flag.
@@ -9992,6 +10001,7 @@ fn compose_cell_paragraph(
                             cell: ctx.seat.cell,
                             paragraph: paragraph_index,
                             column_left_rel_tw: ctx.seat.column_left_rel_tw,
+                            content_width_tw: ctx.seat.content_width_tw,
                             position: textbox.position.clone(),
                             fill: textbox.fill,
                             stroke: textbox.stroke,
@@ -10045,6 +10055,7 @@ fn compose_cell_paragraph(
                             cell: ctx.seat.cell,
                             paragraph: paragraph_index,
                             column_left_rel_tw: ctx.seat.column_left_rel_tw,
+                            content_width_tw: ctx.seat.content_width_tw,
                             position: docx_model::TextboxPosition {
                                 left_tw,
                                 top_tw,
