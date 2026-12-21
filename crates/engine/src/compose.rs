@@ -7948,10 +7948,15 @@ fn compose_hf_lines(
         let (_, flow, line) = *inner;
         let index = next.min(flow_len.saturating_sub(1));
         let frame = rhythms[rhythm].frame.as_ref();
+        let content_width_tw: i32 = line
+            .glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum();
         let frame_width_tw = frame
             .and_then(|f| f.width)
             .map(|w| w.get())
-            .unwrap_or(flow.box_width_tw);
+            .unwrap_or(content_width_tw.min(flow.box_width_tw));
         let (box_left_tw, box_width_tw) = match frame.and_then(|f| f.x_align.as_deref()) {
             Some("right") => (
                 page.width.get() - page.margins.right.get() - frame_width_tw,

@@ -217,3 +217,27 @@ fn a_footer_frame_sits_on_the_right_margin_and_shares_the_next_baseline() {
         "the frame's left edge sits 600 tw left of the right margin, got {right_edge}"
     );
 }
+
+const FRAME_RIGHT_NO_WIDTH: &str =
+    r#"<w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/>"#;
+
+#[test]
+fn a_footer_frame_without_width_hugs_its_content_on_the_right_margin() {
+    // Without `w:w` the frame is as wide as its content (LO, probe_frame):
+    // its right edge meets the right margin, so the number run starts
+    // well right of the left margin (90 pt = 1800 tw).
+    let dir = TempDir::new("framepr-footer-no-width");
+    let composed = compose_fixture(
+        &dir,
+        &footer_xml(&format!(
+            "{}{}",
+            footer_para(FRAME_RIGHT_NO_WIDTH, "PAGENUM"),
+            footer_para("", "ends")
+        )),
+    );
+    let number_x = footer_x_of(&composed, 7).expect("the number run exists");
+    assert!(
+        number_x > 6_000,
+        "the frame number hugs the right margin, not the left one, got {number_x}"
+    );
+}
