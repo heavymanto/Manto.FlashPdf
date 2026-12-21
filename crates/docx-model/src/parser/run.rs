@@ -4209,6 +4209,9 @@ fn parse_alternate_content(
         // L-WPS-BOTTOM: the anchored wps bodyPr's text-stack law rides
         // onto the VML twin's box (the same carrier the prst_geom copy
         // uses) - the VML fallback owns the text, the wps owns the anchor.
+        if !wps.position.text_bottom_anchored {
+            textbox.position.inset_top_tw = wps.position.inset_top_tw;
+        }
         if wps.position.text_bottom_anchored {
             textbox.position.text_bottom_anchored = true;
             textbox.position.inset_top_tw = wps.position.inset_top_tw;
