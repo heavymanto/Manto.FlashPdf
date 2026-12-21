@@ -299,3 +299,48 @@ fn an_anchored_wps_choice_with_fallback_stays_vml() {
         "the VML fallback wins for the anchored shape (causa-3c)"
     );
 }
+
+#[test]
+fn a_top_anchored_wps_choice_hands_its_top_inset_to_the_vml_twin() {
+    // RED (L-YOFFSET): the Choice bodyPr tIns is the measured top inset
+    // of the anchored box. The merge copies it only for bottom-anchored
+    // shapes, so a top-anchored box silently keeps the VML default (72).
+    let anchored = format!(
+        concat!(
+            r#"<mc:AlternateContent>"#,
+            r#"<mc:Choice Requires="wps"><w:drawing>"#,
+            r#"<wp:anchor distT="0" distB="0" distL="0" distR="0" behindDoc="0">"#,
+            r#"<wp:simplePos x="0" y="0"/>"#,
+            r#"<wp:positionH relativeFrom="paragraph"><wp:posOffset>635000</wp:posOffset></wp:positionH>"#,
+            r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>190500</wp:posOffset></wp:positionV>"#,
+            r#"<wp:extent cx="1270000" cy="635000"/>"#,
+            r#"<wp:docPr id="1" name="Shape1"/>"#,
+            r#"<a:graphic><a:graphicData uri="{uri}">"#,
+            r#"<wps:wsp><wps:cNvSpPr txBox="1"/>"#,
+            r#"{body}"#,
+            r#"<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="0""#,
+            r#" rIns="91440" bIns="45720" anchor="t"/>"#,
+            r#"</wps:wsp></a:graphicData></a:graphic>"#,
+            r#"</wp:anchor></w:drawing></mc:Choice>"#,
+            r#"<mc:Fallback><w:pict>"#,
+            r#"<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202""#,
+            r#" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/>"#,
+            r#"<v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>"#,
+            r##"<v:shape id="twin" type="#_x0000_t202" style="position:absolute;margin-left:31.5pt;"##,
+            r##"margin-top:15pt;width:100pt;height:50pt;""##,
+            r#" stroked="f"><v:textbox><w:txbxContent>"#,
+            r#"<w:p><w:r><w:t>FALLBACK TEXT</w:t></w:r></w:p>"#,
+            r#"</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"#,
+            r#"</mc:AlternateContent>"#,
+        ),
+        uri = WPS_URI,
+        body = TXBX,
+    );
+    let document = document_with(&anchored);
+    let textboxes = body_textboxes(&document);
+    assert_eq!(textboxes.len(), 1, "one textbox serves the wrapper");
+    assert_eq!(
+        textboxes[0].position.inset_top_tw, 0,
+        "the Choice tIns 0 reaches the top-anchored box"
+    );
+}
