@@ -14545,7 +14545,7 @@ fn tab_segment(
                 // pipeline never read the budget.
                 let broken = shaped.break_lines_tail_glue_with(
                     avail_first_pt.max(1.0),
-                    avail_first_pt.max(1.0),
+                    f64::from(cont_width_tw) / 20.0,
                     0.0,
                     walk.tail_glue(true),
                 );
