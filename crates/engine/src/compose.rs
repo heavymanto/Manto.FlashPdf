@@ -9523,10 +9523,13 @@ fn compose_cell_paragraph(
                     .and_then(|level| level.first_line_tw);
                 let cascade = resolved.indent;
                 let direct = paragraph.props.indent;
+                let direct_hanging = direct.and_then(|ind| ind.hanging).is_some();
                 resolved.indent = Some(docx_model::Indent {
                     left: direct.and_then(|ind| ind.left).or(Some(level_left)),
                     right: cascade.and_then(|ind| ind.right),
-                    first_line: direct.and_then(|ind| ind.first_line).or(level_first),
+                    first_line: direct
+                        .and_then(|ind| ind.first_line)
+                        .or(if direct_hanging { None } else { level_first }),
                     hanging: direct.and_then(|ind| ind.hanging),
                 });
             }
@@ -11841,7 +11844,13 @@ impl Walk<'_> {
         // semantics, no measured instance - declared lacuna).
         let direct_indent = self.paragraph.props.indent.as_ref();
         let direct_first_line = direct_indent.and_then(|ind| ind.first_line);
-        let x_offset_tw = match direct_first_line.or(level.first_line_tw) {
+        let x_offset_tw = match direct_first_line.or(
+            if direct_indent.and_then(|ind| ind.hanging).is_some() {
+                None
+            } else {
+                level.first_line_tw
+            },
+        ) {
             Some(first_line) => first_line.get(),
             None => -direct_indent
                 .and_then(|ind| ind.hanging)
