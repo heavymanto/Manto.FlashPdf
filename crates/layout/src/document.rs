@@ -6646,6 +6646,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     assign_textboxes(&mut pages, doc, &textbox_tops);
     // L-DIAG-210 (iii): the out-of-flow frame paragraphs sit at their
     // absolute frame position.
+    assign_frame_paragraphs(&mut pages, doc);
     // G3 (lotto 30, law L-VMFREEFORM): place the painted freeforms
     // on their anchor paragraphs' pages - the textbox twin law.
     assign_freeforms(&mut pages, doc);
