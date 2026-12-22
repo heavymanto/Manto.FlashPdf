@@ -440,6 +440,12 @@ pub struct TextboxPosition {
     pub inset_top_tw: i32,
     pub inset_right_tw: i32,
     pub inset_bottom_tw: i32,
+    /// L-DIAG-136 (I-02 amendment, additive): the left/right insets
+    /// the wps `bodyPr` DECLARED (`lIns`/`rIns`), `None` when absent.
+    /// The VML twin takes them only when declared; otherwise its own
+    /// `inset` value stands.
+    pub inset_left_declared: Option<i32>,
+    pub inset_right_declared: Option<i32>,
     /// L-WPS-BOTTOM (I-02 amendment): the `wps:bodyPr/@anchor="b"` of
     /// an anchored shape - the text stack hangs from the box bottom
     /// (the last baseline rides `height - bIns`), not from the top

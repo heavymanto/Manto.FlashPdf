@@ -3078,6 +3078,16 @@ fn parse_wps_choice(
                     // the horizontal insets and the rest stay on today's
                     // default-inset shape.
                     "wps:bodyPr" if saw_wps_shape => {
+                        if let Some(raw) = scanner.attribute(element, "lIns")? {
+                            let twips = (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                            position.inset_left_tw = twips;
+                            position.inset_left_declared = Some(twips);
+                        }
+                        if let Some(raw) = scanner.attribute(element, "rIns")? {
+                            let twips = (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                            position.inset_right_tw = twips;
+                            position.inset_right_declared = Some(twips);
+                        }
                         if let Some(raw) = scanner.attribute(element, "tIns")? {
                             position.inset_top_tw =
                                 (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
@@ -4214,6 +4224,14 @@ fn parse_alternate_content(
             textbox.position.inset_top_tw = wps.position.inset_top_tw;
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
         }
+        if let Some(left) = wps.position.inset_left_declared {
+            textbox.position.inset_left_tw = left;
+            textbox.position.inset_left_declared = Some(left);
+        }
+        if let Some(right) = wps.position.inset_right_declared {
+            textbox.position.inset_right_tw = right;
+            textbox.position.inset_right_declared = Some(right);
+        }
         if wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0) {
             textbox.fill = wps.fill;
             textbox.stroke = wps.stroke;
@@ -4438,6 +4456,12 @@ fn parse_vml_measure(s: &str) -> i32 {
     } else if let Some(v) = s.strip_suffix("px") {
         let val = v.trim().parse::<f64>().unwrap_or(0.0);
         (val * 20.0 / 1.333).round() as i32
+    } else if let Some(v) = s.strip_suffix("mm") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
+        (val * 1440.0 / 25.4).round() as i32
+    } else if let Some(v) = s.strip_suffix("in") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
+        (val * 1440.0).round() as i32
     } else {
         let val = s.parse::<i64>().unwrap_or(0);
         (val / 635) as i32
