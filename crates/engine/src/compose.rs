@@ -15288,6 +15288,19 @@ struct BoxBoundary {
 /// lines within the textbox width. Returns composed lines with glyphs
 /// for rendering (baselines relative to textbox top, top-down, in twips).
 #[allow(clippy::too_many_arguments)]
+/// L-ROUNDRECT-INSET (famiglia Y, verbale `TMP\yconst\`): a roundRect
+/// box insets its first baseline by the corner radius, measured on the
+/// L5-196 minimal as `r * (1 - sqrt(1/2))`, `r = min(w,h) * adj / 100000`.
+/// The rect preset (no adj) keeps the zero inset.
+fn corner_inset_tw(position: &docx_model::TextboxPosition) -> i32 {
+    let Some(adj) = position.round_adj else {
+        return 0;
+    };
+    let short = position.width_tw.min(position.height_tw).max(0) as f64;
+    let radius = short * f64::from(adj) / 100_000.0;
+    (radius * (1.0 - 0.5_f64.sqrt())).round() as i32
+}
+
 fn compose_textbox(
     textbox: &docx_model::Textbox,
     section: usize,
@@ -15321,7 +15334,7 @@ fn compose_textbox(
         - textbox.position.inset_right_tw)
         .max(1);
     let wrap_width_pt = wrap_width_tw as f64 / 20.0;
-    let top_inset_tw = textbox.position.inset_top_tw;
+    let top_inset_tw = textbox.position.inset_top_tw + corner_inset_tw(&textbox.position);
 
     let mut composed_lines = Vec::new();
     let mut current_baseline_tw = top_inset_tw;

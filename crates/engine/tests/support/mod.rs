@@ -1587,11 +1587,22 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     // write `mc:`/`wps:` elements bare.
     let math_ns = format!(r#" xmlns:m="{M_NS}""#);
     let wps_ns = format!(r#" xmlns:mc="{MC_NS}" xmlns:wps="{WPS_NS}" xmlns:v="{V_NS}""#);
+    // The anchored-shape fixtures (wps) need the drawing namespaces on
+    // the root and the `Ignorable` marker the minimal reference carries;
+    // only a body that carries `wps:` pulls them in (additive: the other
+    // fixtures keep their root byte for byte).
+    let wps_drawing = if spec.extra_body.contains("wps:") {
+        format!(
+            r#" xmlns:wp="{WP_NS}" xmlns:a="{A_NS}" mc:Ignorable="wps""#
+        )
+    } else {
+        String::new()
+    };
     let namespaces = if spec.media.is_empty() {
         if needs_r {
-            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}{wps_ns}"#)
+            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}{wps_ns}{wps_drawing}"#)
         } else {
-            format!(r#"xmlns:w="{W_NS}"{math_ns}{wps_ns}"#)
+            format!(r#"xmlns:w="{W_NS}"{math_ns}{wps_ns}{wps_drawing}"#)
         }
     } else {
         format!(

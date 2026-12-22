@@ -2658,6 +2658,8 @@ struct WpsChoice {
     /// The `a:prstGeom/@prst` preset (G3 lotto 33, law
     /// L-ANCSHAPE-CELL): `None` when absent.
     prst_geom: Option<String>,
+    /// The `a:gd name="adj"` of a roundRect preset (L-ROUNDRECT-INSET).
+    round_adj: Option<u32>,
     /// The `a:ln/a:tailEnd` triangle head (L-CONNECTOR-MAP2).
     head_triangle: bool,
     /// Whether the `a:ln` colour was explicit (a parsed
@@ -2767,6 +2769,7 @@ fn parse_wps_choice(
     let mut stroke_width_tw: i32 = 0;
     // The `a:prstGeom/@prst` of the shape (G3 lotto 33).
     let mut prst_geom: Option<String> = None;
+    let mut round_adj: Option<u32> = None;
     // The `a:ln/a:tailEnd` triangle of the shape (L-CONNECTOR-MAP2).
     let mut head_triangle = false;
     // Whether the `a:ln` colour was EXPLICIT (a parsed `a:solidFill`
@@ -3140,6 +3143,20 @@ fn parse_wps_choice(
                                         "a:prstGeom" => {
                                             prst_geom = scanner.attribute(element, "prst")?;
                                         }
+                                        // The guide list stays transparent: its
+                                        // `a:gd` children carry the corner adj.
+                                        "a:avLst" => {}
+                                        "a:gd" => {
+                                            if scanner.attribute(element, "name")?.as_deref()
+                                                == Some("adj")
+                                            {
+                                                round_adj = scanner
+                                                    .attribute(element, "fmla")?
+                                                    .as_deref()
+                                                    .and_then(|f| f.strip_prefix("val "))
+                                                    .and_then(|v| v.trim().parse::<u32>().ok());
+                                            }
+                                        }
                                         // The shape fill: `lt1` is
                                         // white (the Tekstvak
                                         // family), `srgbClr` the hex
@@ -3374,6 +3391,7 @@ fn parse_wps_choice(
             stroke,
             stroke_width_tw,
             prst_geom,
+            round_adj,
             head_triangle,
             stroke_explicit,
             style_scheme,
@@ -4216,6 +4234,7 @@ fn parse_alternate_content(
             .find(|content| matches!(content, RunContent::Textbox(_)))
     {
         textbox.prst_geom = wps.prst_geom.clone();
+        textbox.position.round_adj = wps.round_adj;
         // L-WPS-BOTTOM: the anchored wps bodyPr's text-stack law rides
         // onto the VML twin's box (the same carrier the prst_geom copy
         // uses) - the VML fallback owns the text, the wps owns the anchor.
@@ -4298,7 +4317,10 @@ fn parse_alternate_content(
                 run.content.push(RunContent::Textbox(Textbox {
                     paragraphs: wps.paragraphs,
                     blocks: wps.blocks,
-                    position: wps.position,
+                    position: TextboxPosition {
+                        round_adj: wps.round_adj,
+                        ..wps.position
+                    },
                     fill: if inline { wps.fill } else { None },
                     stroke: if inline { wps.stroke } else { None },
                     stroke_width_tw: if inline { wps.stroke_width_tw } else { 0 },
