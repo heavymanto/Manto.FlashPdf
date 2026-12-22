@@ -58,8 +58,9 @@ pub fn auto_box_tw(single_tw: i32, line: i32) -> (i32, i32) {
 /// the paragraph's `LineRule` and is always computed on the arriving
 /// line.
 ///
-/// - `auto { line: L }` with L >= 240 - `trunc((L - 240) / 240 *
-///   single(next))` added to the natural step (240 = single spacing);
+/// - `auto { line: L }` with L >= 240 - `floor(single(next) * pct / 100)
+///   - single(next)` with `pct = round_half_up(L * 100 / 240)` added to
+///   the natural step (240 = single spacing);
 /// - `auto { line: L }` with L < 240 - the T28s-bis percent box: the
 ///   step is the FRACTIONAL box rounded per pair,
 ///   `round((0.2*single(prev) + 0.8*single(next)) * pct / 100)` - the
@@ -80,8 +81,7 @@ pub fn line_advance_tw(prev: &LineMetrics, next: &LineMetrics, rule: &LineRule) 
         }
         LineRule::Auto { line } => {
             let natural = round_twips(prev.descent_pt + next.ascent_pt);
-            let ratio = (line - 240) as f64 / 240.0;
-            natural + (ratio * next.single_tw as f64).trunc() as i32
+            natural + auto_multiple_extra_tw(next.single_tw, line)
         }
         LineRule::AtLeast { twips } => {
             let natural = round_twips(prev.descent_pt + next.ascent_pt);
@@ -89,6 +89,17 @@ pub fn line_advance_tw(prev: &LineMetrics, next: &LineMetrics, rule: &LineRule) 
         }
         LineRule::Exact { twips } => twips,
     }
+}
+
+/// Extra of an `auto { line: L }` rule with L >= 240 over the single
+/// step: `floor(single * pct / 100) - single` with
+/// `pct = floor(L * 100 / 240 + 0.5)` (round half up). Measured on
+/// LibreOffice 26.2.6.3, 22 values of the corpus census on Arial 12
+/// pt (22/22 agree; the truncated law agreed on 1/22).
+fn auto_multiple_extra_tw(single_tw: i32, line: i32) -> i32 {
+    let pct = (line as f64 * 100.0 / 240.0 + 0.5).floor() as i32;
+    let step = (single_tw as f64 * pct as f64 / 100.0).floor() as i32;
+    step - single_tw
 }
 
 /// The vertical step of a line on a document grid (`w:docGrid
@@ -120,8 +131,8 @@ pub fn grid_line_advance_tw(prev: &LineMetrics, next: &LineMetrics, pitch: i32) 
 /// distinguishes the two singles, the mixed 26/11 pt transitions
 /// do - Q02->Q03 vs Q03->Q04).
 ///
-/// - `auto { line: L }` with L >= 240 - `trunc((L - 240) / 240 *
-///   single(prev))` added to the natural step;
+/// - `auto { line: L }` with L >= 240 - `floor(single(prev) * pct / 100)
+///   - single(prev)` with `pct = round_half_up(L * 100 / 240)` added to the natural step;
 /// - `auto { line: L }` with L < 240 - the T28s-bis percent box: the
 ///   departing descent is the INTEGER box part (`auto_box_tw` on the
 ///   departing single) and the extra is zero (the box carries the
@@ -143,8 +154,7 @@ pub fn boundary_advance_tw(prev: &LineMetrics, next: &LineMetrics, rule_prev: &L
         }
         LineRule::Auto { line } => {
             let natural = round_twips(prev.descent_pt + next.ascent_pt);
-            let ratio = (line - 240) as f64 / 240.0;
-            natural + (ratio * prev.single_tw as f64).trunc() as i32
+            natural + auto_multiple_extra_tw(prev.single_tw, line)
         }
         LineRule::AtLeast { twips } => {
             let natural = round_twips(prev.descent_pt + next.ascent_pt);
