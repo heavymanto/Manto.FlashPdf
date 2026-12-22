@@ -39,6 +39,7 @@ fn frame(text_left_tw: i32, break_kind: docx_model::SectionBreakKind) -> Section
         footer_extent_top_tw: None,
         title_page: false,
         hf_variants: Default::default(),
+        grid_line_pitch_tw: None,
     }
 }
 

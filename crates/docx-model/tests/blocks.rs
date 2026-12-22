@@ -398,6 +398,7 @@ fn full_document_assembles() {
             column_spaces: Vec::new(),
             page_num_fmt: PageNumFmt::Decimal,
             break_kind: SectionBreakKind::NextPage,
+            grid_line_pitch: None,
             line_numbering: None,
             body: vec![
                 Block::Paragraph(Paragraph {

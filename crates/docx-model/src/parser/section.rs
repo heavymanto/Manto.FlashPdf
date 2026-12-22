@@ -69,6 +69,9 @@ pub(crate) struct SectionProps {
     /// for the equal grid); they travel with `columns`.
     pub(crate) column_widths: Vec<Twips>,
     pub(crate) column_spaces: Vec<Twips>,
+    /// L-GRIDLAW: `w:docGrid/@w:linePitch` of an active `lines` grid,
+    /// in twips; `None` for every other section.
+    pub(crate) grid_line_pitch: Option<u32>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -107,6 +110,7 @@ impl Default for SectionProps {
             page_borders: None,
             column_widths: Vec::new(),
             column_spaces: Vec::new(),
+            grid_line_pitch: None,
         }
     }
 }
@@ -173,6 +177,10 @@ impl SectionProps {
         // N2-4: the break kind too.
         if later.break_kind.is_some() {
             self.break_kind = later.break_kind;
+        }
+        // L-GRIDLAW: the grid pitch follows the same law.
+        if later.grid_line_pitch.is_some() {
+            self.grid_line_pitch = later.grid_line_pitch;
         }
         // C3a: the line numbering follows the same
         // last-carrier-wins law.
@@ -381,9 +389,16 @@ fn handle_section_element(
             // (`lines`, `linesAndChars`, `snapToChars`) changes the
             // layout and stays unsupported. The first allowlist
             // entry conditioned on attributes.
+            // L-GRIDLAW (T-GRID, `TMP\gridlaw\verbale.md`): a
+            // `lines` grid snaps every body line to whole cells of
+            // `linePitch` twips - the pitch enters the section; the
+            // character-snapping forms keep the honest reason.
             let kind = scanner.attribute(element, "w:type")?;
             let inert = kind.as_deref().is_none_or(|value| value == "default");
             if inert {
+                context.note_skipped("w:docGrid");
+            } else if kind.as_deref() == Some("lines") {
+                props.grid_line_pitch = scanner.attribute_u32(element, "w:linePitch")?.filter(|&p| p > 0);
                 context.note_skipped("w:docGrid");
             } else {
                 context.note_unsupported(feature_other("w:docGrid"));

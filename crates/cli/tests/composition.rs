@@ -300,6 +300,7 @@ fn layout_document() -> LayoutDocument {
                 even_active: false,
             },
             break_kind: docx_model::SectionBreakKind::NextPage,
+            grid_line_pitch_tw: None,
         }],
         paragraphs: Vec::new(),
         tables: Vec::new(),

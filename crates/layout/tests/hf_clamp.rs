@@ -44,6 +44,7 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
@@ -145,6 +146,7 @@ fn baselines(page: &Page) -> Vec<i32> {
 fn clamped_top() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         header_extent_bottom_tw: Some(1600),
         ..frame()
     }
@@ -154,6 +156,7 @@ fn clamped_top() -> SectionFrame {
 fn clamped_bottom() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         footer_extent_top_tw: Some(4200),
         ..frame()
     }
@@ -202,6 +205,7 @@ fn title_page_lifts_the_header_clamp_on_the_first_page_only() {
     let pages = run(&document(
         SectionFrame {
             break_kind: docx_model::SectionBreakKind::NextPage,
+            grid_line_pitch_tw: None,
             title_page: true,
             ..clamped_top()
         },
@@ -220,6 +224,7 @@ fn title_page_lifts_the_footer_clamp_on_the_first_page_only() {
     let pages = run(&document(
         SectionFrame {
             break_kind: docx_model::SectionBreakKind::NextPage,
+            grid_line_pitch_tw: None,
             title_page: true,
             ..clamped_bottom()
         },
@@ -243,6 +248,7 @@ fn degenerate_clamp_still_places_the_progress_line() {
     let pages = run(&document(
         SectionFrame {
             break_kind: docx_model::SectionBreakKind::NextPage,
+            grid_line_pitch_tw: None,
             header_extent_bottom_tw: Some(6000),
             ..frame()
         },

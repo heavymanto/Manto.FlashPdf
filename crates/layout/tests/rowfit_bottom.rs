@@ -65,6 +65,7 @@ use shaping::{LineMetrics, LineRule};
 fn frame(top: i32, bottom: i32) -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: top,
         text_bottom_tw: bottom,
         text_left_tw: 1000,

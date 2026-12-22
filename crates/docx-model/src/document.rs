@@ -209,6 +209,12 @@ pub struct Section {
     /// is the ECMA default (and the golden master's `oddPage`,
     /// L-WT6); `Continuous` keeps the flow on the same page.
     pub break_kind: SectionBreakKind,
+    /// L-GRIDLAW (`TMP\gridlaw\verbale.md`, I-02 amendment): the
+    /// document-grid line pitch of an active `w:docGrid
+    /// w:type="lines"`, in twips. `None` leaves the lines unsnapped
+    /// (the inert form, the boilerplate of every Word sectPr). The
+    /// pitch belongs to the section, as `column_count` does.
+    pub grid_line_pitch: Option<u32>,
     /// The line numbering of `w:lnNumType` (C3a, G3, law L-LN):
     /// `None` leaves the section unnumbered. The declaration
     /// numbers every placed body line (empty lines included,

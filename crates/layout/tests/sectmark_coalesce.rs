@@ -118,6 +118,7 @@ fn frame(break_kind: SectionBreakKind) -> SectionFrame {
         title_page: false,
         hf_variants: Default::default(),
         break_kind,
+        grid_line_pitch_tw: None,
     }
 }
 

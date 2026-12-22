@@ -88,6 +88,10 @@ pub struct SectionFrame {
     /// L-WT6) is the pre-N2-4 behavior. Section 0's value is inert
     /// (nothing precedes it).
     pub break_kind: docx_model::SectionBreakKind,
+    /// L-GRIDLAW (I-06 amendment): the document-grid line pitch in
+    /// twips of an active `lines` grid; `None` leaves the lines
+    /// unsnapped. The pitch belongs to the section.
+    pub grid_line_pitch_tw: Option<i32>,
 }
 
 /// The per-page-variant header/footer clamps of one section (T28d,
@@ -976,6 +980,22 @@ fn autospacing_term_tw(doc: &Document, attr: Option<bool>, declared: i32) -> i32
     }
 }
 
+/// The font-metric part of a paragraph boundary: the R-04 errata step
+/// when the section has no line pitch, the docGrid quantized step
+/// (L-GRIDLAW, `ceil(natural / pitch) * pitch`) when it does.
+fn boundary_font_step(
+    doc: &Document,
+    prev_section: usize,
+    line_rule: &shaping::LineRule,
+    prev_eff: &LineMetrics,
+    next_eff: &LineMetrics,
+) -> i32 {
+    match doc.sections[prev_section].grid_line_pitch_tw {
+        Some(pitch) => shaping::grid_line_advance_tw(prev_eff, next_eff, pitch),
+        None => shaping::boundary_advance_tw(prev_eff, next_eff, line_rule),
+    }
+}
+
 /// The vertical step between two consecutive lines of a run
 /// (R-02 within a paragraph, R-04 section 4.1 errata across the
 /// boundary: the extra and the border belong to the departing
@@ -988,7 +1008,10 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
     let prev_eff = effective_metrics(&prev_para.line_rule, prev_line);
     let next_eff = effective_metrics(&next_para.line_rule, next_line);
     if prev.0 == next.0 {
-        shaping::line_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
+        match doc.sections[prev_para.section].grid_line_pitch_tw {
+            Some(pitch) => shaping::grid_line_advance_tw(&prev_eff, &next_eff, pitch),
+            None => shaping::line_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule),
+        }
     } else {
         // R-04 section 4.1 errata (T16a) + G3 (law L-CTX-BEFORE,
         // batch 16, `TMP\g3\consentement\verbale.md` sections 3-5):
@@ -1054,7 +1077,7 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
         // reading (declared duplication drift, the I-05 mirror
         // realigns at the next shaping window - the two crates pin
         // the boundary independently, T11a precedent).
-        shaping::boundary_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
+        boundary_font_step(doc, prev_para.section, &prev_para.line_rule, &prev_eff, &next_eff)
             + at_least_shift_tw(&next_para.line_rule, &next_line.metrics)
             - at_least_shift_tw(&prev_para.line_rule, &prev_line.metrics)
             // G3 (law L-SPACINGSUM): `w:doNotUseHTMLParagraphAutoSpacing`
@@ -3985,14 +4008,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 step_between(doc, (paragraph, prev_line), (pi, 0))
                             } else {
                                 let walked = &doc.paragraphs[paragraph].lines[prev_line];
-                                shaping::line_advance_tw(
-                                    &effective_metrics(
-                                        &doc.paragraphs[paragraph].line_rule,
-                                        walked,
+                                let walked_eff = effective_metrics(
+                                    &doc.paragraphs[paragraph].line_rule,
+                                    walked,
+                                );
+                                match doc.sections[para.section].grid_line_pitch_tw {
+                                    Some(pitch) => {
+                                        shaping::grid_line_advance_tw(&walked_eff, &eff, pitch)
+                                    }
+                                    None => shaping::line_advance_tw(
+                                        &walked_eff,
+                                        &eff,
+                                        &para.line_rule,
                                     ),
-                                    &eff,
-                                    &para.line_rule,
-                                )
+                                }
                             };
                             baseline_tw + step
                         }

@@ -82,20 +82,15 @@ fn explicit_default_docgrid_is_still_inert() {
 }
 
 #[test]
-fn active_docgrid_stays_unsupported() {
-    // A live line grid (`w:type="lines"`) changes the layout: it
-    // stays a `Feature::Other` so the engine can decide the
-    // fallback, and it is not counted as benign.
+fn active_docgrid_lines_enters_the_section_pitch() {
+    // L-GRIDLAW (`TMP\gridlaw\verbale.md`): a `lines` grid carries
+    // its linePitch into the section and is not a fallback reason.
     let document = parse_body(
         r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr><w:docGrid w:type="lines" w:linePitch="360"/></w:sectPr>"#,
     );
     assert!(
-        has_docgrid_unsupported(&document),
-        "the active docGrid must stay in the unsupported list"
+        !has_docgrid_unsupported(&document),
+        "a lines grid must not be an unsupported feature"
     );
-    assert_eq!(
-        skipped_count(&document, "w:docGrid"),
-        0,
-        "the active docGrid is not benign"
-    );
+    assert_eq!(document.sections[0].grid_line_pitch, Some(360));
 }

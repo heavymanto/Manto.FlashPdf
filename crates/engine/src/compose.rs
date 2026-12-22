@@ -2889,6 +2889,7 @@ pub(crate) fn compose_document(
                 title_page: false,
                 hf_variants: layout::HfVariantClamps::default(),
                 break_kind: section.break_kind,
+                grid_line_pitch_tw: section.grid_line_pitch.map(|p| p as i32),
             }
         })
         .collect();

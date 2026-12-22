@@ -59,6 +59,7 @@ fn empty_section() -> Section {
         column_spaces: Vec::new(),
         page_num_fmt: PageNumFmt::Decimal,
         break_kind: SectionBreakKind::NextPage,
+        grid_line_pitch: None,
         line_numbering: None,
         body: Vec::new(),
     }
@@ -117,6 +118,7 @@ fn landscape_section_carries_headers_and_columns() {
         column_spaces: Vec::new(),
         page_num_fmt: PageNumFmt::Decimal,
         break_kind: SectionBreakKind::NextPage,
+        grid_line_pitch: None,
         line_numbering: None,
         body: Vec::new(),
     };
