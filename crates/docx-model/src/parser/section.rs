@@ -261,6 +261,9 @@ fn handle_section_element(
             // to 1440 twips (measured on the LO golden master; the
             // header/footer/gutter defaults are unmeasured and
             // stay at zero - declared lacuna).
+            let gutter = scanner
+                .attribute_twips(element, "w:gutter")?
+                .unwrap_or_default();
             props.page.margins = Margins {
                 top: scanner
                     .attribute_twips(element, "w:top")?
@@ -271,18 +274,20 @@ fn handle_section_element(
                 bottom: scanner
                     .attribute_twips(element, "w:bottom")?
                     .unwrap_or(DEFAULT_MARGIN),
-                left: scanner
-                    .attribute_twips(element, "w:left")?
-                    .unwrap_or(DEFAULT_MARGIN),
+                left: Twips::new(
+                    scanner
+                        .attribute_twips(element, "w:left")?
+                        .unwrap_or(DEFAULT_MARGIN)
+                        .get()
+                        + gutter.get(),
+                ),
                 header: scanner
                     .attribute_twips(element, "w:header")?
                     .unwrap_or_default(),
                 footer: scanner
                     .attribute_twips(element, "w:footer")?
                     .unwrap_or_default(),
-                gutter: scanner
-                    .attribute_twips(element, "w:gutter")?
-                    .unwrap_or_default(),
+                gutter,
             };
             props.has_pgmar = true;
             scanner.skip_content(empty)?;
