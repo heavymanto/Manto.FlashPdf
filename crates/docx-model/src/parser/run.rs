@@ -448,6 +448,15 @@ pub(crate) fn parse_run(
                     "w:pict" => {
                         parse_pict(scanner, context, empty, &mut run, false, false)?;
                     }
+                    // DOCX-NEW L-DIAG-163: an OLE object carries its
+                    // preview as a `v:shape` + `v:imagedata` (the
+                    // golden master draws the preview at the shape
+                    // size). The shape parses with the VML image law
+                    // of `w:pict`; the `o:OLEObject` and the shapetype
+                    // stay inert.
+                    "w:object" => {
+                        parse_pict(scanner, context, empty, &mut run, false, false)?;
+                    }
                     // DOCX-NEW causa 3c (law L-HFTXBX): the wrapper
                     // offers the same shape twice - the DrawingML
                     // choice LibreOffice renders and the VML
