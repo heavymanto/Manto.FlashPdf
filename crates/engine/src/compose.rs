@@ -8528,7 +8528,11 @@ fn compose_table<'w>(
     // cell, the `floating` param set by the T28h walk) keeps its
     // own measured laws below.
     let left_offset_tw = if table.props.floating.is_some() && host.is_none() && floating.is_none() {
-        if legacy_cellmar { -first_left } else { 0 }
+        if legacy_cellmar && table.props.floating.as_ref().is_some_and(|f| !f.tblp_x_spec_center) {
+            -first_left
+        } else {
+            0
+        }
     } else if table.props.floating.is_some() && resolution.style_resolves {
         resolution.indent.map(|tw| tw.get()).unwrap_or(0)
     } else {

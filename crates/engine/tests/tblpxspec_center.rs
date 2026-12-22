@@ -111,25 +111,69 @@ fn a_centred_tblpxspec_float_shifts_by_the_centring_offset() {
     // L2-020 law: `tblpXSpec="center"` without `tblpX` centres the
     // table: the shift from the margin-anchored position equals
     // (text - W) / 2. The absolute anchor of the fixture is measured
-    // by the control float below, not assumed.
+    // by the control float below, not assumed. ERRATA (L-DIAG-139,
+    // golden matrix): the control shares the table's default cell
+    // margin, so the centred border is compared to the control with
+    // the same cellMar - the margin is inside the cell, not on the
+    // border.
     let width = 4000;
     let dir = TempDir::new("tblpxspec-center");
-    let body = float_table(
+    let body = float_table_cellmar(
         r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpY="422"/>"#,
         width,
+        108,
     );
     let composed = compose(&dir, &body);
     let control_dir = TempDir::new("tblpxspec-control");
-    let control_body = float_table(
+    let control_body = float_table_cellmar(
         r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpY="422"/>"#,
         width,
+        108,
     );
     let control = compose(&control_dir, &control_body);
-    let shift = (TEXT_WIDTH - width) / 2;
+    // Measured on the LibreOffice golden (TMP\diag-139\ctl, matrix m01/m02
+    // and v01-v04): the margin-anchored control's border moves LEFT by its
+    // cell margin (70.6 -> 65.2 pt for cellMar 0 -> 108, LO and MC agree to
+    // 0.25 pt), while the centred border does not move with it. So the gap
+    // between the centred table and the margin control is the centring
+    // offset plus the cell margin the control subtracts.
+    let cell_margin = 108;
+    let shift = (TEXT_WIDTH - width) / 2 + cell_margin;
     assert_eq!(
         table_left(&composed) - table_left(&control),
         shift,
-        "the centred float shifts by (text - W) / 2 = {shift} tw from its margin anchor"
+        "centred minus margin control = (text - W) / 2 + cellMar = {shift} tw"
+    );
+}
+
+/// A float table whose cells carry a direct `w:tblCellMar` left/right.
+fn float_table_cellmar(tblppr: &str, width: i32, margin: i32) -> String {
+    float_table(tblppr, width).replacen(
+        "<w:tblLayout w:type=\"fixed\"/>",
+        &format!(
+            "<w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:left w:w=\"{margin}\" w:type=\"dxa\"/><w:right w:w=\"{margin}\" w:type=\"dxa\"/></w:tblCellMar>"
+        ),
+        1,
+    )
+}
+
+#[test]
+fn a_centred_border_ignores_the_cell_margin() {
+    // L-DIAG-139 (matrix measured on the LibreOffice golden, the
+    // controls of TMP\diag-139\ctl): under `tblpXSpec="center"` the
+    // BORDER stays on the centring edge whatever the cell margin, the
+    // text moves inside the cell by the margin. LO border 71.7 pt for
+    // cellMar 0, 108 and 200 - the cellMar is inside, not subtracted.
+    let width = 4000;
+    let tblppr = r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpY="422"/>"#;
+    let dir_zero = TempDir::new("tblpxspec-cm0");
+    let zero = compose(&dir_zero, &float_table_cellmar(tblppr, width, 0));
+    let dir_default = TempDir::new("tblpxspec-cm108");
+    let default = compose(&dir_default, &float_table_cellmar(tblppr, width, 108));
+    assert_eq!(
+        table_left(&default),
+        table_left(&zero),
+        "the centred border must not move with the cell margin"
     );
 }
 
