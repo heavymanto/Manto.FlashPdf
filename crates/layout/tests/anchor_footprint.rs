@@ -1,3 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
 //! L-TBLROW-112 (RED): a row whose `atLeast` height is smaller than the
 //! footprint of a margin-relative anchor placed in one of its cells
 //! grows to that footprint (the L4-112 probe: declared 844 tw, anchor
@@ -6,8 +16,8 @@
 
 use docx_model::{HeightRule, TrHeight, VAlign};
 use layout::{
-    paginate, CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, SectionFrame,
-    TableCellFlow, TableFlow, TableRowFlow,
+    CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, SectionFrame, TableCellFlow,
+    TableFlow, TableRowFlow, paginate,
 };
 use mantoconvert_units::Twips;
 use shaping::{LineMetrics, LineRule};
