@@ -5423,7 +5423,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let col_lo = frame.column_left_tw(column.current);
                         let col_hi = col_lo + frame.column_width_tw;
                         let left_bound = column_left_bound(frame, column.current);
-                        let flows = placed_cell_note_flows(
+                        placed_cell_note_flows(
                             doc,
                             current.iter().filter_map(|item| match item {
                                 Placed::Table(table) => Some(table),
@@ -5431,8 +5431,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             }),
                             left_bound,
                             col_hi,
-                        );
-                        flows
+                        )
                     };
                     let mut fit_bottom = area_bottom;
                     // G3 (law L-ROWFIT-BOTTOM, `TMP\g3\rowfit-bottom\`):
