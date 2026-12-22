@@ -398,7 +398,9 @@ fn handle_section_element(
             if inert {
                 context.note_skipped("w:docGrid");
             } else if kind.as_deref() == Some("lines") {
-                props.grid_line_pitch = scanner.attribute_u32(element, "w:linePitch")?.filter(|&p| p > 0);
+                props.grid_line_pitch = scanner
+                    .attribute_u32(element, "w:linePitch")?
+                    .filter(|&p| p > 0);
                 context.note_skipped("w:docGrid");
             } else {
                 context.note_unsupported(feature_other("w:docGrid"));
