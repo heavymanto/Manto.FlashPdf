@@ -4484,7 +4484,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // amplified by the widow rule into two moved
                     // lines). The raw area bottom keeps the R-12
                     // D2 bottom form.
-                    let fits_area = baseline + descent_tw(&eff) <= fit_bottom
+                    // L-DIAG-143: the auto-multiple excess of an image
+                    // line is ink-free space below the picture and
+                    // does not enter the fit (the L3-073 probe: the
+                    // 13.8 pt excess pushed a fitting picture to p2).
+                    let fits_area = baseline
+                        + if line.image_height_tw.is_some() {
+                            0
+                        } else {
+                            descent_tw(&eff)
+                        }
+                        <= fit_bottom
                         && line.image_height_tw.is_none_or(|_| {
                             baseline - ascent_tw(&eff)
                                 >= float_reserve_bottom(&current, column.start)
