@@ -1361,6 +1361,19 @@ pub(crate) fn parse_rpr(
                         context.note_skipped(element.name().as_ref());
                         scanner.skip_content(empty)?;
                     }
+                    // L-DIAG-203: a run border whose style is `none`
+                    // or `nil` draws nothing - the A/B on L4-114 is
+                    // byte-identical with the element stripped. Any
+                    // drawn style keeps the honest reason.
+                    "w:bdr" => {
+                        let style = scanner.attribute(&element, "w:val")?;
+                        if matches!(style.as_deref(), Some("none") | Some("nil")) {
+                            context.note_skipped("w:bdr");
+                        } else {
+                            context.note_unsupported(feature_other("w:bdr"));
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
                         scanner.skip_content(empty)?;

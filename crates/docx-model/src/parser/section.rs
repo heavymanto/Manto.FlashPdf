@@ -412,6 +412,19 @@ fn handle_section_element(
             }
             scanner.skip_content(empty)?;
         }
+        "w:formProt" => {
+            // L-DIAG-203: the inert form `w:val="0"` (or with no
+            // value) is no form protection - the corpus carries
+            // nothing else, and the A/B on L4-114 renders the PDF
+            // byte-identical with and without it. A live protection
+            // changes the page and keeps the honest reason.
+            if on_off(scanner, element)? {
+                context.note_unsupported(feature_other("w:formProt"));
+            } else {
+                context.note_skipped("w:formProt");
+            }
+            scanner.skip_content(empty)?;
+        }
         "w:pgNumType" => {
             // N2-3 (laws L-PN1..L-PN4, `TMP\docx-new2\
             // verbale-n2-3.md`): the page-numbering restart and
