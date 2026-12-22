@@ -116,6 +116,10 @@ pub fn compose_document(
                 column_gap_tw,
                 column_widths_tw: Vec::new(),
                 column_gaps_tw: Vec::new(),
+                // L-GRIDLAW: the section grid pitch joined the frame -
+                // the corpus support mirrors the parsed section value
+                // (None = no active grid, the T14 inert behaviour).
+                grid_line_pitch_tw: section.grid_line_pitch.map(|p| p as i32),
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
