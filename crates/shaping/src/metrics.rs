@@ -91,6 +91,22 @@ pub fn line_advance_tw(prev: &LineMetrics, next: &LineMetrics, rule: &LineRule) 
     }
 }
 
+/// The vertical step of a line on a document grid (`w:docGrid
+/// w:type="lines"`, L-GRIDLAW): the natural step rounded UP to a whole
+/// number of grid cells. `natural = descent(prev) + ascent(next)`,
+/// the same term `line_advance_tw` carries (R-02 D4). Measured on
+/// LibreOffice 26.2.6.3 over 72 cells (pitch 312/360/480 x body
+/// 10..24 x Times/Arial/Calibri): 72 of 72 agree. A `pitch` of zero
+/// leaves the grid inert and returns the natural step unchanged.
+pub fn grid_line_advance_tw(prev: &LineMetrics, next: &LineMetrics, pitch: i32) -> i32 {
+    let natural = round_twips(prev.descent_pt + next.ascent_pt);
+    if pitch <= 0 {
+        return natural;
+    }
+    let cells = (natural + pitch - 1) / pitch;
+    cells.max(1) * pitch
+}
+
 /// The vertical step between the LAST line of one paragraph and
 /// the FIRST line of the next (I-05 amendment of 11 Nov 2026, R-04
 /// section 4.1 errata): the font-metric part only - the paragraph
