@@ -4530,13 +4530,13 @@ pub(crate) fn compose_document(
                             &mut table,
                             seg_final,
                         )?;
-                        // The merged-budget acceptance: only a
-                        // SINGLE-LINE post closes through the budget
-                        // (a wrapped post leaves the merged line
-                        // mid-paragraph - the enlargement does not
-                        // apply, the natural law re-breaks it).
+                        // The merged-budget acceptance reads the post's
+                        // FIRST line (L-DIAG-166): the first post line
+                        // closes through the budget even when the post
+                        // wraps - the remainder re-breaks naturally, as
+                        // LibreOffice does on the L6-240 «Estimators»
+                        // break.
                         let merged_compressed = compression > 0.0
-                            && grafted.len() == 1
                             && grafted.first().is_some_and(|(_, placed)| {
                                 !placed.glyphs.is_empty()
                                     && placed.width_pt
