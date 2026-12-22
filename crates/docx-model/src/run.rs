@@ -445,6 +445,11 @@ pub struct TextboxPosition {
     /// (the last baseline rides `height - bIns`), not from the top
     /// inset. `false` for every other shape.
     pub text_bottom_anchored: bool,
+    /// L-ROUNDRECT-INSET (I-02 amendment): the `a:gd name="adj"` of a
+    /// `roundRect` preset, verbatim (ST_GeomGuideFormula `val N`,
+    /// 100000 = half the short side). `None` = the rect reading (no
+    /// corner inset) and every other preset.
+    pub round_adj: Option<u32>,
     /// The wrap style of the anchor (N2-5 stage B, law L-WPS3): the
     /// DrawingML `wp:anchor` wrap element, parsed as DATA - the
     /// image law L-HFANCHOR mirror, the consumers decide. The VML
