@@ -36,6 +36,7 @@ pub mod bidi;
 mod canonical_page;
 pub mod compose;
 mod image;
+pub mod hidden_mark;
 pub mod labels;
 mod math;
 mod pgframe;
@@ -157,7 +158,8 @@ impl Engine {
     /// The composition body, running on the big-stack thread.
     fn compose_on_thread(&self, docx: &Path) -> Result<Composed, EngineError> {
         let package = Package::open(docx)?;
-        let model = docx_model::parse(&package)?;
+        let mut model = docx_model::parse(&package)?;
+        hidden_mark::join_document(&mut model);
         let styles = Styles::from_package(&package)?;
         // G3 L-FONTTABLE (b): the document font context - the
         // fontTable voices, the theme-reached families and the
