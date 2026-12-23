@@ -114,6 +114,7 @@ fn the_squeeze_never_compresses_the_ellipsis_glyphs() {
         },
     ];
     let line = ComposedLine {
+        centre_pt: None,
         alignment: Alignment::Justify,
         last_line: false,
         compressed: true,

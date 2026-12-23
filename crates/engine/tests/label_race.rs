@@ -127,6 +127,7 @@ fn line_with(
     width_pt: f64,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
         alignment: Alignment::Left,
         last_line: true,
         compressed: false,

@@ -94,6 +94,7 @@ fn line(
     width_pt: f64,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
         alignment,
         last_line,
         compressed,
