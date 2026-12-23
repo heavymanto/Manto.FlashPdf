@@ -801,11 +801,19 @@ fn place_line_law(
     extra: &[usize],
 ) -> Vec<PlacedRun> {
     let mut placed = Vec::new();
+    let box_width_pt = f64::from(box_width_tw) / 20.0;
+    let slack_pt = box_width_pt - line.width_pt;
+    let shift_pt = match line.alignment {
+        Alignment::Center => slack_pt / 2.0,
+        Alignment::Right => slack_pt,
+        _ => 0.0,
+    };
     // The numbering marker (T16c): a fixed prefix of the first line
-    // - never stretched, never shifted by `w:jc`, sitting in the
-    // hanging zone before the box at the biased origin. It renders
-    // even when the line carries no glyph of its own (an empty
-    // numbered paragraph: the marker is real text, declared
+    // - never stretched, sitting in the hanging zone before the text
+    // origin. It follows the `w:jc` shift of the text (L-MARKERALIGN:
+    // marker = text origin - hanging for center and right too), and
+    // it renders even when the line carries no glyph of its own (an
+    // empty numbered paragraph: the marker is real text, declared
     // decision).
     if let Some(marker) = &line.marker
         && !marker.glyphs.is_empty()
@@ -833,7 +841,7 @@ fn place_line_law(
         placed.push(PlacedRun {
             font: marker.run.font,
             size_pt: marker.run.size_pt,
-            x_tw: Twips::new(box_left_tw + 2 + marker.x_offset_tw),
+            x_tw: Twips::new(box_left_tw + 2 + round_twips(shift_pt) + marker.x_offset_tw),
             color: marker.run.color,
             underline: marker.run.underline,
             highlight: marker.run.highlight,
@@ -847,13 +855,6 @@ fn place_line_law(
         return placed;
     }
 
-    let box_width_pt = f64::from(box_width_tw) / 20.0;
-    let slack_pt = box_width_pt - line.width_pt;
-    let shift_pt = match line.alignment {
-        Alignment::Center => slack_pt / 2.0,
-        Alignment::Right => slack_pt,
-        _ => 0.0,
-    };
     // The biased origin: the measured +2 twips calibration.
     let line_origin = box_left_tw + 2 + round_twips(shift_pt);
 
