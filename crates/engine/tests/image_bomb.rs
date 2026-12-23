@@ -155,3 +155,42 @@ fn an_idat_bomb_rejects_before_the_allocation() {
         "the reason names the capped length check, got {reasons:?}"
     );
 }
+
+/// A PNG claiming just over 100 megapixels with an almost empty IDAT.
+fn oversized_png(depth: u8, color_type: u8, interlace: u8) -> Vec<u8> {
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&10_001u32.to_be_bytes());
+    ihdr.extend_from_slice(&10_001u32.to_be_bytes());
+    ihdr.extend_from_slice(&[depth, color_type, 0, 0, interlace]);
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&[0u8; 16]).expect("the stub compresses");
+    let idat = encoder.finish().expect("the stub closes");
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&chunk(b"IHDR", &ihdr));
+    if color_type == 3 {
+        png.extend_from_slice(&chunk(b"PLTE", &[0, 0, 0, 255, 255, 255]));
+    }
+    png.extend_from_slice(&chunk(b"IDAT", &idat));
+    png.extend_from_slice(&chunk(b"IEND", &[]));
+    png
+}
+
+#[test]
+fn every_decoded_channel_reads_the_pixel_guard() {
+    // The pixel guard covers the channels added after it: flat gray,
+    // interlaced gray, interlaced palette and interlaced truecolor.
+    for (depth, color_type, interlace) in [(1, 0, 0), (1, 0, 1), (1, 3, 1), (8, 2, 1)] {
+        let dir = TempDir::new("pixel-guard");
+        let composed = fixture(&dir, oversized_png(depth, color_type, interlace));
+        let FallbackDecision::Fallback(reasons) = composed.decision else {
+            panic!("an oversized PNG is an honest rejection");
+        };
+        assert!(
+            reasons.iter().any(|reason| matches!(
+                &reason.feature,
+                docx_model::Feature::Other(text) if text == "png: too many pixels"
+            )),
+            "color type {color_type}, interlace {interlace}: got {reasons:?}"
+        );
+    }
+}
