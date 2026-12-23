@@ -149,7 +149,11 @@ fn a_roundrect_insets_the_first_baseline_by_the_corner_law() {
         rect + corner_inset_tw(16667),
         "the roundRect first baseline sits the corner inset below the rect reading"
     );
-    assert_eq!(rect, TINS_TW + ASCENT_11PT_TW, "the rect reading is the top inset plus the ascent");
+    assert_eq!(
+        rect,
+        TINS_TW + ASCENT_11PT_TW,
+        "the rect reading is the top inset plus the ascent"
+    );
 }
 
 #[test]

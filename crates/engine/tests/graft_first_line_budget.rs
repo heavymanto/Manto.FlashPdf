@@ -86,7 +86,11 @@ fn the_post_first_line_fits_the_merged_budget_and_the_rest_wraps() {
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
     let page = &composed.document.pages[0];
-    assert!(page.lines.len() >= 2, "the post wraps: {}", page.lines.len());
+    assert!(
+        page.lines.len() >= 2,
+        "the post wraps: {}",
+        page.lines.len()
+    );
     assert_eq!(page.lines[0].math.len(), 1, "the zone rides the first line");
     assert!(
         page.lines[0].math[0].graft.is_some(),

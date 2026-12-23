@@ -38,7 +38,11 @@ fn trailing_space_hangs_when_the_word_fits() {
         .shape(&[run("20-29 ")])
         .expect("shaping must succeed");
     let lines = shaped.break_lines(5.5);
-    assert_eq!(lines.len(), 1, "the space hangs on the token line: {lines:?}");
+    assert_eq!(
+        lines.len(),
+        1,
+        "the space hangs on the token line: {lines:?}"
+    );
     assert_eq!(lines[0].text, "20-29 ");
     assert_eq!(lines[0].break_kind, BreakKind::ParagraphEnd);
 }

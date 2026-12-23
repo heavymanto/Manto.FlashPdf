@@ -386,7 +386,6 @@ fn theme_hex(raw: &str) -> Option<[u8; 3]> {
     Some([byte(&raw[0..2])?, byte(&raw[2..4])?, byte(&raw[4..6])?])
 }
 
-
 /// The ISO 15924 script of one language's primary subtag, for the
 /// scripts the Office font schemes carry per-script entries for
 /// (L-MAJORBIDI). Partial BY DESIGN: a language with no row (every

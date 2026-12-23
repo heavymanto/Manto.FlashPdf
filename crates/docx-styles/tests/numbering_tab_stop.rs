@@ -77,4 +77,3 @@ fn level_clear_tab_is_not_a_num_stop() {
     let level = &styles.numbering_instance(16).expect("numId 16").levels[&0];
     assert_eq!(level.tab_stop_tw, None);
 }
-

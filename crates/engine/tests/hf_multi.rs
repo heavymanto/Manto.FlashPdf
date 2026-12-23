@@ -440,8 +440,10 @@ fn two_adjacent_images_in_a_header_share_one_line() {
     // extent (baseline 360 + 1500 = 1860 -> the body starts at 2036).
     let dir = TempDir::new("hf-two-images-hdr");
     let mut spec = base(&["Corpo"]);
-    spec.hf_parts
-        .push(("word/header1.xml".to_string(), two_adjacent_images_part("hdr")));
+    spec.hf_parts.push((
+        "word/header1.xml".to_string(),
+        two_adjacent_images_part("hdr"),
+    ));
     spec.header_refs.push("header1.xml".to_string());
     spec.part_rels
         .push(("word/header1.xml".to_string(), image_part_rels()));
@@ -457,7 +459,10 @@ fn two_adjacent_images_in_a_header_share_one_line() {
         .expect("both adjacent images compose on one line");
     assert_eq!(line.images[0].y_tw, line.images[1].y_tw, "common baseline");
     assert!(has_line_at(page, 1860), "one-line extent, not two");
-    assert!(!has_line_at(page, 2036 + 1500), "the second image is not on its own line");
+    assert!(
+        !has_line_at(page, 2036 + 1500),
+        "the second image is not on its own line"
+    );
 }
 
 #[test]

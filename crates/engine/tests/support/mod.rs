@@ -1592,9 +1592,7 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     // only a body that carries `wps:` pulls them in (additive: the other
     // fixtures keep their root byte for byte).
     let wps_drawing = if spec.extra_body.contains("wps:") {
-        format!(
-            r#" xmlns:wp="{WP_NS}" xmlns:a="{A_NS}" mc:Ignorable="wps""#
-        )
+        format!(r#" xmlns:wp="{WP_NS}" xmlns:a="{A_NS}" mc:Ignorable="wps""#)
     } else {
         String::new()
     };
