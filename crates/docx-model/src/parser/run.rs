@@ -64,6 +64,9 @@ pub(crate) struct FieldState {
     /// parser raises the document-level `after_toc_field` flag
     /// when the paragraph completes.
     toc_field: bool,
+    /// Law L-TOCLINK: a TOC field is open (across paragraphs, seeded
+    /// from the context).
+    toc_open: bool,
 }
 
 /// One open field (T22c, law C1): whether its `fldChar separate`
@@ -84,6 +87,10 @@ struct OpenField {
     /// `RunContent::CheckBox` on the run that closes the field (the
     /// control-font owner, sonda 3). `None` on every ordinary field.
     checkbox: Option<bool>,
+    /// Law L-TOCLINK: the instruction of this field starts with TOC.
+    /// Decided at the `separate`, from the instruction accumulated so
+    /// far, like `evaluable`.
+    toc: bool,
 }
 
 impl FieldState {
@@ -92,6 +99,7 @@ impl FieldState {
             open: Vec::new(),
             instruction: String::new(),
             toc_field: false,
+            toc_open: false,
         }
     }
 
@@ -130,6 +138,20 @@ impl FieldState {
     pub(crate) fn saw_toc_field(&self) -> bool {
         self.toc_field
     }
+
+    /// Whether a TOC field is open right now (law L-TOCLINK): the
+    /// instruction of the open field stays in `instruction` from its
+    /// `begin` until it closes.
+    pub(crate) fn inside_toc(&self) -> bool {
+        self.toc_open || self.open.iter().any(|open| open.toc)
+    }
+
+    /// Seeds the state from the document-level TOC flag, so a TOC
+    /// result that spans paragraphs keeps its link marks (law
+    /// L-TOCLINK).
+    pub(crate) fn carry_toc(&mut self, toc_open: bool) {
+        self.toc_open = toc_open;
+    }
 }
 
 /// Whether a completed field instruction is evaluable in a part
@@ -163,6 +185,16 @@ fn is_filename(instruction: &str) -> bool {
 /// ` TOC \h \u `, a ` TOC \t ` without argument and every other
 /// switch (`\o \f \p \b \z \n`) leave the direct spacing in place
 /// (switch matrix on the golden, `c2bis_switch_matrix.py`).
+/// Whether the instruction's first token is `TOC` (law L-TOCLINK): any
+/// TOC field, whatever its switches - the style-mapping predicate
+/// [`is_toc`] is narrower and does not cover the link marks.
+fn starts_with_toc(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|token| token.eq_ignore_ascii_case("toc"))
+}
+
 fn is_toc(instruction: &str) -> bool {
     let tokens: Vec<&str> = instruction.split_whitespace().collect();
     if !tokens
@@ -331,6 +363,7 @@ pub(crate) fn parse_run(
                                     produced: false,
                                     evaluable: false,
                                     checkbox,
+                                    toc: false,
                                 });
                             }
                             Some("end") => {
@@ -393,6 +426,7 @@ pub(crate) fn parse_run(
                             Some("separate") => {
                                 if let Some(field) = fields.open.last_mut() {
                                     field.separated = true;
+                                    field.toc = starts_with_toc(fields.instruction.trim());
                                     if context.is_part() {
                                         field.evaluable = is_evaluable(fields.instruction.trim());
                                     } else {
@@ -408,6 +442,7 @@ pub(crate) fn parse_run(
                                     if is_toc(fields.instruction.trim()) {
                                         fields.toc_field = true;
                                     }
+                                    fields.toc_open = field.toc || fields.toc_open;
                                 }
                             }
                             // Other markers are markers only.

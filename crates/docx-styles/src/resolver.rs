@@ -696,7 +696,11 @@ impl Styles {
                     // D4: ignored, the note is already in the report.
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
-                        cascade.overlay(&entry.char_overlay);
+                        if !(entry.name.as_deref() == Some("Hyperlink")
+                            && in_toc_link(paragraph, run))
+                        {
+                            cascade.overlay(&entry.char_overlay);
+                        }
                         // G3 (laws L-HLSZ + L-HLINK-RPR): the
                         // exact-name "Hyperlink" character style that
                         // DECLARES a size reserves it over the direct
@@ -753,7 +757,11 @@ impl Styles {
                 Some(entry) => match entry.style_type {
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
-                        cascade.overlay(&entry.char_overlay);
+                        if !(entry.name.as_deref() == Some("Hyperlink")
+                            && in_toc_link(paragraph, run))
+                        {
+                            cascade.overlay(&entry.char_overlay);
+                        }
                         // G3 (laws L-HLSZ + L-HLINK-RPR): the twin of
                         // `resolve_run` - the reservation lives only
                         // in the merged hyperlink shape.
@@ -1090,6 +1098,21 @@ impl Styles {
             cascade.overlay(&entry.char_overlay);
         }
     }
+}
+
+/// Law L-TOCLINK: whether the run sits inside an internal anchor
+/// hyperlink that the parser flagged as inside a TOC field. LibreOffice
+/// renders those runs with the plain character formatting (no styled
+/// hyperlink colour or underline).
+fn in_toc_link(paragraph: &Paragraph, run: &Run) -> bool {
+    paragraph.runs.iter().any(|host| {
+        host.content.iter().any(|content| match content {
+            RunContent::Hyperlink(link) => {
+                link.in_toc && link.runs.iter().any(|inner| std::ptr::eq(inner, run))
+            }
+            _ => false,
+        })
+    })
 }
 
 /// G3 (law L-HLINK-RPR): whether the run being resolved sits at the

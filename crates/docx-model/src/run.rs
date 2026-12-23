@@ -396,6 +396,10 @@ pub struct Hyperlink {
     /// True when the target came from an external relationship
     /// (I-01 `TargetMode`).
     pub external: bool,
+    /// True for an internal anchor inside an open `TOC` field (law
+    /// L-TOCLINK): LibreOffice renders its runs without the styled
+    /// hyperlink formatting.
+    pub in_toc: bool,
     /// The visible content of the link.
     pub runs: Vec<Run>,
 }

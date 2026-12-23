@@ -361,6 +361,10 @@ pub(crate) struct ParseContext {
     /// instruction starts with TOC sees its separate; the field ¶
     /// itself stays clean).
     after_toc_field: bool,
+    /// A TOC field is open across paragraph boundaries (law
+    /// L-TOCLINK): the TOC result spans many paragraphs, so its state
+    /// lives on the context, not in the per-paragraph `FieldState`.
+    toc_open: bool,
 }
 
 impl ParseContext {
@@ -376,6 +380,7 @@ impl ParseContext {
             revision_stack: Vec::new(),
             revision_mark_in_rpr: false,
             after_toc_field: false,
+            toc_open: false,
         }
     }
 
@@ -392,6 +397,7 @@ impl ParseContext {
             revision_stack: Vec::new(),
             revision_mark_in_rpr: false,
             after_toc_field: false,
+            toc_open: false,
         }
     }
 

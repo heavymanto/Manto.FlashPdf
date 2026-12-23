@@ -190,6 +190,7 @@ fn run_content_covers_the_contract_kinds() {
         RunContent::Hyperlink(Hyperlink {
             target: "https://example.com/page".to_owned(),
             external: true,
+            in_toc: false,
             runs: vec![Run {
                 style_id: None,
                 revision: None,
