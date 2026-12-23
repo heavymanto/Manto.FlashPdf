@@ -777,12 +777,17 @@ fn decode_gray(width: u32, height: u32, depth: u8, idat: &[u8]) -> Result<PngPix
     if expected > MAX_DECODED_BYTES {
         return Err("png: image data too large".to_string());
     }
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return Err("png: too many pixels".to_string());
+    }
     let stride = stride as usize;
     let expected = expected as usize;
-    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    let inflater = flate2::read::ZlibDecoder::new(idat);
     let mut raw = Vec::with_capacity(expected);
     use std::io::Read;
     inflater
+        // The capped inflate (see decode_rgba).
+        .take(expected as u64 + 1)
         .read_to_end(&mut raw)
         .map_err(|_| "png: corrupt IDAT".to_string())?;
     if raw.len() != expected {
@@ -838,10 +843,15 @@ fn decode_subbyte_adam7(
     if expected > MAX_DECODED_BYTES {
         return Err("png: image data too large".to_string());
     }
-    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return Err("png: too many pixels".to_string());
+    }
+    let inflater = flate2::read::ZlibDecoder::new(idat);
     let mut raw = Vec::with_capacity(expected as usize);
     use std::io::Read;
     inflater
+        // The capped inflate (see decode_rgba).
+        .take(expected + 1)
         .read_to_end(&mut raw)
         .map_err(|_| "png: corrupt IDAT".to_string())?;
     if raw.len() != expected as usize {
@@ -1024,10 +1034,15 @@ fn decode_rgb_adam7(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, S
     if expected > MAX_DECODED_BYTES {
         return Err("png: image data too large".to_string());
     }
-    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return Err("png: too many pixels".to_string());
+    }
+    let inflater = flate2::read::ZlibDecoder::new(idat);
     let mut raw = Vec::with_capacity(expected as usize);
     use std::io::Read;
     inflater
+        // The capped inflate (see decode_rgba).
+        .take(expected + 1)
         .read_to_end(&mut raw)
         .map_err(|_| "png: corrupt IDAT".to_string())?;
     if raw.len() != expected as usize {
