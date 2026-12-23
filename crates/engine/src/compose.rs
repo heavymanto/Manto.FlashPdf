@@ -11584,7 +11584,7 @@ impl Walk<'_> {
                 box_width_tw: self.box_width_tw,
                 page_break_after: false,
                 column_break_after: false,
-                image_height_tw: None,
+                image_height_tw: Some(tallest_tw),
             },
             ComposedLine {
                 alignment: self.alignment,
