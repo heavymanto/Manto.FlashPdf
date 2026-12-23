@@ -60,6 +60,33 @@ pub struct Paragraph {
     pub runs: Vec<Run>,
 }
 
+/// Paragraph frame (`w:framePr`, I-02 amendment L-DIAG-210): the
+/// absolute or margin-relative placement of a paragraph taken out of
+/// the flow. Each field is optional; the style chain fills the gaps
+/// (the Briefdatum shape carries x/y/wrap directly, the size and the
+/// anchors from the style).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FrameProps {
+    /// Frame width in twips (`w:w`).
+    pub width: Option<Twips>,
+    /// Frame height in twips (`w:h`).
+    pub height: Option<Twips>,
+    /// Horizontal position in twips (`w:x`), from the anchor.
+    pub x: Option<Twips>,
+    /// Vertical position in twips (`w:y`), from the anchor.
+    pub y: Option<Twips>,
+    /// Horizontal anchor: `page`, `margin` or `text`.
+    pub h_anchor: Option<String>,
+    /// Vertical anchor: `page`, `margin` or `text`.
+    pub v_anchor: Option<String>,
+    /// Text wrapping (`w:wrap`): `notBeside`, `around`, ...
+    pub wrap: Option<String>,
+    /// Horizontal alignment within the anchor (`w:xAlign`): `left`,
+    /// `center`, `right`. L-DIAG-093-B: the footer frame's x follows
+    /// it (right = the right margin), the body frame ignores it.
+    pub x_align: Option<String>,
+}
+
 /// Direct paragraph formatting (I-02). Every field is optional:
 /// `None` means "inherit from the style chain".
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -75,10 +102,19 @@ pub struct ParagraphProps {
     /// Indentation, including hanging/first-line (R-05).
     pub indent: Option<Indent>,
     /// `w:contextualSpacing`: no spacing between same-style
-    /// paragraphs.
-    pub contextual_spacing: bool,
-    /// Force the paragraph onto a new page.
-    pub page_break_before: bool,
+    /// paragraphs. G3 (law L-CTX-BEFORE, batch 16, `TMP\g3\
+    /// consentement\verbale.md` law D1, the L-PBB-DIRECT pattern):
+    /// an explicit off is a VALUE - `Some(false)` direct suppresses
+    /// a style-declared on; `None` (absent) inherits the chain. The
+    /// engine normalizes the merged flag (`unwrap_or(false)`).
+    pub contextual_spacing: Option<bool>,
+    /// Force the paragraph onto a new page. `None` = inherit from
+    /// the style chain; `Some(false)` is the explicit OFF Word
+    /// writes on the first part after the document start (G3 batch
+    /// 15, law L-PBB-DIRECT: the direct off suppresses a
+    /// style-declared break - the L4-105 "Index" shape; probes in
+    /// `TMP\g3\wt-pbb-direct\passo0.txt`, bidirectional).
+    pub page_break_before: Option<bool>,
     /// Keep the last line with the next paragraph.
     pub keep_with_next: bool,
     /// The change-bar flag (causa 19, L-CHANGE-BAR): raised by the
@@ -89,6 +125,9 @@ pub struct ParagraphProps {
     /// `keep_with_next`: an explicit off cannot suppress a chain
     /// declaration (OR merge, declared T08 limitation).
     pub keep_lines: bool,
+    /// Paragraph frame (`w:framePr`, I-02 amendment L-DIAG-210, ratifica
+    /// differita). `None` = inherit from the style chain.
+    pub frame: Option<FrameProps>,
     /// Widow/orphan control (`w:widowControl`). `None` = inherit.
     pub widow_control: Option<bool>,
     /// List membership (`w:numPr`, decision 9): parsed now,
@@ -100,6 +139,29 @@ pub struct ParagraphProps {
     /// of 11 Nov 2026): feeds the paragraph-boundary step (R-04
     /// section 4.1 errata). `None` = inherit from the style chain.
     pub border_bottom: Option<BorderBottom>,
+    /// Top paragraph border (`w:pBdr/w:top`, L-SSIM-136-P41 law
+    /// L-BORDERTOP, I-02 amendment pending ratification): feeds the
+    /// arriving-side term of the paragraph boundary. `None` = inherit.
+    pub border_top: Option<BorderBottom>,
+    /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
+    /// verbale-passo0.md`): `w:beforeAutospacing` declared on this
+    /// paragraph's `w:spacing`. `Some` means PRESENT - the value is
+    /// inert for the list boundary (LibreOffice ignores it: "0"
+    /// activates the auto mode too, matrix auto0-both == auto1-both)
+    /// and is carried for the record (the ="1" HTML constant is the
+    /// declared L-AUTOSPACE follow-up). In the auto mode the term
+    /// drops at a same-list boundary and keeps its declared value
+    /// elsewhere.
+    pub before_autospacing: Option<bool>,
+    /// `w:afterAutospacing`, same contract as
+    /// [`ParagraphProps::before_autospacing`].
+    pub after_autospacing: Option<bool>,
+    /// The paragraph's own `w:spacing` declares `w:before` (not
+    /// inherited from the style). Under an inherited active
+    /// `beforeAutospacing`, LibreOffice keeps this declared term
+    /// instead of the HTML constant (verbale L4-136, probes
+    /// `TMP\l-ssim-083-136\probe1`).
+    pub before_declared_directly: bool,
 }
 
 /// Horizontal alignment (I-02 minor enum, decision 6).
@@ -196,6 +258,11 @@ pub enum TabAlignment {
     Right,
     Decimal,
     Bar,
+    /// C3c (G3, law L-STYLETABS): `w:val="clear"` removes the
+    /// inherited stop at its position - the cascade consumes it in
+    /// the merge, it never survives into a resolved vocabulary
+    /// (the engine filters read `Right`/`Left` only).
+    Clear,
 }
 
 /// Tab leader character (I-02 minor enum, decision 6).

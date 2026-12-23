@@ -64,12 +64,23 @@ pub struct RenderPage {
     /// VML textboxes from `w:pict` (T22e): absolute position,
     /// background fill, border stroke, and text content.
     pub textboxes: Vec<RenderTextbox>,
+    /// The painted VML freeforms (G3, lotto 30, law L-VMFREEFORM):
+    /// the anchored polygons with absolute position already
+    /// resolved by the layout - the fill is one even-odd statement
+    /// per shape, the stroke one statement per subpath (the
+    /// measured LibreOffice form).
+    pub freeforms: Vec<RenderFreeform>,
     /// The change bars (DOCX-NEW causa 19, law L-CHANGE-BAR): one
     /// 0.1 pt black vertical stroke per changed paragraph, at the
     /// text left minus 0.25 cm, spanning the paragraph's placed
     /// lines (top edge of its first line to the bottom of its
     /// last).
     pub change_bars: Vec<RenderChangeBar>,
+    /// The decorative page border frame (h24, law L-PGBORDERS):
+    /// the `w:pgBorders` strokes, geometry already resolved by
+    /// the engine. Painted after the text objects, like the pBdr
+    /// rules.
+    pub frame: Option<RenderPageFrame>,
 }
 
 /// One change bar (causa 19, L-CHANGE-BAR): the geometry arrives
@@ -83,6 +94,37 @@ pub struct RenderChangeBar {
     pub top_tw: Twips,
     /// Bottom edge, in twips from the page top (below `top_tw`).
     pub bottom_tw: Twips,
+}
+
+/// The page border frame (I-07 amendment, h24 law L-PGBORDERS):
+/// the strokes of `w:pgBorders` with the geometry already
+/// resolved by the engine - here it is pure drawing, the same
+/// post-text stroke path the pBdr rules use.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderPageFrame {
+    /// The frame strokes in emission order: the sides first
+    /// (top, bottom, left, right), then the shadow bands.
+    pub strokes: Vec<RenderFrameStroke>,
+}
+
+/// One stroke of the page border frame (h24, law L-PGBORDERS):
+/// an axis-aligned segment CENTERLINE in twips from the page
+/// top-left (y grows downward), with its thickness. The shadow
+/// bands are thick black strokes on the outer ring.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderFrameStroke {
+    /// Centerline start x, in twips from the page left.
+    pub x0_tw: Twips,
+    /// Centerline start y, in twips from the page top.
+    pub y0_tw: Twips,
+    /// Centerline end x, in twips from the page left.
+    pub x1_tw: Twips,
+    /// Centerline end y, in twips from the page top.
+    pub y1_tw: Twips,
+    /// Stroke thickness in twips (`w:sz / 8` points).
+    pub thickness_tw: Twips,
+    /// Stroke color; `None` is the Word default (black).
+    pub color: Option<Color>,
 }
 
 /// A VML textbox ready for rendering (T22e): absolute position,
@@ -108,6 +150,43 @@ pub struct RenderTextbox {
     /// relative to the textbox box (x_tw, y_tw are relative to
     /// the textbox top-left).
     pub lines: Vec<RenderLine>,
+}
+
+/// One painted VML freeform to draw (G3, lotto 30, law
+/// L-VMFREEFORM): the anchored polygon the layout resolved - here
+/// it is pure drawing in the measured LibreOffice form: the fill
+/// is ONE even-odd `f*` statement per shape (every subpath
+/// concatenated, each closed with `h`), the stroke is ONE `S` per
+/// subpath wrapped in its own `q <w> w 0 J 1 j` state (butt cap,
+/// round join, the quantized strokeweight).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderFreeform {
+    /// Left edge of the shape box, in twips from the page left.
+    pub x_tw: Twips,
+    /// Top edge of the shape box, in twips from the page top
+    /// (top-down).
+    pub y_tw: Twips,
+    /// Width of the shape box in twips.
+    pub width_tw: Twips,
+    /// Height of the shape box in twips.
+    pub height_tw: Twips,
+    /// The subpaths, points as (x, y) offsets from the box
+    /// top-left in twips, in path order.
+    pub subpaths: Vec<Vec<(Twips, Twips)>>,
+    /// Whether each subpath closed with `x` (the stroke closepath
+    /// rides every subpath regardless - the measured law).
+    pub subpaths_closed: Vec<bool>,
+    /// The fill color; `None` means no fill (dropped or unfilled).
+    pub fill: Option<Color>,
+    /// The stroke color; `None` means no stroke.
+    pub stroke: Option<Color>,
+    /// The stroke width in twips (the quantized strokeweight).
+    pub stroke_width_tw: Twips,
+    /// Whether the shape paints BEHIND the document text (a
+    /// negative z-index - the two L5-170 top-level shapes; the
+    /// placement itself is the declared lacuna of the verbale
+    /// §5.2).
+    pub behind_text: bool,
 }
 
 /// One pBdr bottom rule to draw (I-07 amendment, 12 Nov 2026):
@@ -215,6 +294,41 @@ pub struct RenderLine {
     /// composition-only and the honest `Feature::Math` reason
     /// stands.
     pub math: Vec<RenderMath>,
+    /// C3c (G3, law L-BTLR, stages 3-4, `TMP\g3\verbale-c3c-l5219.md`):
+    /// the line renders ROTATED 90 degrees counterclockwise (the
+    /// `btLr` cell - the L5-219 matrix headers). The assembly bakes
+    /// the anchor corrections into the coordinates (the run x
+    /// already carries the ascent, the baseline the descent), so the
+    /// emission only swaps the matrix (`[0 1 -1 0]`, the pen
+    /// advancing UP) - the measured LibreOffice form, one Tm per
+    /// glyph.
+    pub rotated: bool,
+    /// The checkbox squares of the line (I-07 amendment, G3, law
+    /// L-FORMCHECK): one per legacy `w:checkBox` field that flowed
+    /// into this line - an unbreakable atom of the control font's
+    /// lineHeight with the square inset 25 tw inside. The renderer
+    /// draws them on the stroke channel (the measured reference:
+    /// `168.25 391.239 11.3 11.3 re S`, `0 0 0 RG`, `w 0.1`).
+    pub checkboxes: Vec<RenderCheckBox>,
+}
+
+/// One checkbox square of a placed line (I-07 amendment, G3, law
+/// L-FORMCHECK): the drawn box in absolute page coordinates, like
+/// [`PlacedRun::x_tw`], with the vertical geometry relative to the
+/// line baseline like the math atoms. Unchecked draws the square
+/// alone; checked adds the corner-to-corner X (inset 1 tw).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderCheckBox {
+    /// Left edge of the square, in twips, from the page left.
+    pub x_tw: Twips,
+    /// The square side in twips (lineHeight of the control font
+    /// minus 50 tw).
+    pub side_tw: Twips,
+    /// The square TOP above the line baseline, in twips (positive
+    /// up; the render flips it through the page height).
+    pub top_tw: Twips,
+    /// Whether the checked X rides the square.
+    pub checked: bool,
 }
 
 /// One composed math zone (I-07 amendment, T27b, R-16): the atoms
@@ -336,6 +450,36 @@ pub struct RenderImage {
     /// Whether the anchor is behind the document text (Z-order).
     /// Only meaningful when `floating = true`.
     pub behind_doc: bool,
+    /// L-SRCRECT (G3, law 4 of `TMP\g3\diag-c2\verbale.md`): how
+    /// far the DRAWN image extends beyond its visible box on each
+    /// side, in twips. `None` is the plain T19 law - the drawn box
+    /// IS the visible box. With a crop the box fields stay the
+    /// VISIBLE region (the declared `wp:extent`: the layout, the
+    /// flow and the wrap never see the crop - measured, the caption
+    /// under a cropped figure keeps its baseline under every wrap)
+    /// and the renderer draws the whole source in the enlarged
+    /// frame `extent / (1 - crop%)` per axis, clipped to the box
+    /// (`re W* n`, the LibreOffice emission).
+    pub crop: Option<ImageCrop>,
+}
+
+/// The frame extensions of one cropped image (I-07 amendment,
+/// L-SRCRECT): how far the drawn image extends beyond the visible
+/// box on each of the four sides, in twips. Per axis
+/// `full = extent / (1 - crop%)`, every extension is the cropped
+/// fraction of the full size and the last side absorbs the twip
+/// rounding; a negative crop (the park carries `-1` dust) keeps the
+/// same algebra, shrinking the frame inside the box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ImageCrop {
+    /// Extension to the LEFT of the visible box.
+    pub left_tw: Twips,
+    /// Extension ABOVE the visible box.
+    pub top_tw: Twips,
+    /// Extension to the RIGHT of the visible box.
+    pub right_tw: Twips,
+    /// Extension BELOW the visible box.
+    pub bottom_tw: Twips,
 }
 
 /// One interned PNG ready for embedding (I-07 amendment, T19): the

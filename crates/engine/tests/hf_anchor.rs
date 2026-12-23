@@ -28,8 +28,12 @@
 //!   its line step (empty paragraphs count);
 //! - the image renders on EVERY page carrying that header, in front
 //!   of the text unless `behindDoc`;
-//! - a footer anchor and any other relative origin keep the honest
-//!   `image in header/footer` reason (unmeasured, declared lacuna).
+//! - a footer anchor follows the SAME placement laws (G3 lotto 30,
+//!   law HF-FOOTER-IMG - errata of this suite's old "footer keeps
+//!   the honest reason" pin: the L4-118/L5-202 goldens measure the
+//!   footer twin, see `hf_footer_img.rs`); any other relative
+//!   origin keeps the honest `image in header/footer` reason
+//!   (unmeasured, declared lacuna).
 
 mod support;
 
@@ -238,6 +242,7 @@ fn anchored_header_image_renders_on_every_page_at_the_margin_law() {
         y_tw: mantoconvert_units::Twips::new(216),
         floating: true,
         behind_doc: false,
+        crop: None,
     };
     for page in &composed.document.pages {
         assert_eq!(
@@ -284,9 +289,16 @@ fn the_anchor_paragraph_top_moves_with_the_preceding_lines() {
 }
 
 #[test]
-fn a_footer_anchor_keeps_the_honest_reason() {
-    // The measured law covers headers only: a footer anchor keeps
-    // the honest `image in header/footer` reason (declared lacuna).
+fn a_footer_anchor_renders_at_the_footer_paragraph_law() {
+    // ERRATA (G3 lotto 30, law HF-FOOTER-IMG): this test pinned the
+    // old honest-reason shape ("the measured law covers headers
+    // only"). The L4-118 golden (footer2: H column + 374.9 ->
+    // 445.8 exact, V paragraph - 0.45 -> the image top at the
+    // anchor paragraph's first-line top of the BOTTOM-ANCHORED
+    // stack) and the L5-202 banner twin measure the footer law -
+    // the footer anchor renders with the header twin's placement,
+    // the twin suite `hf_footer_img.rs` owns the numbers. This
+    // re-pin keeps the fixture alive as the Convert twin.
     let dir = TempDir::new("hf-anchor-footer");
     let composed = compose_fixture(
         &dir,
@@ -294,17 +306,15 @@ fn a_footer_anchor_keeps_the_honest_reason() {
         &footer_xml(&anchor_run(144, -144)),
         &header_rels(),
     );
-    let FallbackDecision::Fallback(reasons) = composed.decision else {
-        panic!("a footer anchor must keep the honest reason");
-    };
-    assert!(
-        reasons.iter().any(|reason| matches!(
-            &reason.feature,
-            docx_model::Feature::Other(text) if text == "image in header/footer"
-        )),
-        "got {reasons:?}"
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a footer anchor renders (the HF-FOOTER-IMG law): {composed:?}"
     );
-    assert!(composed.document.pages[0].anchored_images.is_empty());
+    assert!(
+        !composed.document.pages[0].anchored_images.is_empty(),
+        "the footer anchor places its image"
+    );
 }
 
 #[test]
@@ -345,6 +355,7 @@ fn square_column_anchor_in_header_renders() {
         y_tw: mantoconvert_units::Twips::new(216),
         floating: true,
         behind_doc: false,
+        crop: None,
     };
     for page in &composed.document.pages {
         assert_eq!(

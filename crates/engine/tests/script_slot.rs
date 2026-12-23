@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3
+// only.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU
+// Affero General Public License along with this program. If not,
+// see <https://www.gnu.org/licenses/>.
+
+//! L1 end-to-end tests of the per-script font slots (G3 series
+//! SCRIPT-COMPLESSI, law L-SCRIPTSLOT, verbale
+//! `TMP\g3\wt-scriptcomp\verbale.md` §2.1/§2.2 + the implementation
+//! probes `lo-ctl`/`lo-ctl2`/`lo-ctl3`): the CJK text of a run
+//! resolves through the `w:eastAsia` slot, the CTL text through the
+//! `w:cs` slot - never through the ascii slot the whole run reads
+//! today. The measured reference behaviours:
+//!
+//! * the `lo-ctl2` chain: with NO cs slot anywhere LibreOffice
+//!   renders the CTL text from Arial Unicode MS (its default CTL
+//!   face on this bench), never from the ascii face - the L5-175
+//!   golden renders SimSun for CJK the way the L5-179 golden renders
+//!   ArialUnicodeMS for the theme-empty title;
+//! * `w:hint="eastAsia"` forces the WHITESPACE onto the eastAsia
+//!   face (`lo-ctl3` case 08: the two spaces of a Latin text render
+//!   from SimSun);
+//! * a family the store cannot cover for the segment's script falls
+//!   back to a face with coverage - the L5-174 golden renders the
+//!   `w:iCs` runs from Tahoma because the bench's Arial Italic
+//!   carries no Arabic glyphs (`font-coverage.txt`);
+//! * a missing family substitutes per-script: Mangal -> Nirmala UI
+//!   (the L5-179 golden's body face).
+//!
+//! RED stage: runtime - the cs/eastAsia slots and the hint are not
+//! carried by the vocabulary today, so every CTL/CJK segment reads
+//! the ascii face and its unmapped glyphs come out notdef.
+
+mod support;
+
+use engine::{Engine, EngineOptions, FallbackDecision};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// The CJK probe character (U+79FB, the first ideograph of the
+/// L5-175 title).
+const CJK: char = '移';
+/// The CTL probe character (U+0634, the first letter of the L5-174
+/// title's second word).
+const ARABIC: char = 'ش';
+/// The Devanagari probe character (U+0915, the L5-179 body).
+const DEVA: char = 'क';
+
+/// The regular probe face: Latin coverage only - the CJK and CTL
+/// probes are DELIBERATELY unmapped so every test observes the slot
+/// law through the advance of the face that rendered them.
+fn probe_latin() -> FaceSpec {
+    FaceSpec::probe()
+}
+
+/// The eastAsia-slot face: the CJK probe at 800 units.
+fn probe_east_asia() -> FaceSpec {
+    FaceSpec {
+        family: "ProbeEA".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
+    .with_glyph(CJK, 800)
+    .with_glyph(' ', 300)
+}
+
+/// The cs-slot face: the Arabic probe at 700 units.
+fn probe_cs() -> FaceSpec {
+    FaceSpec {
+        family: "ProbeCs".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
+    .with_glyph(ARABIC, 700)
+}
+
+/// The italic probe face (the Arial-Italic twin of the coverage
+/// law): no Arabic coverage at all.
+fn probe_italic() -> FaceSpec {
+    FaceSpec {
+        family: "Probe".to_string(),
+        subfamily: "Italic".to_string(),
+        ..FaceSpec::probe()
+    }
+}
+
+/// The coverage-fallback face, named like the reference's ladder
+/// family: the Arabic probe at 750 units.
+fn probe_tahoma() -> FaceSpec {
+    FaceSpec {
+        family: "Tahoma".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
+    .with_glyph(ARABIC, 750)
+}
+
+/// The decoy the LastResort would pick (alphabetically first in
+/// the fixture dir): the Devanagari probe at 111 units - the test
+/// must discriminate the SUBSTITUTION row from the fallback.
+fn probe_decoy() -> FaceSpec {
+    FaceSpec {
+        family: "AaaDecoy".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
+    .with_glyph(DEVA, 111)
+}
+
+/// The Nirmala substitute of the Mangal row: the Devanagari probe
+/// at 850 units.
+fn probe_nirmala() -> FaceSpec {
+    FaceSpec {
+        family: "Nirmala UI".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
+    .with_glyph(DEVA, 850)
+}
+
+/// The CTL default face (the law's constant family): the Arabic
+/// probe at 900 units.
+fn probe_ctl_default() -> FaceSpec {
+    FaceSpec {
+        family: "Arial Unicode MS".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
+    .with_glyph(ARABIC, 900)
+}
+
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// One paragraph with a single run whose `w:rFonts` carries the
+/// slots under test.
+fn paragraph(rfonts: &str, extra_rpr: &str, text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:r><w:rPr><w:rFonts {}/>{}</w:rPr>"#,
+            r#"<w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        rfonts, extra_rpr, text
+    )
+}
+
+fn compose_body(dir: &TempDir, body: &str) -> engine::Composed {
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+fn advances(composed: &engine::Composed) -> Vec<f64> {
+    composed.document.pages[0]
+        .lines
+        .iter()
+        .flat_map(|line| line.runs.iter())
+        .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.advance_pt))
+        .collect()
+}
+
+/// Asserts the flattened advances against the expected sequence
+/// (tolerant: the engine's advance arithmetic and the fixture's
+/// differ in the last ulp).
+fn assert_advances(composed: &engine::Composed, expected: &[f64]) {
+    let actual = advances(composed);
+    assert_eq!(actual.len(), expected.len(), "one advance per glyph");
+    for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "glyph {index}: {actual} (expected {expected})"
+        );
+    }
+}
+
+/// The glyph advances a probe face renders for `characters` at
+/// `size_pt` (the fixture arithmetic of the assertions).
+fn at(units: u16, size_pt: f64) -> f64 {
+    f64::from(units) / 1000.0 * size_pt
+}
+
+#[test]
+fn cjk_resolves_the_east_asia_slot() {
+    // The L5-175 law: the CJK text reads the `w:eastAsia` slot - the
+    // ideograph renders from the eastAsia face (800 units at 11 pt =
+    // 8.8) while the Latin 'a' keeps the ascii face (5.5). Today the
+    // whole run reads Probe and the ideograph comes out notdef.
+    let dir = TempDir::new("l-slot-cjk");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("ProbeEA.ttf", &ttf(&probe_east_asia()));
+    let composed = compose_body(
+        &dir,
+        &paragraph(
+            r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA""#,
+            "",
+            "移a",
+        ),
+    );
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the slot law is a modeled property, never a reason"
+    );
+    assert_advances(&composed, &[at(800, 11.0), at(500, 11.0)]);
+}
+
+#[test]
+fn ctl_resolves_the_cs_slot() {
+    // The L5-174/L5-176 law: the Arabic text reads the `w:cs` slot
+    // (700 units = 7.7 at 11 pt), the Latin keeps the ascii face.
+    let dir = TempDir::new("l-slot-cs");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("ProbeCs.ttf", &ttf(&probe_cs()));
+    let composed = compose_body(
+        &dir,
+        &paragraph(
+            r#"w:ascii="Probe" w:hAnsi="Probe" w:cs="ProbeCs""#,
+            "",
+            "aش",
+        ),
+    );
+    assert_advances(&composed, &[at(500, 11.0), at(700, 11.0)]);
+}
+
+#[test]
+fn hint_east_asia_takes_the_whitespace() {
+    // The `lo-ctl3` case 08: `w:hint="eastAsia"` forces the spaces
+    // onto the eastAsia face - 300 units (3.3) instead of the ascii
+    // face's 250 (2.75).
+    let dir = TempDir::new("l-slot-hint");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("ProbeEA.ttf", &ttf(&probe_east_asia()));
+    let composed = compose_body(
+        &dir,
+        &paragraph(
+            r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA" w:hint="eastAsia""#,
+            "",
+            "a b",
+        ),
+    );
+    assert_eq!(
+        advances(&composed),
+        vec![at(500, 11.0), at(300, 11.0), at(500, 11.0)]
+    );
+}
+
+#[test]
+fn ctl_without_a_cs_slot_takes_the_default_ctl_family() {
+    // The `lo-ctl2` chain and the L5-179 title: with no cs slot
+    // anywhere, the reference renders the CTL text from its default
+    // CTL face (Arial Unicode MS on this bench) - never from the
+    // ascii face whose glyphs the text cannot use.
+    let dir = TempDir::new("l-slot-default");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("ArialUnicodeMS.ttf", &ttf(&probe_ctl_default()));
+    let composed = compose_body(
+        &dir,
+        &paragraph(r#"w:ascii="Probe" w:hAnsi="Probe""#, "", "ش"),
+    );
+    assert_advances(&composed, &[at(900, 11.0)]);
+}
+
+#[test]
+fn italic_without_coverage_falls_back_to_the_ladder() {
+    // The L5-174 coverage law: the run asks the Probe face italic
+    // (`w:iCs`) but that face carries no Arabic - the segment falls
+    // back to the ladder's Tahoma (750 units = 8.25), the measured
+    // reference behaviour for the bench's italic Arial.
+    let dir = TempDir::new("l-slot-ladder");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("ProbeItalic.ttf", &ttf(&probe_italic()));
+    dir.write("Tahoma.ttf", &ttf(&probe_tahoma()));
+    let composed = compose_body(
+        &dir,
+        &paragraph(
+            r#"w:ascii="Probe" w:hAnsi="Probe" w:cs="Probe""#,
+            "<w:iCs/>",
+            "ش",
+        ),
+    );
+    assert_advances(&composed, &[at(750, 11.0)]);
+}
+
+#[test]
+fn mangal_substitutes_nirmala_ui() {
+    // The L5-179 law: the missing Mangal family substitutes to
+    // Nirmala UI (the reference's CTL substitution, the golden's
+    // body face) - the Devanagari renders from the substitute
+    // (850 units = 9.35), never notdef.
+    let dir = TempDir::new("l-slot-mangal");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("AaaDecoy.ttf", &ttf(&probe_decoy()));
+    dir.write("NirmalaUI.ttf", &ttf(&probe_nirmala()));
+    let composed = compose_body(
+        &dir,
+        &paragraph(
+            r#"w:ascii="Mangal" w:hAnsi="Mangal" w:cs="Mangal""#,
+            "",
+            "क",
+        ),
+    );
+    assert_advances(&composed, &[at(850, 11.0)]);
+}

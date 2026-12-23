@@ -23,9 +23,10 @@
 //! its own reduced scanlines (all five filters), and the pixels
 //! scatter into the full-resolution planes. The expected-size guard
 //! (T28e law L2) runs over the SEVEN passes before the inflate; a
-//! lying IHDR rejects, never allocates. A color-type-2 interlaced
-//! PNG stays an honest fallback (the passthrough channel cannot
-//! carry interlaced data - declared lacuna).
+//! lying IHDR rejects, never allocates. A color-type-2 interlaced PNG
+//! decoded the same way since law INTERLACE-CT23 (G3 lot 30): the
+//! truecolor channel walks the Adam7 geometry at bpp = 3, so the
+//! T28x-b declared lacuna is closed (the re-pinned test below).
 
 mod support;
 
@@ -185,26 +186,38 @@ fn an_interlaced_rgba_png_with_uniform_alpha_drops_the_smask() {
 }
 
 #[test]
-fn an_interlaced_rgb_png_stays_an_honest_fallback() {
-    // The passthrough channel (color type 2) cannot carry
-    // interlaced data: the reason stands (declared lacuna).
+fn an_interlaced_rgb_png_decodes_to_exact_planes() {
+    // RE-PIN with errata (law INTERLACE-CT23, G3 lot 30): this test
+    // pinned the T28x-b declared lacuna - "the passthrough channel
+    // (color type 2) cannot carry interlaced data", the reason
+    // `png: interlaced`. The G3 portators L5-217/218/221/222/223 all
+    // carry a 1387 x 778 colortype-2 interlaced figure (census
+    // `TMP\g3\wt-interlace-ct23\passo0-census.txt`), so the lacuna is
+    // now closed: the truecolor channel walks the same Adam7
+    // geometry at bpp = 3 and the clean triples scatter into the full
+    // planes, no alpha. The suite of the new law is
+    // `interlace_ct2.rs`; this pin keeps guarding the regression from
+    // the T28x-b side.
     let dir = TempDir::new("interlace-rgb");
     let rows: Vec<Vec<u8>> = (0..4).map(|_| vec![0x42; 5 * 3]).collect();
     let media = png_interlaced(5, 4, 2, &rows, &[0; 7]);
     let composed = fixture(&dir, vec![("word/media/image1.png".to_string(), media)]);
-    let FallbackDecision::Fallback(reasons) = composed.decision else {
-        panic!("an interlaced RGB image must report a fallback reason");
-    };
-    assert!(
-        reasons.iter().any(|reason| matches!(
-            &reason.feature,
-            Feature::Other(text) if text == "png: interlaced"
-        )),
-        "the reason names the interlaced channel, got {reasons:?}"
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the interlaced truecolor channel is in vocabulary"
     );
-    assert!(
-        composed.document.images.is_empty(),
-        "no XObject for a rejected PNG"
+    assert_eq!(
+        composed.document.images,
+        vec![RenderImageXObject {
+            width_px: 5,
+            height_px: 4,
+            pixels: RenderImagePixels::SplitPlanes {
+                rgb: vec![0x42; 5 * 4 * 3],
+                alpha: None,
+            },
+        }],
+        "the de-interlacing scatters the uniform triples, no alpha plane"
     );
 }
 

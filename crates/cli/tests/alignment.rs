@@ -49,6 +49,8 @@ fn run(font: usize) -> LineRun {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
+        scale_percent: 100,
+        zero_ink: false,
     }
 }
 
@@ -90,8 +92,12 @@ fn simple_line(
     width_pt: f64,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
+        checkboxes: Vec::new(),
         alignment,
         last_line,
+        // L-COMPR-LAST flip: the helper's lines are never compressed.
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs: vec![run(0)],
@@ -240,6 +246,8 @@ fn the_run_style_travels_to_the_placed_run() {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
+        scale_percent: 100,
+        zero_ink: false,
     }];
     let placed = place_line(&line, BOX_LEFT, BOX_WIDTH);
     assert_eq!(placed[0].font, 2);

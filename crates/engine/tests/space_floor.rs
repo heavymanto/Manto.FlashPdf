@@ -41,6 +41,8 @@ fn run() -> LineRun {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
+        scale_percent: 100,
+        zero_ink: false,
     }
 }
 
@@ -83,8 +85,11 @@ fn line(
     width_pt: f64,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
         alignment,
         last_line,
+        // L-COMPR-LAST flip: the helper's lines are never compressed.
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs,
@@ -93,6 +98,7 @@ fn line(
         uses: Vec::new(),
         images: Vec::new(),
         math: Vec::new(),
+        checkboxes: Vec::new(),
         width_pt,
     }
 }

@@ -1086,6 +1086,185 @@ pub fn flat_png(width: u32, height: u32, color_type: u8, byte: u8) -> Vec<u8> {
     png(width, height, color_type, &row)
 }
 
+// ------------------------------------- sub-byte interlaced builders
+// (law PNG-ADAM7-CT0/CT3, lot 23 of the DOCX-NEW campaign)
+
+/// The IHDR bytes of a PNG of the given facts (the depth-aware
+/// assembly the sub-byte builders need; the 8-bit builders above
+/// keep their own inline copies).
+fn png_ihdr(width: u32, height: u32, depth: u8, color_type: u8, interlace: u8) -> Vec<u8> {
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.push(depth);
+    ihdr.push(color_type);
+    ihdr.push(0); // compression: deflate
+    ihdr.push(0); // filter: adaptive
+    ihdr.push(interlace);
+    ihdr
+}
+
+/// The MSB-first packing of `depth`-bit samples into bytes (the
+/// fixture side of the sub-byte channels, the mirror of the
+/// production unpack): 1/2/4-bit samples fill a byte from the top.
+fn pack_samples(samples: &[u8], depth: u8) -> Vec<u8> {
+    let per_byte = 8 / depth as usize;
+    let mut out = vec![0u8; samples.len().div_ceil(per_byte)];
+    for (i, &sample) in samples.iter().enumerate() {
+        let shift = 8 - depth as usize * ((i % per_byte) + 1);
+        out[i / per_byte] |= sample << shift;
+    }
+    out
+}
+
+/// The Adam7 re-ordering + forward filtering of a sub-byte sample
+/// grid (law PNG-ADAM7-CT0/CT3): `sample(x, y)` is the raw
+/// `depth`-bit sample of the full-resolution pixel; every row of
+/// pass `p` is forward-filtered with `pass_filters[p]` at bpp = 1
+/// (the filter unit of a sub-byte channel is one byte, RFC 2083
+/// §5). The exact inverse of the production de-interlacing decode.
+fn interlaced_packed_raw(
+    width: usize,
+    height: usize,
+    depth: u8,
+    sample: &dyn Fn(usize, usize) -> u8,
+    pass_filters: &[u8; 7],
+) -> Vec<u8> {
+    let mut raw = Vec::new();
+    for (p, &(x0, y0, dx, dy)) in ADAM7.iter().enumerate() {
+        let pw = if width > x0 {
+            (width - x0).div_ceil(dx)
+        } else {
+            0
+        };
+        let ph = if height > y0 {
+            (height - y0).div_ceil(dy)
+        } else {
+            0
+        };
+        if pw == 0 || ph == 0 {
+            continue;
+        }
+        let stride = (pw * depth as usize).div_ceil(8);
+        let mut prev = vec![0u8; stride];
+        for j in 0..ph {
+            let y = y0 + j * dy;
+            let samples: Vec<u8> = (0..pw).map(|i| sample(x0 + i * dx, y)).collect();
+            let clean = pack_samples(&samples, depth);
+            let filter = pass_filters[p];
+            raw.push(filter);
+            for i in 0..stride {
+                let a = if i >= 1 { clean[i - 1] } else { 0 };
+                let b = prev[i];
+                let c = if i >= 1 { prev[i - 1] } else { 0 };
+                let predicted = match filter {
+                    0 => 0,
+                    1 => a,
+                    2 => b,
+                    3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                    4 => paeth_predictor(a, b, c),
+                    other => panic!("unknown PNG filter {other}"),
+                };
+                raw.push(clean[i].wrapping_sub(predicted));
+            }
+            prev = clean;
+        }
+    }
+    raw
+}
+
+/// An interlaced (Adam7) palette PNG (law PNG-ADAM7-CT0/CT3): the
+/// colortype-3 form at any depth 1/2/4/8 - a PLTE of RGB entries, an
+/// optional tRNS alpha table, and the full-resolution index grid
+/// (one raw index per pixel) re-ordered into the seven passes.
+pub fn palette_png_interlaced(
+    width: u32,
+    height: u32,
+    depth: u8,
+    palette: &[(u8, u8, u8)],
+    trns: Option<&[u8]>,
+    indices: &[u8],
+    pass_filters: &[u8; 7],
+) -> Vec<u8> {
+    let w = width as usize;
+    let h = height as usize;
+    assert_eq!(indices.len(), w * h, "one raw index per pixel");
+    let raw = interlaced_packed_raw(w, h, depth, &|x, y| indices[y * w + x], pass_filters);
+    let mut plte = Vec::with_capacity(palette.len() * 3);
+    for (r, g, b) in palette {
+        plte.extend_from_slice(&[*r, *g, *b]);
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &png_ihdr(width, height, depth, 3, 1)));
+    out.extend_from_slice(&png_chunk(b"PLTE", &plte));
+    if let Some(alpha) = trns {
+        out.extend_from_slice(&png_chunk(b"tRNS", alpha));
+    }
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
+/// An interlaced (Adam7) grayscale PNG (law PNG-ADAM7-CT0/CT3): the
+/// colortype-0 form at any depth 1/2/4/8, the raw sample grid (one
+/// sub-byte sample per pixel) re-ordered into the seven passes.
+pub fn gray_png_interlaced(
+    width: u32,
+    height: u32,
+    depth: u8,
+    samples: &[u8],
+    pass_filters: &[u8; 7],
+) -> Vec<u8> {
+    let w = width as usize;
+    let h = height as usize;
+    assert_eq!(samples.len(), w * h, "one raw sample per pixel");
+    let raw = interlaced_packed_raw(w, h, depth, &|x, y| samples[y * w + x], pass_filters);
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &png_ihdr(width, height, depth, 0, 1)));
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
+/// A flat (non-interlaced) grayscale PNG (law PNG-ADAM7-CT0/CT3, the
+/// natural completion): the colortype-0 form at any depth 1/2/4/8,
+/// filter-0 rows of MSB-first packed samples.
+pub fn gray_png(width: u32, height: u32, depth: u8, samples: &[u8]) -> Vec<u8> {
+    let w = width as usize;
+    assert_eq!(
+        samples.len(),
+        w * height as usize,
+        "one raw sample per pixel"
+    );
+    let mut raw = Vec::with_capacity(height as usize * (1 + w.div_ceil(8 / depth as usize)));
+    for y in 0..height as usize {
+        raw.push(0); // filter: none
+        raw.extend_from_slice(&pack_samples(&samples[y * w..(y + 1) * w], depth));
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &png_ihdr(width, height, depth, 0, 0)));
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
+/// The lying IHDR of `lying_png_interlaced`, palette flavor (law
+/// PNG-ADAM7-CT0/CT3): the colortype-3 decode needs a PLTE - without
+/// one the channel rejects on the missing palette before the size
+/// guard can fire.
+pub fn lying_palette_png_interlaced(width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &png_ihdr(width, height, 8, 3, 1)));
+    out.extend_from_slice(&png_chunk(b"PLTE", &[1, 2, 3, 4, 5, 6]));
+    out.extend_from_slice(&png_chunk(b"IDAT", b"tiny"));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
 /// The IDAT payload of a PNG: the bytes the T19 passthrough law
 /// copies verbatim into the XObject stream. The fixture PNGs carry
 /// one IDAT, so the first is the payload.
@@ -1164,6 +1343,10 @@ pub struct DocxSpec {
     /// L-DEF): the theme font scheme, found through the canonical
     /// path (no relationship needed - `Package::theme_part`).
     pub theme_xml: Option<String>,
+    /// Optional `word/fontTable.xml` part (G3 L-FONTTABLE (b)):
+    /// the font voices of the fixture, found through the canonical
+    /// path (the theme precedent, no relationship needed).
+    pub font_table_xml: Option<String>,
     /// Header relationship targets, relative to `word/`: the n-th
     /// entry becomes `rIdH<n>` of the document part (T20a).
     pub header_refs: Vec<String>,
@@ -1198,6 +1381,7 @@ impl DocxSpec {
             endnotes_xml: None,
             settings_xml: None,
             theme_xml: None,
+            font_table_xml: None,
             header_refs: Vec::new(),
             footer_refs: Vec::new(),
             part_rels: Vec::new(),
@@ -1281,6 +1465,13 @@ impl DocxSpec {
     /// found through the canonical path, no relationship needed.
     pub fn with_theme(mut self, xml: &str) -> Self {
         self.theme_xml = Some(xml.to_string());
+        self
+    }
+
+    /// Adds a `word/fontTable.xml` part (G3 L-FONTTABLE (b)): the
+    /// font voices, found through the canonical path.
+    pub fn with_font_table(mut self, xml: &str) -> Self {
+        self.font_table_xml = Some(xml.to_string());
         self
     }
 
@@ -1396,11 +1587,20 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     // write `mc:`/`wps:` elements bare.
     let math_ns = format!(r#" xmlns:m="{M_NS}""#);
     let wps_ns = format!(r#" xmlns:mc="{MC_NS}" xmlns:wps="{WPS_NS}" xmlns:v="{V_NS}""#);
+    // The anchored-shape fixtures (wps) need the drawing namespaces on
+    // the root and the `Ignorable` marker the minimal reference carries;
+    // only a body that carries `wps:` pulls them in (additive: the other
+    // fixtures keep their root byte for byte).
+    let wps_drawing = if spec.extra_body.contains("wps:") {
+        format!(r#" xmlns:wp="{WP_NS}" xmlns:a="{A_NS}" mc:Ignorable="wps""#)
+    } else {
+        String::new()
+    };
     let namespaces = if spec.media.is_empty() {
         if needs_r {
-            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}{wps_ns}"#)
+            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}{wps_ns}{wps_drawing}"#)
         } else {
-            format!(r#"xmlns:w="{W_NS}"{math_ns}{wps_ns}"#)
+            format!(r#"xmlns:w="{W_NS}"{math_ns}{wps_ns}{wps_drawing}"#)
         }
     } else {
         format!(
@@ -1520,6 +1720,12 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
             r#"<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>"#,
         );
     }
+    if spec.font_table_xml.is_some() {
+        types_xml = types_xml.replace(
+            "</Types>",
+            r#"<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/></Types>"#,
+        );
+    }
     // One content-type default per distinct media extension.
     for (part, _) in &spec.media {
         let extension = part.rsplit('.').next().unwrap_or("bin");
@@ -1623,6 +1829,13 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         }
         if let Some(theme) = &spec.theme_xml {
             entries.push(("word/theme/theme1.xml", theme.as_bytes()));
+        }
+        if let Some(table) = &spec.font_table_xml {
+            assert!(
+                spec.embedded_fonts.is_empty(),
+                "a fixture cannot mix a hand-written fontTable with embedded fonts"
+            );
+            entries.push(("word/fontTable.xml", table.as_bytes()));
         }
         for (file, rels_xml) in &part_rels_files {
             entries.push((file.as_str(), rels_xml.as_bytes()));

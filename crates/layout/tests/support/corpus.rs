@@ -114,6 +114,12 @@ pub fn compose_document(
                 },
                 column_count,
                 column_gap_tw,
+                column_widths_tw: Vec::new(),
+                column_gaps_tw: Vec::new(),
+                // L-GRIDLAW: the section grid pitch joined the frame -
+                // the corpus support mirrors the parsed section value
+                // (None = no active grid, the T14 inert behaviour).
+                grid_line_pitch_tw: section.grid_line_pitch.map(|p| p as i32),
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
@@ -220,6 +226,8 @@ pub fn compose_document(
                             box_left_tw: left,
                             box_width_tw: width,
                             page_break_after: false,
+                            column_break_after: false,
+                            image_height_tw: None,
                         }
                     })
                     .collect();
@@ -238,6 +246,8 @@ pub fn compose_document(
                         box_left_tw,
                         box_width_tw,
                         page_break_after: false,
+                        column_break_after: false,
+                        image_height_tw: None,
                     });
                     unit_texts.push("(pilcrow)".to_string());
                 }
@@ -259,18 +269,26 @@ pub fn compose_document(
             };
             blocks.push(FlowBlock::Paragraph(paragraphs.len()));
             paragraphs.push(ParagraphFlow {
+                after_autospacing: None,
+                before_autospacing: None,
                 section: section_index,
                 spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
                 spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
                 line_rule: line_rule(resolved.line_spacing),
                 keep_with_next: resolved.keep_with_next,
                 keep_lines: resolved.keep_lines,
-                contextual_spacing: resolved.contextual_spacing,
+                contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
                 style_key,
+                num_id: styles.effective_num_id(&resolved),
                 widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
+                out_of_flow: false,
+                frame_at: None,
                 border_bottom: resolved.border_bottom.clone(),
+                border_top: resolved.border_top.clone(),
                 mark_revision: false,
                 lines,
+                page_break_before: false,
+                begins_with_page_break: false,
             });
             line_texts.push(texts);
         }
@@ -284,6 +302,11 @@ pub fn compose_document(
             blocks,
             anchored_images: Vec::new(),
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
+            float_push: Vec::new(),
+            mark_only: Vec::new(),
+            spacing_sum: false,
+            vml_lines: Vec::new(),
         },
         line_texts,
     }
@@ -368,6 +391,9 @@ fn compose_table(
                 // model (zero instances in the frozen corpus - the
                 // census; the mirror stays faithful).
                 v_align: cell.v_align,
+                // C3c (L-VMERGE): the region-host flag - the mirror
+                // builds plain cells, never hosts.
+                vmerge_host: false,
             });
             column = end;
         }
@@ -378,6 +404,7 @@ fn compose_table(
             // corpus - the census; the mirror stays faithful).
             tr_height: row.tr_height,
             tbl_header: row.tbl_header,
+            cant_split: row.cant_split,
             // T28k laws L3/L4/L6: the per-row aggregates. The
             // mirror resolves the TABLE side only - the frozen
             // corpus carries no `w:tcBorders` (the census), so the
@@ -387,11 +414,51 @@ fn compose_table(
             } else {
                 &resolution.borders.inside_h
             }),
+            // G3 (law L-ENTRY-BT-BIS): the CELLS' conflict max - the
+            // mirror resolves the TABLE side only (the frozen
+            // corpus carries no `w:tcBorders`, the census), so the
+            // per-column inheritance IS the seed-less max: cells ==
+            // the boundary aggregate there.
+            cells_top_tw: side_tw(if ri == 0 {
+                &resolution.borders.top
+            } else {
+                &resolution.borders.inside_h
+            }),
+            // L-EMPTYROW-H: the OWN top - the mirror resolves the
+            // table side only (the frozen corpus carries no
+            // `w:tcBorders` and no above-conflict divergence: own
+            // == boundary there, the census).
+            own_border_top_tw: side_tw(if ri == 0 {
+                &resolution.borders.top
+            } else {
+                &resolution.borders.inside_h
+            }),
+            // G3 (law L-ENTRY-BT-BIS, second seat): the cells' OWN
+            // top max, seed-less - the mirror resolves the TABLE
+            // side only (the frozen corpus carries no `w:tcBorders`,
+            // the census), so the per-column inheritance IS the
+            // seed-less max: cells-own == the seeded own there.
+            cells_own_top_tw: side_tw(if ri == 0 {
+                &resolution.borders.top
+            } else {
+                &resolution.borders.inside_h
+            }),
             // T28s-bis stadio 2b: the row's effective bottom band.
             // The mirror resolves the TABLE side only - the frozen
             // corpus carries no `w:tcBorders` (the census), so the
             // cell overlay is identity there.
             border_bottom_tw: side_tw(if ri + 1 == table.rows.len() {
+                &resolution.borders.bottom
+            } else {
+                &resolution.borders.inside_h
+            }),
+            // G3 (law L-FLOAT-Y-ENTRY): the CELLS-only bottom max.
+            // The mirror resolves the table side only - the frozen
+            // corpus carries no `w:tcBorders` (the census), so the
+            // cells' effective bottoms ARE the inherited side
+            // (identity there). Inert on the corpus gates either
+            // way: the certified corpus carries no top-level float.
+            cells_bottom_tw: side_tw(if ri + 1 == table.rows.len() {
                 &resolution.borders.bottom
             } else {
                 &resolution.borders.inside_h
@@ -419,6 +486,7 @@ fn compose_table(
             // faithful there - the same convention as the T28k
             // cell overlay.
             has_empty_cell: false,
+            anchor_footprint_tw: None,
         });
     }
     // T28k law L7: the border edge at `tblInd` minus the FIRST
@@ -436,7 +504,13 @@ fn compose_table(
         section,
         border_bottom_tw,
         left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0) - first_left,
+        // L-EXIT-bis: the document-default single (the corpus
+        // resolves Calibri 11 -> 2355/2048 em -> 253 tw), the same
+        // S the production cascade feeds. Inert on this corpus:
+        // every corpus cell resolves auto <= 240, so the exit
+        // lead is 0 whatever S reads (census 0/128).
         grid: table.grid.iter().map(|tw| tw.get()).collect(),
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     })
@@ -501,6 +575,8 @@ fn compose_cell_paragraphs(
                     box_left_tw,
                     box_width_tw,
                     page_break_after: false,
+                    column_break_after: false,
+                    image_height_tw: None,
                 })
                 .collect();
             if unit.is_empty() {
@@ -513,15 +589,25 @@ fn compose_cell_paragraphs(
                     box_left_tw,
                     box_width_tw,
                     page_break_after: false,
+                    column_break_after: false,
+                    image_height_tw: None,
                 });
             }
             lines.extend(unit);
         }
         out.push(CellParagraphFlow {
+            lead_single_tw: 253,
+            note_flows: Vec::new(),
+            ink_exceed_tw: 0,
             line_rule: line_rule(resolved.line_spacing),
             spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
             border_bottom: resolved.border_bottom.clone(),
+            // G3 (law L-CONTEXT-CELL, 14 dic): the cell twin of
+            // T16a - the contextual flag and the style id the
+            // boundary predicate reads (same-style + flag).
+            contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
+            style_id: paragraph.style_id.clone(),
             lines,
         });
     }
@@ -699,6 +785,10 @@ fn segment_lines(
             // compose) - the resolved kern/tracking reach the shaper.
             kern: props.kern.is_some_and(|value| value > 0),
             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+            scale_percent: 100,
+            advance_tw: None,
+            box_size_pt: None,
+            space_advance_em: None,
         });
     }
     if runs.is_empty() {
@@ -745,6 +835,10 @@ fn pilcrow_metrics(
             size_pt,
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            box_size_pt: None,
+            space_advance_em: None,
         }])
         .unwrap_or_else(|err| panic!("{label}: pilcrow shape failed: {err}"));
     shaped

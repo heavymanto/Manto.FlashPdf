@@ -24,9 +24,14 @@
 //! ragged lines and the pre-15 compatibility modes break exactly at
 //! the natural width (probes `ragged_modes.py`, `bisect_compat.py`).
 //!
-//! The constant is a declared approximation of LibreOffice's own
-//! floor (the synthetic probes bracket it between 77% and 83% of the
-//! natural space; the real letters never need more than 91.3%).
+//! MODE-15 errata (9 Dec 2026, verbale `TMP\g3\mode15\verbale.md`):
+//! the flat K is retired - the budget reads the ellipsis cliff, the
+//! paragraph-end QUARTER (K_JUSTIFY_COMPRESSION = 0.25, the V-words
+//! flip measured 0.25 exact) and the mid-paragraph half-stretch
+//! (the `mode15_compression` suite). These fixtures pin the
+//! non-regression side: the marginal word, the T30d close and the
+//! off flag behave identically under the old flat and the new
+//! regime laws.
 
 mod support;
 
@@ -54,6 +59,10 @@ fn shape_one(spec: &FaceSpec, text: &str) -> shaping::ShapedText {
             size_pt: SIZE_PT,
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            box_size_pt: None,
+            space_advance_em: None,
         }])
         .expect("the fixture face shapes")
 }
@@ -108,14 +117,31 @@ fn the_whole_paragraph_leans_on_the_compression_budget() {
 
 #[test]
 fn justified_compression_stops_at_the_budget() {
-    // The same shape at a 24.0 pt thread: "AA B C" (25 pt) is over
-    // by a full point - beyond the 0.75 pt budget. Both breaks
-    // retreat to "AA B".
-    let shaped = shape_one(&plain_face(), "AA B C D");
-    let compressed = shaped.break_lines_justify_with(24.0, 24.0, K_JUSTIFY_COMPRESSION);
+    // The G3 taratura (L-COMPR-LAST, verbale
+    // `TMP\g3\diag-math\verbale.md` legge 1): the L6-240 title
+    // probes showed the golden compressing the 7.5 pt overfull of 9
+    // spaces to the filo, and the constant was tariffed at 0.22 per
+    // space. "AA B C" (25 pt) at a 24.2 pt thread is over by 0.8 pt,
+    // inside the 1.25 pt quarter budget of two spaces (MODE-15
+    // errata: the V-words flip measured the paragraph-end regime at
+    // 0.25 exact, superseding the flat 0.22): ONE compressed line.
+    let shaped = shape_one(&plain_face(), "AA B C");
+    let compressed = shaped.break_lines_justify_with(24.2, 24.2, K_JUSTIFY_COMPRESSION);
+    assert_eq!(compressed.len(), 1, "the widened budget keeps the line");
+    assert_eq!(compressed[0].text.as_str(), "AA B C");
+    assert_eq!(
+        compressed[0].break_kind,
+        shaping::BreakKind::ParagraphEndCompressed,
+        "the compressed close"
+    );
+
+    // The floor holds: the same shape at a 23.5 pt thread is over
+    // by a full point and a half - beyond the 1.25 pt budget. Both
+    // breaks retreat to "AA B", the "C" word wraps.
+    let compressed = shaped.break_lines_justify_with(23.5, 23.5, K_JUSTIFY_COMPRESSION);
     assert_eq!(compressed.len(), 2);
     assert_eq!(compressed[0].text.as_str(), "AA B");
-    assert_eq!(compressed[1].text.as_str(), "C D");
+    assert_eq!(compressed[1].text.as_str(), "C");
 }
 
 #[test]

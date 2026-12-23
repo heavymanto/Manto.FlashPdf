@@ -24,14 +24,16 @@
 //! carries the text, the face bytes (I-04 `load`) and the body size; it
 //! knows nothing about OOXML, pages (T11) or PDF emission (T12).
 
+mod lineq;
 mod lines;
 mod metrics;
 mod shape;
 mod types;
 
-pub use metrics::{auto_box_tw, boundary_advance_tw, line_advance_tw};
+pub use metrics::{auto_box_tw, boundary_advance_tw, grid_line_advance_tw, line_advance_tw};
 pub use shape::Shaper;
 pub use types::{
-    BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_COMPRESSION, Line, LineMetrics, LineRule, ShapeRun,
-    ShapedText, ShapingError,
+    BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_COMPRESSION, K_JUSTIFY_ELLIPSIS_CLIFF,
+    K_JUSTIFY_MID_STRETCH, Line, LineMetrics, LineRule, ShapeRun, ShapedText, ShapingError,
+    TailGlue,
 };

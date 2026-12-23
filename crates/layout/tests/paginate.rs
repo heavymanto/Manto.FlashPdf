@@ -39,12 +39,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -56,6 +59,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -73,6 +77,8 @@ fn line(metrics: LineMetrics) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -85,6 +91,8 @@ fn lines(metrics: LineMetrics, count: usize) -> Vec<LineFlow> {
 /// default on).
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -92,17 +100,28 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),
@@ -136,6 +155,8 @@ fn document_start_before_pushes_first_baseline_down() {
     // R-04 D5: `before` applies exactly once, at document start
     // (and never at a page top): 1000 + 200 + 240 = 1440.
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         spacing_before_tw: 240,
         ..para(lines(body(), 1))
     }]));
@@ -151,6 +172,7 @@ fn intra_paragraph_steps_follow_per_line_metrics() {
         line(body()),
         line(LineMetrics {
             ascent_pt: 20.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 6.0,
             single_tw: 400,
         }),
@@ -164,6 +186,8 @@ fn auto_rule_extra_applies_within_the_paragraph() {
     // R-02 par. 4.4: `auto 276` adds trunc(0.15 x 300) = 45 to the
     // natural 300 of every arriving line: 1200, 1545, 1890.
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         line_rule: LineRule::Auto { line: 276 },
         ..para(lines(body(), 3))
     }]));
@@ -173,12 +197,19 @@ fn auto_rule_extra_applies_within_the_paragraph() {
 #[test]
 fn at_least_rule_slack_applies_within_the_paragraph() {
     // R-02 D7: `atLeast 480` adds max(0, 480 - 300) = 180 to the
-    // natural step: 1200, 1680, 2160.
+    // natural step: the PITCH is 480. Re-pin (G3 law
+    // L-ATLEAST-ANCHOR, `TMP\g3\wt-atleast\`): the first baseline
+    // now anchors the line BOX at the page top - the ink sits
+    // shift = 180 lower (1000 + 200 + 180 = 1380, was 1200) - so
+    // 1380, 1860, 2340 (the slack the test pins, the 480 pitch, is
+    // unchanged between the two readings).
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         line_rule: LineRule::AtLeast { twips: 480 },
         ..para(lines(body(), 3))
     }]));
-    assert_eq!(baselines(&pages[0]), vec![1200, 1680, 2160]);
+    assert_eq!(baselines(&pages[0]), vec![1380, 1860, 2340]);
 }
 
 #[test]
@@ -189,11 +220,15 @@ fn boundary_step_is_the_full_errata_law() {
     // = 300 + 45 + 200 + 0 = 545, so B starts at 1200 + 545 = 1745.
     let pages = run(&document(vec![
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 200,
             line_rule: LineRule::Auto { line: 276 },
             ..para(lines(body(), 1))
         },
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 100,
             ..para(lines(body(), 1))
         },
@@ -208,15 +243,19 @@ fn boundary_extra_uses_the_departing_paragraph_single() {
     // single 240, not 72 on B's 480. 1200 + 300 + 36 = 1536.
     let pages = run(&document(vec![
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             line_rule: LineRule::Auto { line: 276 },
             ..para(vec![line(LineMetrics {
                 ascent_pt: 10.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: 5.0,
                 single_tw: 240,
             })])
         },
         para(vec![line(LineMetrics {
             ascent_pt: 10.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 5.0,
             single_tw: 480,
         })]),
@@ -230,10 +269,14 @@ fn boundary_spacing_is_max_not_sum() {
     // the sum: 1200 + 300 + 300 = 1800.
     let pages = run(&document(vec![
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 300,
             ..para(lines(body(), 1))
         },
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 100,
             ..para(lines(body(), 1))
         },
@@ -247,6 +290,8 @@ fn boundary_adds_the_bottom_border() {
     // (4 + 8/8)pt = 100 twips: 1200 + 300 + 100 = 1600.
     let pages = run(&document(vec![
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             border_bottom: Some(BorderBottom {
                 style: BorderStyle::Single,
                 width_eighths: 8,
@@ -266,6 +311,8 @@ fn nil_border_contributes_nothing() {
     // explicit no-border - the boundary stays 300, B at 1500.
     let pages = run(&document(vec![
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             border_bottom: Some(BorderBottom {
                 style: BorderStyle::Nil,
                 width_eighths: 8,
@@ -289,6 +336,8 @@ fn exact_fit_with_before_stays_on_the_page() {
     let pages = run(&document(vec![
         para(lines(body(), 1)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 3400,
             ..para(lines(body(), 1))
         },
@@ -307,6 +356,8 @@ fn fourteen_lines_split_thirteen_and_one() {
     // Baselines 1200 + 300k: the 13th line (4800, +D = 4900) fits,
     // the 14th (5100) does not.
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         widow_control: false,
         ..para(lines(body(), 14))
     }]));
@@ -336,6 +387,8 @@ fn before_is_suppressed_at_page_top() {
     let pages = run(&document(vec![
         para(lines(body(), 13)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 500,
             ..para(lines(body(), 1))
         },
@@ -350,6 +403,8 @@ fn after_does_not_carry_over_a_page_break() {
     // and does not follow B onto page 2: B starts at 1200.
     let pages = run(&document(vec![
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 500,
             ..para(lines(body(), 13))
         },
@@ -367,6 +422,8 @@ fn before_competes_for_the_fit() {
     let pages = run(&document(vec![
         para(lines(body(), 11)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 460,
             ..para(lines(body(), 1))
         },
@@ -427,6 +484,8 @@ fn widow_control_off_leaves_one_line_behind() {
     let pages = run(&document(vec![
         para(lines(body(), 12)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             widow_control: false,
             ..para(lines(body(), 5))
         },
@@ -464,6 +523,8 @@ fn keep_lines_moves_the_whole_paragraph() {
     let pages = run(&document(vec![
         para(lines(body(), 11)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             keep_lines: true,
             ..para(lines(body(), 5))
         },
@@ -482,10 +543,14 @@ fn keep_next_moves_the_paragraph_with_the_next() {
     let pages = run(&document(vec![
         para(lines(body(), 9)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             keep_with_next: true,
             ..para(lines(body(), 2))
         },
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 500,
             ..para(lines(body(), 1))
         },
@@ -503,10 +568,14 @@ fn keep_next_chain_moves_together() {
     let pages = run(&document(vec![
         para(lines(body(), 9)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             keep_with_next: true,
             ..para(lines(body(), 2))
         },
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             keep_with_next: true,
             ..para(lines(body(), 2))
         },
@@ -550,6 +619,8 @@ fn after_a_hard_break_the_next_line_starts_at_text_top() {
     // break the next line restarts at the plain text top 1200 -
     // no step and no second application of the before.
     let mut flow = ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         spacing_before_tw: 500,
         ..para(lines(body(), 2))
     };
@@ -557,6 +628,51 @@ fn after_a_hard_break_the_next_line_starts_at_text_top() {
     let pages = run(&document(vec![flow]));
     assert_eq!(pages.len(), 2);
     assert_eq!(baselines(&pages[0]), vec![1700]);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+}
+
+#[test]
+fn before_after_a_break_that_opens_its_own_paragraph_is_suppressed() {
+    // L-DIAG-173/201 (errata R-12 D4) REVERTED: the blanket "LO keeps
+    // the before" law regressed L5-186 (LO suppresses it there,
+    // -0.046 SSIM) while fixing L5-205 (LO keeps it, +0.032): the
+    // discriminant is unfound (hypothesis: LO keeps the before only
+    // when the break closes a page with content). Until the scoped
+    // re-landing (patch preserved in
+    // TMP\diag-173\green-attempt-full.patch) the law is suppression:
+    // the first line of the new page sits at the natural top (1200).
+    let closing = para(lines(body(), 1));
+    let flow = ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
+        spacing_before_tw: 500,
+        page_break_before: true,
+        begins_with_page_break: true,
+        ..para(lines(body(), 1))
+    };
+    let pages = run(&document(vec![closing, flow]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+}
+
+#[test]
+fn a_break_in_its_own_paragraph_suppresses_the_before() {
+    // L-DIAG-173 control (R-12 D4, f-12 and probe d_brpara_h1 - LO
+    // 71,75 = ours): the break sits in an empty paragraph of its own,
+    // so the paragraph after it carries its before and the fresh
+    // page top drops it: first baseline 1200.
+    let mut closing = para(lines(body(), 1));
+    closing.lines[0].page_break_after = true;
+    let pages = run(&document(vec![
+        closing,
+        ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
+            spacing_before_tw: 500,
+            ..para(lines(body(), 1))
+        },
+    ]));
+    assert_eq!(pages.len(), 2);
     assert_eq!(baselines(&pages[1]), vec![1200]);
 }
 
@@ -578,12 +694,15 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
     // box from x=2000.
     let second = SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 600,
         text_bottom_tw: 3000,
         text_left_tw: 2000,
         column_width_tw: 5000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -592,12 +711,19 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
     let paragraphs = vec![
         para(lines(body(), 1)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             section: 1,
             ..para(lines(body(), 1))
         },
     ];
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame(), second],
         notes: Notes::none(paragraphs.len()),
@@ -614,16 +740,83 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
     assert_eq!(pages[1].lines[0].box_tw.x0_tw, 2000);
 }
 
+#[test]
+fn section_break_page_top_applies_the_before() {
+    // L-SSIM-229-TER: a page opened by a section break applies the
+    // first paragraph's before (LibreOffice, measured 1pt per 20tw).
+    // Second section starts at 600 + 200 (its ascent) + 200 (before).
+    let second = SectionFrame {
+        text_top_tw: 600,
+        text_left_tw: 2000,
+        column_width_tw: 5000,
+        ..frame()
+    };
+    let paragraphs = vec![
+        para(lines(body(), 1)),
+        ParagraphFlow {
+            section: 1,
+            spacing_before_tw: 200,
+            ..para(lines(body(), 1))
+        },
+    ];
+    let doc = Document {
+        sections: vec![frame(), second],
+        notes: Notes::none(paragraphs.len()),
+        paragraphs,
+        ..document(Vec::new())
+    };
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[1]), vec![1000]);
+}
+
+#[test]
+fn natural_break_page_top_still_suppresses_the_before() {
+    // Control: a natural break (no section boundary) keeps R-12 D4.
+    let pages = run(&document(vec![
+        para(lines(body(), 13)),
+        ParagraphFlow {
+            spacing_before_tw: 500,
+            ..para(lines(body(), 1))
+        },
+    ]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+}
+
+#[test]
+fn explicit_break_page_top_still_suppresses_the_before() {
+    // Control: a w:br type=page ends the page; the before is not applied.
+    let mut first = para(lines(body(), 1));
+    first.lines[0].page_break_after = true;
+    let pages = run(&document(vec![
+        first,
+        ParagraphFlow {
+            spacing_before_tw: 500,
+            ..para(lines(body(), 1))
+        },
+    ]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+}
+
 // --- I-06: rejection of incoherent composition ----------------------------
 
 #[test]
 fn section_index_out_of_range_is_rejected() {
     let paragraphs = vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 3,
         ..para(lines(body(), 1))
     }];
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),
@@ -651,10 +844,16 @@ fn non_positive_text_area_is_rejected() {
     for bottom in [1000, 900] {
         let paragraphs = vec![para(lines(body(), 1))];
         let doc = Document {
+            float_push: Vec::new(),
+            mark_only: Vec::new(),
+            spacing_sum: false,
+            vml_lines: Vec::new(),
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             anchored_images: Vec::new(),
             sections: vec![SectionFrame {
                 break_kind: docx_model::SectionBreakKind::NextPage,
+                grid_line_pitch_tw: None,
                 text_bottom_tw: bottom,
                 ..frame()
             }],
@@ -682,6 +881,8 @@ fn box_places_the_line_in_the_column() {
         box_left_tw: 720,
         box_width_tw: 5000,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }])]));
     let placed: &Box = &pages[0].lines[0].box_tw;
     assert_eq!(
@@ -702,15 +903,22 @@ fn line_taller_than_the_page_is_placed_anyway() {
     // 200+1000 twips line on a 300-twip text area, one per page.
     let tall = LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 50.0,
         single_tw: 1200,
     };
     let paragraphs = vec![para(vec![line(tall), line(tall)])];
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![SectionFrame {
             break_kind: docx_model::SectionBreakKind::NextPage,
+            grid_line_pitch_tw: None,
             text_bottom_tw: 1300,
             ..frame()
         }],
@@ -728,9 +936,15 @@ fn line_taller_than_the_page_is_placed_anyway() {
 #[test]
 fn empty_document_produces_no_pages() {
     // I-06 errors section: zero paragraphs is valid and paginates
-    // to zero pages, not an error.
+    // without an error. Re-pin (L-FINALSECT-EMPTY, the F2 probe
+    // `TMP\g3\finalsect\probes2.txt`): LibreOffice renders the empty
+    // document as ONE blank page - the pre-law zero-page output was
+    // an unreadable 308-byte PDF, not parity. The final section owns
+    // its page even when the whole document is that section.
     let pages = run(&document(vec![]));
-    assert!(pages.is_empty());
+    assert_eq!(pages.len(), 1, "the empty document keeps one blank page");
+    assert_eq!(pages[0].section, 0);
+    assert!(pages[0].lines.is_empty());
 }
 
 // --- I-06: global invariants -----------------------------------------------
@@ -743,16 +957,19 @@ fn sweep_three_hundred_paragraphs_keeps_invariants() {
     let metrics = [
         LineMetrics {
             ascent_pt: 10.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 5.0,
             single_tw: 300,
         },
         LineMetrics {
             ascent_pt: 12.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 6.0,
             single_tw: 360,
         },
         LineMetrics {
             ascent_pt: 8.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 4.0,
             single_tw: 240,
         },
@@ -841,10 +1058,14 @@ fn pagination_is_deterministic() {
     let doc = document(vec![
         para(lines(body(), 9)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             keep_with_next: true,
             ..para(lines(body(), 2))
         },
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 500,
             ..para(lines(body(), 1))
         },

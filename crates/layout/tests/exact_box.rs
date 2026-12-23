@@ -41,12 +41,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -58,6 +61,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -75,6 +79,8 @@ fn line(metrics: LineMetrics) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -87,6 +93,8 @@ fn lines(metrics: LineMetrics, count: usize) -> Vec<LineFlow> {
 /// (R-12 D5 default on).
 fn para_rule(lines: Vec<LineFlow>, rule: LineRule) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -94,11 +102,17 @@ fn para_rule(lines: Vec<LineFlow>, rule: LineRule) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
@@ -108,7 +122,12 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),
@@ -189,6 +208,8 @@ fn document_start_before_composes_with_box_ascent() {
     // 1000 + 240 + 224 = 1464 (composed model, declared gap of the
     // errata: the probe anchors carry no `before`).
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         spacing_before_tw: 240,
         ..para_rule(lines(body(), 1), exact_280())
     }]));
@@ -254,10 +275,14 @@ fn boundary_exact_spacing_max_is_unchanged() {
     // the sum; the font law would give 300 + 300 = 600 -> 1824).
     let doc = document(vec![
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 300,
             ..para_rule(lines(body(), 1), exact_280())
         },
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 100,
             ..para(lines(body(), 1))
         },
@@ -275,14 +300,22 @@ fn fit_test_uses_box_descent() {
     // the geometric break moves the line - page 2 anchors it at
     // 1000 + 560 = 1560 again.
     let paragraphs = vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         widow_control: false,
         ..para_rule(lines(body(), 2), exact_700())
     }];
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![SectionFrame {
             break_kind: docx_model::SectionBreakKind::NextPage,
+            grid_line_pitch_tw: None,
             text_bottom_tw: 2380,
             ..frame()
         }],

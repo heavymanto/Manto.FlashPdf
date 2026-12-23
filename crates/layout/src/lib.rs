@@ -32,11 +32,12 @@ mod page;
 mod table;
 
 pub use document::{
-    AnchoredImage, Document, HfVariantClamps, LineFlow, LineNoteRef, NoteFlow, Notes,
-    ParagraphFlow, SectionFrame, Textbox, paginate,
+    AnchoredImage, Document, FramePosition, Freeform, HfVariantClamps, LineFlow, LineNoteRef,
+    NoteFlow, Notes, ParagraphFlow, SectionFrame, Textbox, VmlLineBarrier, paginate,
 };
 pub use error::LayoutError;
 pub use page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};
 pub use table::{
-    CellBlock, CellParagraphFlow, FlowBlock, NestedGeometry, TableCellFlow, TableFlow, TableRowFlow,
+    CellBlock, CellParagraphFlow, FlowBlock, NestedGeometry, TableCellFlow, TableFlow,
+    TableRowFlow, TopFloat,
 };

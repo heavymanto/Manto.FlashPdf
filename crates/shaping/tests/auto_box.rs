@@ -47,6 +47,7 @@ use shaping::{LineMetrics, LineRule, auto_box_tw, boundary_advance_tw, line_adva
 fn arial9() -> LineMetrics {
     LineMetrics {
         ascent_pt: 8.45,
+        ambient_ascent_pt: 0.0,
         descent_pt: 1.9,
         single_tw: 207,
     }
@@ -56,6 +57,7 @@ fn arial9() -> LineMetrics {
 fn arial10() -> LineMetrics {
     LineMetrics {
         ascent_pt: 9.37,
+        ambient_ascent_pt: 0.0,
         descent_pt: 2.11,
         single_tw: 230,
     }
@@ -128,6 +130,7 @@ fn auto_below_single_intra_step_is_idempotent_on_boxed_parts() {
     let m = arial9();
     let boxed = LineMetrics {
         ascent_pt: 160.0 / 20.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 40.0 / 20.0,
         single_tw: 207,
     };
@@ -165,6 +168,7 @@ fn boundary_arriving_auto_below_single_reads_the_box_ascent() {
     let m = arial9();
     let boxed = LineMetrics {
         ascent_pt: 160.0 / 20.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 40.0 / 20.0,
         single_tw: 207,
     };

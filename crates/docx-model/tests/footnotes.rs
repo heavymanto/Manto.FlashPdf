@@ -410,3 +410,31 @@ fn unknown_element_in_a_note_is_honest_at_the_part_location() {
 fn concat_entries(entries: &[String]) -> String {
     entries.concat()
 }
+
+/// T31x (law L6bis, errata of T21b L6): the marker run of a note
+/// (`w:footnoteRef` in the note's first paragraph) keeps its
+/// character properties - the marker renders in the reference style
+/// (`footnotemark`, superscript) as LibreOffice does in the L4-162
+/// golden. The I-02 amendment `NoteEntry.mark_props`.
+#[test]
+fn note_marker_keeps_its_character_style() {
+    let document = parse_notes(
+        r#"<w:p><w:r><w:t>a</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>"#,
+        &rels(&[("rId4", "footnotes", "footnotes.xml")]),
+        &[(
+            "word/footnotes.xml",
+            &footnotes_xml(&footnote(
+                2,
+                None,
+                r#"<w:p><w:pPr><w:pStyle w:val="footnotedescription"/></w:pPr><w:r><w:rPr><w:rStyle w:val="footnotemark"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> nota</w:t></w:r></w:p>"#,
+            )),
+        )],
+    );
+    let entry = document
+        .footnotes
+        .iter()
+        .find(|entry| entry.id == 2)
+        .expect("the note entry parses");
+    let mark = entry.mark_props.as_ref().expect("the marker run is kept");
+    assert_eq!(mark.style_id.as_deref(), Some("footnotemark"));
+}

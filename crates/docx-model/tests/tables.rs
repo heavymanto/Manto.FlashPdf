@@ -182,9 +182,12 @@ fn shd_without_fill_or_with_auto_is_no_shading() {
 #[test]
 fn shd_with_a_non_clear_val_keeps_the_feature() {
     // Only `clear` + hex fill is measured (18 cells, F2DCDB);
-    // anything else is out of the subset and stays honest.
+    // anything else is out of the subset and stays honest. G3
+    // (law L-SOLIDSHD) re-pin: `solid` is now a modeled value (the
+    // w:color band) - the honest reason belongs to the OTHER
+    // non-clear values, `gradient` here.
     let document = parse_body(&format!(
-        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:shd w:val="solid" w:fill="F2DCDB"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:shd w:val="gradient" w:fill="F2DCDB"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(features(&document).contains(&&Feature::Table));
     // The structure is still parsed: the note marks the fallback,
@@ -328,11 +331,14 @@ fn tblpr_jc_parses_into_the_alignment_field() {
 
 #[test]
 fn row_properties_out_of_vocabulary_keep_the_feature() {
-    // `trHeight`, `cantSplit` and `tblHeader` never appear in the
-    // 50 documents (census): out of the subset, noted, rows still
-    // parsed.
+    // ERRATA (L-ATSPLIT, G3 verbale `TMP\g3\diag-tbl\verbale.md`
+    // section A, probe m4cantsp): this pin used `w:cantSplit` as the
+    // out-of-vocabulary example. cantSplit entered the measured
+    // vocabulary as the law's atomicity co-requirement; `w:hidden`
+    // takes its place (the trpr.rs suite pins the no-reason side of
+    // the measured children).
     let document = parse_body(&format!(
-        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:trHeight w:val="400"/><w:cantSplit/><w:tblHeader/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:trHeight w:val="400"/><w:hidden/><w:tblHeader/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(features(&document).contains(&&Feature::Table));
     assert_eq!(first_table(&document).rows.len(), 1);
@@ -483,6 +489,36 @@ fn tbl_look_parses_into_the_flags() {
 }
 
 #[test]
+fn missing_tbl_look_reads_the_word_default() {
+    // G3 (law L-SHD-SET, matrix T4 of
+    // `TMP\g3\shdset\verbale-passo0.md`): a `w:tblPr` WITHOUT a
+    // `w:tblLook` element reads as Word's documented default
+    // `04A0` - firstRow and firstColumn selected, the v-band off,
+    // the H band ON - not as "nothing selected, no banding" (LO
+    // measured: the default look paints the firstRow fill and the
+    // horz bands exactly like an explicit 04A0). Census: zero
+    // tables without tblLook reference a style with conditional
+    // formats in the whole measured park (128 certified + 244 G3 +
+    // 148 DOCX-NEW) - the change is inert on frozen ink.
+    let document = parse_body(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
+    );
+    let table = first_table(&document);
+    assert_eq!(
+        table.props.look,
+        TableLook {
+            first_row: true,
+            last_row: false,
+            first_col: true,
+            last_col: false,
+            no_h_band: false,
+            no_v_band: true,
+        },
+        "a missing tblLook reads as the Word default 04A0 (matrix T4)"
+    );
+}
+
+#[test]
 fn sectpr_inside_a_cell_keeps_the_feature() {
     // A section break inside a cell paragraph is legal OOXML and
     // outside the subset: noted, and the section it would close is
@@ -495,5 +531,33 @@ fn sectpr_inside_a_cell_keeps_the_feature() {
         document.sections.len(),
         1,
         "a cell sectPr must not close the body section"
+    );
+}
+
+#[test]
+fn table_overlap_never_is_benign_not_a_fallback_reason() {
+    // DOCX-G3 L4-104 (verbatim, black-box): every floating table of the
+    // form carries `w:tblOverlap w:val="never"` next to its `w:tblpPr`.
+    // The value is the ECMA default for a floating table (the table
+    // never overlaps its neighbours) and LibreOffice reads it as a
+    // no-op. Before this law the element fell into the unknown-property
+    // arm and dragged the whole document to the honest `Feature::Table`
+    // fallback (the L4-104 SSIM 0,86 `Table@body` reason). `overlap` is
+    // not measured and stays honest.
+    let document = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblOverlap w:val="never"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "tblOverlap never is not a fallback reason, got {:?}",
+        features(&document)
+    );
+    let document = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblOverlap w:val="overlap"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        features(&document).contains(&&Feature::Table),
+        "tblOverlap overlap stays honest, got {:?}",
+        features(&document)
     );
 }

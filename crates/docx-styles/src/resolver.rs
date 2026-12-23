@@ -35,7 +35,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use docx_model::{Color, Indent, Paragraph, ParagraphProps, Run, RunProps, Table, TableBorders};
+use docx_model::{
+    Color, Indent, Paragraph, ParagraphProps, Run, RunContent, RunProps, Table, TableBorders,
+};
 use mantoconvert_units::Twips;
 use ooxml_pkg::{Package, RelKind, TargetMode};
 use quick_xml::events::Event;
@@ -46,6 +48,7 @@ use crate::numbering::NumberingInstance;
 use crate::part::{self, Declaration, RawStyle, StylesPart};
 use crate::report::{StyleNote, StyleReport, StyleType, ThemeSlot};
 use crate::theme::Theme;
+use crate::theme::theme_font_bidi_lang;
 use crate::xml::{Scanner, attribute, attribute_u32};
 
 /// Styles and theme of one package, ready for resolution (I-03):
@@ -64,6 +67,18 @@ pub struct Styles {
     /// docDefaults (empty when the styles part is missing).
     base_paragraph: CascadeParagraph,
     base_run: CascadeRun,
+    /// G3 L-FONTTABLE (b): the raw font graph, document order - one
+    /// node per parsed style with its own ascii slot declaration and
+    /// its `basedOn` parent (the merge chains are precomputed per
+    /// referenced style, but the class-inheritance law walks the
+    /// declarations in ORDER: the first literal below the request
+    /// point, which the merged overlays cannot answer). Every parsed
+    /// style keeps a node, referenced or not: a chain parent outside
+    /// the document's closure still declares a literal.
+    font_slots: Vec<FontSlotNode>,
+    /// The font-graph index: style id → node, first declaration
+    /// wins on duplicate ids (the `index_styles` semantics).
+    font_slots_by_id: HashMap<String, usize>,
     /// The numbering index (T16b, I-03 amendment): every numId
     /// `word/numbering.xml` defines, with the levels of its
     /// abstractNum and the startOverride table. Every other numId -
@@ -74,9 +89,20 @@ pub struct Styles {
     numberings: HashMap<u32, NumberingInstance>,
 }
 
+/// One node of the raw font graph (G3 L-FONTTABLE (b)): a style's
+/// own ascii slot declaration and its `basedOn` parent.
+struct FontSlotNode {
+    id: String,
+    based_on: Option<String>,
+    ascii: Option<SlotRef>,
+}
+
 /// One precomputed style (I-03: chains merged at construction).
 struct StyleEntry {
     style_type: StyleType,
+    /// The display name (`w:name`): read by the exact-name laws
+    /// (G3 L-HLSZ - the "Hyperlink" character style).
+    name: Option<String>,
     /// docDefaults + `basedOn` chain, paragraph side.
     para_merge: CascadeParagraph,
     /// docDefaults + `basedOn` chain, run side: where the runs of
@@ -111,6 +137,11 @@ pub struct TableResolution {
     pub borders: TableBorders,
     pub cell_margins: CellMargins,
     pub indent: Option<Twips>,
+    /// C3c (G3, law L-TFFLOATX): the `w:tblStyle` reference
+    /// reached a real table style - the floating-table border law
+    /// reads it (a resolved reference floats the border at the
+    /// filo plus the indent, no cellMar subtraction).
+    pub style_resolves: bool,
     /// The conditional formats of the style chain (DOCX-NEW2 causa
     /// C5a/C5b, laws L-BAND1..3): the `w:tblStylePr` blocks per
     /// condition - the closest style of the chain declaring a
@@ -143,6 +174,18 @@ pub struct TableCondProps {
     /// MediumShading1 declares `bottom sz8` and LibreOffice charges
     /// it there, the personnel replica's first step).
     pub bottom: Option<docx_model::Border>,
+    /// The condition's `w:trPr/w:tblHeader` (G3 lotto 33, law
+    /// L-TBLHEADER-STYLE, verbale `TMP\g3\wt-wrapcella\verbale.md`
+    /// RED-2): row 0 of a table whose look-selected firstRow
+    /// condition declares it repeats at the top of every
+    /// continuation page, like a direct `w:tblHeader` (the T28c
+    /// machine). `None` = the condition's `w:trPr` does not
+    /// declare it (a nearer block without it inherits the chain's,
+    /// per-field nearest-wins); `Some(false)` = an explicit
+    /// `w:val="0"` (the PBB value precedent). Parsed for every
+    /// condition, consumed from firstRow only (the L4-161
+    /// DHSCtable measurement).
+    pub tbl_header: Option<bool>,
 }
 
 /// The conditional formats of a table style (I-03, DOCX-NEW2 cause
@@ -211,11 +254,20 @@ impl Styles {
         let mut report = StyleReport::default();
 
         // The theme part, when related: it resolves the `w:rFonts`
-        // references (R-01 par. 4.4).
+        // references (R-01 par. 4.4). The themeFontLang bidi
+        // binding of the settings part (L-MAJORBIDI) travels with
+        // it: the bidi theme references resolve the per-script
+        // entries keyed by that language. The settings part is
+        // optional - unreadable or absent means no binding, never
+        // a construction error.
+        let bidi_lang = pkg.settings_part().and_then(|part| {
+            let xml = read_as_text(pkg, &part.name).ok()?;
+            theme_font_bidi_lang(&xml, &part.name)
+        });
         let theme = match pkg.theme_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
-                Theme::parse(&xml, &part.name)?
+                Theme::parse(&xml, &part.name, bidi_lang)?
             }
             None => Theme::empty(),
         };
@@ -337,6 +389,7 @@ impl Styles {
                 style.id.clone(),
                 StyleEntry {
                     style_type: style.style_type,
+                    name: style.name.clone(),
                     para_merge,
                     run_base,
                     char_overlay,
@@ -351,13 +404,44 @@ impl Styles {
         // laws of R-05 par. 4.6 - the dangling suppression (T12f)
         // and the level geometry (T16b). Without the part every
         // numId dangles.
+        // G3 lotto 16 (law L-NUMSTYLELINK): the OWN numPr numId of
+        // every defined style - the link target an abstractNum's
+        // `w:numStyleLink` resolves through. The own declaration, not
+        // the basedOn merge: a numbering style carries its numId
+        // itself (the L4-088 `NumbList*` shapes have no basedOn), and
+        // a style whose numPr declares no numId is no link target.
+        let style_num_ids: HashMap<String, u32> = styles
+            .iter()
+            .filter_map(|style| {
+                style
+                    .declaration
+                    .paragraph
+                    .numbering
+                    .and_then(|numbering| numbering.num_id)
+                    .map(|num_id| (style.id.clone(), num_id))
+            })
+            .collect();
         let numberings = match pkg.numbering_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
-                crate::numbering::parse_numberings(&xml, &part.name)?
+                crate::numbering::parse_numberings(&xml, &part.name, &style_num_ids)?
             }
             None => HashMap::new(),
         };
+
+        // G3 L-FONTTABLE (b): the raw font graph, document order,
+        // every parsed style (first declaration wins on duplicate
+        // ids, the `index_styles` semantics).
+        let mut font_slots: Vec<FontSlotNode> = Vec::with_capacity(styles.len());
+        let mut font_slots_by_id: HashMap<String, usize> = HashMap::with_capacity(styles.len());
+        for (index, style) in styles.iter().enumerate() {
+            font_slots.push(FontSlotNode {
+                id: style.id.clone(),
+                based_on: style.based_on.clone(),
+                ascii: style.declaration.run.ascii.clone(),
+            });
+            font_slots_by_id.entry(style.id.clone()).or_insert(index);
+        }
 
         let mut styles = Styles {
             report,
@@ -368,6 +452,8 @@ impl Styles {
             default_table,
             base_paragraph: defaults.paragraph,
             base_run: defaults.run,
+            font_slots,
+            font_slots_by_id,
             numberings,
         };
         // The transparency note counts at construction: the report
@@ -390,6 +476,7 @@ impl Styles {
             .map(|entry| &entry.para_merge)
             .unwrap_or(&self.base_paragraph);
         let mut props = base.finish(&paragraph.props);
+        props.before_declared_directly = paragraph.props.before_declared_directly;
         // Causa C2 (law L-C2, `TMP\docx-new2\verbale-c2.md`): on a
         // document carrying a TOC field, LibreOffice resolves the
         // direct `w:spacing` before/after of the paragraphs after
@@ -439,12 +526,16 @@ impl Styles {
                         crate::numbering::level_first_line_tw(instance, numbering.level);
                     let cascade = props.indent;
                     let direct = paragraph.props.indent;
-                    props.indent = Some(Indent {
-                        left: direct.and_then(|ind| ind.left).or(Some(level_left)),
-                        right: cascade.and_then(|ind| ind.right),
-                        first_line: direct.and_then(|ind| ind.first_line).or(level_first),
-                        hanging: direct.and_then(|ind| ind.hanging),
-                    });
+                    let direct_hanging = direct.and_then(|ind| ind.hanging).is_some();
+                    props.indent =
+                        Some(Indent {
+                            left: direct.and_then(|ind| ind.left).or(Some(level_left)),
+                            right: cascade.and_then(|ind| ind.right),
+                            first_line: direct
+                                .and_then(|ind| ind.first_line)
+                                .or(if direct_hanging { None } else { level_first }),
+                            hanging: direct.and_then(|ind| ind.hanging),
+                        });
                 }
             }
         }
@@ -469,6 +560,121 @@ impl Styles {
         self.theme.minor_latin()
     }
 
+    /// The theme's latin families (G3 L-FONTTABLE (b)): `(major,
+    /// minor)` - the two families a theme reference can reach, the
+    /// theme-bypass set of the structural law.
+    pub fn theme_latin_families(&self) -> (Option<&str>, Option<&str>) {
+        (self.theme.major_latin(), self.theme.minor_latin())
+    }
+
+    /// The theme's `a:clrScheme/a:accent1` colour (G3 law
+    /// L-CONNECTOR-INK): the ink behind the `wps:style/a:lnRef
+    /// schemeClr="accent1"` references of the wps connectors. The
+    /// RGB bytes of the scheme slot; `None` when the theme, the
+    /// scheme or the slot is missing (the caller decides the final
+    /// fallback).
+    pub fn theme_accent1(&self) -> Option<[u8; 3]> {
+        self.theme.accent1()
+    }
+
+    /// Whether any style or the docDefaults declares a THEME ascii
+    /// slot (G3 L-FONTTABLE (b)): with run-level theme references
+    /// this is the document-level half of the theme-usage test (the
+    /// engine walks the runs for the other half).
+    pub fn uses_theme_slots(&self) -> bool {
+        matches!(self.base_run.ascii, Some(SlotRef::Theme(_)))
+            || self
+                .font_slots
+                .iter()
+                .any(|node| matches!(node.ascii, Some(SlotRef::Theme(_))))
+    }
+
+    /// The literal ascii declarations of the style part, in
+    /// document order (G3 L-FONTTABLE (b)): the style-level request
+    /// points of the class-inheritance walk - `(family, style_id)`
+    /// per declaring style.
+    pub fn declared_ascii_families(&self) -> Vec<(String, String)> {
+        self.font_slots
+            .iter()
+            .filter_map(|node| match &node.ascii {
+                Some(SlotRef::Explicit(family)) => Some((family.clone(), node.id.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The first LITERAL ascii family at or below the given
+    /// paragraph style (G3 L-FONTTABLE (b), the verbale §2.3 law):
+    /// the style's own declaration first, then the `basedOn` chain
+    /// upwards, then the docDefaults LITERAL - theme references do
+    /// not inherit (P3) and the docDefaults literal feeds the chain
+    /// (P6). `None` for the style id means the default paragraph
+    /// style; an UNKNOWN style id walks from docDefaults only (the
+    /// R-01 D2 fallback).
+    pub fn chain_font_from(&self, style_id: Option<&str>) -> Option<String> {
+        let index = match style_id {
+            Some(id) => self.font_slots_by_id.get(id).copied(),
+            None => self
+                .default_paragraph
+                .as_deref()
+                .and_then(|id| self.font_slots_by_id.get(id).copied()),
+        };
+        self.chain_font_walk(index)
+    }
+
+    /// The same walk EXCLUDING the given style (G3 L-FONTTABLE
+    /// (b)): the chain below a style-LEVEL request - a family
+    /// declared by the style itself inherits from `basedOn` down,
+    /// never from its own declaration.
+    pub fn chain_font_below(&self, style_id: &str) -> Option<String> {
+        let start = self
+            .font_slots_by_id
+            .get(style_id)
+            .and_then(|&index| self.font_slots[index].based_on.as_deref())
+            .and_then(|parent| self.font_slots_by_id.get(parent).copied());
+        self.chain_font_walk(start)
+    }
+
+    /// The ordered walk: the first literal declaration from `start`
+    /// up the `basedOn` chain, cycle-safe (the `walk_chain` D3
+    /// semantics), with the docDefaults literal at the bottom.
+    fn chain_font_walk(&self, start: Option<usize>) -> Option<String> {
+        let mut visited: HashSet<usize> = HashSet::new();
+        let mut index = start;
+        while let Some(current) = index {
+            if !visited.insert(current) {
+                break;
+            }
+            let node = &self.font_slots[current];
+            if let Some(SlotRef::Explicit(family)) = &node.ascii {
+                return Some(family.clone());
+            }
+            index = node
+                .based_on
+                .as_deref()
+                .and_then(|parent| self.font_slots_by_id.get(parent).copied());
+        }
+        match &self.base_run.ascii {
+            Some(SlotRef::Explicit(family)) => Some(family.clone()),
+            _ => None,
+        }
+    }
+
+    /// G3 (law LNNUM-DRIFT, `TMP\g3\lnnumdrift\verbale-passo0.md`
+    /// section 2): the document-default run the line-number column
+    /// shapes on - the `w:rPrDefault` resolved ALONE (family through
+    /// the theme, `w:sz` with the 10pt spec default left to the
+    /// caller's L-DEF fallback). The LO matrix measured the column
+    /// reading the docDefaults only: a Normal style carrying another
+    /// family and size overlays the BODY but never the column, and a
+    /// 28pt-bold body run leaves the numbers at the docDefaults' own
+    /// family and size. The default character style's overlay is an
+    /// unmeasured lacuna (the Default Paragraph Font is empty by
+    /// Word convention, zero instances in the park).
+    pub fn default_run(&self) -> RunProps {
+        self.base_run.finish(&RunProps::default(), &self.theme)
+    }
+
     /// The effective properties of one run in the context of its
     /// paragraph (R-01 par. 4.2): docDefaults + paragraph style
     /// chain rPr + character style chain rPr + direct rPr. The
@@ -490,7 +696,29 @@ impl Styles {
                     // D4: ignored, the note is already in the report.
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
-                        cascade.overlay(&entry.char_overlay)
+                        if !(entry.name.as_deref() == Some("Hyperlink")
+                            && in_toc_link(paragraph, run))
+                        {
+                            cascade.overlay(&entry.char_overlay);
+                        }
+                        // G3 (laws L-HLSZ + L-HLINK-RPR): the
+                        // exact-name "Hyperlink" character style that
+                        // DECLARES a size reserves it over the direct
+                        // `w:sz` ONLY in LibreOffice's merged shape -
+                        // the run sits inside a `w:hyperlink` whose
+                        // boundary run faces an immediately adjacent
+                        // sibling carrying the SAME rPr (L4-095 p3).
+                        // Every other shape honours the direct size
+                        // (L4-099: the golden renders the GDPR link at
+                        // the direct 11.0 pt; the L-HLSZ measurement
+                        // generalised the merge quirk - its evidence
+                        // URL was the merged p3 shape).
+                        if entry.name.as_deref() == Some("Hyperlink")
+                            && entry.char_overlay.font_size.is_some()
+                            && hyperlink_merge(paragraph, run)
+                        {
+                            cascade.reserved_size = true;
+                        }
                     }
                 },
             },
@@ -529,7 +757,20 @@ impl Styles {
                 Some(entry) => match entry.style_type {
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
-                        cascade.overlay(&entry.char_overlay)
+                        if !(entry.name.as_deref() == Some("Hyperlink")
+                            && in_toc_link(paragraph, run))
+                        {
+                            cascade.overlay(&entry.char_overlay);
+                        }
+                        // G3 (laws L-HLSZ + L-HLINK-RPR): the twin of
+                        // `resolve_run` - the reservation lives only
+                        // in the merged hyperlink shape.
+                        if entry.name.as_deref() == Some("Hyperlink")
+                            && entry.char_overlay.font_size.is_some()
+                            && hyperlink_merge(paragraph, run)
+                        {
+                            cascade.reserved_size = true;
+                        }
                     }
                 },
             },
@@ -555,11 +796,17 @@ impl Styles {
         // (the explicit-default case included) - only then does the
         // chain indent apply. A dangling or mistyped reference and
         // no reference at all follow the no-ref indent law.
+        // G3 (law L-TBLIND-UNIFIED, verbale
+        // `TMP\g3\recon-tblind\verbale.md` par. 1): the reference
+        // must also reach a style that CARRIES `w:name` - an
+        // unnamed `w:customStyle` loses the whole chain in
+        // LibreOffice (neither its indent nor its cellMar, the V09/
+        // V10 matrix rows), so it does not resolve.
         let style_resolves_to_table = table
             .style_id
             .as_deref()
             .and_then(|id| self.entries.get(id))
-            .is_some_and(|entry| entry.style_type == StyleType::Table);
+            .is_some_and(|entry| entry.style_type == StyleType::Table && entry.name.is_some());
         // The chain margins keep the ratified T17b law: they carry
         // only when the chain declares all four sides.
         let chain_margins = chain.and_then(|chain| {
@@ -635,6 +882,14 @@ impl Styles {
             } else {
                 table.props.indent
             },
+            // C3c (G3, law L-TFFLOATX): whether the `w:tblStyle`
+            // reference reached a real table style - a FLOATING
+            // table with a resolved reference anchors its border
+            // at the filo plus the resolved indent, without the
+            // in-flow cellMar subtraction (measured on L2-035:
+            // the golden's first filetto at the filo, ours at
+            // filo-108).
+            style_resolves: style_resolves_to_table,
         }
     }
 
@@ -680,6 +935,34 @@ impl Styles {
         self.numberings.get(&num_id)
     }
 
+    /// G3 (law L-LISTSPACING, `TMP\g3\diag-c2\verbale.md` law 2):
+    /// the effective list numId of a resolved paragraph - direct
+    /// or from the style chain, non-zero and defined in
+    /// `word/numbering.xml` (the same discriminator the T16c
+    /// marker machine reads). `None` when the paragraph is not a
+    /// list item: a zero or dangling numId switches the whole
+    /// numbering off (R-05 par. 4.6 errata), so it is no list
+    /// identity. The engine feeds this into `ParagraphFlow` and
+    /// the layout boundary suppresses the R-04 spacing between two
+    /// paragraphs of the same list.
+    pub fn effective_num_id(&self, props: &ParagraphProps) -> Option<u32> {
+        props
+            .numbering
+            .filter(|numbering| numbering.num_id != 0)
+            .filter(|numbering| self.numberings.contains_key(&numbering.num_id))
+            .map(|numbering| numbering.num_id)
+    }
+
+    /// G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): whether
+    /// `style_id` names a style the document's styles.xml DEFINES.
+    /// The closure precomputes every referenced style, so a
+    /// defined id is always here. The hf numbering predicate reads
+    /// the DEFINITION, not the reference: a dangling `Footer`
+    /// reference numbers, a defined one does not (sonde B2/B3).
+    pub fn style_defined(&self, style_id: &str) -> bool {
+        self.entries.contains_key(style_id)
+    }
+
     /// The style entry a paragraph resolves through: its pStyle
     /// when known, else the default of the type (D2 - an unknown
     /// reference resolves as if absent).
@@ -706,8 +989,14 @@ impl Styles {
     fn table_entry(&self, style_id: Option<&str>) -> Option<&StyleEntry> {
         let fallback = self.default_entry(self.default_table.as_deref());
         match style_id {
+            // G3 (law L-TBLIND-UNIFIED): an UNNAMED style entry does
+            // not resolve either - LibreOffice loses its whole chain
+            // (the V09/V10 matrix rows), so the reference reads as
+            // absent and the default of the type underlays.
             Some(id) => match self.entries.get(id) {
-                Some(entry) if entry.style_type == StyleType::Table => Some(entry),
+                Some(entry) if entry.style_type == StyleType::Table && entry.name.is_some() => {
+                    Some(entry)
+                }
                 _ => fallback,
             },
             None => fallback,
@@ -782,11 +1071,15 @@ impl Styles {
                         let dangling = match direct_num_id {
                             Some(num_id) => num_id == 0 || !self.numberings.contains_key(&num_id),
                             // No direct numPr: the effective one is
-                            // the chain's, if any.
-                            None => base.numbering.is_some_and(|numbering| {
-                                numbering.num_id == 0
-                                    || !self.numberings.contains_key(&numbering.num_id)
-                            }),
+                            // the chain's, if any (L-NUMPARTIAL: a
+                            // chain without any numId is no
+                            // numbering, not a dangling one).
+                            None => base
+                                .numbering
+                                .and_then(|numbering| numbering.num_id)
+                                .is_some_and(|num_id| {
+                                    num_id == 0 || !self.numberings.contains_key(&num_id)
+                                }),
                         };
                         if dangling && !direct_indent && base.indent.is_some() {
                             count += 1;
@@ -805,6 +1098,74 @@ impl Styles {
             cascade.overlay(&entry.char_overlay);
         }
     }
+}
+
+/// Law L-TOCLINK: whether the run sits inside an internal anchor
+/// hyperlink that the parser flagged as inside a TOC field. LibreOffice
+/// renders those runs with the plain character formatting (no styled
+/// hyperlink colour or underline).
+fn in_toc_link(paragraph: &Paragraph, run: &Run) -> bool {
+    paragraph.runs.iter().any(|host| {
+        host.content.iter().any(|content| match content {
+            RunContent::Hyperlink(link) => {
+                link.in_toc && link.runs.iter().any(|inner| std::ptr::eq(inner, run))
+            }
+            _ => false,
+        })
+    })
+}
+
+/// G3 (law L-HLINK-RPR): whether the run being resolved sits at the
+/// boundary of a `w:hyperlink` whose immediately adjacent sibling run
+/// carries the SAME rStyle and direct properties - LibreOffice's
+/// merged-portions shape. Only there does the reserved "Hyperlink"
+/// style size beat the run's direct `w:sz` (the L4-095 p3 URL renders
+/// at the style's 12.0 pt while the p6 URL - no sibling - renders at
+/// the direct 11.0 pt); every other shape honours the direct size
+/// (L4-099). The sibling itself never merges (the golden's adjacent
+/// '.' keeps its direct size) and neither do two identical runs with
+/// no hyperlink around them (the nohl-pair probe).
+///
+/// Model shape: the parser attaches a hyperlink to the last run
+/// parsed, so the XML sibling BEFORE the hyperlink is the host run
+/// itself and the one AFTER it is the next model run. The identity is
+/// the modeled vocabulary (rStyle + direct props) - unmodeled rPr
+/// attributes (`w:rFonts w:cs`, `w:szCs`, `w:lang`) can false-positive
+/// a merge LibreOffice would not make; the park census measured zero
+/// such cases (126 simple runs vs 1 merged, `TMP\g3\wt-hlink-rpr\`).
+/// A `run` the caller did not borrow from this paragraph never
+/// matches: the simple case is the default.
+fn hyperlink_merge(paragraph: &Paragraph, run: &Run) -> bool {
+    fn same_props(a: &Run, b: &Run) -> bool {
+        a.style_id == b.style_id && a.props == b.props
+    }
+    for (index, host) in paragraph.runs.iter().enumerate() {
+        for content in &host.content {
+            let RunContent::Hyperlink(link) = content else {
+                continue;
+            };
+            let Some(first) = link.runs.first() else {
+                continue;
+            };
+            let Some(last) = link.runs.last() else {
+                continue;
+            };
+            // The sibling before the hyperlink: the host run itself.
+            if same_props(host, first) && std::ptr::eq(run, first) {
+                return true;
+            }
+            // The sibling after it: the next model run.
+            if paragraph
+                .runs
+                .get(index + 1)
+                .is_some_and(|next| same_props(next, last))
+                && std::ptr::eq(run, last)
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Read one part as UTF-8 text (the encoding every Word part of

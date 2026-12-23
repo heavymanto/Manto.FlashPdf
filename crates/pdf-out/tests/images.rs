@@ -54,6 +54,7 @@ fn idat() -> Vec<u8> {
 /// document table, the geometry in twips.
 fn image_line(image: usize, x: i32, width: i32, height: i32) -> RenderLine {
     RenderLine {
+        rotated: false,
         math: Vec::new(),
         baseline_tw: Twips::new(896),
         runs: Vec::new(),
@@ -65,7 +66,9 @@ fn image_line(image: usize, x: i32, width: i32, height: i32) -> RenderLine {
             x_tw: Twips::new(x),
             width_tw: Twips::new(width),
             height_tw: Twips::new(height),
+            crop: None,
         }],
+        checkboxes: Vec::new(),
     }
 }
 
@@ -73,6 +76,7 @@ fn image_line(image: usize, x: i32, width: i32, height: i32) -> RenderLine {
 fn text_line(baseline: i32) -> RenderLine {
     let spec = face();
     RenderLine {
+        rotated: false,
         math: Vec::new(),
         baseline_tw: Twips::new(baseline),
         runs: vec![PlacedRun {
@@ -93,6 +97,7 @@ fn text_line(baseline: i32) -> RenderLine {
             revision: None,
         }],
         images: Vec::new(),
+        checkboxes: Vec::new(),
     }
 }
 
@@ -100,7 +105,9 @@ fn text_line(baseline: i32) -> RenderLine {
 fn page(lines: Vec<RenderLine>) -> RenderPage {
     RenderPage {
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         change_bars: Vec::new(),
+        frame: None,
         anchored_images: Vec::new(),
         width_tw: Twips::new(11906),
         height_tw: Twips::new(16838),
@@ -218,11 +225,13 @@ fn the_image_xobject_is_a_verbatim_idat_passthrough() {
         "the image dict and the DecodeParms both carry the bit depth"
     );
     assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
-    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 1);
+    // C3c (the content compression): the page content stream adds
+    // one more FlateDecode to the file.
+    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 2);
 
     // The stream payload is the IDAT bytes, verbatim.
     assert!(
-        emitted.streams().iter().any(|stream| stream == &idat()),
+        emitted.raw_streams().iter().any(|stream| stream == &idat()),
         "the XObject stream is the IDAT passthrough"
     );
 
@@ -331,7 +340,9 @@ fn split_planes_image_emits_an_smask_xobject() {
     assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
     assert_eq!(count(&emitted.bytes, b"/DeviceGray"), 1);
     assert_eq!(count(&emitted.bytes, b"/SMask"), 1);
-    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 2);
+    // C3c (the content compression): the page content stream adds
+    // one more FlateDecode to the file.
+    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 3);
     assert_eq!(
         count(&emitted.bytes, b"/Predictor"),
         0,
@@ -341,7 +352,7 @@ fn split_planes_image_emits_an_smask_xobject() {
     assert_eq!(emitted.numbers_after(b"/Height", 1), vec![1.0, 1.0]);
 
     // The streams are the deflated planes: inflate them back.
-    let streams = emitted.streams();
+    let streams = emitted.raw_streams();
     assert!(
         streams
             .iter()
@@ -370,7 +381,9 @@ fn a_uniformly_opaque_split_planes_image_emits_no_smask() {
     assert_eq!(count(&emitted.bytes, b"/SMask"), 0);
     assert_eq!(count(&emitted.bytes, b"/DeviceGray"), 0);
     assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
-    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 1);
+    // C3c (the content compression): the page content stream adds
+    // one more FlateDecode to the file.
+    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 2);
     assert_eq!(count(&emitted.bytes, b"/Predictor"), 0);
 }
 

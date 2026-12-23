@@ -33,9 +33,15 @@
 //!   at the box floor (probe4: delta 87.35 pt = 2000-253 exact);
 //! - **VF3 (quirk)**: the cell hosting a nested table does NOT
 //!   center (probe1: float_center == float_top);
-//! - **VF4**: split fragments keep their natural anchors (lacuna
-//!   1: never measured, zero real instances - the REN3 rows at
-//!   300 tw never split).
+//! - **VF4 (RE-PINNED by G3 law L-VALIGN-SPLITFRAG)**: a row that
+//!   splits centers the vAlign cells whose stack COMPLETES inside a
+//!   fragment against that fragment's own content box (the placed
+//!   stack, extended to the raw atLeast value clamped at the fit
+//!   bottom); cells with residuals keep their natural anchors. The
+//!   old "fragments never shift" convention was a never-measured
+//!   lacuna - the real L4-145 Minke/Delphinapterus rows and the
+//!   step18-22 synthetic probes now measure the law
+//!   (`TMP\g3\hdranchor-bis\`).
 //!
 //! RED stage: compile-time - the `TableCellFlow.v_align` field
 //! does not exist yet.
@@ -52,12 +58,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -69,6 +78,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -84,11 +94,18 @@ fn cell_line() -> LineFlow {
         box_left_tw: 108,
         box_width_tw: 2784,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
 fn cell_para(lines: usize) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
+        note_flows: Vec::new(),
+        ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -103,6 +120,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         paragraphs: vec![cell_para(lines)],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -112,6 +130,7 @@ fn valign_cell(lines: usize, v_align: VAlign) -> TableCellFlow {
         paragraphs: vec![cell_para(lines)],
         blocks: Vec::new(),
         v_align,
+        vmerge_host: false,
     }
 }
 
@@ -121,11 +140,17 @@ fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         cells,
         tr_height: None,
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -144,6 +169,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     }
@@ -151,7 +177,12 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
 
 fn doc(tables: Vec<TableFlow>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(0),
@@ -203,11 +234,17 @@ fn center_under_atleast_reads_the_declared_box() {
         cells: vec![valign_cell(1, VAlign::Center), plain_cell(1)],
         tr_height: atleast(2000),
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2060]);
@@ -224,11 +261,17 @@ fn center_rounds_the_offset_down() {
         cells: vec![valign_cell(1, VAlign::Center), plain_cell(1)],
         tr_height: atleast(2001),
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2060]);
@@ -244,11 +287,17 @@ fn bottom_attests_to_the_stack_box_floor() {
         cells: vec![valign_cell(1, VAlign::Bottom), plain_cell(1)],
         tr_height: atleast(2000),
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2910]);
@@ -270,11 +319,17 @@ fn margins_do_not_enter_the_centering_box() {
         cells: vec![valign_cell(1, VAlign::Center), plain_cell(1)],
         tr_height: atleast(2000),
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 200,
         margin_bottom_tw: 200,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2260]);
@@ -291,6 +346,7 @@ fn the_cell_hosting_a_table_does_not_center() {
         paragraphs: vec![cell_para(1)],
         blocks: vec![CellBlock::Paragraph(0), CellBlock::Table(1)],
         v_align: VAlign::Center,
+        vmerge_host: false,
     };
     let nested = TableFlow {
         floating_y_tw: None,
@@ -299,15 +355,24 @@ fn the_cell_hosting_a_table_does_not_center() {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![1500, 1500],
+        // L-ENTRY-BT flip: the single nested row's bt 10 (an inline
+        // construction, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![TableRowFlow {
             cells: vec![plain_cell(1)],
             tr_height: None,
             tbl_header: false,
+            cant_split: false,
             border_top_tw: 10,
+            cells_top_tw: 10,
+            own_border_top_tw: 10,
+            cells_own_top_tw: 10,
             border_bottom_tw: 10,
+            cells_bottom_tw: 10,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
             has_empty_cell: false,
+            anchor_footprint_tw: None,
         }],
         nested: Some(NestedGeometry {
             left_rel_tw: 108,
@@ -323,21 +388,158 @@ fn the_cell_hosting_a_table_does_not_center() {
 }
 
 #[test]
-fn split_fragments_keep_natural_anchors() {
-    // VF4 (lacuna 1, the pinned convention): a row that splits
-    // keeps its natural anchors on the fragments - the centered
-    // cell's line stays at 1210 on the first fragment (never
-    // measured: zero real instances, the REN3 rows never split).
+fn first_fragment_centers_the_completing_cell() {
+    // VF4 RE-PINNED (G3, law L-VALIGN-SPLITFRAG,
+    // `TMP\g3\hdranchor-bis\`): a row that splits centers the
+    // vAlign cells whose stack COMPLETES inside the first
+    // fragment against the fragment's own content box - the
+    // placed stack (13 lines = 3900 tw here), NOT the whole row
+    // box (the 20-line row would read 5700 and land the line at
+    // 3310: refuted by the real L4-145 Minke row, where the
+    // 3-line row centers its 1-line cells at +5.5 pt = half of
+    // the 2-line fragment, not the +11 of the whole row) and NOT
+    // the natural anchor (the old VF4 convention, pinned "never
+    // measured: zero real instances" - the L4-145 and
+    // Delphinapterus rows now measure it). The synthetic twin
+    // (step18 frag70: 62-line fragment, 1-line center cell) puts
+    // the X at exactly floor((62-1)/2) = +30.5 lines.
     let pages = run(&doc(vec![table(vec![row(vec![
         valign_cell(1, VAlign::Center),
         plain_cell(20),
     ])])]));
     assert_eq!(pages.len(), 2, "the 20-line driver splits the row");
     let first = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(first, 0), vec![1210]);
+    assert_eq!(cell_baselines(first, 0), vec![3010]);
     assert_eq!(
         cell_baselines(first, 1).len(),
         13,
         "the driver lines that fit: 1210..4810"
     );
+}
+
+#[test]
+fn first_fragment_bottom_anchors_at_the_fragment_floor() {
+    // L-VALIGN-SPLITFRAG, the bottom face (step18 frag70b: the
+    // bottom cell's line attests at the fragment's LAST line):
+    // offset = box - stack = 3900 - 300 = 3600 -> the baseline
+    // lands on the fragment's deepest driver line, 4810.
+    let pages = run(&doc(vec![table(vec![row(vec![
+        valign_cell(1, VAlign::Bottom),
+        plain_cell(20),
+    ])])]));
+    assert_eq!(pages.len(), 2);
+    let first = &pages[0].tables[0].rows[0];
+    assert_eq!(cell_baselines(first, 0), vec![4810]);
+}
+
+#[test]
+fn first_fragment_centers_the_two_line_cell() {
+    // L-VALIGN-SPLITFRAG (step18 frag70c2: the 2-line center cell
+    // sits at floor((62-2)/2) = +30 lines): stack 600, offset
+    // (3900 - 600) / 2 = 1650 -> [2860, 3160].
+    let pages = run(&doc(vec![table(vec![row(vec![
+        valign_cell(2, VAlign::Center),
+        plain_cell(20),
+    ])])]));
+    assert_eq!(pages.len(), 2);
+    let first = &pages[0].tables[0].rows[0];
+    assert_eq!(cell_baselines(first, 0), vec![2860, 3160]);
+}
+
+#[test]
+fn residual_cell_keeps_natural_anchors_on_the_fragment() {
+    // L-VALIGN-SPLITFRAG (the real Minke row's cell4/cell6: the
+    // cells whose content CONTINUES on the next page anchor
+    // naturally - LO keeps their first line at the content top):
+    // the 20-line center cell places 13 lines and keeps them at
+    // 1210..4810, exactly like the top-anchored driver.
+    let pages = run(&doc(vec![table(vec![row(vec![
+        valign_cell(20, VAlign::Center),
+        plain_cell(20),
+    ])])]));
+    assert_eq!(pages.len(), 2);
+    let first = &pages[0].tables[0].rows[0];
+    assert_eq!(
+        cell_baselines(first, 0),
+        (0..13).map(|k| 1210 + 300 * k).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn atleast_below_the_fragment_keeps_the_fragment_box() {
+    // L-VALIGN-SPLITFRAG (the real Minke row: trHeight 301
+    // atLeast under a 440-tw fragment): the raw declared value
+    // only EXTENDS the fragment box, never shrinks it - the
+    // offset stays the fragment's (3900 - 300) / 2 = 1800 ->
+    // 3010 (step21 atl7000: +31.00L, identical to nodecl).
+    let pages = run(&doc(vec![table(vec![TableRowFlow {
+        cells: vec![valign_cell(1, VAlign::Center), plain_cell(20)],
+        tr_height: atleast(1000),
+        tbl_header: false,
+        cant_split: false,
+        border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
+        border_bottom_tw: 10,
+        cells_bottom_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
+        has_empty_cell: false,
+        anchor_footprint_tw: None,
+    }])]));
+    assert_eq!(pages.len(), 2);
+    let first = &pages[0].tables[0].rows[0];
+    assert_eq!(cell_baselines(first, 0), vec![3010]);
+}
+
+#[test]
+fn atleast_above_the_fragment_clamps_to_the_fit_bottom() {
+    // L-VALIGN-SPLITFRAG (step20-22: the declared box above the
+    // fragment extends to min(H, the fit room) - the LO sweep
+    // 13900/13920/13950 lands the X at exactly (H - 11 pt) / 2,
+    // and 20000/30000 both clamp at the page bottom): the room
+    // is row_fit_bottom 4990 - content_top 1010 = 3980, the box
+    // max(3900, min(20000, 3980)) = 3980, offset (3980 - 300) /
+    // 2 = 1840 -> 3050.
+    let pages = run(&doc(vec![table(vec![TableRowFlow {
+        cells: vec![valign_cell(1, VAlign::Center), plain_cell(20)],
+        tr_height: atleast(20000),
+        tbl_header: false,
+        cant_split: false,
+        border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
+        border_bottom_tw: 10,
+        cells_bottom_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
+        has_empty_cell: false,
+        anchor_footprint_tw: None,
+    }])]));
+    assert_eq!(pages.len(), 2);
+    let first = &pages[0].tables[0].rows[0];
+    assert_eq!(cell_baselines(first, 0), vec![3050]);
+}
+
+#[test]
+fn continuation_completing_cell_centers_against_the_continuation_box() {
+    // L-VALIGN-SPLITFRAG, the continuation face (step19 cont65:
+    // the C-cell residuals that complete on the second page
+    // center against the CONTINUATION's own box - top + 27.5 pt
+    // = floor((8 lines - 3 lines) / 2), measured IDENTICAL in
+    // both engines): the 16-line center cell splits 13 + 3, the
+    // driver 13 + 7; the continuation box is the driver's
+    // 7-line stack 2100, the center stack 900, offset 600 ->
+    // [1810, 2110, 2410] on page 2. A pin of the measured
+    // current behaviour (the completion branch already reads the
+    // natural fragment box on resume).
+    let pages = run(&doc(vec![table(vec![row(vec![
+        valign_cell(16, VAlign::Center),
+        plain_cell(20),
+    ])])]));
+    assert_eq!(pages.len(), 2);
+    let second = &pages[1].tables[0].rows[0];
+    assert_eq!(cell_baselines(second, 0), vec![1810, 2110, 2410]);
 }

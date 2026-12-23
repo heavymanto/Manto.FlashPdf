@@ -20,15 +20,19 @@
 
 use std::collections::BTreeSet;
 
-use pdf_writer::types::{CidFontType, Predictor, SystemInfo, UnicodeCmap};
+use pdf_writer::types::{
+    CidFontType, LineCapStyle, LineJoinStyle, Predictor, SystemInfo, UnicodeCmap,
+};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, Str, TextStr};
 use subsetter::GlyphRemapper;
+
+use mantoconvert_units::Twips;
 
 use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
 use crate::revision::revision_mark_strokes;
 use crate::types::{
-    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImage, RenderImagePixels,
-    RenderImageXObject, RenderMath, RenderPage,
+    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderFreeform, RenderImage,
+    RenderImagePixels, RenderImageXObject, RenderMath, RenderPage,
 };
 use crate::underline::underline_geometry;
 
@@ -447,8 +451,24 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
         }
     }
 
+    // L-FDASC: the vertical extent the text channel reads. The win
+    // pair of the face (OS/2, composition data like the underline
+    // pair), scaled to the 1000-unit glyph space with truncation
+    // toward zero and the descent negated - the exact values
+    // LibreOffice declares in its reference PDFs (probe
+    // `TMP\g3\fdasc-impl\lo_fd_discriminator.py`: wherever hhea and
+    // win differ, LO declares win; Arial 1854/434@2048 -> 905/-211,
+    // Tahoma 2049/423@2048 -> 1000/-206). Integer division IS the
+    // truncation; without the pair poppler computes the word boxes
+    // from the font program (~1.30 em) and adjacent lines at a
+    // 1.12 em pitch fuse or split in the M4 channel.
+    let upem = i64::from(font.units_per_em);
+    let ascent = (1000 * i64::from(font.win.ascent_units) / upem) as f32;
+    let descent = -(1000 * i64::from(font.win.descent_units) / upem) as f32;
     pdf.font_descriptor(ids.descriptor)
         .name(base_font)
+        .ascent(ascent)
+        .descent(descent)
         .font_file2(ids.file);
 
     // The font program stream, uncompressed (declared gap: no
@@ -495,6 +515,76 @@ struct PageContext<'a> {
     image_ids: &'a [Ref],
     form_boxes: &'a [Option<Rect>],
     subsets: &'a [FontSubset],
+}
+
+/// Emits one placed image XObject (I-07 amendment, T19; L-SRCRECT,
+/// G3 law 4 of `TMP\g3\diag-c2\verbale.md`): `q [clip] w 0 0 h x y
+/// cm /ImN Do Q` - the unit square (or the form BBox, T31h) scaled
+/// to the drawn box. With a crop the drawn box is the FULL frame
+/// `extent / (1 - crop%)` around the visible one and an `re W* n`
+/// clip keeps the visible region - the measured LibreOffice
+/// emission (`q 57 269.35 407.25 171.8 re W* n q 446 0 0 248.9 57
+/// 226.35 cm /Im20 Do Q` on the L2-038 carrier): the cropped bands
+/// never ink, even when the frame runs off the page.
+/// `bottom_topdown_pt` is the top-down y of the VISIBLE box's
+/// bottom edge (the inline baseline; the floating box bottom).
+fn emit_image(
+    content: &mut Content,
+    image: &RenderImage,
+    ylaw: &YLaw,
+    height: f64,
+    bottom_topdown_pt: f64,
+    scale: (f64, f64),
+) {
+    let (sx, sy) = scale;
+    let x = round4(image.x_tw.to_points());
+    let width = round4(image.width_tw.to_points());
+    let visible_height = round4(image.height_tw.to_points());
+    let visible_bottom = ylaw.y(height - bottom_topdown_pt);
+    // The full frame: the visible box extended by the crop sides.
+    // The x/width operands stay twip-exact, every page-space y
+    // keeps the T22h law.
+    let (frame_x, frame_width, frame_bottom, frame_height) = match &image.crop {
+        None => (x, width, visible_bottom, visible_height),
+        Some(crop) => {
+            let left = crop.left_tw.to_points();
+            let top = crop.top_tw.to_points();
+            let right = crop.right_tw.to_points();
+            let bottom = crop.bottom_tw.to_points();
+            (
+                round4(x - left),
+                round4(width + left + right),
+                ylaw.y(height - bottom_topdown_pt - bottom),
+                round4(visible_height + top + bottom),
+            )
+        }
+    };
+    content.save_state();
+    if image.crop.is_some() {
+        content.rect(
+            x as f32,
+            visible_bottom as f32,
+            width as f32,
+            visible_height as f32,
+        );
+        content.clip_even_odd();
+        // Errata L-SRCRECT: the clip only engages when the path
+        // ends - the `n` terminator of the reference emission
+        // (`re W* n`). Without it poppler/mupdf ignore the clip and
+        // the cropped frame paints over the page text (L5-197).
+        content.end_path();
+    }
+    content.transform([
+        round4(frame_width * sx) as f32,
+        0.0,
+        0.0,
+        round4(frame_height * sy) as f32,
+        frame_x as f32,
+        frame_bottom as f32,
+    ]);
+    let name = format!("Im{}", image.image);
+    content.x_object(Name(name.as_bytes()));
+    content.restore_state();
 }
 
 /// The BBox scale of one placed image (T31h, law L4): the pixel
@@ -694,7 +784,17 @@ fn write_page(
 
     let content = page_content(page, context);
     let content = content.finish();
-    pdf.stream(content_id, content.as_slice());
+    // C3c (G3, the 18x bloat of com-long, verbale
+    // `TMP\g3\verbale-c3c-gonfiore.md`): the page content streams
+    // deflate - ours was the only uncompressed output in the park
+    // (16.2 MB for com-long where LibreOffice makes 879 KB). The
+    // deterministic `deflate` (ADR-0017) keeps the emission
+    // byte-stable; the naive test reader and every consumer
+    // inflate transparently.
+    let deflated = deflate(content.as_slice());
+    let mut stream = pdf.stream(content_id, &deflated);
+    stream.filter(Filter::FlateDecode);
+    stream.finish();
 }
 
 /// One stroke to paint after the text objects (the underline law
@@ -819,6 +919,19 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
 
             let mut x = round4(run.x_tw.to_points());
             let run_start = x;
+            // C3c (G3, law L-BTLR, stage 4): the ROTATED line - the
+            // run's x is the VERTICAL baseline (the assembly baked
+            // the ascent into it) and the pen starts at the line's y
+            // (the content floor) advancing UP by each glyph's
+            // advance: one Tm `[0 1 -1 0 e f]` per glyph, the measured
+            // LibreOffice form. The GPOS x-offset and the underline
+            // do not ride the rotation (declared lacunae, zero
+            // measured instances).
+            let rotated = line.rotated;
+            let vertical_x = x;
+            if rotated {
+                x = y;
+            }
             // T22g (ratifica differita): the ActualText spans. A
             // decomposition group opens a `/Span` before its base
             // and closes it after its last mark; the extraction
@@ -849,7 +962,18 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 } else {
                     x
                 };
-                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, emit_x as f32, y as f32]);
+                if rotated {
+                    content.set_text_matrix([
+                        0.0,
+                        1.0,
+                        -1.0,
+                        0.0,
+                        vertical_x as f32,
+                        emit_x as f32,
+                    ]);
+                } else {
+                    content.set_text_matrix([1.0, 0.0, 0.0, 1.0, emit_x as f32, y as f32]);
+                }
                 let cid = context.subsets[run.font]
                     .remapper
                     .get(glyph.id)
@@ -929,6 +1053,57 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 content.show(Str(&cid.to_be_bytes()));
             }
         }
+
+        // G3 (law L-FORMCHECK): the checkbox squares of the line -
+        // four hairline segments on the stroke channel (the measured
+        // reference `168.25 391.239 11.3 11.3 re S`, `0 0 0 RG`, the
+        // `w 0.1` page hairline), a checked box adding the two
+        // corner-to-corner diagonals (inset 1 tw, sonda 2). Black is
+        // byte-exact through color4; the y operands ride the T22h law
+        // like every page-space stroke.
+        for checkbox in &line.checkboxes {
+            let x = round4(checkbox.x_tw.to_points());
+            let side = round4(checkbox.side_tw.to_points());
+            let top = round4(checkbox.top_tw.to_points());
+            let y_top = ylaw.y(round4(height - baseline + top));
+            let y_bottom = ylaw.y(round4(height - baseline + top - side));
+            let black = Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+            };
+            let square = [
+                (x, y_top, x + side, y_top),
+                (x + side, y_top, x + side, y_bottom),
+                (x + side, y_bottom, x, y_bottom),
+                (x, y_bottom, x, y_top),
+            ];
+            for (x0, y0, x1, y1) in square {
+                strokes.push(PageStroke {
+                    width_pt: 0.1,
+                    from: (x0, y0),
+                    to: (x1, y1),
+                    color: black,
+                });
+            }
+            if checkbox.checked {
+                // The X: corner to corner, inset 1 tw (0.05 pt) - the
+                // measured `168.25 402.539 m 179.5 391.289 l S`.
+                let inset = round4(0.05);
+                let diagonals = [
+                    (x + inset, y_top - inset, x + side - inset, y_bottom + inset),
+                    (x + side - inset, y_top - inset, x + inset, y_bottom + inset),
+                ];
+                for (x0, y0, x1, y1) in diagonals {
+                    strokes.push(PageStroke {
+                        width_pt: 0.1,
+                        from: (x0, y0),
+                        to: (x1, y1),
+                        color: black,
+                    });
+                }
+            }
+        }
     }
     content.end_text();
 
@@ -963,19 +1138,24 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     // drawn BEFORE the text (Z-order: behind document).
     for image in &page.anchored_images {
         if image.floating && image.behind_doc {
-            let name = format!("Im{}", image.image);
-            let (sx, sy) = form_scale(context, image);
-            content.save_state();
-            content.transform([
-                round4(image.width_tw.to_points() * sx) as f32,
-                0.0,
-                0.0,
-                round4(image.height_tw.to_points() * sy) as f32,
-                round4(image.x_tw.to_points()) as f32,
-                ylaw.y(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
-            ]);
-            content.x_object(Name(name.as_bytes()));
-            content.restore_state();
+            emit_image(
+                &mut content,
+                image,
+                &ylaw,
+                height,
+                image.y_tw.to_points() + image.height_tw.to_points(),
+                form_scale(context, image),
+            );
+        }
+    }
+
+    // The painted freeforms with a negative z-index (G3, lotto 30,
+    // law L-VMFREEFORM): behind the document text, the anchored
+    // images' channel (the placement of the two L5-170 carriers is
+    // the declared lacuna of the verbale §5.2).
+    for freeform in &page.freeforms {
+        if freeform.behind_text {
+            paint_freeform(&mut content, freeform, &ylaw, height);
         }
     }
 
@@ -985,22 +1165,18 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     // outside the text objects like the strokes (XObjects are not
     // allowed between BT and ET either). The T31h amendment: a form
     // scales its BBox into the drawn box instead of the unit square.
+    // The L-SRCRECT amendment: a crop draws the full frame inside
+    // an extent clip (`emit_image`).
     for line in &page.lines {
         for image in &line.images {
-            let baseline = round4(line.baseline_tw.to_points());
-            let name = format!("Im{}", image.image);
-            let (sx, sy) = form_scale(context, image);
-            content.save_state();
-            content.transform([
-                round4(image.width_tw.to_points() * sx) as f32,
-                0.0,
-                0.0,
-                round4(image.height_tw.to_points() * sy) as f32,
-                round4(image.x_tw.to_points()) as f32,
-                ylaw.y(height - baseline) as f32,
-            ]);
-            content.x_object(Name(name.as_bytes()));
-            content.restore_state();
+            emit_image(
+                &mut content,
+                image,
+                &ylaw,
+                height,
+                round4(line.baseline_tw.to_points()),
+                form_scale(context, image),
+            );
         }
     }
 
@@ -1008,19 +1184,14 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     // drawn AFTER the text but BEFORE strokes (Z-order: above document).
     for image in &page.anchored_images {
         if image.floating && !image.behind_doc {
-            let name = format!("Im{}", image.image);
-            let (sx, sy) = form_scale(context, image);
-            content.save_state();
-            content.transform([
-                round4(image.width_tw.to_points() * sx) as f32,
-                0.0,
-                0.0,
-                round4(image.height_tw.to_points() * sy) as f32,
-                round4(image.x_tw.to_points()) as f32,
-                ylaw.y(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
-            ]);
-            content.x_object(Name(name.as_bytes()));
-            content.restore_state();
+            emit_image(
+                &mut content,
+                image,
+                &ylaw,
+                height,
+                image.y_tw.to_points() + image.height_tw.to_points(),
+                form_scale(context, image),
+            );
         }
     }
 
@@ -1142,6 +1313,28 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         });
     }
 
+    // The page border frame (h24, law L-PGBORDERS): one stroke
+    // per frame side, after the change bars - the same post-text
+    // path, with the T22h y law on both endpoints of the
+    // centerline. The Word default of a colorless side is black
+    // (the shadow bands ride it).
+    if let Some(frame) = &page.frame {
+        for stroke in &frame.strokes {
+            strokes.push(PageStroke {
+                width_pt: round4(stroke.thickness_tw.to_points()),
+                from: (
+                    round4(stroke.x0_tw.to_points()),
+                    ylaw.y(height - round4(stroke.y0_tw.to_points())),
+                ),
+                to: (
+                    round4(stroke.x1_tw.to_points()),
+                    ylaw.y(height - round4(stroke.y1_tw.to_points())),
+                ),
+                color: stroke.color.unwrap_or_default(),
+            });
+        }
+    }
+
     // The table strokes (I-07 amendment, T17e): the horizontals
     // first, then the verticals, both after the pBdr rules. A
     // zero-thickness stroke is no stroke at all (a borderless
@@ -1201,5 +1394,78 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         content.restore_state();
     }
 
+    // The painted freeforms above the text (G3, lotto 30, law
+    // L-VMFREEFORM): LAST in the stream, the measured golden order
+    // (the anchored shapes paint after every text object and every
+    // rule of the page).
+    for freeform in &page.freeforms {
+        if !freeform.behind_text {
+            paint_freeform(&mut content, freeform, &ylaw, height);
+        }
+    }
+
     content
+}
+
+/// Paint one freeform (G3, lotto 30, law L-VMFREEFORM, the measured
+/// LibreOffice form of the L5-200 golden): the fill first - ONE
+/// even-odd `f*` statement with every subpath concatenated, each
+/// closed with `h` (the banner's letters are holes of the same
+/// statement) - then one stroke statement per subpath, each in its
+/// own `q <w> w 0 J 1 j` state (butt cap, round join, the quantized
+/// strokeweight, the closepath riding every subpath).
+fn paint_freeform(content: &mut Content, freeform: &RenderFreeform, ylaw: &YLaw, height: f64) {
+    let box_x = freeform.x_tw.to_points();
+    let box_y = freeform.y_tw.to_points();
+    if let Some(fill) = freeform.fill {
+        content.set_fill_rgb(
+            color4(fill.r) as f32,
+            color4(fill.g) as f32,
+            color4(fill.b) as f32,
+        );
+        for subpath in &freeform.subpaths {
+            emit_freeform_subpath(content, subpath, box_x, box_y, ylaw, height);
+        }
+        content.fill_even_odd();
+    }
+    if let Some(stroke) = freeform.stroke {
+        content.set_stroke_rgb(
+            color4(stroke.r) as f32,
+            color4(stroke.g) as f32,
+            color4(stroke.b) as f32,
+        );
+        for subpath in &freeform.subpaths {
+            content.save_state();
+            content.set_line_width(round4(freeform.stroke_width_tw.to_points()) as f32);
+            content.set_line_cap(LineCapStyle::ButtCap);
+            content.set_line_join(LineJoinStyle::RoundJoin);
+            emit_freeform_subpath(content, subpath, box_x, box_y, ylaw, height);
+            content.stroke();
+            content.restore_state();
+        }
+    }
+}
+
+/// Emit one subpath of a freeform: the points as absolute page
+/// coordinates (the x twip-exact, the y through the T22h page law)
+/// and the closepath `h` (the fill statements carry it per
+/// subpath in the golden, the strokes always).
+fn emit_freeform_subpath(
+    content: &mut Content,
+    subpath: &[(Twips, Twips)],
+    box_x: f64,
+    box_y: f64,
+    ylaw: &YLaw,
+    height: f64,
+) {
+    for (index, &(dx, dy)) in subpath.iter().enumerate() {
+        let x = round4(box_x + dx.to_points());
+        let y = ylaw.y(height - round4(box_y + dy.to_points()));
+        if index == 0 {
+            content.move_to(x as f32, y as f32);
+        } else {
+            content.line_to(x as f32, y as f32);
+        }
+    }
+    content.close_path();
 }

@@ -22,11 +22,12 @@
 //!
 //! The vocabulary gate keeps `Feature::Table` for everything
 //! outside the measured subset (autofit, missing grid, the
-//! unmodeled `w:trPr` children like cantSplit, cell properties
+//! unmodeled `w:trPr` children like hidden, cell properties
 //! like vAlign/tcBorders, nesting, a sectPr inside a cell): the
 //! structure is still parsed - the note marks the fallback, it
 //! never drops content. Since T28c the measured row properties
-//! (`w:trHeight`, `w:tblHeader`) are in the vocabulary; since T28j
+//! (`w:trHeight`, `w:tblHeader`) are in the vocabulary, and since
+//! L-ATSPLIT so is `w:cantSplit`; since T28j
 //! so are the direct table properties (`w:tblBorders`, `w:tblInd`,
 //! `w:tblCellMar`; `w:tblCaption` is benign).
 
@@ -35,10 +36,11 @@ use quick_xml::events::{BytesStart, Event};
 use mantoconvert_units::Twips;
 
 use crate::error::ModelError;
+use crate::run::Color;
 use crate::table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
     HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableRow, TableWidth,
-    TrHeight, VAlign, VMerge, VertAnchor,
+    TextDirection, TrHeight, VAlign, VMerge, VertAnchor,
 };
 use crate::unsupported::Feature;
 
@@ -195,11 +197,13 @@ fn parse_tblpr(
                                 &mut table.props.cell_margins,
                             )?;
                         }
-                        // T28h law L1: the nested floating placement.
-                        // The measured vocabulary parses; anything
-                        // else (page anchors, an explicit tblpX, an
-                        // active textWrapping) keeps the honest
-                        // Feature::Table reason.
+                        // T28h law L1 / G3 L-PGFLOAT: the floating
+                        // placement. The measured vocabulary parses
+                        // (the page anchors at the body top level);
+                        // anything else (an active textWrapping, a
+                        // nested or `tblpXSpec`-qualified page
+                        // anchor) keeps the honest Feature::Table
+                        // reason.
                         "w:tblpPr" => {
                             parse_tblppr(scanner, context, &child, table)?;
                         }
@@ -227,6 +231,42 @@ fn parse_tblpr(
                             };
                             scanner.skip_content(element_empty)?;
                         }
+                        // L-TBLPR-SHD (G3 lotto 33, MICRO-L5-199):
+                        // the table-level shading is INERT in the
+                        // measured reference - the LO probe
+                        // (`TMP/g3/wt-micro199/p0/lo-shd2`, cases
+                        // A/B/C) and the L5-199 golden agree: with a
+                        // conditional style the bands paint alone,
+                        // with a plain style or no style nothing
+                        // paints, and the certificate's FFE0A3
+                        // appears nowhere in the 73-page golden. The
+                        // `clear` form joins the benign vocabulary
+                        // (the `w:docGrid` precedent of T14: skip +
+                        // count, never a reason); every other
+                        // `w:val` stays honest.
+                        "w:shd" => {
+                            let val = scanner.attribute(&child, "w:val")?;
+                            if val.as_deref() == Some("clear") || val.is_none() {
+                                context.note_skipped("w:shd");
+                            } else {
+                                context.note_unsupported(Feature::Table);
+                            }
+                            scanner.skip_content(element_empty)?;
+                        }
+                        // L4-104 (verbatim black-box): every floating
+                        // table carries `w:tblOverlap w:val="never"`,
+                        // the ECMA default for a floating table, a
+                        // no-op in the reference. `overlap` stays
+                        // honest (unmeasured).
+                        "w:tblOverlap" => {
+                            let val = scanner.attribute(&child, "w:val")?;
+                            if val.as_deref() == Some("never") {
+                                context.note_skipped("w:tblOverlap");
+                            } else {
+                                context.note_unsupported(Feature::Table);
+                            }
+                            scanner.skip_content(element_empty)?;
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
@@ -250,32 +290,51 @@ fn parse_tblpr(
 
 /// One `w:tblpPr` (T28h law L1, T28x-f): the measured vocabulary of
 /// the floating tables parses into `TableProps.floating`;
-/// everything outside (a page anchor on either axis, an active
-/// `w:textWrapping`) keeps the honest `Feature::Table` reason and
-/// leaves the table in flow. T28x-f: an explicit `w:tblpX` joins
-/// the vocabulary - the TOP-LEVEL law shifts the border left by it
-/// (the letter 013749590 probe: tblpX -176/0/+300 move the border
-/// linearly); the NESTED law keeps ignoring it (the T28h clamp
-/// reads the host cell box, zero nested tblpX instances in the
-/// park).
+/// everything outside (an active `w:textWrapping`) keeps the honest
+/// `Feature::Table` reason and leaves the table in flow. T28x-f: an
+/// explicit `w:tblpX` joins the vocabulary - the TOP-LEVEL law
+/// shifts the border left by it (the letter 013749590 probe: tblpX
+/// -176/0/+300 move the border linearly); the NESTED law keeps
+/// ignoring it (the T28h clamp reads the host cell box, zero
+/// nested tblpX instances in the park). G3 (law L-PGFLOAT): the
+/// PAGE anchors join the vocabulary at the BODY TOP LEVEL - the
+/// page-edge X origin (with a numeric `tblpX`) and the page-top Y
+/// anchor; nested, part and `tblpXSpec`-qualified page anchors
+/// keep the honest reason.
 fn parse_tblppr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     element: &BytesStart<'_>,
     table: &mut Table,
 ) -> Result<(), ModelError> {
+    let tblp_x = scanner.attribute_twips(element, "w:tblpX")?;
+    // G3 (law L-PGFLOAT): the page anchors are vocabulary at the
+    // BODY TOP LEVEL only - the measured laws read the page origin
+    // of a table the paginator places itself. A page anchor NESTED
+    // in a cell (the T28h law measured text/paragraph/margin) or in
+    // a header/footer part keeps the honest reason. A page-anchored
+    // table inside a TEXTBOX parses with the same body context
+    // (`table_depth` 1 there too) and keeps the box's in-flow
+    // placement - zero instances in the park, a declared
+    // approximation.
+    let body_top = !context.is_part() && context.table_depth == 1;
     let vert = match scanner.attribute(element, "w:vertAnchor")?.as_deref() {
         Some("text") => Some(VertAnchor::Text),
         Some("paragraph") => Some(VertAnchor::Paragraph),
         Some("margin") => Some(VertAnchor::Margin),
+        // G3 (law L-PGFLOAT): the page-top Y anchor.
+        Some("page") if body_top => Some(VertAnchor::Page),
         _ => None,
     };
     let horz_attribute = scanner.attribute(element, "w:horzAnchor")?;
     let horz = match horz_attribute.as_deref() {
         Some("margin") => Some(HorzAnchor::Margin),
+        // G3 (law L-PGFLOAT): the page-edge X origin - a numeric
+        // `tblpX` only (the `tblpXSpec` qualification of the L4-142
+        // carrier stays honest).
+        Some("page") if body_top && tblp_x.is_some() => Some(HorzAnchor::Page),
         _ => None,
     };
-    let tblp_x = scanner.attribute_twips(element, "w:tblpX")?;
     let wrapping = scanner
         .attribute(element, "w:textWrapping")?
         .is_some_and(|w| w != "none");
@@ -297,19 +356,42 @@ fn parse_tblppr(
     // FLOW, no reason (the body keeps the causa-16 law: the v14
     // probe renders the in-flow border at the filo, tblpY plays no
     // role, zero corpus instances; a part `vertAnchor` other than
-    // "text" is an unmeasured lacuna). An UNKNOWN horzAnchor VALUE
-    // ("page") keeps the honest reason of the old law.
+    // "text" is an unmeasured lacuna). A page-anchored PART table
+    // (L-PGFLOAT gates the vocabulary to the body top level) and
+    // any other unknown `horzAnchor` value keep the honest reason.
     if horz_attribute.is_none() {
+        let tblp_y_negative = scanner
+            .attribute_twips(element, "w:tblpY")?
+            .is_some_and(|y| y.get() < 0);
         if context.is_part() && vert == Some(VertAnchor::Text) {
             table.props.floating = Some(FloatingTableProps {
                 vert_anchor: VertAnchor::Text,
                 horz_anchor: HorzAnchor::AnchorText,
                 tblp_x,
+                tblp_x_spec_center: false,
                 tblp_y: scanner
                     .attribute_twips(element, "w:tblpY")?
                     .unwrap_or_default(),
                 left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
                 right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+                horz_anchor_absent: false,
+            });
+        } else if !context.is_part()
+            && body_top
+            && vert == Some(VertAnchor::Text)
+            && tblp_y_negative
+        {
+            table.props.floating = Some(FloatingTableProps {
+                vert_anchor: VertAnchor::Text,
+                horz_anchor: HorzAnchor::Margin,
+                tblp_x,
+                tblp_x_spec_center: false,
+                tblp_y: scanner
+                    .attribute_twips(element, "w:tblpY")?
+                    .unwrap_or_default(),
+                left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
+                right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+                horz_anchor_absent: true,
             });
         }
         return Ok(());
@@ -318,15 +400,23 @@ fn parse_tblppr(
         context.note_unsupported(Feature::Table);
         return Ok(());
     }
+    // L-TBLPXSPEC: `w:tblpXSpec="center"` (margin-anchored, body top
+    // level, no `w:tblpX`) centres on the text column.
+    let tblp_x_spec_center = body_top
+        && tblp_x.is_none()
+        && horz == Some(HorzAnchor::Margin)
+        && scanner.attribute(element, "w:tblpXSpec")?.as_deref() == Some("center");
     table.props.floating = Some(FloatingTableProps {
         vert_anchor: vert.expect("checked above"),
         horz_anchor: horz.expect("checked above"),
         tblp_x,
+        tblp_x_spec_center,
         tblp_y: scanner
             .attribute_twips(element, "w:tblpY")?
             .unwrap_or_default(),
         left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
         right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+        horz_anchor_absent: false,
     });
     Ok(())
 }
@@ -589,7 +679,7 @@ fn parse_tr(
 }
 
 /// One `w:trPr` (T28c): the measured children fill the row, every
-/// other child (cantSplit, hidden, ...) keeps the honest
+/// other child (hidden, ...) keeps the honest
 /// `Feature::Table` reason - the note marks the fallback, it never
 /// drops the row.
 fn parse_trpr(
@@ -647,6 +737,14 @@ fn parse_trpr(
                             row.tbl_header = on_off(scanner, &child)?;
                             scanner.skip_content(element_empty)?;
                         }
+                        // L-ATSPLIT (G3, verbale section A, probe
+                        // m4cantsp): the atomicity co-requirement -
+                        // a carrying row moves whole to the next
+                        // page. The tblHeader ST_OnOff precedent.
+                        "w:cantSplit" => {
+                            row.cant_split = on_off(scanner, &child)?;
+                            scanner.skip_content(element_empty)?;
+                        }
                         // DOCX-NEW causa 12 (L-TBLJC-BENIGN): the
                         // row alignment is INERT on the measured
                         // carrier (the surgical A/B probe on
@@ -689,10 +787,13 @@ fn parse_tc(
         grid_span: 1,
         v_merge: VMerge::None,
         shd: None,
+        solid_shd: None,
+        shd_declared: false,
         width: TableWidth::Auto,
         borders: CellBorderDecls::default(),
         cell_margins: CellMarginDecls::default(),
         v_align: VAlign::Top,
+        text_direction: None,
         content: Vec::new(),
     };
     if !empty {
@@ -793,12 +894,29 @@ fn parse_tcpr(
                             // `clear` + a hex fill is the measured
                             // shading (law L6); the val default is
                             // clear, `auto` or a missing fill is no
-                            // shading, anything else is outside the
-                            // subset.
+                            // shading. G3 (law L-SOLIDSHD): `solid`
+                            // paints the whole cell box with the
+                            // `w:color` color (auto or missing =
+                            // black, resolved here) - the `w:fill`
+                            // attribute does not participate (the
+                            // L2-025 black title band). G3 (law
+                            // L-SHD-SET, matrix T18): ANY explicit
+                            // `w:shd` declares the cell's own
+                            // background - even clear/auto - and
+                            // suppresses every conditional fill.
+                            cell.shd_declared = true;
                             let val = scanner
                                 .attribute(&child, "w:val")?
                                 .unwrap_or_else(|| "clear".to_owned());
-                            if val != "clear" {
+                            if val == "solid" {
+                                let color = scanner.attribute(&child, "w:color")?;
+                                cell.solid_shd = Some(match color.as_deref() {
+                                    Some(hex) if hex != "auto" => {
+                                        rgb(hex).unwrap_or(Color { r: 0, g: 0, b: 0 })
+                                    }
+                                    _ => Color { r: 0, g: 0, b: 0 },
+                                });
+                            } else if val != "clear" {
                                 context.note_unsupported(Feature::Table);
                             } else if let Some(fill) = scanner.attribute(&child, "w:fill")?
                                 && fill != "auto"
@@ -817,6 +935,22 @@ fn parse_tcpr(
                         // alignment enters the vocabulary - `top`
                         // is the default no-op, an unknown value
                         // keeps the honest reason and reads Top.
+                        // C3c (G3, law L-BTLR): the text direction
+                        // joins it - `btLr` is the measured rotated
+                        // flow, `lrTb` the plain default, anything
+                        // else keeps the honest `Feature::Table`.
+                        "w:textDirection" => {
+                            cell.text_direction =
+                                match scanner.attribute(&child, "w:val")?.as_deref() {
+                                    Some("btLr") => Some(TextDirection::BottomToTop),
+                                    Some("lrTb") => None,
+                                    _ => {
+                                        context.note_unsupported(Feature::Table);
+                                        None
+                                    }
+                                };
+                            scanner.skip_content(element_empty)?;
+                        }
                         "w:vAlign" => {
                             cell.v_align = match scanner.attribute(&child, "w:val")?.as_deref() {
                                 Some("center") => VAlign::Center,

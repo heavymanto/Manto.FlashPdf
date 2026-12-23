@@ -21,10 +21,12 @@ use std::fs;
 use std::sync::Mutex;
 
 use crate::config::FontStoreConfig;
+use crate::context;
 use crate::index::{FamilyEntry, Source, fold, scan_dir, system_font_dirs};
 use crate::types::{
-    FaceInfo, FontError, FontFace, FontNote, FontOrigin, FontReport, FontResolution,
-    FontStoreError, FontStyle, MissingFonts, ResolvedFamily, SelectedFont, Substitution,
+    ClassResolution, FaceInfo, FontError, FontFace, FontNote, FontOrigin, FontReport,
+    FontResolution, FontStoreError, FontStyle, MissingFonts, ResolvedFamily, SelectedFont,
+    Substitution,
 };
 
 /// The substitution table (R-10 par. 4.3, ratified with 5 rows, D3):
@@ -38,7 +40,7 @@ use crate::types::{
 /// spellings of Arial, "Courier" the GDI map to Courier New. They
 /// exist because real documents (DOCK-ADV) steer whole styles
 /// through them and LibreOffice resolves them to the real families.
-const SUBSTITUTIONS: [(&str, &str); 11] = [
+const SUBSTITUTIONS: [(&str, &str); 26] = [
     ("Calibri", "Carlito"),
     ("Cambria", "Caladea"),
     ("Arial", "Liberation Sans"),
@@ -47,16 +49,160 @@ const SUBSTITUTIONS: [(&str, &str); 11] = [
     ("Arial MT", "Arial"),
     ("ArialMT", "Arial"),
     ("Courier", "Courier New"),
-    // ADV1 (papers of 26-27 Nov 2026, probes `TMP\adv1\passo0`):
-    // the new Office theme fonts are absent from the bench and
-    // LibreOffice maps them to installed families - the theme minor
-    // (the body) and the REGULAR display usage (the Title style)
-    // read as Liberation Serif, the Helvetica of the arXiv stamp as
-    // Liberation Sans.
+    // ADV1 (the papers of 26-27 Nov 2026): the arXiv stamp's
+    // Helvetica - a DIRECT literal request, the flat row stays
+    // unconditional (the theme-dependent Aptos twins live in
+    // [`THEME_SUBSTITUTIONS`]).
+    ("Helvetica", "Liberation Sans"),
+    // G3 font laws (8 Dec 2026, `TMP\g3\diag-render` verbale
+    // L2/L3/L8): three measured LibreOffice mappings.
+    // L-EMPTYFONT: a run whose ascii family resolves to the EMPTY
+    // NAME (`asciiTheme="majorBidi"` over a declared-empty theme cs
+    // slot, or a bare `w:ascii=""`) renders from Liberation Serif -
+    // measured on the L2-035 golden, where the `w:ascii=""` mutant
+    // is identical to the original (the cause is the empty name,
+    // not the theme lookup). The empty name is absent from every
+    // source by construction, so the row always fires (D4).
+    ("", "Liberation Serif"),
+    // L-TIMES: the legacy Mac family "Times" is Liberation Serif
+    // for LibreOffice (L2-049: 396 runs, the whole golden in
+    // LiberationSerif; the "Liberation Serif" mutant is identical
+    // to the tenth).
+    ("Times", "Liberation Serif"),
+    // L-SEGoeUI: the glued spelling of L4-074 reaches the real
+    // family - the identity match (trim + lowercase) does not
+    // normalize spaces, so "segoeui" never pairs with "segoe ui".
+    ("SegoeUI", "Segoe UI"),
+    // L-FONTTABLE taglia (a) (G3 M3-FONT, 12 Dec 2026, verbale
+    // `TMP\g3\wt-m3font\verbale.md` §3/§4): the flat, measured
+    // LibreOffice mappings for the families the park requests and
+    // the bench does not install. Each row is a golden-measured
+    // mapping (the carriers in the verbale's missing-families
+    // table); the rows fire only when the family is absent from
+    // every source, exactly like the rows above. The
+    // path-dependent Aptos rows live in [`THEME_SUBSTITUTIONS`]
+    // (the structural law, taglia (b)); `MS Mincho` and `等线`
+    // reach their substitutes through the metric table and the
+    // class law; the former `("Arial,Bold", …)` row was a
+    // demonstrated mis-measure (the comma form reads the REAL
+    // Arial, verbale §2.6) and is gone.
+    ("Arial Nova", "Liberation Sans"),
+    ("Humnst777 Lt BT", "Liberation Sans"),
+    ("NTA", "Liberation Sans"),
+    ("Frutiger LT Std 57 Cn", "Arial Narrow"),
+    ("Frutiger LT Std 45 Light", "Calibri Light"),
+    ("MyriadMMLight", "Calibri Light"),
+    ("Helvetica Neue 45 Light", "Calibri Light"),
+    ("Open Sans Light", "Footlight MT Light"),
+    ("Arial Bold", "Liberation Sans"),
+    ("Times New Roman Bold", "Liberation Serif"),
+    ("KaTeX_Main", "Liberation Serif"),
+    // L-EASTASIA (G3 M3-FONT, L4-144): the Korean localized name
+    // falls to LibreOffice's default Asian font on the bench - see
+    // [`ASIAN_DEFAULT_FAMILIES`] below for the cascade half of the
+    // law; this row is its substitution half. The Chinese localized
+    // row carries machines without the localized name record (the
+    // bench cascade hits `宋体` directly - L-LOCALNAME).
+    ("맑은 고딕", "SimSun"),
+    ("宋体", "SimSun"),
+    // G3 SCRIPT-COMPLESSI (law L-SCRIPTSLOT): the missing Mangal
+    // substitutes to Nirmala UI - the reference's complex-script
+    // substitution, the L5-179 golden's body face (the verbale's
+    // probe1: NirmalaUI-Bold carries the Devanagari body while our
+    // notdef count was 73.7%).
+    ("Mangal", "Nirmala UI"),
+];
+
+/// The THEME-ONLY flat rows (G3 L-FONTTABLE (b), the verdict's
+/// condition 2): the ADV1-B mappings of the new Office theme fonts
+/// are the outcome of the THEME path - the theme reference to a
+/// missing family reads the serif default whatever the fontTable
+/// voice says (the verbale's ft_theme probe). A DIRECT request of
+/// the same name passes to the class law instead (Aptos + swiss
+/// voice → Liberation Sans, the L5-189/L5-201 goldens). Without a
+/// document context the rows fire unconditionally: the direct
+/// store consumers and the standing suites keep the measured
+/// ADV1-B behavior.
+const THEME_SUBSTITUTIONS: [(&str, &str); 2] = [
     ("Aptos", "Liberation Serif"),
     ("Aptos Display", "Liberation Serif"),
-    ("Helvetica", "Liberation Sans"),
 ];
+
+/// The metric table (G3 L-FONTTABLE (b), the verbale's §2.5): the
+/// families LibreOffice maps a missing name onto through its
+/// metric-compatibility matching, when the name IS the entry or
+/// decomposes as BASE + style tokens only - even when the base is
+/// a different installed family ("MS Mincho" → Arial Unicode MS)
+/// and even when the base itself is installed ("Calibri Bold" →
+/// Carlito, never the real Calibri). An unknown token breaks the
+/// decomposition (the l2030-roman mutation: "Arial Nova" with a
+/// roman voice reads the CLASS, not metric-Arial).
+const METRIC_TABLE: [(&str, &str); 11] = [
+    ("arial", "Liberation Sans"),
+    ("times new roman", "Liberation Serif"),
+    ("calibri", "Carlito"),
+    ("cambria", "Caladea"),
+    ("verdana", "Lucida Sans"),
+    ("tahoma", "Arial Unicode MS"),
+    ("georgia", "Times New Roman"),
+    ("courier new", "Liberation Mono"),
+    ("helvetica", "Liberation Sans"),
+    ("ms mincho", "Arial Unicode MS"),
+    ("times", "Liberation Serif"),
+];
+
+/// The style tokens the metric decomposition accepts (§2.4/§2.5):
+/// a name whose remainder carries anything else is a CLASS case.
+const METRIC_STYLE_TOKENS: [&str; 10] = [
+    "bold",
+    "italic",
+    "light",
+    "black",
+    "cn",
+    "narrow",
+    "condensed",
+    "regular",
+    "semibold",
+    "demi",
+];
+
+/// The weight/width tokens of the class path (§2.4): separated
+/// words AND glued suffixes of the first word both modulate
+/// (M5: ZzGluedLight → Calibri Light).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NameToken {
+    /// Bold, Black, SemiBold (and the glued forms).
+    Bold,
+    /// Light.
+    Light,
+    /// Cn, Narrow, Condensed.
+    Narrow,
+}
+
+/// The glued suffixes the token scan peels off the first word.
+const GLUED_TOKEN_SUFFIXES: [(&str, NameToken); 7] = [
+    ("semibold", NameToken::Bold),
+    ("light", NameToken::Light),
+    ("bold", NameToken::Bold),
+    ("black", NameToken::Bold),
+    ("cn", NameToken::Narrow),
+    ("narrow", NameToken::Narrow),
+    ("condensed", NameToken::Narrow),
+];
+
+/// L-EASTASIA (G3 M3-FONT, 12 Dec 2026, verbale
+/// `TMP\g3\wt-m3font\verbale.md` §3): the East-Asian localized
+/// family names LibreOffice does NOT resolve against the installed
+/// faces - measured on the L4-144 golden, where the digit runs
+/// requesting `맑은 고딕` render from SimSun (the default Asian font
+/// of the bench) while malgun.ttf carries the Korean nameID 1
+/// record our localized-name law (L-LOCALNAME) would reach. The
+/// names are treated as ABSENT: the cascade never sees them, so
+/// the substitution row carries them to the Asian default. The
+/// Chinese localized names stay resolvable (L-LOCALNAME measured
+/// `宋体`/`微软雅黑` - LibreOffice resolves those); only the measured
+/// Korean name is listed.
+const ASIAN_DEFAULT_FAMILIES: [&str; 1] = ["맑은 고딕"];
 
 /// Style-qualified substitution rows (ADV1, R-10 par. 4.3 errata):
 /// LibreOffice's substitution of the absent Office-theme families
@@ -69,9 +215,55 @@ const SUBSTITUTIONS: [(&str, &str); 11] = [
 /// rows fire in `select` only when the requested family is absent
 /// from every source AND the requested style matches exactly; the
 /// plain family row covers everything else (a declared
-/// approximation for bold usage outside the measured shapes -
-/// bold-italic is unmeasured).
+/// approximation for style usages outside the measured shapes -
+/// G3 L-SUBST measured the Aptos bold+italic row, the empty-name
+/// bold-italic stays unmeasured).
 const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 2] = [
+    // G3 L-EMPTYFONT (8 Dec 2026, `TMP\g3\diag-render` verbale L2):
+    // the empty family name + BOLD reads Bodoni MT Black too - the
+    // same style-aware fallback measured for the absent theme
+    // families. Measured on the L2-035 golden (the bold title
+    // "Supplementary table 1." embeds BodoniMTBlack): the
+    // `w:ascii="Liberation Serif"` mutant embeds LiberationSerif-Bold
+    // instead, so Bodoni is the empty-name bold fallback, not a
+    // Liberation Serif substitution. Bold-italic of the empty name
+    // is unmeasured - the plain row covers it (declared
+    // approximation).
+    (
+        "",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+        "Bodoni MT Black",
+    ),
+    // L-FONTTABLE taglia (a) (G3 M3-FONT): the style-qualified
+    // half of the swiss default - the BOLD usage of `Arial Nova`
+    // reads Arial Black (the L2-030 golden, the document's only
+    // missing family: LiberationSans reg + Arial-Black bold; the
+    // parametric probe measured the same split for every swiss
+    // voice). The bold side of the other swiss families stays a
+    // declared approximation (their carriers mix families - the
+    // attribution needs the structural fontTable law).
+    (
+        "Arial Nova",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+        "Arial Black",
+    ),
+];
+
+/// The THEME-ONLY style rows (G3 L-FONTTABLE (b), the verdict's
+/// condition 2): the style-qualified half of the ADV1-B mappings -
+/// the BOLD usage of a theme-reached Office family reads Bodoni MT
+/// Black (the ft_theme probe: LiberationSerif regular,
+/// BodoniMTBlack bold). The rows fire under the same gating as
+/// [`THEME_SUBSTITUTIONS`]: no document context (the standing
+/// suites), or a context that reaches the family through the
+/// theme.
+const THEME_STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 3] = [
     (
         "Aptos Display",
         FontStyle {
@@ -85,6 +277,27 @@ const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 2] = [
         FontStyle {
             bold: true,
             italic: false,
+        },
+        "Bodoni MT Black",
+    ),
+    // G3 L-SUBST (8 Dec 2026, diag-geom verbale LEGGE 4 row 2): the
+    // bold+ITALIC usage of the theme-minor Aptos reads the italic
+    // face of Bodoni MT Black - the sonda
+    // `TMP\g3\diag-geom\lo_font_probe.txt` A_theme_minor_aptos
+    // embeds BodoniMTBlack-Italic, and the carriers (L2-028/
+    // L2-046/L2-056) reach the style through the CHAIN (the italic
+    // Caption style + a direct `w:b` on the "Supplementary Table
+    // N." runs), so the selection the store sees is exactly
+    // ("Aptos", bold+italic). On the bench the family carries a
+    // Regular and an Italic face (BOD_BLAR/BOD_BLAI, neither
+    // bold-flagged): the request lands on the italic face with
+    // `approximated` set - the honest shape of the golden's
+    // BodoniMTBlack-Italic.
+    (
+        "Aptos",
+        FontStyle {
+            bold: true,
+            italic: true,
         },
         "Bodoni MT Black",
     ),
@@ -178,38 +391,230 @@ impl FontStore {
         resolved
     }
 
+    /// Whether a family resolves to the LastResort fallback (R-10 par.
+    /// 4.5): the no-notes predicate behind [`FontStore::require`]. The
+    /// engine's marker path consults it per numbered paragraph
+    /// (L-OPENSYMBOL-MARKERFALLBACK, G3 lotto 21) - `resolve` would
+    /// pile one `MissingFont` note per paragraph on the same missing
+    /// family. G3 L-FONTTABLE (b): the predicate walks WITHOUT the
+    /// structural law - the marker fallback keeps its own measured
+    /// meaning of "missing" (cascade + flat rows), the fontTable
+    /// class law never moves it.
+    pub fn resolves_to_last_resort(&self, family: &str) -> bool {
+        matches!(
+            self.resolve_with(family, false).origin,
+            FontOrigin::LastResort
+        )
+    }
+
     /// The same resolution without recording notes: the predicate
     /// behind `require`.
     fn resolve_inner(&self, family: &str) -> ResolvedFamily {
+        self.resolve_with(family, true)
+    }
+
+    /// The resolution walk (R-10 par. 4.1-4.5 with the G3
+    /// L-FONTTABLE structural law): `structural` switches the
+    /// document-context law off - the marker-fallback predicate
+    /// (`resolves_to_last_resort`, L-OPENSYMBOL-MARKERFALLBACK)
+    /// keeps its own measured meaning of "missing" (cascade + flat
+    /// rows only), independent of the fontTable class law.
+    fn resolve_with(&self, family: &str, structural: bool) -> ResolvedFamily {
+        let requested = fold(family);
+        // L-EASTASIA (G3 M3-FONT): the measured East-Asian localized
+        // names never reach the cascade - LibreOffice treats them as
+        // absent and falls to its default Asian font, so the
+        // substitution row (not the installed face behind the
+        // localized record) carries them.
+        let cascaded = !ASIAN_DEFAULT_FAMILIES
+            .iter()
+            .any(|ignored| fold(ignored) == requested);
         // 1. The cascade: first source containing the family wins it
         //    entirely (R-10 par. 4.1, no cross-source merging).
-        for source in &self.sources {
-            if let Some(entry) = source.lookup(family) {
-                return resolved_family(family, entry, source, None);
-            }
-        }
-
-        // 2. The substitution table (R-10 par. 4.3): only when the
-        //    family is absent everywhere; the substitute is looked up
-        //    in the same cascade.
-        let requested = fold(family);
-        for (original, substitute) in SUBSTITUTIONS {
-            if fold(original) != requested {
-                continue;
-            }
+        if cascaded {
             for source in &self.sources {
-                if let Some(entry) = source.lookup(substitute) {
-                    let substitution = Substitution {
-                        original: family.to_string(),
-                        replacement: entry.canonical.clone(),
-                    };
-                    return resolved_family(family, entry, source, Some(substitution));
+                if let Some(entry) = source.lookup(family) {
+                    return resolved_family(family, entry, source, None);
                 }
             }
         }
 
-        // 3. LastResort (R-10 par. 4.5).
+        // 2. The comma form (G3 L-FONTTABLE (b), verbale §2.6): the
+        //    PDF "family,style" convention - "Arial,Bold" reads the
+        //    REAL installed Arial (the style part never forces a
+        //    face; the run's own style selects it). Before the flat
+        //    rows: the verbale's rule 1 (installed) precedes rule 2.
+        if family.contains(',') {
+            let base = family.split(',').next().unwrap_or("").trim();
+            if !base.is_empty() {
+                for source in &self.sources {
+                    if let Some(entry) = source.lookup(base) {
+                        let substitution = Substitution {
+                            original: family.to_string(),
+                            replacement: entry.canonical.clone(),
+                        };
+                        return resolved_family(family, entry, source, Some(substitution));
+                    }
+                }
+            }
+        }
+
+        // 3. The substitution table (R-10 par. 4.3): only when the
+        //    family is absent everywhere; the substitute is looked up
+        //    in the same cascade.
+        if let Some(mut hit) = self.table_hit(family, &requested, &SUBSTITUTIONS) {
+            // L-FIX-108-C: a flat row keeps the voice class of the
+            // family, so the BOLD switch (M1) still reads its class.
+            if hit.class.is_none() && structural {
+                hit.class = context::current()
+                    .and_then(|context| context.voice_class(family))
+                    .and_then(|class| match class {
+                        crate::context::FontClass::Swiss => {
+                            Some(ClassResolution::Swiss { fixed_pitch: false })
+                        }
+                        crate::context::FontClass::Script => Some(ClassResolution::Script),
+                        _ => None,
+                    });
+            }
+            return hit;
+        }
+        // 3b. The THEME-ONLY rows (G3 L-FONTTABLE (b)): the ADV1-B
+        //     mappings fire without a document context (the direct
+        //     consumers, the standing suites) or for a family the
+        //     context reaches through the theme; a direct request
+        //     passes to the structural law below.
+        if theme_row_applies(family)
+            && let Some(hit) = self.table_hit(family, &requested, &THEME_SUBSTITUTIONS)
+        {
+            return hit;
+        }
+
+        // 4. The theme bypass (G3 L-FONTTABLE (b), §2.2): a family
+        //    reached through the theme reads the serif default
+        //    whatever its voice (the ft_theme probe; the ADV1-B rows
+        //    for the families that carry them - here the structural
+        //    half for the rest). Only with a document context.
+        if structural
+            && let Some(context) = context::current()
+            && context.is_theme(family)
+            && let Some(mut resolved) = self.substituted(family, "Liberation Serif")
+        {
+            resolved.class = Some(ClassResolution::SerifDefault);
+            return resolved;
+        }
+
+        // 5. The metric table (G3 L-FONTTABLE (b), §2.5): the full
+        //    name, or the longest metric base + style tokens only -
+        //    the tokens select the FACE of the metric family (the
+        //    L4-114/L4-136 goldens). Static bench knowledge: it
+        //    fires with or without a document context. An
+        //    uninstalled substitute degrades to the class below.
+        if let Some((substitute, style)) = metric_decompose(family)
+            && let Some(mut resolved) = self.substituted(family, substitute)
+        {
+            if let Some(style) = style {
+                let unfiltered = resolved.faces.clone();
+                resolved.faces.retain(|face| face.style == style);
+                if resolved.faces.is_empty() {
+                    resolved.faces = unfiltered;
+                }
+            }
+            return resolved;
+        }
+
+        // 6. The fontTable class (G3 L-FONTTABLE (b), §2.1/§2.3):
+        //    only with a document context.
+        if structural && let Some(resolved) = self.class_resolution(family) {
+            return resolved;
+        }
+
+        // 7. LastResort (R-10 par. 4.5).
         self.last_resort(family)
+    }
+
+    /// One flat substitution table: the first row matching the
+    /// folded name whose substitute resolves in the cascade.
+    fn table_hit(
+        &self,
+        family: &str,
+        requested: &str,
+        rows: &[(&str, &str)],
+    ) -> Option<ResolvedFamily> {
+        for (original, substitute) in rows {
+            if fold(original) != requested {
+                continue;
+            }
+            if let Some(hit) = self.substituted(family, substitute) {
+                return Some(hit);
+            }
+        }
+        None
+    }
+
+    /// A family resolved onto `substitute` through the cascade,
+    /// with the substitution record (the shared shape of the flat
+    /// rows and the structural law). `None` when the substitute is
+    /// not installed either - the honest degradation the callers
+    /// fall through.
+    fn substituted(&self, family: &str, substitute: &str) -> Option<ResolvedFamily> {
+        for source in &self.sources {
+            if let Some(entry) = source.lookup(substitute) {
+                let substitution = Substitution {
+                    original: family.to_string(),
+                    replacement: entry.canonical.clone(),
+                };
+                return Some(resolved_family(family, entry, source, Some(substitution)));
+            }
+        }
+        None
+    }
+
+    /// The fontTable class of a missing family (G3 L-FONTTABLE
+    /// (b), the verbale §3 decision rule, step 4): the family's own
+    /// voice, else the chain literal's voice, with the name tokens
+    /// modulating the family (§2.4). Only with a document context;
+    /// `None` hands the walk back to LastResort.
+    fn class_resolution(&self, family: &str) -> Option<ResolvedFamily> {
+        let context = context::current()?;
+        // The class: the family's own voice, else the chain
+        // literal's voice (auto and absent voices inherit; a
+        // theme-only chain inherits nothing, P3).
+        let class = context.voice_class(family).or_else(|| {
+            context
+                .chain_font(family)
+                .and_then(|literal| context.voice_class(literal))
+        });
+        let decision = match class {
+            Some(crate::context::FontClass::Swiss) => ClassResolution::Swiss {
+                fixed_pitch: context.voice_pitch(family)
+                    == Some(crate::context::FontPitchKind::Fixed),
+            },
+            Some(crate::context::FontClass::Script) => ClassResolution::Script,
+            // Roman, modern, decorative and the no-class fallthrough
+            // share the serif default.
+            _ => ClassResolution::SerifDefault,
+        };
+        // The name tokens modulate the family (§2.4); the plain
+        // class family carries the marker (the BOLD modulation of
+        // `select`, M1) - a token that switched the family decided.
+        let token = name_token(family);
+        let target = match (decision, token) {
+            (ClassResolution::Swiss { .. }, Some(NameToken::Bold)) => "Arial Black",
+            (ClassResolution::Swiss { .. }, Some(NameToken::Light)) => "Calibri Light",
+            (ClassResolution::Swiss { .. }, Some(NameToken::Narrow)) => "Arial Narrow",
+            (ClassResolution::Swiss { fixed_pitch: true }, None) => "Consolas",
+            (ClassResolution::Swiss { fixed_pitch: false }, None) => "Liberation Sans",
+            (ClassResolution::Script, _) => "Palace Script MT",
+            (ClassResolution::SerifDefault, Some(NameToken::Bold)) => "Bodoni MT Black",
+            (ClassResolution::SerifDefault, Some(NameToken::Light)) => "Footlight MT Light",
+            (ClassResolution::SerifDefault, Some(NameToken::Narrow)) => "DejaVu Serif Condensed",
+            (ClassResolution::SerifDefault, None) => "Liberation Serif",
+        };
+        let mut resolved = self.substituted(family, target)?;
+        if token.is_none() {
+            resolved.class = Some(decision);
+        }
+        Some(resolved)
     }
 
     /// The deterministic fallback: the Regular face of Carlito when
@@ -231,6 +636,7 @@ impl FontStore {
                     family: entry.canonical.clone(),
                     origin: FontOrigin::LastResort,
                     substituted: None,
+                    class: None,
                     faces: vec![face],
                 };
             }
@@ -242,6 +648,7 @@ impl FontStore {
                     family: face.family.clone(),
                     origin: FontOrigin::LastResort,
                     substituted: None,
+                    class: None,
                     faces: vec![face_info(face)],
                 };
             }
@@ -281,9 +688,50 @@ impl FontStore {
                         original: family.to_string(),
                         replacement: sub_resolved.family.clone(),
                     }),
+                    class: None,
                 };
                 break;
             }
+        }
+        // G3 L-FONTTABLE (b): the THEME-ONLY style rows - the same
+        // gating as the plain theme rows (no context, or a family
+        // the context reaches through the theme).
+        if matches!(resolved.origin, FontOrigin::LastResort) || resolved.substituted.is_some() {
+            let requested = fold(family);
+            if theme_row_applies(family) {
+                for (original, row_style, substitute) in THEME_STYLE_SUBSTITUTIONS {
+                    if fold(original) != requested || row_style != style {
+                        continue;
+                    }
+                    let sub_resolved = self.resolve_inner(substitute);
+                    if matches!(sub_resolved.origin, FontOrigin::LastResort) {
+                        continue;
+                    }
+                    resolved = ResolvedFamily {
+                        requested: family.to_string(),
+                        family: sub_resolved.family.clone(),
+                        origin: sub_resolved.origin,
+                        faces: sub_resolved.faces,
+                        substituted: Some(Substitution {
+                            original: family.to_string(),
+                            replacement: sub_resolved.family.clone(),
+                        }),
+                        class: None,
+                    };
+                    break;
+                }
+            }
+        }
+        // G3 L-FONTTABLE (b), the M1 bold split: the BOLD usage of
+        // the plain swiss, script and serif-default classes switches
+        // FAMILY (Arial Black / Segoe Script / Bodoni MT Black); the
+        // mono posture and every token-switched resolution read the
+        // family's own bold face through `nearest_face`.
+        if style.bold
+            && let Some(bold_family) = resolved.class.and_then(|class| class.bold_family())
+            && let Some(bold_resolved) = self.substituted(family, bold_family)
+        {
+            resolved = bold_resolved;
         }
         // The notes of the final resolution (the `resolve`
         // semantics, replayed on the possibly overridden family).
@@ -449,7 +897,108 @@ fn resolved_family(
         family: entry.canonical.clone(),
         origin: source.origin.clone(),
         substituted,
+        class: None,
         faces: entry.faces(source),
+    }
+}
+
+/// Whether a THEME-ONLY row applies to `family` (G3 L-FONTTABLE
+/// (b)): without a document context every row fires (the direct
+/// consumers, the standing suites); with one, only the families
+/// the context reaches through the theme.
+fn theme_row_applies(family: &str) -> bool {
+    match context::current() {
+        None => true,
+        Some(context) => context.is_theme(family),
+    }
+}
+
+/// The metric decomposition of a missing name (G3 L-FONTTABLE (b),
+/// verbale §2.5): the full folded name in [`METRIC_TABLE`], or the
+/// longest word prefix of the table plus a remainder of STYLE
+/// tokens only - returning the substitute family and the FACE the
+/// tokens select (`None` = the run's own style decides). An
+/// unknown token breaks the decomposition (`None`): the census
+/// `l2030-roman` mutation (the "Nova" of "Arial Nova" is not a
+/// style token, the name reads the CLASS).
+fn metric_decompose(family: &str) -> Option<(&'static str, Option<FontStyle>)> {
+    let trimmed = family.trim();
+    let folded = fold(trimmed);
+    if let Some((_, substitute)) = METRIC_TABLE.iter().find(|(name, _)| *name == folded) {
+        return Some((substitute, None));
+    }
+    let words: Vec<String> = trimmed
+        .split(|character: char| character.is_whitespace() || character == '-')
+        .filter(|word| !word.is_empty())
+        .map(|word| word.to_lowercase())
+        .collect();
+    for length in (1..=words.len()).rev() {
+        let prefix = words[..length].join(" ");
+        let Some((_, substitute)) = METRIC_TABLE.iter().find(|(name, _)| *name == prefix) else {
+            continue;
+        };
+        let rest = &words[length..];
+        if !rest.is_empty()
+            && rest
+                .iter()
+                .all(|token| METRIC_STYLE_TOKENS.contains(&token.as_str()))
+        {
+            let mut style = FontStyle::default();
+            for token in rest {
+                match token.as_str() {
+                    "bold" | "black" | "semibold" | "demi" => style.bold = true,
+                    "italic" => style.italic = true,
+                    // Light/narrow on a metric base: unmeasured, the
+                    // face stays the run's own choice (declared
+                    // lacuna of the verbale §9).
+                    _ => {}
+                }
+            }
+            let style = (style.bold || style.italic).then_some(style);
+            return Some((substitute, style));
+        }
+        // The longest metric prefix matched but the remainder is
+        // not all style tokens: the metric path is broken.
+        break;
+    }
+    None
+}
+
+/// The weight/width token of a class-family name (G3 L-FONTTABLE
+/// (b), verbale §2.4): the separated words after the first AND the
+/// glued suffix of the first word (M5), with the census priority
+/// bold > light > narrow.
+fn name_token(family: &str) -> Option<NameToken> {
+    let trimmed = family.trim();
+    let mut words = trimmed
+        .split(|character: char| character.is_whitespace() || character == '-')
+        .filter(|word| !word.is_empty());
+    let first = words.next()?.to_lowercase();
+    let mut tokens: Vec<NameToken> = words.filter_map(separated_token).collect();
+    for (suffix, token) in GLUED_TOKEN_SUFFIXES {
+        if first.ends_with(suffix) && first.len() > suffix.len() {
+            tokens.push(token);
+            break;
+        }
+    }
+    if tokens.contains(&NameToken::Bold) {
+        Some(NameToken::Bold)
+    } else if tokens.contains(&NameToken::Light) {
+        Some(NameToken::Light)
+    } else if tokens.contains(&NameToken::Narrow) {
+        Some(NameToken::Narrow)
+    } else {
+        None
+    }
+}
+
+/// One separated token word.
+fn separated_token(word: &str) -> Option<NameToken> {
+    match word.to_lowercase().as_str() {
+        "bold" | "black" | "semibold" | "demi" => Some(NameToken::Bold),
+        "light" => Some(NameToken::Light),
+        "cn" | "narrow" | "condensed" => Some(NameToken::Narrow),
+        _ => None,
     }
 }
 

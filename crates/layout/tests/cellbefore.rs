@@ -58,12 +58,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -75,6 +78,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -90,11 +94,18 @@ fn cell_line() -> LineFlow {
         box_left_tw: 108,
         box_width_tw: 5784,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
 fn cell_para_before(lines: usize, before: i32) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
+        note_flows: Vec::new(),
+        ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: before,
         spacing_after_tw: 0,
@@ -110,6 +121,7 @@ fn before_cell(lines: usize, before: i32) -> TableCellFlow {
         paragraphs: vec![cell_para_before(lines, before)],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -118,6 +130,7 @@ fn valign_before_cell(lines: usize, before: i32, v_align: VAlign) -> TableCellFl
         paragraphs: vec![cell_para_before(lines, before)],
         blocks: Vec::new(),
         v_align,
+        vmerge_host: false,
     }
 }
 
@@ -126,11 +139,17 @@ fn row(cells: Vec<TableCellFlow>, tr_height: Option<TrHeight>) -> TableRowFlow {
         cells,
         tr_height,
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -156,6 +175,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![6000],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     }
@@ -163,7 +183,12 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
 
 fn doc(tables: Vec<TableFlow>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(0),
@@ -280,13 +305,16 @@ fn bottom_keeps_the_floor_attestation_with_before() {
 }
 
 #[test]
-fn resumed_fragment_anchor_stays_bare() {
-    // L-BEFORE 5 (pin): a 20-line cell (stack 50 + 20*300 = 6050)
-    // splits at line 13 (the fit fails on baseline 5160); the
-    // resumed fragment re-anchors BARE at the fresh page's content
-    // top - 1210, not 1260 - the before is not re-applied (the
-    // conservative reading of the per-cell re-anchor; declared
-    // lacuna, zero measured instances).
+fn resumed_fragment_anchor_carries_the_before() {
+    // L-BEFORE 5 (RE-PINNED, errata of the conservative reading): a
+    // 20-line cell (stack 50 + 20*300 = 6050) splits at line 13 (the
+    // fit fails on baseline 5160); the resumed fragment re-anchors
+    // at the fresh page's content top WITH the paragraph's before -
+    // 1260, not the bare 1210 - the before re-applies (G3 law
+    // L-ROWSPLIT-CUT 2: the LO probes p1_gap/p5_mpara put the
+    // residual line at fragment top + exactly its `w:before`, a
+    // mid-paragraph resume included; the old pin was the declared
+    // unmeasured lacuna, closed by the measurement).
     let pages = run(&doc(vec![table(vec![row(
         vec![before_cell(20, 50)],
         None,
@@ -297,5 +325,5 @@ fn resumed_fragment_anchor_stays_bare() {
     assert_eq!(first.lines[0].baseline_tw, 1260);
     let second = &pages[1].tables[0].rows[0];
     assert_eq!(second.lines[0].line, 13);
-    assert_eq!(second.lines[0].baseline_tw, 1210);
+    assert_eq!(second.lines[0].baseline_tw, 1260);
 }

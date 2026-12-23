@@ -180,8 +180,9 @@ fn a_cell_image_composes_and_renders_its_line() {
     // bottom 940 + after 200 + the departing paragraph's boundary
     // extra 33 (the R-04 §4.1 errata term - fixture correction: the
     // first draft omitted it) = 1173, the image line anchors at
-    // 1173 + A 1500 = 2673, the caption at 2673 + round(D 44 + A
-    // 144) + max(0, 0) = 2861 (the cell pPr rhythm: after=0,
+    // 1173 + A 1500 = 2673, the caption at 2673 + round(D 33 + A
+    // 144) + max(0, 0) = 2850 (the L-IMGLINE auto excess under
+    // the 276 docDefaults; the cell pPr rhythm: after=0,
     // line=240 -> boundary extra 0). The centered 3000-tw image
     // starts at 720 + 730 = 1450 in the 4459-tw content box (the
     // border edge sits at 720 + tblInd 0 - cellMar 108 = 612, the
@@ -202,7 +203,7 @@ fn a_cell_image_composes_and_renders_its_line() {
         composed.decision
     );
     assert_eq!(composed.document.pages.len(), 1);
-    assert_eq!(baselines(&composed, 0), vec![896, 2673, 2861]);
+    assert_eq!(baselines(&composed, 0), vec![896, 2673, 2850]);
 
     let image_line = &composed.document.pages[0].lines[1];
     assert!(
@@ -219,6 +220,7 @@ fn a_cell_image_composes_and_renders_its_line() {
             height_tw: Twips::new(1500),
             floating: false,
             behind_doc: false,
+            crop: None,
         }],
         "the centered figure on the cell content box"
     );
@@ -329,6 +331,79 @@ fn an_absent_dist_image_pads_and_clamps_like_the_reference() {
 }
 
 #[test]
+fn a_left_aligned_explicit_dist_image_sits_at_the_box_edge() {
+    // L-IMGDISTLEFT (L2-037 chirurgia, 2026-12-17): on the golden
+    // master an inline image with an EXPLICIT distL=114300 (9 pt)
+    // in a paragraph with no w:jc (Left) sits at the margin edge
+    // itself (90.00 pt = 1800 tw, the raster column 125 px). The
+    // padded-object law T31q-A2 was measured only under w:jc=center;
+    // the Left branch of place_images adds +distL and lands 9 pt
+    // right of the margin (98.64 pt measured). Here: a cell with no
+    // jc, explicit distL/distR 114300 - the image must sit at the
+    // content box left (720), not at 720 + 180.
+    let dir = TempDir::new("cell-image-left-dist");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let drawing = inline_drawing("rIdMedia1")
+        .replace(
+            r#"<wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+            r#"<wp:inline distT="0" distB="0" distL="114300" distR="114300">"#,
+        )
+        .replace(r#"cx="1905000""#, r#"cx="2667000""#)
+        .replace(r#"cy="952500""#, r#"cy="1823113""#);
+    let cell = format!(r#"<w:p>{drawing}</w:p>"#);
+    let body = table_with_cell(&cell);
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let image_line = composed.document.pages[0]
+        .lines
+        .iter()
+        .find(|line| !line.images.is_empty())
+        .expect("the image line renders");
+    assert_eq!(
+        image_line.images[0].x_tw,
+        Twips::new(720),
+        "a Left-aligned image with explicit distL sits at the box edge, no +distL"
+    );
+}
+
+#[test]
+fn a_justified_explicit_dist_image_sits_at_the_box_edge() {
+    // L-IMGDISTLEFT, the L2-037 caso reale: the image paragraph
+    // inherits w:jc=both from the Normal style (Justify, the
+    // parser default) - a single image line does not justify, so
+    // it sits at the box edge like Left, not at +distL.
+    let dir = TempDir::new("cell-image-justify-dist");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let drawing = inline_drawing("rIdMedia1")
+        .replace(
+            r#"<wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+            r#"<wp:inline distT="0" distB="0" distL="114300" distR="114300">"#,
+        )
+        .replace(r#"cx="1905000""#, r#"cx="2667000""#)
+        .replace(r#"cy="952500""#, r#"cy="1823113""#);
+    let cell = format!(r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>{drawing}</w:p>"#);
+    let body = table_with_cell(&cell);
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let image_line = composed.document.pages[0]
+        .lines
+        .iter()
+        .find(|line| !line.images.is_empty())
+        .expect("the image line renders");
+    assert_eq!(
+        image_line.images[0].x_tw,
+        Twips::new(720),
+        "a justified single image line sits at the box edge, no +distL"
+    );
+}
+
+#[test]
 fn cell_math_renders_its_atoms() {
     // Errata T31c: the zones inside cells COMPOSED since T31c but
     // the cell-line render dropped them (math: Vec::new()) — the
@@ -398,4 +473,140 @@ fn cell_math_renders_its_atoms() {
             atom.x_tw.get()
         );
     }
+}
+
+/// One `wp:anchor` (wrapSquare) image in the cell, positioned relative
+/// to the host paragraph's first line (vertical) and the column
+/// (horizontal) with fixed offsets. Law L-ANCHOR-CELL (verbale
+/// `WT\slot8\verbale.md`): X = cell content-box left + posOffset,
+/// Y = host paragraph top + posOffset.
+fn anchored_square_drawing(embed: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:drawing>"#,
+            r#"<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" "#,
+            r#"relativeHeight="0" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+            r#"<wp:simplePos x="0" y="0"/>"#,
+            r#"<wp:positionH relativeFrom="column"><wp:posOffset>600000</wp:posOffset></wp:positionH>"#,
+            r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>300000</wp:posOffset></wp:positionV>"#,
+            r#"<wp:extent cx="1905000" cy="952500"/>"#,
+            r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+            r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+            r#"<wp:docPr id="2" name="Immagine 2"/>"#,
+            r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="2" name="immagine.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="{}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+            r#"</pic:pic></a:graphicData></a:graphic>"#,
+            r#"</wp:anchor></w:drawing></w:r>"#,
+        ),
+        embed
+    )
+}
+
+#[test]
+fn an_anchored_square_image_in_a_cell_places_page_absolute() {
+    // L-ANCHOR-CELL (emendamento I-08 differito): an anchored image in a
+    // cell is no blind reason. It composes as a page-absolute floating
+    // image - X = the cell content-box left (720 tw, the T28j law) +
+    // posOffset 600000 EMU (945 tw), Y = the host paragraph's first
+    // line box top + posOffset 300000 EMU (472 tw) - and the blind
+    // `image in table cell` reason is discharged.
+    let dir = TempDir::new("cell-anchored-image");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let anchored = format!(r#"<w:p>{}</w:p>"#, anchored_square_drawing("rIdMedia1"));
+    let body = table_with_cell(&(anchored + &caption_paragraph()));
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media.clone())],
+        &body,
+    );
+    let reasons = match &composed.decision {
+        FallbackDecision::Fallback(reasons) => reasons.clone(),
+        FallbackDecision::Convert => Vec::new(),
+    };
+    assert!(
+        !reasons.iter().any(|reason| matches!(
+            &reason.feature,
+            Feature::Other(text) if text == "image in table cell"
+        )),
+        "the blind cell reason is discharged: {reasons:?}"
+    );
+    let page = &composed.document.pages[0];
+    let floating: Vec<&RenderImage> = page.anchored_images.iter().collect();
+    assert_eq!(
+        floating.len(),
+        1,
+        "one page-absolute cell image: {floating:?}"
+    );
+    // Errata (L-ANCHOR-CELL): posOffset 600000 EMU = 944.88 tw, which
+    // the parser truncates (`/ 635`, the codebase convention), so the
+    // page-absolute X is 720 + 944, not the rounded 945.
+    assert_eq!(floating[0].x_tw, Twips::new(720 + 944));
+    // The host top is the documented derivation of the cell-image test
+    // above: body bottom 940 + after 200 + boundary extra 33 = 1173.
+    // Y = 1173 + posOffset 472 = 1645.
+    assert_eq!(floating[0].y_tw, Twips::new(1173 + 472));
+}
+
+fn margin_anchored_square_drawing(embed: &str, posoffset_emu: i64) -> String {
+    anchored_square_drawing(embed).replace(
+        r#"<wp:positionH relativeFrom="column"><wp:posOffset>600000</wp:posOffset></wp:positionH>"#,
+        &format!(
+            r#"<wp:positionH relativeFrom="margin"><wp:posOffset>{}</wp:posOffset></wp:positionH>"#,
+            posoffset_emu
+        ),
+    )
+}
+
+#[test]
+fn a_margin_anchored_cell_image_is_placed_from_the_cell_left() {
+    // L-CELLIMG-MARGIN (L-WRAPBAND, verbale `TMP\wrapband\verbale-finale.md`):
+    // with layoutInCell="1" the golden places a margin-relative picture
+    // at the CELL content left plus posOffset, clamped to the cell's right
+    // edge. Measured black-box on L4-112: offset 0 -> x 391.8 pt = cell 1
+    // left edge; offset 1191260 EMU -> 484.4 pt (clamped to the cell).
+    let dir = TempDir::new("cell-image-margin-left");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let anchored = format!(
+        r#"<w:p>{}</w:p>"#,
+        margin_anchored_square_drawing("rIdMedia1", 600000)
+    );
+    let body = table_with_cell(&(anchored + &caption_paragraph()));
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let floating: Vec<&RenderImage> = composed.document.pages[0].anchored_images.iter().collect();
+    assert_eq!(floating.len(), 1, "one floating picture: {floating:?}");
+    // Derived: content left 720 (border 612 + cellMar 108), posOffset
+    // 600000 EMU = 944 tw (truncation `/635`) -> 720 + 944 = 1664.
+    assert_eq!(floating[0].x_tw, Twips::new(720 + 944));
+}
+
+#[test]
+fn a_margin_anchored_cell_image_clamps_to_the_cell_right_edge() {
+    // The same law past the cell's right edge. Derived: content left
+    // 720, content width 4675 - 108 - 108 = 4459, image width 1905000
+    // EMU = 3000 tw; the clamp is 720 + 4459 - 3000 = 2179.
+    let dir = TempDir::new("cell-image-margin-clamp");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let anchored = format!(
+        r#"<w:p>{}</w:p>"#,
+        margin_anchored_square_drawing("rIdMedia1", 5000000)
+    );
+    let body = table_with_cell(&(anchored + &caption_paragraph()));
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let floating: Vec<&RenderImage> = composed.document.pages[0].anchored_images.iter().collect();
+    assert_eq!(floating.len(), 1, "one floating picture: {floating:?}");
+    // Derived: content left 720, content width 4675 - 108 - 108 = 4459, image width 1905000
+    // EMU = 3000 tw. The clamp runs to the cell's outer right edge (content + right cell
+    // margin 108 = 4567): 720 + 4567 - 3000 = 2287.
+    assert_eq!(floating[0].x_tw, Twips::new(720 + 4567 - 3000));
 }

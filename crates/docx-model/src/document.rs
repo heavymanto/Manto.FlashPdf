@@ -20,7 +20,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::fonttable::FontTableFont;
 use crate::paragraph::Paragraph;
+use crate::run::Color;
 use crate::table::Table;
 use crate::unsupported::{SkippedElement, UnsupportedFeature};
 use mantoconvert_units::Twips;
@@ -83,12 +85,26 @@ pub struct Document {
     /// LibreOffice's metric fallback (1.25 cm = 709 tw, the c9 probe
     /// evidence); the parser sets it after reading the settings part.
     pub default_tab_stop: Option<u32>,
+    /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
+    /// (G3, law L-SPACINGSUM): with the flag, the paragraph
+    /// boundary step sums `after_A + before_B` instead of the max
+    /// (R-04 D1 without it). `from_parts` defaults it off; the
+    /// parser sets it after reading the settings part.
+    pub do_not_use_html_paragraph_auto_spacing: bool,
     /// The tracked-change authors in order of FIRST APPEARANCE
     /// (DOCX-NEW causa 19, law L-PALETTE): the palette color of a
     /// revision mark is decided by the author's index here - the
     /// body parses first, the parts append their new authors after
     /// (deduplicated by name). `from_parts` defaults it empty.
     pub revision_authors: Vec<String>,
+    /// The font voices of `word/fontTable.xml` (G3 L-FONTTABLE
+    /// (b), I-02 amendment): one entry per declared family, the
+    /// main part first and the glossary table filling the names it
+    /// does not carry. `from_parts` defaults it empty; the parser
+    /// sets it after reading the part (an absent or malformed part
+    /// reads as empty - the settings shape, metadata never refuses
+    /// a document).
+    pub font_table: Vec<FontTableFont>,
 }
 
 impl Document {
@@ -114,8 +130,18 @@ impl Document {
             even_and_odd_headers: false,
             compatibility_mode: None,
             default_tab_stop: None,
+            do_not_use_html_paragraph_auto_spacing: false,
             revision_authors: Vec::new(),
+            font_table: Vec::new(),
         }
+    }
+
+    /// One fontTable voice, folded (trim + lowercase, the R-10
+    /// par. 4.2 normalization): the declaration whose name matches
+    /// the requested family, main part first.
+    pub fn font_table_entry(&self, family: &str) -> Option<&FontTableFont> {
+        let key = family.trim().to_lowercase();
+        self.font_table.iter().find(|font| font.key() == key)
     }
 
     /// Unsupported features found by the parser (stage Parser).
@@ -148,6 +174,20 @@ pub struct Section {
     /// explicit unequal grid keeps its `Feature::MultiColumn`
     /// reason.
     pub columns: ColumnLayout,
+    /// Explicit per-column widths of the unequal grid (L-COLW, I-02
+    /// amendment): one `w:col/@w:w` per column, in order. Empty for
+    /// the equal grid, so every pre-existing section is unchanged.
+    pub column_widths: Vec<mantoconvert_units::Twips>,
+    /// Per-column gaps of the unequal grid (L-COLWIDTH, I-02
+    /// amendment): the `w:space` of each `w:col`, the gap AFTER that
+    /// column. A `w:col` without `w:space` takes the section-level
+    /// gap. Empty for the equal grid.
+    pub column_spaces: Vec<mantoconvert_units::Twips>,
+    /// The decorative page borders of `w:pgBorders` (h24, law
+    /// L-PGBORDERS): `None` leaves the section unframed. Only the
+    /// `single` style is modeled - any other non-nil style keeps
+    /// the honest `Feature::Other` reason.
+    pub page_borders: Option<PageBorders>,
     /// `w:footnotePr/w:numRestart` (T31s, I-02 amendment): how the
     /// note numbering restarts. `EachSection` is LibreOffice's
     /// per-CHAPTER restart - the counter resets at every Heading-1
@@ -169,6 +209,12 @@ pub struct Section {
     /// is the ECMA default (and the golden master's `oddPage`,
     /// L-WT6); `Continuous` keeps the flow on the same page.
     pub break_kind: SectionBreakKind,
+    /// L-GRIDLAW (`TMP\gridlaw\verbale.md`, I-02 amendment): the
+    /// document-grid line pitch of an active `w:docGrid
+    /// w:type="lines"`, in twips. `None` leaves the lines unsnapped
+    /// (the inert form, the boilerplate of every Word sectPr). The
+    /// pitch belongs to the section, as `column_count` does.
+    pub grid_line_pitch: Option<u32>,
     /// The line numbering of `w:lnNumType` (C3a, G3, law L-LN):
     /// `None` leaves the section unnumbered. The declaration
     /// numbers every placed body line (empty lines included,
@@ -181,10 +227,51 @@ pub struct Section {
     pub body: Vec<Block>,
 }
 
+/// The decorative page borders of one section (I-02 amendment,
+/// h24 law L-PGBORDERS, `TMP/g3/pgborders/verbale-passo0.md`):
+/// the `w:pgBorders` element of `w:sectPr`. Only the `single`
+/// style is measured on the golden master; any other non-nil
+/// style keeps the element out of the vocabulary (the honest
+/// `Feature::Other` reason).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageBorders {
+    /// `w:offsetFrom`: `true` measures `w:space` from the text
+    /// margins (the ECMA default), `false` from the page edges.
+    /// The measured bands: page mode hugs the page edge with the
+    /// outer edge at `space`; text mode hugs the margin with the
+    /// inner edge at `space` outside it.
+    pub from_text: bool,
+    /// The four sides; `None` is an undeclared or explicitly
+    /// `nil` side (no stroke).
+    pub top: Option<PageBorderSide>,
+    pub left: Option<PageBorderSide>,
+    pub bottom: Option<PageBorderSide>,
+    pub right: Option<PageBorderSide>,
+}
+
+/// One side of the page border frame (I-02 amendment, h24): the
+/// `single` stroke of a `w:pgBorders` side, field-compatible
+/// with the pBdr `BorderBottom` law (T12c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageBorderSide {
+    /// `w:sz`, eighths of a point (the stroke thickness).
+    pub width_eighths: u8,
+    /// `w:space`, points (the offset from the page edge or the
+    /// text margin, per `offsetFrom`).
+    pub space_pt: u8,
+    /// `w:color` under the run-color law D7: `None` is the Word
+    /// default (black at drawing time).
+    pub color: Option<Color>,
+    /// `w:shadow`: the right/bottom sides shift inward by the
+    /// thickness and a black band occupies the vacated outer
+    /// ring (measured on the L4-98 carrier).
+    pub shadow: bool,
+}
+
 /// The line numbering of `w:lnNumType` (C3a, G3, law L-LN,
 /// `TMP\g3\verbale-c3-passo0.md`): the measured declaration of
 /// the 13 carrier documents - every line, the count continuous,
-/// the column hanging 280tw left of the text edge.
+/// the column hanging 283tw left of the text edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineNumbering {
     /// `w:countBy`: the display increment. 1 numbers every line
@@ -195,8 +282,8 @@ pub struct LineNumbering {
     /// `w:restart`.
     pub restart: LineNumberRestart,
     /// `w:distance` in twips: the gap between the number column's
-    /// right edge and the text left edge. The measured default is
-    /// 280tw (14pt, L-LN4).
+    /// right edge and the text left edge. The default is 283tw
+    /// (0.5cm quantized, LNNUM-DRIFT errata of L-LN4).
     pub distance_tw: Twips,
 }
 
@@ -427,6 +514,11 @@ pub struct NoteEntry {
     pub kind: NoteKind,
     /// The note's paragraphs, in order.
     pub paragraphs: Vec<Paragraph>,
+    /// The character properties of the marker run (`w:footnoteRef`
+    /// in the note's first paragraph, I-02 amendment T31x, law
+    /// L6bis): the auto-mark renders in the reference style. `None`
+    /// when the entry carries no marker run.
+    pub mark_props: Option<crate::run::Run>,
 }
 
 /// Column layout of a section (I-02 minor enum, decision 6; T22a

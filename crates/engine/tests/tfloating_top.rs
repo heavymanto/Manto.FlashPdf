@@ -23,7 +23,11 @@
 //! - law TF1 (X): the float's border left sits at the ordinary
 //!   in-flow left PLUS `tblpX` - linear, no clamp (the letter:
 //!   tblpX -176/0/+300 move the border 24.4/33.2/48.2 pt, the
-//!   deltas exactly 176/300 tw);
+//!   deltas exactly 176/300 tw). G3 errata (L-TBLIND-UNIFIED,
+//!   `TMP\g3\recon-tblind\verbale.md` par. 4.3): that equality of
+//!   the float and the in-flow border is the MODE-15 shape (the
+//!   letter); the legacy modes subtract the cellMar from the float
+//!   (L2-025) - the pins below read the two regimes;
 //! - law TF2 (Y): the float's top filetto sits at the ordinary
 //!   in-flow top PLUS `tblpY` (the probe: tblpY 0/94/200/300 move
 //!   the box linearly);
@@ -97,16 +101,32 @@ fn para(text: &str) -> String {
 }
 
 /// One top-level table: one column, two rows, with or without the
-/// `w:tblpPr` floating declaration.
+/// `w:tblpPr` floating declaration. NO `w:tblStyle` reference: the
+/// TF1/TF2 laws were measured on the 013749590 letter's no-ref
+/// float; the C3c L-TFFLOATX law (a resolved reference floats the
+/// border at the filo) has its own suite (`c3c_float_border.rs`).
 fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
     let float = tblppr
         .map(|(x, y)| {
             format!(r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpX="{x}" w:tblpY="{y}"/>"#)
         })
         .unwrap_or_default();
+    table_raw(&float, width)
+}
+
+/// The same table with a RAW `w:tblpPr` string (the L-PGFLOAT
+/// page-anchor shapes).
+fn table_raw(tblppr: &str, width: i32) -> String {
     format!(
         concat!(
-            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
+            r#"<w:tbl><w:tblPr>"#,
+            r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"</w:tblBorders>"#,
             r#"{}"#,
             r#"<w:tblW w:w="{}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
             r#"<w:tblGrid><w:gridCol w:w="{}"/></w:tblGrid>"#,
@@ -114,7 +134,7 @@ fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
             r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
             r#"</w:tbl>"#,
         ),
-        float,
+        tblppr,
         width,
         width,
         width,
@@ -125,19 +145,33 @@ fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
 }
 
 fn fixture(dir: &TempDir, body: &str) -> Composed {
+    fixture_mode(dir, body, None)
+}
+
+fn fixture_mode(dir: &TempDir, body: &str, mode: Option<u32>) -> Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    let docx = dir.write(
-        "input.docx",
-        &docx_bytes(&DocxSpec {
-            page: (11906, 16838),
-            paragraphs: vec!["Body text".to_string()],
-            extra_body: body.to_string(),
-            styles_xml: Some(styles()),
-            numbering_xml: None,
-            media: Vec::new(),
-            ..DocxSpec::a4(&[])
-        }),
-    );
+    let mut spec = DocxSpec {
+        page: (11906, 16838),
+        paragraphs: vec!["Body text".to_string()],
+        extra_body: body.to_string(),
+        styles_xml: Some(styles()),
+        numbering_xml: None,
+        media: Vec::new(),
+        ..DocxSpec::a4(&[])
+    };
+    if let Some(mode) = mode {
+        spec = spec.with_settings(&format!(
+            concat!(
+                r#"<w:settings xmlns:w="{}">"#,
+                r#"<w:compat><w:compatSetting w:name="compatibilityMode""#,
+                r#" w:uri="http://schemas.microsoft.com/office/word" w:val="{}"/>"#,
+                r#"</w:compat></w:settings>"#
+            ),
+            support::W_NS,
+            mode
+        ));
+    }
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
     })
@@ -176,57 +210,86 @@ fn top_left_stroke(composed: &Composed) -> (i32, i32, i32) {
 
 #[test]
 fn the_declared_offsets_shift_the_float_linearly() {
-    // TF1/TF2: the float renders at the ordinary in-flow position
-    // PLUS the declared offsets - the same document with and without
-    // the tblpPr must differ by exactly (tblpX, tblpY) on the top
-    // filetto.
-    let plain = {
-        let dir = TempDir::new("float-top-plain");
-        let body = format!("{}{}", table(None, 3000), para("TAIL"));
-        fixture(&dir, &body)
-    };
-    let shifted = {
-        let dir = TempDir::new("float-top-shift");
+    // TF1 (the tblpX slope), repinned for G3 L-TBLIND-UNIFIED: two
+    // floats that differ only in `tblpX` differ by exactly that -
+    // the cellMar the mode gate subtracts cancels, so the slope is
+    // 1 in every mode (the probe sweeps of the verbale par. 4.2).
+    // ERRATA: the original pin compared the float against the SAME
+    // TABLE IN FLOW - a mode-15 relation (the 013749590 letter,
+    // where the float and the in-flow border coincide at tblpX 0)
+    // that the legacy modes break by the cellMar (L2-025); the
+    // mode-15 equality has its own leg in
+    // `zero_offsets_match_the_in_flow_rendering` below.
+    let near = {
+        let dir = TempDir::new("float-top-near");
         let body = format!("{}{}", table(Some(("-176", "94")), 3000), para("TAIL"));
         fixture(&dir, &body)
     };
-    let (px0, px1, ptop) = top_left_stroke(&plain);
-    let (sx0, sx1, stop) = top_left_stroke(&shifted);
+    let far = {
+        let dir = TempDir::new("float-top-far");
+        let body = format!("{}{}", table(Some(("0", "94")), 3000), para("TAIL"));
+        fixture(&dir, &body)
+    };
+    let (nx0, nx1, ntop) = top_left_stroke(&near);
+    let (fx0, fx1, ftop) = top_left_stroke(&far);
     assert_eq!(
-        (sx0 - px0, sx1 - px1, stop - ptop),
-        (-176, -176, 94),
-        "the float shifts by the declared offsets: plain ({px0},{px1},{ptop}) shifted ({sx0},{sx1},{stop})"
+        (fx0 - nx0, fx1 - nx1, ftop - ntop),
+        (176, 176, 0),
+        "the float follows tblpX with slope 1: near ({nx0},{nx1},{ntop}) far ({fx0},{fx1},{ftop})"
     );
 }
 
 #[test]
 fn zero_offsets_match_the_in_flow_rendering() {
-    // TF1/TF2 at the origin: tblpX 0 and tblpY 0 leave the strokes
-    // exactly where the ordinary table draws them.
+    // ERRATA (G3 L-TBLIND-UNIFIED, verbale
+    // `TMP\g3\recon-tblind\verbale.md` par. 4.3): the zero-offset
+    // float equals the in-flow rendering only from mode 15 on (the
+    // letter's TF1 shape); in the legacy modes the float subtracts
+    // the cellMar from the border - the L2-025 falsification (a
+    // mode-14 float mutated to mode 15 moves by exactly the
+    // cellMar, 108 tw here).
     let plain = {
         let dir = TempDir::new("float-top-zero-plain");
         let body = format!("{}{}", table(None, 3000), para("TAIL"));
         fixture(&dir, &body)
     };
-    let zero = {
+    let zero_legacy = {
         let dir = TempDir::new("float-top-zero");
         let body = format!("{}{}", table(Some(("0", "0")), 3000), para("TAIL"));
         fixture(&dir, &body)
     };
+    let (px0, px1, ptop) = top_left_stroke(&plain);
+    let (zx0, zx1, ztop) = top_left_stroke(&zero_legacy);
     assert_eq!(
+        (zx0 - px0, zx1 - px1, ztop - ptop),
+        (-108, -108, 0),
+        "the legacy zero-offset float sits one cellMar left of the in-flow border: \
+         plain ({px0},{px1},{ptop}) zero ({zx0},{zx1},{ztop})"
+    );
+    let zero_m15 = {
+        let dir = TempDir::new("float-top-zero-m15");
+        let body = format!("{}{}", table(Some(("0", "0")), 3000), para("TAIL"));
+        fixture_mode(&dir, &body, Some(15))
+    };
+    assert_eq!(
+        top_left_stroke(&zero_m15),
         top_left_stroke(&plain),
-        top_left_stroke(&zero),
-        "the zero-offset float matches the in-flow rendering"
+        "the mode-15 zero-offset float matches the in-flow rendering (the letter's TF1)"
     );
 }
 
 #[test]
 fn the_flow_after_the_float_ignores_its_footprint() {
-    // TF3 (the letter's measured shape): a FULL-WIDTH float (no
-    // beside lane) with an EMPTY trailing paragraph and a content
-    // paragraph after it - the trailing flow must land exactly where
-    // it lands WITHOUT the table (the empty marks flow under the
-    // invisible overlap, the letter's five marks under its float).
+    // TF3 + C3c errata (law L-TFPUSH): the EMPTY trailing
+    // paragraph keeps its natural position (the letter's five
+    // marks flow under the invisible overlap), while the first
+    // paragraph WITH CONTENT anchors below the float's exit -
+    // exactly where it would anchor after the SAME table IN FLOW
+    // (the L2-035 law: the text never climbs over the float). The
+    // old pin read the letter's degenerate shape (its float's exit
+    // coincides with the natural position) as a universal
+    // no-push; the first non-degenerate carrier (L2-035) says
+    // push.
     let empty = r#"<w:p><w:pPr><w:rPr><w:sz w:val="16"/></w:rPr></w:pPr></w:p>"#;
     let with_float = {
         let dir = TempDir::new("float-top-flow");
@@ -243,15 +306,40 @@ fn the_flow_after_the_float_ignores_its_footprint() {
         let body = format!("{}{}", empty, para("TAIL"));
         fixture(&dir, &body)
     };
-    // Every baseline of the no-table document must survive with the
-    // float (the table's own cell lines add on top).
+    // The empty paragraph's baseline survives the float at its
+    // natural position (the letter's marks under the overlay).
     let with = baselines(&with_float);
-    for expected in baselines(&without) {
-        assert!(
-            with.contains(&expected),
-            "the natural baseline {expected} survives the float: with {with:?}"
-        );
-    }
+    let without_baselines = baselines(&without);
+    let empty_baseline = without_baselines[0];
+    assert!(
+        with.contains(&empty_baseline),
+        "the empty paragraph keeps its natural baseline {empty_baseline} \
+         under the float: with {with:?}"
+    );
+    // The content paragraph anchors below the float's exit (the
+    // L2-035 push): below the float's own last cell line, and NOT
+    // at its no-table natural position when the float's exit sits
+    // deeper (this fixture's shape: the exit is deeper than the
+    // natural 1733 - the letter's was not, there the push is a
+    // no-op).
+    let tail_with = *with.last().expect("the float document has lines");
+    let float_last_cell = with[with.len() - 2]; // the last table row's line
+    assert!(
+        tail_with > float_last_cell,
+        "the content paragraph lands below the float's last row: \
+         {tail_with} vs {float_last_cell}"
+    );
+    let tail_natural = *without_baselines
+        .last()
+        .expect("the no-table document has lines");
+    assert_ne!(
+        tail_with, tail_natural,
+        "the push fired: the exit sits deeper than the natural {tail_natural}"
+    );
+    assert!(
+        tail_with > tail_natural,
+        "the push moves the paragraph DOWN, never up: {tail_with} vs {tail_natural}"
+    );
 }
 
 #[test]
@@ -270,27 +358,99 @@ fn the_top_level_float_leaves_no_honest_reason() {
 }
 
 #[test]
-fn a_page_anchor_keeps_the_honest_reason() {
-    // The vocabulary boundary: vertAnchor="page" stays outside the
-    // measured laws - the honest reason and the in-flow rendering.
-    let dir = TempDir::new("float-top-page");
+fn a_page_anchor_with_tblpx_spec_keeps_the_honest_reason() {
+    // ERRATA (G3 L-PGFLOAT): the page anchors are vocabulary at the
+    // top level now (see the two law tests below) - the vocabulary
+    // BOUNDARY moves to the `tblpXSpec` qualification: a centered
+    // page anchor (the L4-142 carrier's two `tblpXSpec="center"`
+    // tables) has no measured law and keeps the honest reason with
+    // the in-flow rendering.
+    let dir = TempDir::new("float-top-page-spec");
     let body = format!(
-        concat!(
-            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
-            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="margin" w:tblpX="-176" w:tblpY="94"/>"#,
-            r#"<w:tblW w:w="3000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
-            r#"<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>"#,
-            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
-            r#"</w:tbl>"#,
+        "{}{}",
+        table_raw(
+            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpXSpec="center" w:tblpY="198"/>"#,
+            3000
         ),
-        para("F1")
+        para("TAIL")
     );
     let composed = fixture(&dir, &body);
     let FallbackDecision::Fallback(reasons) = &composed.decision else {
-        panic!("a page anchor stays honest: {:?}", composed.decision);
+        panic!(
+            "a tblpXSpec page anchor stays honest: {:?}",
+            composed.decision
+        );
     };
     assert!(
         reasons.iter().any(|r| r.feature == Feature::Table),
         "the Table reason: {reasons:?}"
+    );
+}
+
+#[test]
+fn page_anchored_float_reads_the_page_origin() {
+    // G3 L-PGFLOAT (diag-geom verbale LEGGE 5, decomposed on the
+    // L2-042 golden - A4, margins 1800, tblpX 829, tblpY 3421):
+    // a `horzAnchor="page"` float computes its border X from the
+    // PAGE EDGE, not from the filo - `x = tblpX - first_cellMar`
+    // (the golden draws the border box at 36.1 pt = 829 - 108 tw
+    // and the first cell text at 41.55 pt = tblpX), keeping the
+    // L-TBLIND-UNIFIED cellMar subtraction of the legacy modes
+    // (the carrier is mode 14; the mode-15 page shape follows the
+    // unified no-subtraction reading, unmeasured). The fixture
+    // here: margins 720, so the page-edge origin differs from the
+    // filo by exactly 720 - border 829 - 108 = 721, the stroke
+    // spanning [721 - 5, 721 + 3000 + 5].
+    let dir = TempDir::new("float-top-page-origin");
+    let body = format!(
+        "{}{}",
+        table_raw(
+            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="829" w:tblpY="3421"/>"#,
+            3000
+        ),
+        para("TAIL")
+    );
+    let composed = fixture(&dir, &body);
+    assert_eq!(
+        top_left_stroke(&composed),
+        (716, 3726, 3421),
+        "the page/page float: border at tblpX - cellMar from the page edge, \
+         opening at tblpY from the page top"
+    );
+    // The vocabulary discharge: no honest Table reason.
+    if let FallbackDecision::Fallback(reasons) = &composed.decision {
+        assert!(
+            !reasons.iter().any(|r| r.feature == Feature::Table),
+            "no Table reason for the in-vocabulary page float: {reasons:?}"
+        );
+    }
+}
+
+#[test]
+fn page_vertical_anchor_reads_the_page_top() {
+    // G3 L-PGFLOAT, the vertical half (measured on BOTH the L2-042
+    // golden - first rule at 171.35 pt = tblpY 3421 tw + the
+    // filetto offset, portrait - and the L4-141 golden - first
+    // rule at 83.0 pt = tblpY 1659 tw, landscape): a
+    // `vertAnchor="page"` float anchors its opening boundary at
+    // `tblpY` from the PAGE TOP, not at the in-flow boundary plus
+    // `tblpY` (law TF2's ordinary shape). The X keeps the ordinary
+    // margin law when `horzAnchor="margin"` (the L4-141 carrier
+    // shape): border = filo + tblpX - cellMar = 720 - 108 here.
+    let dir = TempDir::new("float-top-page-vert");
+    let body = format!(
+        "{}{}",
+        table_raw(
+            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="margin" w:tblpY="1659"/>"#,
+            3000
+        ),
+        para("TAIL")
+    );
+    let composed = fixture(&dir, &body);
+    assert_eq!(
+        top_left_stroke(&composed),
+        (607, 3617, 1659),
+        "the page/margin float: the ordinary X law, the opening at tblpY \
+         from the page top"
     );
 }

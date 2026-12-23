@@ -46,12 +46,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -63,9 +66,12 @@ fn frame() -> SectionFrame {
 fn two_column_frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         column_count: 2,
         column_width_tw: 2940,
         column_gap_tw: 120,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         ..frame()
     }
 }
@@ -73,6 +79,7 @@ fn two_column_frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -88,6 +95,8 @@ fn line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -97,6 +106,8 @@ fn lines(count: usize) -> Vec<LineFlow> {
 
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -104,16 +115,24 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
 fn keep_next(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         keep_with_next: true,
         ..para(lines)
     }
@@ -131,7 +150,12 @@ fn note_document(
     let mut paragraphs = body;
     paragraphs.extend(tail);
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections,
         notes: Notes {
@@ -225,6 +249,8 @@ fn keepnext_follows_across_the_column_boundary() {
             para_widow_off(lines(12)), // P1: filler, 11 lines fit
             keep_next(lines(1)),       // A: heading
             ParagraphFlow {
+                after_autospacing: None,
+                before_autospacing: None,
                 keep_lines: true,
                 ..para(lines(11))
             }, // B: never splits
@@ -261,6 +287,8 @@ fn keepnext_follows_across_the_column_boundary() {
 /// splits, no retreats - the paginate.rs fixture).
 fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         widow_control: false,
         ..para(lines)
     }
@@ -287,7 +315,12 @@ fn keepnext_chain_pulls_a_tall_trailing_paragraph() {
     // there and D continues on page 2 (the geometric split - the
     // guard stays conservative for a paragraph with placed lines).
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![two_column_frame()],
         notes: Notes::none(4),

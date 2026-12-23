@@ -135,13 +135,53 @@ impl Shaper {
     /// Fails only on unparseable face bytes (typed error, defense in
     /// depth over I-04 `load`); never panics.
     pub fn shape(&self, runs: &[ShapeRun]) -> Result<ShapedText, ShapingError> {
+        self.shape_inner(runs, &[], &[])
+    }
+
+    /// G3 (law L-SDT-ROOM, `TMP\g3\sdtroom\`): the shape entry with
+    /// the blank-blocked flags, one per input run (a missing entry
+    /// reads unblocked). A whitespace-only run stays metrics-exempt
+    /// (T30c) UNLESS its flag is set - a blank an sdt boundary
+    /// blocks contributes its own R-02 metrics to the line box,
+    /// exactly like a text run, while its advance stays its own
+    /// (the golden master keeps the pen untouched: probe 1, the
+    /// matrix-5 x parity).
+    pub fn shape_marked(
+        &self,
+        runs: &[ShapeRun],
+        blank_blocked: &[bool],
+    ) -> Result<ShapedText, ShapingError> {
+        self.shape_no_break(runs, blank_blocked, &[])
+    }
+
+    /// G3 (lotto 19, law L-NOBREAKHYPHEN): the shape entry with the
+    /// non-breaking-hyphen flags too, one per input run (a missing
+    /// entry reads breakable) - the run carrying the element's '-'
+    /// never offers a division point of R-03 par. 4.1, the measured
+    /// reference behaviour (probe S2: the literal hyphen divides at
+    /// the same geometry, the element's token moves whole).
+    pub fn shape_no_break(
+        &self,
+        runs: &[ShapeRun],
+        blank_blocked: &[bool],
+        no_break_hyphen: &[bool],
+    ) -> Result<ShapedText, ShapingError> {
+        self.shape_inner(runs, blank_blocked, no_break_hyphen)
+    }
+
+    fn shape_inner(
+        &self,
+        runs: &[ShapeRun],
+        blank_blocked: &[bool],
+        no_break_hyphen: &[bool],
+    ) -> Result<ShapedText, ShapingError> {
         let mut text = String::new();
         let mut infos: Vec<RunInfo> = Vec::with_capacity(runs.len());
         let mut glyphs: Vec<Glyph> = Vec::new();
         let mut prefix: Vec<f64> = Vec::with_capacity(64);
         prefix.push(0.0);
 
-        for run in runs.iter() {
+        for (run_index, run) in runs.iter().enumerate() {
             if run.text.is_empty() {
                 continue;
             }
@@ -159,9 +199,31 @@ impl Shaper {
             let descender = f64::from(face.descender());
             let gap = f64::from(face.line_gap());
             let size = run.size_pt;
-            let ascent_pt = (ascender + gap) / upem * size;
-            let descent_pt = -descender / upem * size;
-            let single_tw = ((ascender + gap - descender) / upem * size * 20.0).round() as i32;
+            let box_size = run.box_size_pt.unwrap_or(size);
+            let ascent_pt = (ascender + gap) / upem * box_size;
+            let ambient_ascent_pt = if run.box_size_pt.is_some() {
+                f64::NEG_INFINITY
+            } else {
+                (ascender + gap) / upem * size
+            };
+            // L-LINEQ (G3 diag-c4 law 3, matrix `TMP/g3/lineq/`): the
+            // reference's single-line pitch is the round of the hhea
+            // total PLUS one twip on the measured (metrics, size)
+            // cells. The bump rides the DESCENT - the first-baseline
+            // anchor is identical on the golden (dy0 = 0) while the
+            // step, the box bottom and the rule extras grow - so the
+            // descent carries it and every consumer (the natural
+            // term, the fit, the boundary) flows unchanged.
+            let bump = crate::lineq::bump_tw(
+                face.ascender(),
+                face.line_gap(),
+                face.descender(),
+                u16::try_from(face.units_per_em()).unwrap_or(1000),
+                box_size,
+            );
+            let descent_pt = -descender / upem * box_size + f64::from(bump) * 0.05;
+            let single_tw =
+                ((ascender + gap - descender) / upem * box_size * 20.0).round() as i32 + bump;
 
             // Segment properties from the content itself, so the plan
             // always matches the buffer (shape_with_plan asserts it).
@@ -185,8 +247,28 @@ impl Shaper {
             );
 
             let shaped = rustybuzz::shape_with_plan(&face, &plan, buffer);
-            let glyph_infos = shaped.glyph_infos();
-            let positions = shaped.glyph_positions();
+            let mut glyph_infos = shaped.glyph_infos().to_vec();
+            let mut positions = shaped.glyph_positions().to_vec();
+            // G3 SCRIPT-COMPLESSI (law L-BIDI): the RTL output of
+            // the shaper is normalized to LOGICAL order - the array
+            // the break machinery walks (its byte mappings assume
+            // ascending clusters; a wrapped RTL run must hand the
+            // walk the logical prefix, the p5 scrambled lines of
+            // L5-174 measured on the visual array). rustybuzz
+            // returns the LOGICAL order on a real Arabic face
+            // (Arial) and the VISUAL order on a GSUB-less face (the
+            // hermetic probes) - the same direction and script, a
+            // different array (`TMP\g3\wt-scriptcomp-impl\zzprobe5
+            // .txt`). The reversal to visual order belongs to the
+            // LINE assembly (collect_glyphs reverses each RTL run).
+            if direction == Direction::RightToLeft
+                && glyph_infos
+                    .windows(2)
+                    .any(|pair| pair[0].cluster > pair[1].cluster)
+            {
+                glyph_infos.reverse();
+                positions.reverse();
+            }
 
             let run_start = text.len();
             text.push_str(&run.text);
@@ -199,6 +281,8 @@ impl Shaper {
                 face: run.face.clone(),
                 size_pt: size,
                 ascent_pt,
+                ambient_ascent_pt,
+                box_nominal: run.box_size_pt.is_some(),
                 descent_pt,
                 single_tw,
                 units_per_em: u16::try_from(face.units_per_em()).unwrap_or(1000),
@@ -207,8 +291,17 @@ impl Shaper {
                 // rides the line box - it contributes no metrics
                 // (the golden master keeps the 10 pt Verdana pitch
                 // on a line whose only larger run is an 11.5 pt
-                // space).
-                metrics_exempt: run.text.bytes().all(|b| b == b' '),
+                // space). G3 (law L-SDT-ROOM): the exemption dies
+                // when an sdt boundary blocks the blank - the
+                // blocked run counts its own box, the measured
+                // golden behaviour (probe 1 S1: 24.1 pt above /
+                // 16.2 pt below on the sz-44 questionnaire coda).
+                metrics_exempt: run.text.bytes().all(|b| b == b' ')
+                    && !blank_blocked.get(run_index).copied().unwrap_or(false),
+                // G3 (lotto 19, law L-NOBREAKHYPHEN): the element's
+                // own chunk rides its flag (a missing entry reads
+                // breakable, so every other caller is unchanged).
+                no_break_hyphen: no_break_hyphen.get(run_index).copied().unwrap_or(false),
             });
 
             // Clusters are byte offsets in the run text; the next
@@ -249,6 +342,27 @@ impl Shaper {
                 }
             }
 
+            // L-SSIM-037-QUATER: the eastAsia space advance replaces the
+            // face's natural space advance (0.5 em of the body) on the
+            // space glyphs only; letters keep their advance.
+            if let Some(space_em) = run.space_advance_em {
+                for (index, advance) in advances.iter_mut().enumerate() {
+                    let cluster = glyph_infos[index].cluster as usize;
+                    let next = if index + 1 < count {
+                        glyph_infos[index + 1].cluster as usize
+                    } else {
+                        run.text.len()
+                    };
+                    let space = next > cluster
+                        && run.text.as_bytes()[cluster..next]
+                            .iter()
+                            .all(|&b| b == b' ');
+                    if space {
+                        *advance = space_em * size;
+                    }
+                }
+            }
+
             // T1/T2 (T12e) + the T28t space floor: the tracking adds
             // to every glyph of the run, EXCEPT that a negative
             // tracking never reaches a plain space glyph (U+0020) -
@@ -278,9 +392,61 @@ impl Shaper {
                 }
             }
 
+            // C2 (G3, stability): rustybuzz returns the glyphs of
+            // an RTL run in visual order - the clusters descend.
+            // The flag drives the covering byte-range rule below.
+            let rtl = glyph_infos
+                .windows(2)
+                .any(|pair| pair[0].cluster > pair[1].cluster);
+
+            // G3 (law L-WSCALE): the `w:w` text scale multiplies
+            // every horizontal advance of the run by N/100 - the
+            // kern fold and the tracking above ride the scaled
+            // advances, the vertical metrics stay natural (the
+            // verbale's W1/W2/W3 probes: the pitch never moves).
+            if run.scale_percent != 100 {
+                let factor = f64::from(run.scale_percent) / 100.0;
+                for advance in advances.iter_mut() {
+                    *advance *= factor;
+                }
+            }
+
+            // G3 (law L-FORMCHECK): the fixed-advance override - the
+            // checkbox atom's synthetic NBSP advances the control
+            // font's lineHeight, never its natural width. Applied
+            // last so it wins over every horizontal policy above; the
+            // units are rewritten to the twip-exact count so the
+            // T22g integer-pen law telescopes over the atom at the
+            // same width (the natural units would move the following
+            // runs' origins).
+            let override_units = run.advance_tw.map(|advance_tw| {
+                for advance in advances.iter_mut() {
+                    *advance = f64::from(advance_tw) / 20.0;
+                }
+                (f64::from(advance_tw) * upem / (size * 20.0)).round() as i32
+            });
+
             for (index, info) in glyph_infos.iter().enumerate() {
                 let byte_start = run_start + info.cluster as usize;
-                let byte_end = if index + 1 < count {
+                // C2 (G3, stability): the glyphs of an RTL run
+                // come in VISUAL order - the clusters DESCEND.
+                // The LTR rule (the next glyph's cluster closes
+                // the range) inverts the byte ranges; the
+                // covering rule reads the next DISTINCT cluster
+                // above the glyph's own (its characters), the
+                // run end for the highest. Ligatures span up to
+                // the next cluster above; decompositions share
+                // the covering range.
+                let byte_end = if rtl {
+                    let own = info.cluster as usize;
+                    glyph_infos
+                        .iter()
+                        .map(|g| g.cluster as usize)
+                        .filter(|&cluster| cluster > own)
+                        .min()
+                        .map(|cluster| run_start + cluster)
+                        .unwrap_or(run_end)
+                } else if index + 1 < count {
                     run_start + glyph_infos[index + 1].cluster as usize
                 } else {
                     run_end
@@ -288,10 +454,16 @@ impl Shaper {
                 let advance_pt = advances[index];
                 let running = prefix.last().copied().unwrap_or(0.0) + advance_pt;
                 prefix.push(running);
+                // The units stay NATURAL (G3, law L-WSCALE): the
+                // /W widths and the emission per-mille law read
+                // them - LibreOffice quantizes the natural advance
+                // and scales the RESULT (the Tm matrix sx), so the
+                // factor applies downstream of the law, never to
+                // its inputs.
                 glyphs.push(Glyph {
                     run: run_info_index,
                     id: info.glyph_id,
-                    advance_units: positions[index].x_advance,
+                    advance_units: override_units.unwrap_or(positions[index].x_advance),
                     x_offset_pt: x_offsets[index],
                     y_offset_pt: positions[index].y_offset as f64 / upem * size,
                     byte_start,
@@ -300,11 +472,17 @@ impl Shaper {
             }
         }
 
+        // C2 (G3, stability): true unless an RTL run's visual
+        // order broke the ascending byte invariant.
+        let byte_monotonic = glyphs
+            .windows(2)
+            .all(|pair| pair[0].byte_start <= pair[1].byte_start);
         Ok(ShapedText {
             text,
             runs: infos,
             glyphs,
             prefix,
+            byte_monotonic,
         })
     }
 

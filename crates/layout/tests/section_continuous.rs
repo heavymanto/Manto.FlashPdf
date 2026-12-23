@@ -26,6 +26,7 @@ use shaping::{LineMetrics, LineRule};
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -41,6 +42,8 @@ fn line(width: i32) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: width,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -48,6 +51,8 @@ fn line(width: i32) -> LineFlow {
 /// control on (the R-12 D5 default).
 fn para(section: usize, count: usize, width: i32) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -55,10 +60,16 @@ fn para(section: usize, count: usize, width: i32) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
+        page_break_before: false,
+        begins_with_page_break: false,
         lines: (0..count).map(|_| line(width)).collect(),
     }
 }
@@ -73,11 +84,14 @@ fn frame_single(break_kind: SectionBreakKind) -> SectionFrame {
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
         hf_variants: Default::default(),
         break_kind,
+        grid_line_pitch_tw: None,
     }
 }
 
@@ -91,17 +105,25 @@ fn frame_two(break_kind: SectionBreakKind) -> SectionFrame {
         column_width_tw: 2800,
         column_count: 2,
         column_gap_tw: 400,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
         hf_variants: Default::default(),
         break_kind,
+        grid_line_pitch_tw: None,
     }
 }
 
 fn document(sections: Vec<SectionFrame>, paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections,
         notes: Notes::none(paragraphs.len()),

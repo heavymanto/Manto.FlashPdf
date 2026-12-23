@@ -34,6 +34,7 @@
 mod document;
 mod error;
 mod extract;
+mod fonttable;
 mod image;
 mod math;
 mod paragraph;
@@ -45,28 +46,30 @@ mod unsupported;
 pub use document::{
     Block, ColumnLayout, DocProperties, Document, FootnoteNumRestart, HeaderFooterPart,
     HeadersFooters, LineNumberRestart, LineNumbering, Margins, NoteEntry, NoteKind, Orientation,
-    PageNumFmt, PageSetup, Section, SectionBreakKind,
+    PageBorderSide, PageBorders, PageNumFmt, PageSetup, Section, SectionBreakKind,
 };
 pub use error::ModelError;
 pub use extract::ParagraphText;
+pub use fonttable::{FontFamilyClass, FontPitch, FontTableFont};
 pub use image::{
     AnchorAxis, AnchorPosition, AnchorWrap, Dimensions, ImageRef, PosOrAlign, RelativeFrom,
-    WrapKind,
+    SrcRect, WrapKind,
 };
 pub use math::{MathNode, MathZone};
 pub use paragraph::{
-    Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
-    TabAlignment, TabLeader, TabStop,
+    Alignment, BorderBottom, FrameProps, Indent, LineSpacing, NumberingRef, Paragraph,
+    ParagraphProps, TabAlignment, TabLeader, TabStop,
 };
 pub use parser::parse;
 pub use run::{
-    BreakKind, Color, FieldRef, FootnoteId, Hyperlink, PositionalTab, PtabAlignment, PtabRelative,
-    Revision, RevisionKind, Run, RunContent, RunProps, Textbox, TextboxPosition, TextboxRelative,
-    ThemeFontKind, UnderlineStyle, VertAlign,
+    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, Hyperlink,
+    PositionalTab, PtabAlignment, PtabRelative, Revision, RevisionKind, Run, RunContent, RunProps,
+    Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign,
+    VmlFreeform, VmlGroupTransform, VmlStroke, WpgLine,
 };
 pub use table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
     HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableProps, TableRow,
-    TableWidth, TrHeight, VAlign, VMerge, VertAnchor,
+    TableWidth, TextDirection, TrHeight, VAlign, VMerge, VertAnchor,
 };
 pub use unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};

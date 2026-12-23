@@ -191,6 +191,40 @@ fn a_top_level_pct_table_scales_the_grid_to_the_filo() {
 }
 
 #[test]
+fn a_pct_over_one_hundred_caps_at_the_filo() {
+    // C3c (G3, law L-PCTCAP, L3-072): a tblW in pct ABOVE 100%
+    // does not grow the table past the text column - the width
+    // CAPS at the filo (the probe `TMP\g3\c3c_l3072_probe.py`:
+    // a half-width grid at 105% and a full-width grid at 105%
+    // both land at the filo; 50% scales normally). L3-072's
+    // supplementary table declares 5273 pct (105.46%) over a
+    // grid that already sums to the filo - LibreOffice renders
+    // the grid at face value, our uncapped scaling drifted every
+    // column by +5.4% (the +1.7 pt/col of the header offset).
+    let dir = TempDir::new("pct-105-cap");
+    let body = table(
+        r#"w:w="5273" w:type="pct""#,
+        None,
+        r#"w:w="4000" w:type="dxa""#,
+        r#"w:w="6000" w:type="dxa""#,
+    );
+    let composed = fixture(&dir, &body);
+    // The 105.46% table renders EXACTLY like the 100% one: the
+    // columns, the words and the filetto (the cap).
+    assert_eq!(
+        line_xs(&composed),
+        vec![722, 4908],
+        "the over-100 pct caps at the filo (L3-072): {:?}",
+        line_xs(&composed)
+    );
+    assert_eq!(
+        first_horizontal(&composed),
+        (607, 11083),
+        "the table never passes the filo"
+    );
+}
+
+#[test]
 fn the_pct_floors_to_whole_percent() {
     // W1: 4929 and 4900 both floor to 98% - W = round(98 x 10466 /
     // 100) = 10257, boundary_1 = round(4000 x 10257 / 10000) = 4103:

@@ -102,8 +102,12 @@ def check_binary() -> None:
     if not CONVERTER_EXE.exists():
         sys.exit(f"ERROR: {CONVERTER_EXE} not found: build it with "
                  "'cargo build -p cli'")
+    # Only non-test sources matter: test files (tests/) never enter
+    # the binary, and a test-only commit after a fresh build must not
+    # trip the guard (batch-7 lesson: the corpus.rs mirror commit).
     newest_rs = max(p.stat().st_mtime
-                    for p in (bench.GIT / "crates").rglob("*.rs"))
+                    for p in (bench.GIT / "crates").rglob("*.rs")
+                    if "tests" not in p.relative_to(bench.GIT / "crates").parts)
     if CONVERTER_EXE.stat().st_mtime < newest_rs:
         sys.exit(f"ERROR: {CONVERTER_EXE} is older than the newest .rs under "
                  "crates/: rebuild it with 'cargo build -p cli' before "

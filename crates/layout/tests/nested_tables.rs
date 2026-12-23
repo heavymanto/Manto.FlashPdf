@@ -63,12 +63,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -80,6 +83,7 @@ fn frame() -> SectionFrame {
 fn frame_bottom(bottom: i32) -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_bottom_tw: bottom,
         ..frame()
     }
@@ -89,6 +93,7 @@ fn frame_bottom(bottom: i32) -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -107,6 +112,8 @@ fn host_line() -> LineFlow {
         box_left_tw: 108,
         box_width_tw: 2784,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -118,12 +125,19 @@ fn nested_line() -> LineFlow {
         box_left_tw: 108,
         box_width_tw: 1284,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
 /// One cell paragraph: single rule, no spacing, no border.
 fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
+        note_flows: Vec::new(),
+        ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -138,6 +152,7 @@ fn nested_cell(count: usize) -> TableCellFlow {
         paragraphs: vec![cell_para((0..count).map(|_| nested_line()).collect())],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -147,11 +162,17 @@ fn nested_row(count: usize) -> TableRowFlow {
         cells: vec![nested_cell(count)],
         tr_height: None,
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -166,6 +187,7 @@ fn nested_table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![1500, 1500],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: Some(NestedGeometry {
             left_rel_tw: 108,
@@ -181,6 +203,7 @@ fn host_cell(count: usize) -> TableCellFlow {
         paragraphs: vec![cell_para((0..count).map(|_| host_line()).collect())],
         blocks: vec![CellBlock::Paragraph(0), CellBlock::Table(1)],
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -191,6 +214,7 @@ fn host_cell_table_only() -> TableCellFlow {
         paragraphs: Vec::new(),
         blocks: vec![CellBlock::Table(1)],
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -200,11 +224,17 @@ fn host_row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         cells,
         tr_height: None,
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -218,6 +248,7 @@ fn host_table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     }
@@ -226,6 +257,8 @@ fn host_table(rows: Vec<TableRowFlow>) -> TableFlow {
 /// A plain body paragraph of section 0 at the column origin.
 fn para() -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -233,16 +266,24 @@ fn para() -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines: vec![LineFlow {
             metrics: body(),
             box_left_tw: 0,
             box_width_tw: 6000,
             page_break_after: false,
+            column_break_after: false,
+            image_height_tw: None,
         }],
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
@@ -255,7 +296,12 @@ fn doc_with(
     blocks: Vec<FlowBlock>,
 ) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame],
         notes: Notes::none(paragraphs.len()),
@@ -529,6 +575,7 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
         paragraphs: Vec::new(),
         blocks: vec![CellBlock::Table(2)],
         v_align: VAlign::Top,
+        vmerge_host: false,
     };
     let middle = TableFlow {
         floating_y_tw: None,
@@ -537,15 +584,24 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![1500, 1500],
+        // L-ENTRY-BT flip: the single row's bt 10 (the `rows` expr
+        // moves `middle_cell`, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![TableRowFlow {
             cells: vec![middle_cell],
             tr_height: None,
             tbl_header: false,
+            cant_split: false,
             border_top_tw: 10,
+            cells_top_tw: 10,
+            own_border_top_tw: 10,
+            cells_own_top_tw: 10,
             border_bottom_tw: 10,
+            cells_bottom_tw: 10,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
             has_empty_cell: false,
+            anchor_footprint_tw: None,
         }],
         nested: Some(NestedGeometry {
             left_rel_tw: 108,
@@ -633,6 +689,7 @@ fn validation_rejects_incoherent_nested_blocks() {
                     paragraphs: Vec::new(),
                     blocks: vec![CellBlock::Table(1)],
                     v_align: VAlign::Top,
+                    vmerge_host: false,
                 },
             ])]),
             nested_table(vec![nested_row(1)]),

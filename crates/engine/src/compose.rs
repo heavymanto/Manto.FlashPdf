@@ -34,6 +34,7 @@
 //! and fills are pure geometry here, the cell text lands in the
 //! page lines and its fonts merge into the render table.
 
+use crate::canonical_page::canonical_page_size;
 use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
@@ -61,11 +62,12 @@ use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper, li
 use crate::EngineError;
 use crate::FallbackReason;
 use crate::align::{
-    ComposedLine, LineActualSpan, LineAnchor, LineGlyph, LineImage, LineRun, LineUse, MarkerRun,
-    place_images, place_line_reanchors, place_math,
+    CheckBoxMark, ComposedLine, LineActualSpan, LineAnchor, LineGlyph, LineImage, LineRun, LineUse,
+    MarkerRun, place_checkboxes, place_images, place_line_reanchors, place_math,
 };
 use crate::labels::LabelRace;
 use crate::math::ComposedMath;
+use crate::script;
 
 /// The cell math line's room floor (T31i-c-3, law
 /// L-CELLMATH-ROOM): LibreOffice's formula-object line height at
@@ -74,6 +76,30 @@ use crate::math::ComposedMath;
 /// spacing at every size; the synthetic s24/s48 pair
 /// byte-identical).
 const CELL_MATH_ROOM_FLOOR_TW: i32 = 290;
+
+/// The dot-leader fill offset (T25 fill law refined by L-LEADGAP, G3
+/// campaign): LibreOffice keeps the leader's last-dot-to-post gap
+/// within `(c - 1, c + 1]` per-mille per dot - the kern is
+/// `ceil(d - c)` below the plateau and `ceil(d - c) - 1` above it,
+/// with `d` the even-fill pitch minus the floored natural advance.
+/// Measured on ~2700 leader lines across ten faces (Calibri/Carlito
+/// compress below, Arial/Times/Cambria hold the plateau, the G3 TOC
+/// docs stretch; `TMP\g3\leadgap\`), pinned to three decimals by the
+/// 750-row Calibri sweep (fit interval [0.577, 0.578)).
+const LEADER_FILL_OFFSET_PM: f64 = 0.578;
+
+/// INLINE-WPS (G3, lotto 32, verbale `TMP\g3\wt-inlinewps\verbale.md`
+/// legge L-IW1): the measured constants of the inline shape's
+/// line-box, in twips - the baseline sits 0.90 pt below the shape
+/// bottom (the text beside shares it), the line grows 1.95 pt over
+/// the shape and never under a 14.50 pt floor (fixed,
+/// font-independent: the verbale's v20/v21 mark probes). Empirical on
+/// the Arial-11 Tekstvak family; the `wp:effectExtent` bottom (0.85
+/// pt on Tekstvak 1) is the suspected origin of the pad - a declared
+/// approximation.
+const INLINE_BASELINE_PAD_TW: i32 = 18;
+const INLINE_LINE_PAD_TW: i32 = 39;
+const INLINE_LINE_FLOOR_TW: i32 = 290;
 
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
@@ -117,6 +143,32 @@ pub fn fill_color(color: Option<Color>) -> pdf_out::Color {
     }
 }
 
+/// G3 (law L-AUTOCONTRAST, `TMP\g3\diag-c2\verbale.md` §2.3): whether
+/// a cell background color is DARK - the cell whose effective
+/// background passes this test renders its `auto`-colored runs WHITE.
+/// The decision reads the gamma-corrected relative luminance
+/// Y = 0.2126 R + 0.7152 G + 0.0722 B over the linearized sRGB
+/// channels, measured black-box on LO 26.2.6.3
+/// (`TMP\g3\autocontrast\probe_threshold*.py`): the gray flip sits
+/// between 9E9E9E (Y = 0.3419, white text) and 9F9F9F (Y = 0.3467,
+/// black text), so the threshold is the bracket midpoint 0.3443. The
+/// no-gamma weighted mean is falsified by 00FF00 (L = 149.7, below
+/// the gray flip, yet black text) and the plain mean by the
+/// primaries - only the gamma-corrected form fits all 13 samples.
+fn background_is_dark(color: Color) -> bool {
+    /// One sRGB channel linearized (the WCAG transfer function).
+    fn linear(channel: u8) -> f64 {
+        let c = f64::from(channel) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let y = 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b);
+    y <= 0.3443
+}
+
 /// The highlight fill of a run (T23): the resolved palette color of
 /// `w:highlight` mapped to the unit range; `None` leaves the run
 /// unhighlighted.
@@ -126,6 +178,24 @@ fn highlight_color(color: Option<Color>) -> Option<pdf_out::Color> {
         g: f64::from(color.g) / 255.0,
         b: f64::from(color.b) / 255.0,
     })
+}
+
+/// The stroke color of a table border (L-BORDERCOLOR, G3 diag-c3
+/// verbale section 4): the declared color of a VISIBLE border side
+/// mapped to the unit range; `None` keeps the Word black default of
+/// the emission (an undeclared or `auto` color, or a `nil` side -
+/// the D7 mirror of the T12c pBdr law).
+fn border_color(border: &Option<docx_model::Border>) -> Option<pdf_out::Color> {
+    match border {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            border.color.map(|color| pdf_out::Color {
+                r: f64::from(color.r) / 255.0,
+                g: f64::from(color.g) / 255.0,
+                b: f64::from(color.b) / 255.0,
+            })
+        }
+        _ => None,
+    }
 }
 
 /// The Info dict fields (I-07 Q4) from the core properties; the
@@ -160,6 +230,25 @@ pub fn postscript_name(family: &str, subfamily: &str) -> String {
 pub fn glyph_width_units(advance_units: i32, units_per_em: u16) -> u16 {
     let width = (i64::from(advance_units) * 1000).div_euclid(i64::from(units_per_em));
     width.clamp(0, i64::from(u16::MAX)) as u16
+}
+
+/// The `/W` entry of one glyph (L-WDECL, lotto 20, verbale
+/// `TMP\g3\diag-c10\verbale.md` legge 4): the NATURAL hmtx advance
+/// scaled by the units-per-em with the T22g floor - the same width
+/// the embedded subset program declares in its own hmtx table. The
+/// shaped advance the walk measured carries the kern/GPOS pair
+/// adjustment of one particular occurrence; with first-write-wins
+/// it poisoned the entry for the whole document, the renderer
+/// computed the word boxes from the wrong width and the phantom
+/// gap split words in the text channel (L4-131 '(VR)': /W 'V' 611
+/// vs hmtx 722, the TNR pair V+a = -227). The shaped advance stays
+/// the fallback for a glyph id the face table cannot resolve.
+fn w_entry(faces: &[FontFace], font: usize, id: u16, shaped_units: i32, units_per_em: u16) -> u16 {
+    let natural = faces
+        .get(font)
+        .and_then(|face| face.glyph_advance_units(id))
+        .map_or(shaped_units, i32::from);
+    glyph_width_units(natural, units_per_em)
 }
 
 /// The fixed producer string (I-07 Q4): the product name and
@@ -296,6 +385,15 @@ pub struct LineNumberCtx<'a> {
     /// shaper is the typed `Incoherent` error).
     pub shaper: Option<&'a Shaper>,
     pub sections: Vec<SectionLineNumbers>,
+    /// G3 (law LNNUM-DRIFT): the DOCUMENT-DEFAULT run the column
+    /// shapes on - `(render font index, size pt)`, selected once
+    /// through the walk's font table from the `w:rPrDefault`
+    /// resolved alone (never the numbered line's own font; the LO
+    /// matrix: a 28pt-bold body line leaves the column at the
+    /// docDefaults' family and size). `None` only on a context
+    /// whose sections all carry no declaration - a declaring
+    /// section without it is the typed `Incoherent` error.
+    pub default_font: Option<(usize, f64)>,
 }
 
 /// The per-section line numbering data (C3a): the parsed
@@ -345,6 +443,10 @@ fn line_number_run(
         // tracking - the plain advances.
         kern: false,
         tracking_pt: 0.0,
+        scale_percent: 100,
+        advance_tw: None,
+        box_size_pt: None,
+        space_advance_em: None,
     }])?;
     let upem = render_font.units_per_em.max(1);
     let mut glyphs = Vec::with_capacity(shaped.glyph_count());
@@ -385,6 +487,149 @@ fn line_number_run(
     }))
 }
 
+/// G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): whether a
+/// part paragraph's lines join the hf numbering - every paragraph
+/// unless its pStyle names a DEFINED style of styleId
+/// `Footer`/`Header`, the built-in pair LibreOffice excludes (the
+/// L4-148 baseline, sonde J/B3). A dangling reference is
+/// conservatively out (the sonde A2/B2 contradiction, zero
+/// instances in the park); a paragraph without a pStyle numbers
+/// (sonde E1, the L6-235 header).
+fn hf_paragraph_numbers(style_id: Option<&str>, styles: &Styles) -> bool {
+    match style_id {
+        None => true,
+        Some(id) => styles.style_defined(id) && id != "Footer" && id != "Header",
+    }
+}
+
+/// The anchored shapes of one page's table cells, placed (G3 lotto
+/// 33, law L-ANCSHAPE-CELL, verbale `TMP/g3/wt-ancshape-in-cell/`):
+/// each shape resolves against the paginator's placed cell lines -
+/// the HOST PARAGRAPH'S FIRST LINE BOX TOP (the L-ANCHOR-V mirror)
+/// plus the VML twin's offset for a text-relative V, the CELL's
+/// content-box left (the measured column origin: border 1140 +
+/// cellMar 108 = 1248 tw on the L5-199 certificate, exact on every
+/// wide shape) plus the twin's margin-left for a text-relative H.
+/// The margin and page relatives read the section frame. A host
+/// paragraph with no placed line drops its shape silently (the
+/// freeform precedent - the engine walk owns the honest reasons).
+fn cell_anchor_textboxes(
+    page: &layout::Page,
+    tables: &[ComposedTable],
+    frame: &layout::SectionFrame,
+) -> Vec<pdf_out::RenderTextbox> {
+    let mut out = Vec::new();
+    for entry in &page.tables {
+        let Some(composed) = tables.get(entry.table) else {
+            continue;
+        };
+        for shape in &composed.cell_shapes {
+            if shape.image.is_some() {
+                continue;
+            }
+            let origin_y_tw = entry
+                .rows
+                .iter()
+                .find(|row| row.row == shape.row)
+                .and_then(|row| {
+                    row.lines.iter().find(|line| {
+                        line.cell == shape.cell
+                            && line.paragraph == shape.paragraph
+                            && line.line == 0
+                    })
+                })
+                .map(|line| line.box_tw.y0_tw);
+            let Some(origin_y_tw) = origin_y_tw else {
+                continue;
+            };
+            let x_tw = match shape.position.h_relative {
+                docx_model::TextboxRelative::Margin => frame.text_left_tw + shape.position.left_tw,
+                docx_model::TextboxRelative::Page => shape.position.left_tw,
+                _ => entry.left_tw + shape.column_left_rel_tw + shape.position.left_tw,
+            };
+            let y_tw = match shape.position.v_relative {
+                docx_model::TextboxRelative::Margin => frame.text_top_tw + shape.position.top_tw,
+                docx_model::TextboxRelative::Page => shape.position.top_tw,
+                _ => origin_y_tw + shape.position.top_tw,
+            };
+            out.push(pdf_out::RenderTextbox {
+                x_tw: mantoconvert_units::Twips::new(x_tw),
+                y_tw: mantoconvert_units::Twips::new(y_tw),
+                width_tw: mantoconvert_units::Twips::new(shape.position.width_tw),
+                height_tw: mantoconvert_units::Twips::new(shape.position.height_tw),
+                fill: shape.fill.map(|color| fill_color(Some(color))),
+                stroke: shape.stroke.map(|color| fill_color(Some(color))),
+                stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
+                lines: Vec::new(),
+            });
+        }
+    }
+    out
+}
+
+/// L-ANCHOR-CELL (emendamento I-08 additivo, ratifica differita): the
+/// anchored pictures of this page's table cells, placed page-absolute
+/// with the same law as the anchored shapes (X = column or margin
+/// relative, Y = host paragraph top + posOffset). Shapes stay in
+/// `cell_anchor_textboxes`; this twin only carries the picture seats.
+fn cell_anchor_images(
+    page: &layout::Page,
+    tables: &[ComposedTable],
+    frame: &layout::SectionFrame,
+) -> Vec<pdf_out::RenderImage> {
+    let mut out = Vec::new();
+    for entry in &page.tables {
+        let Some(composed) = tables.get(entry.table) else {
+            continue;
+        };
+        for shape in &composed.cell_shapes {
+            let Some(image) = shape.image else {
+                continue;
+            };
+            let origin_y_tw = entry
+                .rows
+                .iter()
+                .find(|row| row.row == shape.row)
+                .and_then(|row| {
+                    row.lines.iter().find(|line| {
+                        line.cell == shape.cell
+                            && line.paragraph == shape.paragraph
+                            && line.line == 0
+                    })
+                })
+                .map(|line| line.box_tw.y0_tw);
+            let Some(origin_y_tw) = origin_y_tw else {
+                continue;
+            };
+            let x_tw = match shape.position.h_relative {
+                docx_model::TextboxRelative::Margin => {
+                    let cell_left_tw = entry.left_tw + shape.column_left_rel_tw;
+                    (cell_left_tw + shape.position.left_tw)
+                        .min(cell_left_tw + shape.content_width_tw - shape.position.width_tw)
+                }
+                docx_model::TextboxRelative::Page => shape.position.left_tw,
+                _ => entry.left_tw + shape.column_left_rel_tw + shape.position.left_tw,
+            };
+            let y_tw = match shape.position.v_relative {
+                docx_model::TextboxRelative::Margin => frame.text_top_tw + shape.position.top_tw,
+                docx_model::TextboxRelative::Page => shape.position.top_tw,
+                _ => origin_y_tw + shape.position.top_tw,
+            };
+            out.push(pdf_out::RenderImage {
+                image,
+                x_tw: mantoconvert_units::Twips::new(x_tw),
+                y_tw: mantoconvert_units::Twips::new(y_tw),
+                width_tw: mantoconvert_units::Twips::new(shape.position.width_tw),
+                height_tw: mantoconvert_units::Twips::new(shape.position.height_tw),
+                floating: true,
+                behind_doc: false,
+                crop: None,
+            });
+        }
+    }
+    out
+}
+
 /// The assembly walks every pipeline product at once - the pages,
 /// the composed lines, the tables, the parts - and each parameter
 /// is a distinct pipeline lane (the T17e/T22e precedent).
@@ -399,9 +644,11 @@ pub fn assemble_document(
     table_fonts: Vec<RenderFont>,
     images: Vec<RenderImageXObject>,
     metadata: Metadata,
-    textbox_lines: &[Vec<ComposedLine>],
+    textbox_lines: &[Vec<TextboxLine>],
+    inline_textboxes: &[InlineTextbox],
     layout_doc: &layout::Document,
     numbers: &LineNumberCtx<'_>,
+    frames: &[Option<pdf_out::RenderPageFrame>],
 ) -> Result<RenderDocument, EngineError> {
     // T17e: the isolation law of T17c ends here - the cell fonts
     // merge into the render table and the cell runs remap onto it.
@@ -437,6 +684,11 @@ pub fn assemble_document(
     // tables after the walk (the ToUnicode and `/W` entries the
     // text channel reads).
     let mut body_counter: u64 = 0;
+    // G3 (law L-LN3-bis): the hf counter - its own, one per
+    // document, continuous across the pages and sections,
+    // independent of the body's, scanning each page's header lines
+    // first and its footer lines then.
+    let mut hf_counter: u64 = 0;
     let mut digit_notes: Vec<DigitNote> = Vec::new();
     // C3a: the digits shape through the context's shaper. A
     // context with no shaper serves only sections without a
@@ -454,6 +706,24 @@ pub fn assemble_document(
         }
         None => None,
     };
+    // G3 (law LNNUM-DRIFT): the document-default run the column
+    // shapes on - the same Incoherent guard the shaper reads (a
+    // direct caller declaring numbering without the default font is
+    // a broken context, not a silent skip).
+    let number_font = match numbers.default_font {
+        Some(font) => Some(font),
+        None if numbers
+            .sections
+            .iter()
+            .any(|section| section.numbering.is_some()) =>
+        {
+            return Err(EngineError::Incoherent(
+                "a section declares line numbering but the context carries no default font"
+                    .to_string(),
+            ));
+        }
+        None => None,
+    };
     let pages = pages
         .iter()
         .enumerate()
@@ -465,10 +735,18 @@ pub fn assemble_document(
             let numbering = section_numbers.and_then(|section| section.numbering);
             let number_right_tw = section_numbers
                 .map(|section| {
-                    section.text_left_tw
+                    // G3 (law LNNUM-DRIFT): the column hangs from
+                    // the body's OWN origin - the T22g measured
+                    // calibration polarizes every law-placed line to
+                    // `box left + 2tw` (both real carriers measure
+                    // the golden right edge exactly there), so the
+                    // raw text left would sit the column 2tw left of
+                    // the reference.
+                    section.text_left_tw + 2
                         - numbering
                             .map(|declared| declared.distance_tw.get())
-                            .unwrap_or(280)
+                            // LNNUM-DRIFT errata: 0.5cm quantized.
+                            .unwrap_or(283)
                 })
                 .unwrap_or_default();
             if numbering.is_some_and(|declared| {
@@ -489,6 +767,7 @@ pub fn assemble_document(
             // T20b: a per-page slot places the line of this page -
             // a value that wrapped leaves the page without its
             // line (the honest multi-line reason).
+            let mut hf_rules: Vec<RenderRule> = Vec::new();
             if let Some(section_hf) = hf.get(page.section) {
                 let first_of_section = page_in_section[index] == 0;
                 // T28d (laws HF-L1/HF-L2): the slot pair a page
@@ -497,25 +776,28 @@ pub fn assemble_document(
                 // slot stays blank, never the default fallback),
                 // the EVEN variants on a physical even page under
                 // the settings flag (blank when absent), the
-                // default ones everywhere else.
+                // default ones everywhere else. G3 (law
+                // L-HF-SLOT): the same selection decides the
+                // section's floating images below - one law, one
+                // helper.
                 let physical = (index + 1) as u32;
-                let (header_slot, footer_slot) = if first_of_section && section_hf.title_page {
-                    (&section_hf.first_header, &section_hf.first_footer)
-                } else if section_hf.even_headers && physical.is_multiple_of(2) {
-                    (&section_hf.even_header, &section_hf.even_footer)
-                } else {
-                    (&section_hf.header, &section_hf.footer)
-                };
-                // C3a: the hf lines DO NOT number. The measured law
-                // turned out contradictory on the two carrier
-                // shapes - LibreOffice numbers the header and
-                // footer lines of L6-235 (1..3 and 4..5, one per
-                // page) but leaves L4-148's page-number footer
-                // unnumbered, with no discriminating structure
-                // found between them. The body count (which matches
-                // the golden on all 13 carriers) is the law; the hf
-                // numbering is a declared lacuna (follow-up
-                // registered, `L-LN3-confutata` in the verbale).
+                let (header_slot, footer_slot) =
+                    match page_hf_variant(section_hf, first_of_section, physical) {
+                        HfSlotVariant::First => {
+                            (&section_hf.first_header, &section_hf.first_footer)
+                        }
+                        HfSlotVariant::Even => (&section_hf.even_header, &section_hf.even_footer),
+                        HfSlotVariant::Default => (&section_hf.header, &section_hf.footer),
+                    };
+                // G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md`
+                // §5): the hf lines NUMBER - the C3a
+                // `L-LN3-confutata` lacuna closed by the
+                // discriminant the verbale measured. The counter is
+                // the hf's own (one per document, continuous,
+                // independent of the body's), and the paragraph's
+                // `numbered` flag - computed where the part
+                // composed, the pStyle discriminant - decides
+                // which lines join it.
                 for slot in [header_slot, footer_slot] {
                     let hf_lines: &[HfLine] = match slot {
                         HfSlot::Static(lines) => lines,
@@ -526,13 +808,25 @@ pub fn assemble_document(
                             .unwrap_or(&[]),
                     };
                     for hf_line in hf_lines {
+                        if let Some(rule) = hf_line.top_rule {
+                            hf_rules.push(RenderRule {
+                                x0_tw: mantoconvert_units::Twips::new(hf_line.box_left_tw),
+                                x1_tw: mantoconvert_units::Twips::new(
+                                    hf_line.box_left_tw + hf_line.box_width_tw,
+                                ),
+                                top_tw: mantoconvert_units::Twips::new(rule.top_tw),
+                                thickness_tw: mantoconvert_units::Twips::new(rule.thickness_tw),
+                                color: rule.color.map(|color| fill_color(Some(color))),
+                            });
+                        }
                         // The hf lines refine first (the
                         // reference paints them before the body
                         // - a footer cluster can define the
                         // label the body's naked uses then
                         // mismatch, the tec-05 law).
                         let extra = race.refine(&hf_line.line, |font| font);
-                        lines.push(RenderLine {
+                        let mut render_line = RenderLine {
+                            rotated: false,
                             baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
                             // T27b: the parts keep the T20b/T27a
                             // perimeter - a zone in a part does
@@ -552,7 +846,38 @@ pub fn assemble_document(
                                 hf_line.box_left_tw,
                                 hf_line.box_width_tw,
                             ),
-                        });
+                            // G3 (law L-FORMCHECK): the part's checkbox
+                            // squares place through the same law.
+                            checkboxes: place_checkboxes(
+                                &hf_line.line,
+                                hf_line.box_left_tw,
+                                hf_line.box_width_tw,
+                            ),
+                        };
+                        // G3 (law LNNUM-DRIFT): the number shapes on
+                        // the DOCUMENT-DEFAULT run, never the line's
+                        // own font (the L-LN6 inheritance is
+                        // abrogated for the column).
+                        if let (Some(numbering), Some(shaper), Some((font, size_pt))) =
+                            (numbering, number_shaper, number_font)
+                            && hf_line.numbered
+                        {
+                            hf_counter += 1;
+                            if hf_counter.is_multiple_of(numbering.count_by as u64)
+                                && let Some(run) = line_number_run(
+                                    shaper,
+                                    hf_counter,
+                                    font,
+                                    size_pt,
+                                    &fonts,
+                                    number_right_tw,
+                                    &mut digit_notes,
+                                )?
+                            {
+                                render_line.runs.push(run);
+                            }
+                        }
+                        lines.push(render_line);
                     }
                 }
             }
@@ -565,6 +890,7 @@ pub fn assemble_document(
                 let composed = &paragraphs[placed.paragraph][placed.line];
                 let extra = race.refine(composed, |font| font);
                 RenderLine {
+                    rotated: false,
                     baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
                     runs: place_line_reanchors(
                         composed,
@@ -574,55 +900,38 @@ pub fn assemble_document(
                     ),
                     images: place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                     math: place_math(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
+                    checkboxes: place_checkboxes(
+                        composed,
+                        placed.box_tw.x0_tw,
+                        placed.box_tw.width_tw,
+                    ),
                 }
             };
-            // C3a (laws L-LN1/L-LN2/L-LN6): every placed body line
-            // numbers - empty lines included (the font inherits
-            // within the page: the previous line's first, the next
-            // one when none precedes), the table cell lines never
-            // do (they live in the fragments, never in
-            // `page.lines`).
+            // C3a (laws L-LN1/L-LN2): every placed body line numbers
+            // - empty lines included - the table cell lines never do
+            // (they live in the fragments, never in `page.lines`).
+            // G3 (law LNNUM-DRIFT): the number shapes on the
+            // DOCUMENT-DEFAULT run, never the line's own font (the
+            // L-LN6 within-page inheritance is abrogated for the
+            // column - the LO matrix: a 28pt-bold body line leaves
+            // the numbers at the docDefaults' family and size).
             let mut body_numbers: Vec<Option<pdf_out::PlacedRun>> =
                 Vec::with_capacity(page.lines.len());
-            if let (Some(numbering), Some(shaper)) = (numbering, number_shaper) {
-                let mut line_fonts: Vec<Option<(usize, f64)>> =
-                    Vec::with_capacity(page.lines.len());
-                for placed in &page.lines {
-                    let composed = &paragraphs[placed.paragraph][placed.line];
-                    line_fonts.push(composed.runs.first().map(|run| (run.font, run.size_pt)));
-                }
-                let mut inherited = line_fonts;
-                let mut last = None;
-                for slot in inherited.iter_mut() {
-                    if slot.is_some() {
-                        last = *slot;
-                    } else {
-                        *slot = last;
-                    }
-                }
-                let mut next = None;
-                for slot in inherited.iter_mut().rev() {
-                    if slot.is_some() {
-                        next = *slot;
-                    } else {
-                        *slot = next;
-                    }
-                }
-                for (_placed, font) in page.lines.iter().zip(inherited) {
+            if let (Some(numbering), Some(shaper), Some((font, size_pt))) =
+                (numbering, number_shaper, number_font)
+            {
+                for _placed in &page.lines {
                     body_counter += 1;
                     let number = if body_counter.is_multiple_of(numbering.count_by as u64) {
-                        match font {
-                            Some((font, size_pt)) => line_number_run(
-                                shaper,
-                                body_counter,
-                                font,
-                                size_pt,
-                                &fonts,
-                                number_right_tw,
-                                &mut digit_notes,
-                            )?,
-                            None => None,
-                        }
+                        line_number_run(
+                            shaper,
+                            body_counter,
+                            font,
+                            size_pt,
+                            &fonts,
+                            number_right_tw,
+                            &mut digit_notes,
+                        )?
                     } else {
                         None
                     };
@@ -653,6 +962,197 @@ pub fn assemble_document(
             let mut rendered_tables = Vec::with_capacity(page.tables.len());
             for fragment in &page.tables {
                 let composed_table = &tables[fragment.table];
+                // C3c (G3, law L-VMERGE-VALIGN, the L2-054
+                // supplementary table): a vertically merged cell's
+                // vAlign box is the WHOLE region - LibreOffice
+                // centers the merged label on the middle row of its
+                // five-row region (the measured y358.2 between
+                // y339.9 and y388.1). The layout left the host
+                // top-anchored (`vmerge_host`); this pass computes
+                // the region shift of every host cell and the
+                // placement below applies it to the cell's lines.
+                let mut vmerge_shifts: HashMap<(usize, usize), i32> = HashMap::new();
+                for row in &fragment.rows {
+                    for (ci, cell) in composed_table.rows[row.row].cells.iter().enumerate() {
+                        if cell.v_merge != VMerge::Restart
+                            || cell.v_align == docx_model::VAlign::Top
+                            || cell.rotated
+                        {
+                            continue;
+                        }
+                        // VF3 (the T28f quirk): a cell hosting a
+                        // nested table never centers.
+                        if cell.blocks.iter().any(|b| matches!(b, CellBlock::Table(_))) {
+                            continue;
+                        }
+                        let Some(start) = fragment.rows.iter().position(|r| r.row == row.row)
+                        else {
+                            continue;
+                        };
+                        // The region: the contiguous continues
+                        // below, closed inside THIS fragment.
+                        let mut region_bottom = None;
+                        let mut last_ri = row.row;
+                        // (top_tw, height_tw) of the fragment row at
+                        // `last_ri` - the cut law's box anchor.
+                        let mut last_placed = None;
+                        let mut closed = false;
+                        let mut cut = false;
+                        for region_row in &fragment.rows[start + 1..] {
+                            let continues = composed_table
+                                .rows
+                                .get(region_row.row)
+                                .and_then(|rows| rows.cells.get(ci))
+                                .is_some_and(|c| c.v_merge == VMerge::Continue);
+                            if continues {
+                                region_bottom = Some(region_row.top_tw + region_row.height_tw);
+                                last_ri = region_row.row;
+                                last_placed = Some((region_row.top_tw, region_row.height_tw));
+                            } else {
+                                closed = true;
+                                break;
+                            }
+                        }
+                        if !closed {
+                            // G3 (lotto 22, law L-VMERGE-CLOSE): the
+                            // walk ran out of fragment - read the
+                            // NEXT TABLE ROW beyond the fragment
+                            // (`rows[last_ri + 1]`, the row the old
+                            // `closed` gate could not see): a
+                            // non-continue row (or the table's end)
+                            // means the region CLOSES exactly at the
+                            // fragment boundary - the box is the
+                            // FULL PLACED REGION (the 'Lif' signature,
+                            // L4-121 p2: LO centers the merged label
+                            // 17.45pt below the top anchor); a
+                            // continue row means the fragment CUTS
+                            // the region - the box is the LAST
+                            // PLACED ROW ALONE (the 'Mt1g' split
+                            // signature and the fG probe: a 3-row
+                            // region cut after one continue centers
+                            // its label on the FIRST CONTINUE row,
+                            // LO 724.24, never on the placed 2-row
+                            // extent). The matrix:
+                            // `TMP\g3\wt-vmergeclose\`.
+                            let next_continues = composed_table
+                                .rows
+                                .get(last_ri + 1)
+                                .and_then(|rows| rows.cells.get(ci))
+                                .is_some_and(|c| c.v_merge == VMerge::Continue);
+                            if next_continues {
+                                cut = true;
+                                closed = true;
+                                if last_placed.is_none() {
+                                    // Cut at the restart: the restart
+                                    // row itself is the last placed
+                                    // row of the region.
+                                    last_placed = Some((row.top_tw, row.height_tw));
+                                }
+                            } else {
+                                // Closed at the fragment boundary or
+                                // with the table (the last table row
+                                // is its last continue).
+                                closed = true;
+                            }
+                        }
+                        if !closed {
+                            continue;
+                        }
+                        if cut && region_bottom.is_none() {
+                            region_bottom = Some(row.top_tw + row.height_tw);
+                        }
+                        let Some(region_bottom) = region_bottom else {
+                            continue;
+                        };
+                        // The cell's stack: its placed lines' boxes
+                        // (the first line's top to the last line's
+                        // floor - the line boxes carry the exact
+                        // rule's descent).
+                        let Some(first) = row.lines.iter().find(|l| l.cell == ci) else {
+                            continue;
+                        };
+                        let Some(last) = row.lines.iter().rev().find(|l| l.cell == ci) else {
+                            continue;
+                        };
+                        let mut stack =
+                            (last.box_tw.y0_tw + last.box_tw.height_tw) - first.box_tw.y0_tw;
+                        // G3 (laws L-EXIT-bis + L-VALIGN-AUTOBOX +
+                        // L-TBLROW-STACK-bis, adjudicated
+                        // `TMP\g3\vmergefix\`): the region stack
+                        // carries the auto-N trailing lead ONCE - the
+                        // S-formula `trunc((N-240)/240 * S)` with S =
+                        // the paragraph's OWN style-chain single
+                        // (`lead_single_tw`), on EVERY row. The sonda7
+                        // probes (the real L2-047 environment, TNR
+                        // 24pt cells over an 11pt default): the
+                        // declared-box host centers at
+                        // (box - single - S)/2 - 1598tw measured
+                        // against 1597 predicted, the full-line
+                        // reading 1448 refuted - and the region's
+                        // text rows sit at single+S (814tw) with the
+                        // one-line host landing exactly on the middle
+                        // row's baseline. The pre-merge vmerge law
+                        // read the FULL box (the line's own single) -
+                        // an S~single artifact of the valigma matrix
+                        // (TNR 12pt cells at a default whose S
+                        // matched). Only when the host placed whole -
+                        // a split fragment keeps its natural reading.
+                        let host_cell = &composed_table.rows[row.row].cells[ci];
+                        let placed_count = row.lines.iter().filter(|l| l.cell == ci).count();
+                        let total_lines: usize = host_cell
+                            .paragraphs
+                            .iter()
+                            .map(|p| p.flow_lines.len())
+                            .sum();
+                        if placed_count == total_lines
+                            && let Some(last_para) = host_cell.paragraphs.last()
+                            && let Some(last_line) = last_para.flow_lines.last()
+                        {
+                            stack += exit_lead_tw(
+                                &last_para.line_rule,
+                                last_line.metrics.single_tw,
+                                last_para.lead_single_tw,
+                            );
+                        }
+                        // The region's content box: the restart
+                        // row's content top to the last continued
+                        // row's content bottom (filetti and margins
+                        // excluded - the T28f arithmetic). L-VMERGE
+                        // CLOSE (cut): the box is the LAST PLACED
+                        // ROW's own content box - its top anchors at
+                        // that row, and the offset rides the distance
+                        // from the label's natural position (the
+                        // restart row's content top) so a cut-after-
+                        // continue region centers its label on the
+                        // last placed row, not on the restart row.
+                        let restart = &composed_table.rows[row.row];
+                        let last_composed = &composed_table.rows[last_ri];
+                        let natural_top = fragment.rows[start].top_tw
+                            + restart.border_top_tw
+                            + restart.margin_top_tw;
+                        let region_top = cut_region_top(
+                            cut,
+                            last_placed,
+                            last_composed.border_top_tw,
+                            last_composed.margin_top_tw,
+                            natural_top,
+                        );
+                        let region_box =
+                            (region_bottom - last_composed.margin_bottom_tw) - region_top;
+                        if stack >= region_box {
+                            continue;
+                        }
+                        let rel = region_top - natural_top;
+                        let offset = if cell.v_align == docx_model::VAlign::Bottom {
+                            rel + region_box - stack
+                        } else {
+                            rel + (region_box - stack) / 2
+                        };
+                        if offset > 0 {
+                            vmerge_shifts.insert((row.row, ci), offset);
+                        }
+                    }
+                }
                 // The cell text (T17e): every placed cell line
                 // resolves into its composed line and places
                 // through the same law, the run fonts remapped
@@ -689,6 +1189,73 @@ pub fn assemble_document(
                         for run in &mut runs {
                             run.font = remap[run.font];
                         }
+                        // C3c (G3, law L-BTLR, stages 3-4): the
+                        // ROTATED cell (`btLr`) - the assembly bakes
+                        // the anchor corrections into the coordinates
+                        // so the emission only swaps the matrix. The
+                        // rotated baseline runs VERTICALLY at
+                        // x0 + ascent (the ascender points left of
+                        // it), the text starts at the content FLOOR
+                        // (the baseline + descent) and flows up -
+                        // the measured LibreOffice geometry (the
+                        // L5-219 headers).
+                        let (baseline_tw, rotated) = if cell.rotated {
+                            let ascent = placed.baseline_tw - placed.box_tw.y0_tw;
+                            let descent =
+                                placed.box_tw.y0_tw + placed.box_tw.height_tw - placed.baseline_tw;
+                            // The stage-2 composition breaks the
+                            // rotated text at infinity - the `w:jc`
+                            // placement would center the huge box
+                            // and throw the run off page. The rotated
+                            // line anchors at the content left (the
+                            // vAlign-bottom shape of the measured
+                            // instances); the jc-on-rotated law is a
+                            // declared lacuna (zero diverging
+                            // instances in the census documents).
+                            for run in &mut runs {
+                                run.x_tw =
+                                    mantoconvert_units::Twips::new(placed.box_tw.x0_tw + ascent);
+                            }
+                            // C3c (law L-BTLR, calibration): the
+                            // rotated text anchors at the bottom of
+                            // its whole vMerge REGION - the L5-219
+                            // headers span the matrix rows and
+                            // LibreOffice starts the text at the
+                            // region's floor (the measured y250 vs
+                            // our row-0 floor y297), not the restart
+                            // row's own floor.
+                            let mut anchor = placed.baseline_tw + descent;
+                            if let Some(start) = fragment.rows.iter().position(|r| r.row == row.row)
+                            {
+                                let mut bottom = None;
+                                for region_row in &fragment.rows[start + 1..] {
+                                    let continues = composed_table
+                                        .rows
+                                        .get(region_row.row)
+                                        .and_then(|rows| rows.cells.get(placed.cell))
+                                        .is_some_and(|c| c.v_merge == VMerge::Continue);
+                                    if continues {
+                                        bottom = Some(region_row.top_tw + region_row.height_tw);
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                if let Some(region_bottom) = bottom {
+                                    anchor = region_bottom;
+                                }
+                            }
+                            (anchor, true)
+                        } else {
+                            // C3c (L-VMERGE-VALIGN): the region
+                            // shift of a merged host cell rides on
+                            // the baseline (the layout left it
+                            // top-anchored on purpose).
+                            let mut baseline = placed.baseline_tw;
+                            if let Some(shift) = vmerge_shifts.get(&(row.row, placed.cell)) {
+                                baseline += *shift;
+                            }
+                            (baseline, false)
+                        };
                         // T31o (the cell-image law): the cell's image
                         // line places through the same `w:jc` law as
                         // the body figures. T31c errata (discovered
@@ -705,7 +1272,8 @@ pub fn assemble_document(
                             }
                         }
                         lines.push(RenderLine {
-                            baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
+                            rotated: false,
+                            baseline_tw: mantoconvert_units::Twips::new(baseline_tw),
                             runs,
                             images: place_images(
                                 composed,
@@ -713,7 +1281,15 @@ pub fn assemble_document(
                                 placed.box_tw.width_tw,
                             ),
                             math,
+                            checkboxes: place_checkboxes(
+                                composed,
+                                placed.box_tw.x0_tw,
+                                placed.box_tw.width_tw,
+                            ),
                         });
+                        if let Some(line) = lines.last_mut() {
+                            line.rotated = rotated;
+                        }
                     }
                 }
                 rendered_tables.push(render_table(fragment, composed_table));
@@ -731,6 +1307,7 @@ pub fn assemble_document(
                 color: rule.color.map(|color| fill_color(Some(color))),
             };
             let mut rules: Vec<RenderRule> = page.rules.iter().map(to_render_rule).collect();
+            rules.extend(hf_rules);
             // T21b (laws L3/L4): the separator bands of the note
             // areas ride the same rule channel as the pBdr strokes
             // - a 10-twip black band is a rule like any other. The
@@ -747,6 +1324,72 @@ pub fn assemble_document(
             // the section text left minus 0.25 cm, spanning the
             // paragraph's placed lines.
             let change_bars = page_change_bars(page, layout_doc);
+            // G3 (lotto 32, law INLINE-WPS): the as-character shapes
+            // ride their placed line - the box draws at the line's
+            // box left with the top at the line top (the baseline
+            // minus the law's ascent), the content placing in box
+            // space exactly like the floating textboxes' (the same
+            // re-anchor race and checkbox channel).
+            let mut inline_boxes: Vec<pdf_out::RenderTextbox> = Vec::new();
+            {
+                let line_seats: HashMap<(usize, usize), (i32, i32)> = page
+                    .lines
+                    .iter()
+                    .map(|placed| {
+                        (
+                            (placed.paragraph, placed.line),
+                            (placed.baseline_tw, placed.box_tw.x0_tw),
+                        )
+                    })
+                    .collect();
+                for tb in inline_textboxes {
+                    let Some(&(baseline_tw, box_left_tw)) =
+                        line_seats.get(&(tb.paragraph_index, tb.line_index))
+                    else {
+                        continue;
+                    };
+                    let lines = tb
+                        .lines
+                        .iter()
+                        .map(|tl| {
+                            let placed_runs = crate::align::place_line_reanchors(
+                                &tl.line,
+                                tb.inset_left_tw + tl.box_left_tw,
+                                tl.box_width_tw.max(1),
+                                &race.refine(&tl.line, |font| font),
+                            );
+                            pdf_out::RenderLine {
+                                rotated: false,
+                                baseline_tw: mantoconvert_units::Twips::new(
+                                    tl.line
+                                        .runs
+                                        .first()
+                                        .map(|r| r.baseline_offset_tw)
+                                        .unwrap_or(0),
+                                ),
+                                runs: placed_runs,
+                                images: Vec::new(),
+                                math: Vec::new(),
+                                checkboxes: place_checkboxes(
+                                    &tl.line,
+                                    tb.inset_left_tw + tl.box_left_tw,
+                                    tl.box_width_tw.max(1),
+                                ),
+                            }
+                        })
+                        .collect();
+                    inline_boxes.push(pdf_out::RenderTextbox {
+                        x_tw: mantoconvert_units::Twips::new(box_left_tw),
+                        y_tw: mantoconvert_units::Twips::new(baseline_tw - tb.ascent_tw),
+                        width_tw: mantoconvert_units::Twips::new(tb.width_tw),
+                        height_tw: mantoconvert_units::Twips::new(tb.height_tw),
+                        fill: tb.fill.map(|c| fill_color(Some(c))),
+                        stroke: tb.stroke.map(|c| fill_color(Some(c))),
+                        stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
+                        lines,
+                    });
+                }
+            }
             Ok(RenderPage {
                 width_tw: mantoconvert_units::Twips::new(width_tw),
                 height_tw: mantoconvert_units::Twips::new(height_tw),
@@ -754,6 +1397,9 @@ pub fn assemble_document(
                 rules,
                 tables: rendered_tables,
                 change_bars,
+                // h24 (law L-PGBORDERS): the section's page frame,
+                // resolved by `pgframe` from the model.
+                frame: frames.get(page.section).cloned().flatten(),
                 anchored_images: page
                     .anchored_images
                     .iter()
@@ -765,13 +1411,35 @@ pub fn assemble_document(
                         height_tw: mantoconvert_units::Twips::new(img.height_tw),
                         floating: true,
                         behind_doc: img.position.behind_doc,
+                        // L-SRCRECT (G3, law 4): the crop rides the
+                        // position data through the layout; the
+                        // placement itself reads the extent (the
+                        // layout never widens, measured).
+                        crop: img.position.src_rect.and_then(|src| {
+                            crate::align::crop_extents(src, img.width_tw, img.height_tw)
+                        }),
                     })
-                    // T28x-g: the section's header floats render on
-                    // every page of the section, page-absolute.
+                    .chain(if page.tables.is_empty() {
+                        Vec::new()
+                    } else {
+                        cell_anchor_images(page, tables, &layout_doc.sections[page.section])
+                    })
+                    // T28x-g: the section's header floats render
+                    // page-absolute. G3 (law L-HF-SLOT): only the
+                    // ones of THIS page's slot variant - the text's
+                    // own T28d selection (a FIRST logo renders only
+                    // on the section's first page under `titlePg`,
+                    // never without it).
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
+                        let variant = page_hf_variant(
+                            section_hf,
+                            page_in_section[index] == 0,
+                            (index + 1) as u32,
+                        );
                         section_hf
                             .floating_images
                             .iter()
+                            .filter(move |img| img.variant == variant)
                             .map(|img| pdf_out::RenderImage {
                                 image: img.image_index,
                                 x_tw: mantoconvert_units::Twips::new(img.x_tw),
@@ -780,6 +1448,7 @@ pub fn assemble_document(
                                 height_tw: mantoconvert_units::Twips::new(img.height_tw),
                                 floating: true,
                                 behind_doc: img.behind_doc,
+                                crop: img.crop,
                             })
                     }))
                     .collect(),
@@ -799,31 +1468,42 @@ pub fn assemble_document(
                             .get(tb.source_index)
                             .unwrap_or(&Vec::new())
                             .iter()
-                            .map(|cl| {
-                                // The box is the textbox: the line
-                                // origins and the wrap live inside
-                                // the VML insets (T22f second
-                                // cycle) - `place_line` works in
-                                // box space.
-                                let content_width_tw = (tb.width_tw
-                                    - tb.position.inset_left_tw
-                                    - tb.position.inset_right_tw)
-                                    .max(1);
+                            .map(|tl| {
+                                // The box is the textbox (the
+                                // paragraph lines) or the cell box
+                                // (a table's lines, L-TXBX-TBL) - the
+                                // line origins and the wrap live
+                                // inside the VML insets (T22f second
+                                // cycle), `place_line` works in box
+                                // space.
                                 let placed_runs = crate::align::place_line_reanchors(
-                                    cl,
-                                    tb.position.inset_left_tw,
-                                    content_width_tw,
-                                    &race.refine(cl, |font| font),
+                                    &tl.line,
+                                    tb.position.inset_left_tw + tl.box_left_tw,
+                                    tl.box_width_tw.max(1),
+                                    &race.refine(&tl.line, |font| font),
                                 );
                                 pdf_out::RenderLine {
+                                    rotated: false,
                                     baseline_tw: mantoconvert_units::Twips::new(
-                                        cl.runs.first().map(|r| r.baseline_offset_tw).unwrap_or(0),
+                                        tl.line
+                                            .runs
+                                            .first()
+                                            .map(|r| r.baseline_offset_tw)
+                                            .unwrap_or(0),
                                     ),
                                     runs: placed_runs,
                                     images: Vec::new(),
                                     // T27b: a zone in a textbox does
                                     // not compose (zero instances).
                                     math: Vec::new(),
+                                    // G3 (law L-FORMCHECK): the
+                                    // textbox's checkbox squares place
+                                    // in box space like the runs.
+                                    checkboxes: place_checkboxes(
+                                        &tl.line,
+                                        tb.position.inset_left_tw + tl.box_left_tw,
+                                        tl.box_width_tw.max(1),
+                                    ),
                                 }
                             })
                             .collect();
@@ -862,21 +1542,21 @@ pub fn assemble_document(
                             .textboxes
                             .iter()
                             .map(|tb| {
-                                let content_width_tw =
-                                    (tb.width_tw - tb.inset_left_tw - tb.inset_right_tw).max(1);
                                 let lines = tb
                                     .lines
                                     .iter()
-                                    .map(|cl| {
+                                    .map(|tl| {
                                         let placed_runs = crate::align::place_line_reanchors(
-                                            cl,
-                                            tb.inset_left_tw,
-                                            content_width_tw,
-                                            &race.refine(cl, |font| font),
+                                            &tl.line,
+                                            tb.inset_left_tw + tl.box_left_tw,
+                                            tl.box_width_tw.max(1),
+                                            &race.refine(&tl.line, |font| font),
                                         );
                                         pdf_out::RenderLine {
+                                            rotated: false,
                                             baseline_tw: mantoconvert_units::Twips::new(
-                                                cl.runs
+                                                tl.line
+                                                    .runs
                                                     .first()
                                                     .map(|r| r.baseline_offset_tw)
                                                     .unwrap_or(0),
@@ -884,6 +1564,15 @@ pub fn assemble_document(
                                             runs: placed_runs,
                                             images: Vec::new(),
                                             math: Vec::new(),
+                                            // G3 (law L-FORMCHECK): the
+                                            // part textbox places its
+                                            // checkbox squares in box
+                                            // space too.
+                                            checkboxes: place_checkboxes(
+                                                &tl.line,
+                                                tb.inset_left_tw + tl.box_left_tw,
+                                                tl.box_width_tw.max(1),
+                                            ),
                                         }
                                     })
                                     .collect();
@@ -910,6 +1599,70 @@ pub fn assemble_document(
                             })
                             .collect::<Vec<_>>()
                     }))
+                    // G3 (lotto 32, law INLINE-WPS): the as-character
+                    // shapes close the textbox channel - after the
+                    // floating ones, in walk order.
+                    .chain(inline_boxes)
+                    // G3 (lotto 33, law L-ANCSHAPE-CELL): the
+                    // anchored shapes of this page's table cells - placed
+                    // page-absolute off the host cell paragraph's first
+                    // line (the golden's /Figure frames, zero flow
+                    // consumption). The section frame is read lazily: a
+                    // page without tables never touches the section list
+                    // (the synthetic assembly probes may carry a page
+                    // whose section index exceeds the probe's sections).
+                    .chain(if page.tables.is_empty() {
+                        Vec::new()
+                    } else {
+                        cell_anchor_textboxes(page, tables, &layout_doc.sections[page.section])
+                    })
+                    .collect(),
+                // G3 (lotto 30, law L-VMFREEFORM): the painted
+                // freeforms - the body's (placed by the layout, the
+                // textbox twin law) chained with the section's
+                // header/footer ones (page-absolute, the variant
+                // selection of the floats, L-HF-SLOT).
+                freeforms: page
+                    .freeforms
+                    .iter()
+                    .map(|freeform| pdf_out::RenderFreeform {
+                        x_tw: mantoconvert_units::Twips::new(freeform.x_tw),
+                        y_tw: mantoconvert_units::Twips::new(freeform.y_tw),
+                        width_tw: mantoconvert_units::Twips::new(freeform.width_tw),
+                        height_tw: mantoconvert_units::Twips::new(freeform.height_tw),
+                        subpaths: freeform
+                            .subpaths
+                            .iter()
+                            .map(|subpath| {
+                                subpath
+                                    .iter()
+                                    .map(|&(dx, dy)| {
+                                        (
+                                            mantoconvert_units::Twips::new(dx),
+                                            mantoconvert_units::Twips::new(dy),
+                                        )
+                                    })
+                                    .collect()
+                            })
+                            .collect(),
+                        subpaths_closed: freeform.subpaths_closed.clone(),
+                        fill: freeform.fill.map(|color| fill_color(Some(color))),
+                        stroke: freeform.stroke.map(|color| fill_color(Some(color))),
+                        stroke_width_tw: mantoconvert_units::Twips::new(freeform.stroke_width_tw),
+                        behind_text: freeform.position.z_index < 0,
+                    })
+                    .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
+                        let variant = page_hf_variant(
+                            section_hf,
+                            page_in_section[index] == 0,
+                            (index + 1) as u32,
+                        );
+                        section_hf
+                            .freeforms
+                            .iter()
+                            .filter(move |freeform| freeform.variant == variant)
+                            .map(|freeform| freeform.clone().into_render())
+                    }))
                     .collect(),
             })
         })
@@ -923,12 +1676,97 @@ pub fn assemble_document(
             render_font.widths.entry(note.id).or_insert(note.width_1000);
         }
     }
+    // L-ZEROINK (G3): the phantom fonts leave the table.
+    let mut pages = pages;
+    let fonts = drop_unreferenced_fonts(&mut pages, fonts);
     Ok(RenderDocument {
         pages,
         fonts,
         images,
         metadata,
     })
+}
+
+/// L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): a face no
+/// placed structure references never joins the page resources. The
+/// spaces-only runs (the rsid separators resolving the docDefaults
+/// face while the letters around them carry an explicit family)
+/// advance the pen but place nothing, so a face used ONLY by them
+/// draws zero text ops - the reference keeps no phantom
+/// Calibri/TNR on the 18 measured carriers (e.g. L4-125's /F2 on
+/// 18 pages). The drop runs AFTER every consumer addressed the
+/// table (the placement, the cell remap, the digit notes) and
+/// rewrites the surviving references; a table where every face is
+/// referenced returns unchanged - the corpus and campaign are
+/// immune by construction (censuses `TMP\zeroink\`: zero
+/// spaces-only runs and zero unreferenced faces on the 128).
+/// Out-of-range references stay untouched: the render's validation
+/// owns that error.
+fn drop_unreferenced_fonts(
+    pages: &mut [pdf_out::RenderPage],
+    fonts: Vec<pdf_out::RenderFont>,
+) -> Vec<pdf_out::RenderFont> {
+    let mut used = vec![false; fonts.len()];
+    let note_line = |line: &pdf_out::RenderLine, used: &mut Vec<bool>| {
+        for run in &line.runs {
+            if let Some(slot) = used.get_mut(run.font) {
+                *slot = true;
+            }
+        }
+        for zone in &line.math {
+            for atom in &zone.atoms {
+                if let Some(slot) = used.get_mut(atom.font) {
+                    *slot = true;
+                }
+            }
+        }
+    };
+    for page in pages.iter() {
+        for line in &page.lines {
+            note_line(line, &mut used);
+        }
+        for textbox in &page.textboxes {
+            for line in &textbox.lines {
+                note_line(line, &mut used);
+            }
+        }
+    }
+    if used.iter().all(|&referenced| referenced) {
+        return fonts;
+    }
+    let mut remap = vec![0usize; fonts.len()];
+    let mut kept = Vec::new();
+    for (index, font) in fonts.into_iter().enumerate() {
+        if used[index] {
+            remap[index] = kept.len();
+            kept.push(font);
+        }
+    }
+    let remap_line = |line: &mut pdf_out::RenderLine| {
+        for run in &mut line.runs {
+            if let Some(&font) = remap.get(run.font) {
+                run.font = font;
+            }
+        }
+        for zone in &mut line.math {
+            for atom in &mut zone.atoms {
+                if let Some(&font) = remap.get(atom.font) {
+                    atom.font = font;
+                }
+            }
+        }
+    };
+    for page in pages.iter_mut() {
+        for line in &mut page.lines {
+            remap_line(line);
+        }
+        for textbox in &mut page.textboxes {
+            for line in &mut textbox.lines {
+                remap_line(line);
+            }
+        }
+    }
+    kept
 }
 
 /// Merges the cell composition fonts into the render fonts (T17e,
@@ -1081,10 +1919,17 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     // L2); a `nil`+`nil` edge draws nothing; the outer edges read
     // the row's first/last cell; a uniform table without cell
     // borders degenerates to the T28j/T17e emission with identical
-    // bytes (the corpus invariant). The stroke colors stay `None`
-    // (the Word black): carrying the declared border colors is a
-    // declared lacuna - every measured border is `auto` or
-    // `000000`.
+    // bytes (the corpus invariant). L-BORDERCOLOR (G3 diag-c3
+    // verbale section 4, hunt 1): the WINNER's declared color rides
+    // the pen - the color follows the same conflict resolution the
+    // thickness follows, through the floor-safe T12b stroke channel
+    // of the emission. An undeclared or `auto` color and a `nil`
+    // side keep the Word black default (`None`); the merge key of
+    // the contiguous stroke runs gains the color (adjacent bands of
+    // equal thickness but different colors draw two strokes). The
+    // certified 128 park declares zero non-auto border colors on
+    // referenced tables (census `TMP\g3\bordercolor\`), so the
+    // frozen bytes do not move.
     let band_cells = |model_row: usize| -> Vec<(usize, usize, &ComposedTableCell)> {
         composed.rows[model_row]
             .cells
@@ -1097,20 +1942,21 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             })
             .collect()
     };
-    // The vertical thickness at every grid edge, per band (law L1:
+    // The vertical resolution at every grid edge, per band (law L1:
     // the outer edges read the row's first/last cell, the interior
-    // ones the conflict of the adjacent cells - law L2).
-    let band_edges = |model_row: usize| -> Vec<i32> {
+    // ones the conflict of the adjacent cells - law L2). L-BORDERCOLOR:
+    // the edge carries the winner's color next to the thickness.
+    let band_edges = |model_row: usize| -> Vec<EdgeBorder> {
         let cells = band_cells(model_row);
-        let mut edges = vec![0i32; n + 1];
+        let mut edges = vec![EdgeBorder::NONE; n + 1];
         let Some(&(_, _, first)) = cells.first() else {
             return edges;
         };
-        edges[0] = side_border_tw(&first.borders.left);
-        edges[n] = side_border_tw(&cells.last().expect("non-empty").2.borders.right);
+        edges[0] = EdgeBorder::of(&first.borders.left);
+        edges[n] = EdgeBorder::of(&cells.last().expect("non-empty").2.borders.right);
         for (start, end, cell) in &cells {
             if *end < n {
-                edges[*end] = side_border_tw(&stronger(
+                edges[*end] = EdgeBorder::of(&stronger(
                     &cell.borders.right,
                     &cells
                         .iter()
@@ -1123,13 +1969,16 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         }
         edges
     };
-    // The horizontal thickness of one boundary per column: the
+    // The horizontal resolution of one boundary per column: the
     // conflict of the cell above's bottom and the cell below's top
     // (law L2), with the vMerge suppression of the T17e law.
-    let boundary_columns = |above: usize, below: usize| -> Vec<i32> {
+    // L-DUPBORDER: the resolution carries the winning STYLE too -
+    // a `double` winner renders two pens (the thickness the
+    // metrics read stays `side_border_tw`, emission only).
+    let boundary_columns = |above: usize, below: usize| -> Vec<ColumnBorder> {
         let above_cells = band_cells(above);
         let below_cells = band_cells(below);
-        let mut columns = vec![0i32; n];
+        let mut columns = vec![ColumnBorder::NONE; n];
         for (start, end, cell) in &below_cells {
             let top = stronger(
                 &above_cells
@@ -1139,9 +1988,9 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                     .unwrap_or(None),
                 &cell.borders.top,
             );
-            let thickness = side_border_tw(&top);
+            let resolution = ColumnBorder::of(&top);
             for column in &mut columns[*start..*end] {
-                *column = thickness;
+                *column = resolution;
             }
         }
         // The vMerge suppression: a Continue cell's columns drop.
@@ -1149,68 +1998,76 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             if is_continue {
                 let end = (start + span.max(1) as usize).min(n);
                 for column in &mut columns[start..end] {
-                    *column = 0;
+                    *column = ColumnBorder::NONE;
                 }
             }
         }
         columns
     };
-    // One stroke per contiguous run of equal thickness (the merge
+    // One stroke per contiguous run of equal resolution (the merge
     // keeps the uniform emission identical). The exterior strokes
     // (top, closing) EXTEND past the outer verticals by half their
     // thickness; the interior boundaries INSET inside them (the
-    // T17e/T28j measured law).
+    // T17e/T28j measured law). L-DUPBORDER: a `double` run draws
+    // TWO pens of the run's thickness - the first on the single's
+    // own band [y, y+t], the second at [y+2t, y+3t] (the anchor
+    // probe: same boundary top, 3x the single's total ink).
     let push_runs = |horizontals: &mut Vec<RenderTableStroke>,
-                     columns: &[i32],
-                     edges: &[i32],
+                     columns: &[ColumnBorder],
+                     edges: &[EdgeBorder],
                      y: i32,
                      exterior: bool| {
         let mut column = 0usize;
         while column < n {
-            let thickness = columns[column];
-            if thickness == 0 {
+            let resolution = columns[column];
+            if resolution.thickness_tw == 0 {
                 column += 1;
                 continue;
             }
+            let thickness = resolution.thickness_tw;
             let first = column;
-            while column < n && columns[column] == thickness {
+            while column < n && columns[column] == resolution {
                 column += 1;
             }
             let last = column - 1;
             let (x0, x1) = if exterior {
                 (
                     if first == 0 {
-                        left - edges[0] / 2
+                        left - edges[0].thickness_tw / 2
                     } else {
-                        x_edges[first] - edges[first] / 2
+                        x_edges[first] - edges[first].thickness_tw / 2
                     },
                     if last == n - 1 {
-                        right + edges[n] / 2
+                        right + edges[n].thickness_tw / 2
                     } else {
-                        x_edges[last + 1] + edges[last + 1] / 2
+                        x_edges[last + 1] + edges[last + 1].thickness_tw / 2
                     },
                 )
             } else {
                 (
                     if first == 0 {
-                        left + edges[0] / 2
+                        left + edges[0].thickness_tw / 2
                     } else {
-                        x_edges[first] - edges[first] / 2
+                        x_edges[first] - edges[first].thickness_tw / 2
                     },
                     if last == n - 1 {
-                        right - edges[n] / 2
+                        right - edges[n].thickness_tw / 2
                     } else {
-                        x_edges[last + 1] + edges[last + 1] / 2
+                        x_edges[last + 1] + edges[last + 1].thickness_tw / 2
                     },
                 )
             };
-            horizontals.push(RenderTableStroke {
+            let pen = |top: i32| RenderTableStroke {
                 x0_tw: Twips::new(x0),
                 x1_tw: Twips::new(x1),
-                top_tw: Twips::new(y),
+                top_tw: Twips::new(top),
                 thickness_tw: Twips::new(thickness),
-                color: None,
-            });
+                color: resolution.color,
+            };
+            horizontals.push(pen(y));
+            if resolution.double {
+                horizontals.push(pen(y + 2 * thickness));
+            }
         }
     };
 
@@ -1219,16 +2076,16 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     if let Some(first_row) = fragment.rows.first() {
         let cells = band_cells(first_row.row);
         let edges = band_edges(first_row.row);
-        let columns: Vec<i32> = cells
+        let columns: Vec<ColumnBorder> = cells
             .iter()
             .flat_map(|(start, end, cell)| {
-                vec![side_border_tw(&cell.borders.top); end.saturating_sub(*start)].into_iter()
+                vec![ColumnBorder::of(&cell.borders.top); end.saturating_sub(*start)].into_iter()
             })
             .collect();
         let columns = if columns.len() == n {
             columns
         } else {
-            vec![0; n]
+            vec![ColumnBorder::NONE; n]
         };
         push_runs(&mut horizontals, &columns, &edges, b_first, true);
     }
@@ -1243,16 +2100,16 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     if let Some(last_row) = fragment.rows.last() {
         let cells = band_cells(last_row.row);
         let edges = band_edges(last_row.row);
-        let columns: Vec<i32> = cells
+        let columns: Vec<ColumnBorder> = cells
             .iter()
             .flat_map(|(start, end, cell)| {
-                vec![side_border_tw(&cell.borders.bottom); end.saturating_sub(*start)].into_iter()
+                vec![ColumnBorder::of(&cell.borders.bottom); end.saturating_sub(*start)].into_iter()
             })
             .collect();
         let columns = if columns.len() == n {
             columns
         } else {
-            vec![0; n]
+            vec![ColumnBorder::NONE; n]
         };
         push_runs(&mut horizontals, &columns, &edges, e_last, true);
     }
@@ -1279,12 +2136,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             })
             .unwrap_or(0);
         // Outer left and right: one stroke per contiguous run of
-        // equal thickness, per band.
+        // equal resolution (thickness AND color), per band.
         for &edge_index in &[0usize, n] {
-            let mut pending: Option<(i32, i32, i32)> = None;
+            let mut pending: Option<(i32, i32, i32, Option<pdf_out::Color>)> = None;
             for (bi, &(model_row, top)) in bands.iter().enumerate() {
                 let edges = band_edges(model_row);
-                let thickness = edges[edge_index];
+                let thickness = edges[edge_index].thickness_tw;
+                let color = edges[edge_index].color;
                 let y0 = if bi == 0 { b_first } else { top };
                 let y1 = if bi + 1 == bands.len() {
                     e_last + closing_max
@@ -1292,28 +2150,30 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                     bands[bi + 1].1
                 };
                 match (&mut pending, thickness) {
-                    (Some((_, sy1, st)), t) if *st == t && *sy1 == y0 => *sy1 = y1,
-                    (Some((sy0, sy1, st)), _) => {
+                    (Some((_, sy1, st, sc)), t) if *st == t && *sc == color && *sy1 == y0 => {
+                        *sy1 = y1;
+                    }
+                    (Some((sy0, sy1, st, sc)), _) => {
                         verticals.push(RenderTableVertical {
                             x_tw: Twips::new(x_edges[edge_index]),
                             y0_tw: Twips::new(*sy0),
                             y1_tw: Twips::new(*sy1),
                             thickness_tw: Twips::new(*st),
-                            color: None,
+                            color: *sc,
                         });
-                        pending = Some((y0, y1, thickness));
+                        pending = Some((y0, y1, thickness, color));
                     }
-                    (None, t) if t > 0 => pending = Some((y0, y1, thickness)),
+                    (None, t) if t > 0 => pending = Some((y0, y1, thickness, color)),
                     (None, _) => {}
                 }
             }
-            if let Some((sy0, sy1, st)) = pending.take() {
+            if let Some((sy0, sy1, st, sc)) = pending.take() {
                 verticals.push(RenderTableVertical {
                     x_tw: Twips::new(x_edges[edge_index]),
                     y0_tw: Twips::new(sy0),
                     y1_tw: Twips::new(sy1),
                     thickness_tw: Twips::new(st),
-                    color: None,
+                    color: sc,
                 });
             }
         }
@@ -1324,13 +2184,14 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         // (the T17e law: `next top + bt`), one that continues
         // ends at the plain boundary.
         for (j, &x_edge) in x_edges.iter().enumerate().take(n).skip(1) {
-            let mut pending: Option<(i32, i32, i32)> = None;
+            let mut pending: Option<(i32, i32, i32, Option<pdf_out::Color>)> = None;
             for (bi, &(model_row, top)) in bands.iter().enumerate() {
                 let cells = band_cells(model_row);
                 let present =
                     cells.iter().any(|(_, e, _)| *e == j) && cells.iter().any(|(s, _, _)| *s == j);
                 let edges = band_edges(model_row);
-                let thickness = edges[j];
+                let thickness = edges[j].thickness_tw;
+                let color = edges[j].color;
                 let active = present && thickness > 0;
                 let y0 = if bi == 0 {
                     b_first + composed.rows[model_row].border_top_tw
@@ -1339,7 +2200,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 };
                 if active {
                     match &mut pending {
-                        Some((_, sy1, st)) if *st == thickness => {
+                        Some((_, sy1, st, sc)) if *st == thickness && *sc == color => {
                             *sy1 = if bi + 1 == bands.len() {
                                 e_last
                             } else {
@@ -1347,13 +2208,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                             };
                         }
                         _ => {
-                            if let Some((sy0, sy1, st)) = pending.take() {
+                            if let Some((sy0, sy1, st, sc)) = pending.take() {
                                 verticals.push(RenderTableVertical {
                                     x_tw: Twips::new(x_edge),
                                     y0_tw: Twips::new(sy0),
                                     y1_tw: Twips::new(sy1),
                                     thickness_tw: Twips::new(st),
-                                    color: None,
+                                    color: sc,
                                 });
                             }
                             pending = Some((
@@ -1364,10 +2225,11 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                                     bands[bi + 1].1
                                 },
                                 thickness,
+                                color,
                             ));
                         }
                     }
-                } else if let Some((sy0, _, st)) = pending.take() {
+                } else if let Some((sy0, _, st, sc)) = pending.take() {
                     // The stroke stops here: it dips below this
                     // band's top border (the pending end already
                     // sits at this band's top).
@@ -1376,17 +2238,17 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         y0_tw: Twips::new(sy0),
                         y1_tw: Twips::new(top + composed.rows[model_row].border_top_tw),
                         thickness_tw: Twips::new(st),
-                        color: None,
+                        color: sc,
                     });
                 }
             }
-            if let Some((sy0, sy1, st)) = pending.take() {
+            if let Some((sy0, sy1, st, sc)) = pending.take() {
                 verticals.push(RenderTableVertical {
                     x_tw: Twips::new(x_edge),
                     y0_tw: Twips::new(sy0),
                     y1_tw: Twips::new(sy1),
                     thickness_tw: Twips::new(st),
-                    color: None,
+                    color: sc,
                 });
             }
         }
@@ -1424,6 +2286,23 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
 /// `single sz=4` is 10 tw, `nil` and absence nothing. Declared
 /// duplication of `table_flow` (the T11a precedent: the consumers
 /// pin the rule independently).
+fn cut_region_top(
+    cut: bool,
+    last_placed: Option<(i32, i32)>,
+    border_top_tw: i32,
+    margin_top_tw: i32,
+    natural_top: i32,
+) -> i32 {
+    if !cut {
+        return natural_top;
+    }
+    let (top_tw, height_tw) = last_placed.expect("a cut region tracks its last row");
+    if height_tw == 0 {
+        return natural_top;
+    }
+    top_tw + border_top_tw + margin_top_tw
+}
+
 fn table_border_tw(composed: &ComposedTable) -> i32 {
     side_border_tw(&composed.resolution.borders.top)
 }
@@ -1439,18 +2318,160 @@ fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
     }
 }
 
+/// The row-pitch contribution of one border side (L-DOUBLE): the
+/// single's `sz/8`, a `double` carries three pens' worth (`3*sz/8`).
+/// The pen's own width stays `side_border_tw`.
+fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
+    match border {
+        Some(b) if b.style == docx_model::BorderStyle::Double => {
+            round_twips(3.0 * b.size_eighths as f64 / 8.0)
+        }
+        _ => side_border_tw(border),
+    }
+}
+
+/// G3 (law L-FILETTO-RSIDE): the constant of the mode-15 wrap-room
+/// floor, `max(cm_l + cm_r, f_l/2 + 5)` - the `+ 5` measured at two
+/// left filetti (herm10: sz-4 floors at 10, sz-16 at 25).
+const FILETTO_RSIDE_FLOOR_TW: i32 = 5;
+
 /// The shared-edge conflict (T28k law L2): the thicker VISIBLE
 /// resolution wins, order irrelevant; a `nil` or absent side never
 /// wins; two non-visible resolutions draw nothing.
+/// L-DUPBORDER amendment: on a thickness TIE the `double` style
+/// wins (the measured L2-057 16/17 boundary - the chain insideH
+/// single sz=4 above, a double sz=4 below, LO renders the pair).
+/// The thickness is identical, so every metric that reads the
+/// winner (bt, boxes, anchors, fit) is unchanged - only the
+/// emission gains the second pen. A THICKER side still wins over a
+/// double: the preference never overrides the thickness.
 fn stronger(
     a: &Option<docx_model::Border>,
     b: &Option<docx_model::Border>,
 ) -> Option<docx_model::Border> {
+    let is_double = |border: &Option<docx_model::Border>| matches!(border, Some(b) if b.style == docx_model::BorderStyle::Double);
     match (side_border_tw(a), side_border_tw(b)) {
         (0, 0) => None,
         (ta, tb) if tb > ta => b.clone(),
-        _ => a.clone(),
+        (ta, tb) if ta > tb => a.clone(),
+        _ => {
+            if is_double(b) && !is_double(a) {
+                b.clone()
+            } else {
+                a.clone()
+            }
+        }
     }
+}
+
+/// One horizontal boundary column's resolution (L-DUPBORDER): the
+/// thickness every metric reads (unchanged by the law) plus
+/// whether the winning style is `double` - a double winner emits
+/// two pens instead of one, `[b, b+t]` and `[b+2t, b+3t]` (the
+/// anchor probe: same boundary top, 3x the single's total ink).
+/// L-BORDERCOLOR: the winner's declared color rides the pen (the
+/// run merge compares it - equal thickness, different colors draw
+/// two strokes).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ColumnBorder {
+    thickness_tw: i32,
+    double: bool,
+    color: Option<pdf_out::Color>,
+}
+
+impl ColumnBorder {
+    const NONE: ColumnBorder = ColumnBorder {
+        thickness_tw: 0,
+        double: false,
+        color: None,
+    };
+
+    /// The resolution of one resolved border side.
+    fn of(border: &Option<docx_model::Border>) -> ColumnBorder {
+        ColumnBorder {
+            thickness_tw: side_border_tw(border),
+            double: matches!(
+                border,
+                Some(b) if b.style == docx_model::BorderStyle::Double
+            ),
+            color: border_color(border),
+        }
+    }
+}
+
+/// One grid edge's vertical resolution per band (L-BORDERCOLOR):
+/// the thickness the metrics read plus the winner's color - the
+/// vertical strokes merge on both.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct EdgeBorder {
+    thickness_tw: i32,
+    color: Option<pdf_out::Color>,
+}
+
+impl EdgeBorder {
+    const NONE: EdgeBorder = EdgeBorder {
+        thickness_tw: 0,
+        color: None,
+    };
+
+    /// The resolution of one resolved border side.
+    fn of(border: &Option<docx_model::Border>) -> EdgeBorder {
+        EdgeBorder {
+            thickness_tw: side_border_tw(border),
+            color: border_color(border),
+        }
+    }
+}
+
+/// One composed line of a textbox (G3, law L-TXBX-TBL): the line and
+/// its own placement box, relative to the box content origin (the
+/// left inset). The paragraphs share the content width; a table's
+/// cell lines carry their own cell boxes (the `HfLine` precedent of
+/// the part tables).
+#[derive(Debug, Clone)]
+pub struct TextboxLine {
+    /// The composed line (the box-relative baseline rides the T12d
+    /// run-offset channel).
+    pub line: ComposedLine,
+    /// The line's box left, relative to the content origin (0 for
+    /// the paragraphs, the cell box for a table's line).
+    pub box_left_tw: i32,
+    /// The line's box width (the content width for the paragraphs,
+    /// the cell box for a table's line).
+    pub box_width_tw: i32,
+}
+
+/// One inline `wps:wsp` shape collected by the walk (G3, lotto 32,
+/// law INLINE-WPS, `TMP\g3\wt-inlinewps\verbale.md`): the as-character
+/// object whose line-box the host paragraph carries. The assembly
+/// finds the placed line by `(paragraph, line)` and draws the box at
+/// the line's box left with the top at the line top - the flow
+/// placement the anchor machine cannot express.
+#[derive(Debug, Clone)]
+pub struct InlineTextbox {
+    /// The host paragraph's index into `Document::paragraphs`.
+    pub paragraph_index: usize,
+    /// The shape line's index into the paragraph's lines.
+    pub line_index: usize,
+    /// The line top above the baseline: `H_eff + 18` tw (the law's
+    /// 0.90 pt below the shape bottom).
+    pub ascent_tw: i32,
+    /// The drawn box width in twips (the extent width, or the
+    /// SWAPPED height when rotated +-90/270).
+    pub width_tw: i32,
+    /// The drawn box height in twips (`H_eff`).
+    pub height_tw: i32,
+    /// The `wps:spPr` background fill.
+    pub fill: Option<docx_model::Color>,
+    /// The `a:ln` stroke color.
+    pub stroke: Option<docx_model::Color>,
+    /// The `a:ln` stroke width in twips.
+    pub stroke_width_tw: i32,
+    /// The shape's left content inset (the content lines place in box
+    /// space, the floating textbox law).
+    pub inset_left_tw: i32,
+    /// The composed content lines (the `compose_textbox` machine).
+    pub lines: Vec<TextboxLine>,
 }
 
 /// The composed walk output: everything the engine needs to finish
@@ -1496,7 +2517,11 @@ pub(crate) struct WalkOutput {
     /// VML textbox composed lines (T22e): parallel to
     /// `LayoutDocument.textboxes` - one entry per textbox, containing
     /// its composed lines with glyphs for rendering.
-    pub(crate) textbox_lines: Vec<Vec<ComposedLine>>,
+    pub(crate) textbox_lines: Vec<Vec<TextboxLine>>,
+    /// The inline `wps:wsp` shapes (G3, lotto 32, law INLINE-WPS):
+    /// one entry per as-character shape, placed by the assembly at
+    /// its host line's seat.
+    pub(crate) inline_textboxes: Vec<InlineTextbox>,
     /// The static header/footer of every section (T20a): the
     /// composed line, its anchor and its clamp, consumed by the
     /// assembly when it places the pages.
@@ -1522,6 +2547,23 @@ pub struct HfLine {
     /// (the extent bottom), footer `page height - w:footer -
     /// (A + D)` (the extent top) - law L5.
     pub clamp_tw: i32,
+    /// G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): whether
+    /// this line joins the hf numbering - every part paragraph's
+    /// line unless its pStyle names a DEFINED style of styleId
+    /// `Footer`/`Header` (the built-in pair LibreOffice excludes;
+    /// table lines stay out, an unmeasured shape).
+    pub numbered: bool,
+    /// Footer top border (L4-088 Footer-CMAAddress): the rule drawn
+    /// above the line, None when the paragraph declares none.
+    pub top_rule: Option<HfRule>,
+}
+
+/// A top border rule of a header/footer line, page coordinates.
+#[derive(Debug, Clone, Copy)]
+pub struct HfRule {
+    pub top_tw: i32,
+    pub thickness_tw: i32,
+    pub color: Option<docx_model::Color>,
 }
 
 /// One composed table (T17c, I-08 amendment - ratifica differita
@@ -1562,12 +2604,66 @@ pub struct ComposedTable {
     /// (relative to the host's grid origin) and the `tblpY`
     /// offset. `None` on every in-flow table.
     pub floating: Option<(i32, i32)>,
-    /// The TOP-LEVEL floating geometry (T28x-f, laws TF1/TF2): the
-    /// declared `tblpX`/`tblpY` offsets - the table renders at the
-    /// ordinary in-flow position plus them, and the flow after it
-    /// ignores its footprint (law TF3). `None` on every in-flow
-    /// and nested table.
-    pub top_float: Option<(i32, i32)>,
+    /// The TOP-LEVEL floating geometry (T28x-f, laws TF1/TF2; G3
+    /// L-PGFLOAT): the declared `tblpX`/`tblpY` offsets and their
+    /// anchor frames - the table renders at the ordinary in-flow
+    /// position plus them (the page anchors read the page edge /
+    /// page top instead), and the flow after it ignores its
+    /// footprint (law TF3). `None` on every in-flow and nested
+    /// table.
+    pub top_float: Option<layout::TopFloat>,
+    /// The anchored wps shapes collected inside this table's cells
+    /// (G3 lotto 33, law L-ANCSHAPE-CELL): wrapNone figures the
+    /// golden places page-absolute from the HOST CELL PARAGRAPH -
+    /// the assembly resolves each one against the paginator's placed
+    /// cell lines (the paragraph's first line box top, the cell's
+    /// content-box left). Empty on every table without in-cell
+    /// anchored shapes (the whole certified park, the census).
+    pub cell_shapes: Vec<CellAnchorShape>,
+}
+
+/// One anchored shape collected inside a table cell (G3 lotto 33,
+/// law L-ANCSHAPE-CELL, verbale `TMP/g3/wt-ancshape-in-cell/`): the
+/// wrapNone rect the golden renders as a white-filled stroked frame
+/// (the L5-199 certificate boxes) or its filled preset twin (the
+/// L5-230 arrows, which keep the honest reason). The seat identifies
+/// the host cell paragraph the paginator places; the geometry is the
+/// VML fallback twin's (the winning half per the causa-3c law) with
+/// the Choice's paint stamped on top (the twin carries no paint).
+#[derive(Debug, Clone)]
+pub struct CellAnchorShape {
+    /// The host row's index into `ComposedTable::rows`.
+    pub row: usize,
+    /// The host cell's index into the row's cells.
+    pub cell: usize,
+    /// The host paragraph's index into the cell's composed
+    /// paragraphs.
+    pub paragraph: usize,
+    /// The cell's CONTENT-BOX left relative to the table's grid
+    /// origin (`start_tw + the cell's left margin`, the geometric
+    /// box - NOT the text pad of L-FILETTO-INSET): the measured
+    /// column origin of the in-cell anchors (the L5-199 golden:
+    /// border 1140 + cellMar 108 = 1248 tw, exact on every wide
+    /// shape).
+    pub column_left_rel_tw: i32,
+    /// L-CELLIMG-MARGIN: the cell's content width, the right clamp of
+    /// a margin-relative picture (layoutInCell).
+    pub content_width_tw: i32,
+    /// The shape geometry: the VML twin's position (offsets,
+    /// extent) and relatives.
+    pub position: docx_model::TextboxPosition,
+    /// The Choice-stamped paint.
+    pub fill: Option<docx_model::Color>,
+    /// The stroke color.
+    pub stroke: Option<docx_model::Color>,
+    /// The stroke width, twips.
+    pub stroke_width_tw: i32,
+    /// L-ANCHOR-CELL (emendamento I-08 additivo, ratifica differita):
+    /// the interned image index when the anchor is a `wp:anchor`
+    /// picture rather than a shape. The position is the same law:
+    /// X = content-box left + posOffset, Y = host paragraph top +
+    /// posOffset. `None` for a shape.
+    pub image: Option<usize>,
 }
 
 /// One composed table row (T17c; T28k: the per-row aggregates):
@@ -1586,24 +2682,77 @@ pub struct ComposedTableRow {
     pub tr_height: Option<docx_model::TrHeight>,
     /// Header-row flag (`w:tblHeader`, T28c laws L5/L6).
     pub tbl_header: bool,
-    /// The row's top filetto (T28k laws L3/L4): the max of the
-    /// table side its position faces and the row's resolved cell
-    /// tops - the box, the anchors and the fit all read it.
+    /// `w:cantSplit` (L-ATSPLIT, G3): the row never splits at a
+    /// page boundary - it moves whole.
+    pub cant_split: bool,
+    /// The row's top filetto (T28k laws L3/L4): the boundary
+    /// aggregate - the max of the table side its position faces, the
+    /// row's resolved cell tops and the shared-edge conflict with
+    /// the row above's bottoms. The anchors and the fit read it.
     pub border_top_tw: i32,
+    /// G3 (law L-ENTRY-BT-BIS): the max over columns of the row's
+    /// shared-edge conflicts ALONE - the seed-less twin of
+    /// `border_top_tw` (see `TableRowFlow::cells_top_tw` for the
+    /// measured matrix). The interior advance consumes it.
+    pub cells_top_tw: i32,
+    /// G3 (law L-ENTRY-BT-BIS, second seat): the max over columns
+    /// of the row's cells' OWN effective top borders - the
+    /// conflict-less, seed-less twin of `own_border_top_tw` (see
+    /// `TableRowFlow::cells_own_top_tw`). The interior atLeast
+    /// declared box's own term reads it.
+    pub cells_own_top_tw: i32,
+    /// The row's OWN top filetto (L-EMPTYROW-H, G3): the max of the
+    /// table side the row faces and its resolved cell tops WITHOUT
+    /// the shared-edge conflict with the row above's bottoms - a
+    /// `nil` own top is 0. The atLeast declared box reads THIS term
+    /// (`own + m_top + max(stack, H) + m_bot`), not the boundary:
+    /// the real L3-066 rows (top nil, bottom single sz4, trHeight
+    /// 300) pitch at 300 in the golden master, 310 under the
+    /// boundary reading (the black-box bisect
+    /// `TMP\g3\engine-laws\sonda-emptyrow-bisect.txt`, mutant m4).
+    /// Equals `border_top_tw` whenever the row's own top is at
+    /// least as thick as the row above's bottom (the symmetric
+    /// fixtures and the DOCK-ADV acts - the T28c reconciliation).
+    pub own_border_top_tw: i32,
     /// The row's effective bottom band (T28s-bis stadio 2b): the
     /// max of the table side the row faces (`bottom` for the last
     /// row, `insideH` otherwise) and the cells' direct
-    /// `w:tcBorders` bottoms. The table-exit step of a following
-    /// paragraph reserves it INSTEAD of the departing table's
-    /// table-level band (the REN3 outer: table `none` + cell sz-4
-    /// filets, measured -9.7 tw short; the sz 4 -> 8 probe moves
-    /// the tail by the full width).
+    /// `w:tcBorders` bottoms. The row-box/fit seats and the float
+    /// footprint read it (a cell `nil` cannot suppress the seed
+    /// there); the plain table-exit step of a following paragraph
+    /// reads `cells_bottom_tw` instead (G3 law L-EXIT-CELLS - the
+    /// E-matrix `TMP\g3\wt-l5rhythm27\probe_exit_band.txt`: the
+    /// REN3 outer kept this reading because its shape - table
+    /// `none` + cell sz-4 filets - reads identically under both).
     pub border_bottom_tw: i32,
+    /// G3 (law L-FLOAT-Y-ENTRY): the max of the row's cells'
+    /// EFFECTIVE bottom borders alone (no table-side seed - a
+    /// declared side verbatim with `nil` suppressing, an absent side
+    /// inheriting the boundary the row faces). The opening boundary
+    /// of a top-level float departing from this row's table consumes
+    /// it (see `TableRowFlow::cells_bottom_tw` for the measured
+    /// matrix).
+    pub cells_bottom_tw: i32,
     /// The row's aggregated top margin (T28k law L6): the max of
     /// the table value and the cells' declared `w:tcMar` tops.
     pub margin_top_tw: i32,
     /// The row's aggregated bottom margin (T28k law L6).
     pub margin_bottom_tw: i32,
+}
+
+/// The per-row border/margin aggregates `compose_table` collects
+/// before folding them into `ComposedTableRow` (the tuple grew past
+/// clippy's complexity threshold with the L-ENTRY-BT-BIS seats).
+#[derive(Default)]
+struct RowAggregates {
+    border_top_tw: i32,
+    cells_top_tw: i32,
+    cells_own_top_tw: i32,
+    own_border_top_tw: i32,
+    border_bottom_tw: i32,
+    cells_bottom_tw: i32,
+    margin_top: i32,
+    margin_bottom: i32,
 }
 
 /// One composed table cell (T17c): the merged geometry and the
@@ -1629,6 +2778,10 @@ pub struct ComposedTableCell {
     /// The cell's vertical alignment (T28f law VF4), verbatim from
     /// the model.
     pub v_align: docx_model::VAlign,
+    /// C3c (G3, law L-BTLR): the cell renders its text rotated
+    /// (`w:textDirection btLr`) - the assembly bakes the anchor
+    /// corrections and the emission swaps the text matrix.
+    pub rotated: bool,
     /// The cell's composed paragraphs, top to bottom.
     pub paragraphs: Vec<ComposedCellParagraph>,
     /// The cell's blocks in document order (T22b): paragraphs and
@@ -1666,10 +2819,30 @@ pub struct ComposedCellParagraph {
     pub spacing_after_tw: i32,
     /// The paragraph's bottom border (R-04 section 4.1 errata).
     pub border_bottom: Option<BorderBottom>,
+    /// C3c (G3, law L-INKSTACK): the vertAlign runs' raised ink
+    /// above the line box top - the vAlign-center stack grows by
+    /// it (the L3-072 dagger; zero on ordinary paragraphs, T12d).
+    pub ink_exceed_tw: i32,
     /// The broken lines, pagination-ready (I-06 shape).
     pub flow_lines: Vec<LineFlow>,
     /// The same lines with their glyphs (I-05 amendment).
     pub lines: Vec<ComposedLine>,
+    /// L-NOTETBL: the footnote flows each line carries, index-aligned
+    /// with `flow_lines`/`lines` (the cell twin of the body's
+    /// `LineNoteRef` push) - the note renders in the area of the page
+    /// whose placed cell line carries the reference.
+    pub note_flows: Vec<Vec<usize>>,
+    /// G3 (law L-TBLROW-STACK-bis): the single this paragraph's
+    /// auto-N trailing lead reads - the standard-metrics single at
+    /// the paragraph's STYLE-CHAIN size (see the layout twin,
+    /// `CellParagraphFlow::lead_single_tw`).
+    pub lead_single_tw: i32,
+    /// L-CELL-CONTEXT: this paragraph's own `contextualSpacing` flag,
+    /// the AND term of the same-style boundary suppression.
+    pub contextual_spacing: bool,
+    /// L-CELL-CONTEXT: the paragraph style id, the same-style gate of
+    /// the boundary suppression.
+    pub style_id: Option<String>,
 }
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
@@ -1710,11 +2883,14 @@ pub(crate) fn compose_document(
                 },
                 column_count,
                 column_gap_tw,
+                column_widths_tw: section.column_widths.iter().map(|w| w.get()).collect(),
+                column_gaps_tw: section.column_spaces.iter().map(|s| s.get()).collect(),
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
                 hf_variants: layout::HfVariantClamps::default(),
                 break_kind: section.break_kind,
+                grid_line_pitch_tw: section.grid_line_pitch.map(|p| p as i32),
             }
         })
         .collect();
@@ -1761,8 +2937,14 @@ pub(crate) fn compose_document(
     let section_sizes: Vec<(i32, i32)> = document
         .sections
         .iter()
-        .map(|section| (section.page.width.get(), section.page.height.get()))
+        .map(|section| canonical_page_size(section.page.width.get(), section.page.height.get()))
         .collect();
+    // G3 (law L-TBLIND-UNIFIED): the document runs a legacy
+    // compatibility mode (`compatibilityMode` absent or <= 14) - the
+    // table border keeps the cellMar subtraction there; mode >= 15
+    // (the letters, 112 of the 244 G3 documents) drops it. The same
+    // read the justified-compression budget does below.
+    let legacy_cellmar = document.compatibility_mode.is_none_or(|mode| mode <= 14);
 
     let mut table = FontTable::new();
     // T17c: the cell composition shapes on its own table - the
@@ -1783,12 +2965,40 @@ pub(crate) fn compose_document(
     // T22e: collect all VML textboxes from the document
     let mut all_textboxes: Vec<layout::Textbox> = Vec::new();
     // T22e: composed lines for each textbox (parallel to all_textboxes)
-    let mut all_textbox_lines: Vec<Vec<ComposedLine>> = Vec::new();
+    let mut all_textbox_lines: Vec<Vec<TextboxLine>> = Vec::new();
+    // G3 (lotto 32, law INLINE-WPS): the as-character shapes, placed
+    // by the assembly at their host line's seat.
+    let mut inline_textboxes: Vec<InlineTextbox> = Vec::new();
+    // G3 (law L-VLINE-WRAP, lotto 25): the `v:line` stroke-box
+    // barriers - the wrapped, paragraph-relative lines the layout
+    // arms on their anchor paragraph's flow (the L-WPS3 textbox's
+    // twin in the N2-1 machine).
+    let mut all_vml_lines: Vec<layout::VmlLineBarrier> = Vec::new();
+    // G3 (lotto 30, law L-VMFREEFORM): the painted freeforms - the
+    // anchor-relative boxes and box-relative polygons of the body
+    // walk, stably z-sorted at the end (the top-level shapes in
+    // ascending z, probe E; the group members keep their document
+    // order, probe D - they inherit the group's z).
+    let mut all_freeforms: Vec<layout::Freeform> = Vec::new();
     // The document flow (I-06 amendment, T17d): one block per
     // paragraph and per composed table, in walk order. A table
     // without a grid composes to `None` and emits no block - the
     // parser's fallback reason already covers it.
     let mut blocks: Vec<FlowBlock> = Vec::new();
+    // C3c (G3, law L-TFPUSH): the paragraphs the walker anchors
+    // below a preceding top-level float's exit, and the pending
+    // mark - the FIRST paragraph WITH CONTENT after a floating
+    // table takes it (the empty ones flow under the overlay,
+    // 013749590).
+    let mut float_push: Vec<usize> = Vec::new();
+    let mut pending_float_push = false;
+    // G3 (law L-SECTMARK-COALESCE): the mark-only paragraph indices -
+    // every placed line empty of content (the R-04 D3 pilcrow) and no
+    // anchored shape collected. The layout coalesces the inline-sectPr
+    // host's mark with the section break when it does not fit
+    // (`TMP\g3\sectmark\step0_probes_v2.txt`); every other use of the
+    // flag is future law.
+    let mut mark_only: Vec<usize> = Vec::new();
     // Interning of the style identity (T16a): one key per distinct
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
@@ -1819,6 +3029,12 @@ pub(crate) fn compose_document(
     // wrapped anchor is open). A new section or a non-paragraph
     // block closes it - the flow cursor only walks paragraphs.
     let mut wrap_bands: Option<WrapBands>;
+    // L-NBSPGLUE (re-diagnosis): the document's compatibility-mode
+    // gate - shared by the body walk, the tables and the note flows.
+    let glue_modern = document.compatibility_mode.is_none_or(|mode| mode >= 15);
+    // L-CELL-COMPRESS (T31x): the explicit >= 15 gate the body reads
+    // for the justified-compression budget - absent means no budget.
+    let cell_compression = document.compatibility_mode.is_some_and(|mode| mode >= 15);
 
     for (section_index, section) in document.sections.iter().enumerate() {
         // N2-1 stage B: the region never crosses a section (the
@@ -1834,6 +3050,11 @@ pub(crate) fn compose_document(
                 // - the walk no longer owns a `Feature::Table`
                 // reason. The parser's reasons stay honest for the
                 // out-of-vocabulary shapes (no grid, nesting).
+                // L-NOTETBL: whether THIS table composed - the reason
+                // site below the table scope reads it (a cell
+                // reference of a composed table renders, so only the
+                // dangling ones keep the honest reason).
+                let mut table_composed = false;
                 if let Block::Table(docx_table) = block {
                     // T28x-f: a top-level `w:tblpPr` in the measured
                     // vocabulary (the parser owns the honest reasons
@@ -1870,6 +3091,18 @@ pub(crate) fn compose_document(
                         reasons: Vec::new(),
                         location: format!("body[{block_index}]"),
                     };
+                    // L-CELLMARK (G3, the wrap verbale law 6): the
+                    // numbering services - the cell markers count in
+                    // the DOCUMENT sequence (the body walk's own
+                    // counters) and their honest reasons surface
+                    // here, once per table (the cell_math pattern).
+                    let mut cell_numbering = CellNumbering {
+                        counters: &mut numbering_counters,
+                        fired_resets: &mut fired_resets,
+                        reasons: Vec::new(),
+                        location: format!("body[{block_index}]"),
+                        default_tab_stop: document.default_tab_stop,
+                    };
                     let table_index = compose_table(
                         docx_table,
                         section_index,
@@ -1888,16 +3121,75 @@ pub(crate) fn compose_document(
                         // 07533/31041 goldens: W = column, no move).
                         Some(wrap_widths[section_index].0),
                         None,
+                        // L-NOTETBL: the body tables carry the note
+                        // numbers - their cell references render.
+                        Some(&note_numbers),
+                        legacy_cellmar,
+                        glue_modern,
+                        cell_compression,
                         &mut tables,
                         &mut cell_math,
                         &mut cell_images,
+                        &mut cell_numbering,
                     )?;
+                    for reason in std::mem::take(&mut cell_numbering.reasons) {
+                        push_reason_once(&mut fallback_reasons, reason.feature, &reason.location);
+                    }
                     if let Some(index) = table_index {
                         if let Some(props) = &docx_table.props.floating {
-                            tables[index].top_float = Some((
-                                props.tblp_x.map(|tw| tw.get()).unwrap_or_default(),
-                                props.tblp_y.get(),
-                            ));
+                            // L-TBLPXSPEC: the centred offset is
+                            // (text column - grid) / 2, the margin
+                            // frame origin (the golden's centring).
+                            let text_column = {
+                                let page = &document.sections[section_index].page;
+                                page.width.get()
+                                    - page.margins.left.get()
+                                    - page.margins.right.get()
+                            };
+                            let grid_sum: i32 = tables[index].grid.iter().map(|g| g.get()).sum();
+                            let centred_x = if props.tblp_x_spec_center {
+                                Some((text_column - grid_sum) / 2)
+                            } else {
+                                None
+                            };
+                            // G3 L-PGFLOAT: the anchor frames travel
+                            // with the offsets - a page-anchored X
+                            // reads the page edge, a page-anchored Y
+                            // the page top (the layout's laws).
+                            // Additive I-06/I-07 amendment (L-FIX-173-C):
+                            // an absent-horzAnchor float inherits the
+                            // NEXT table's tblW as its width.
+                            let successor_width = match section.body.get(block_index + 1) {
+                                Some(Block::Table(next)) if props.horz_anchor_absent => {
+                                    match next.props.width {
+                                        docx_model::TableWidth::Fixed(w) if w.get() > 0 => {
+                                            Some(w.get())
+                                        }
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            };
+                            if let Some(width) = successor_width {
+                                let scaled = scale_grid_to(&tables[index].grid, i64::from(width));
+                                tables[index].grid = scaled;
+                            }
+                            tables[index].top_float = Some(layout::TopFloat {
+                                width_tw: successor_width,
+                                x_tw: centred_x
+                                    .or(props.tblp_x.map(|tw| tw.get()))
+                                    .unwrap_or_default(),
+                                y_tw: props.tblp_y.get(),
+                                x_page: props.horz_anchor == docx_model::HorzAnchor::Page,
+                                y_page: props.vert_anchor == docx_model::VertAnchor::Page,
+                                // L-ROWFIT-BOTTOM: the page height feeds
+                                // the translated-body clamp (layout law).
+                                page_height_tw: document.sections[section_index].page.height.get(),
+                            });
+                            // C3c (law L-TFPUSH): the first content
+                            // paragraph after this float anchors
+                            // below its exit.
+                            pending_float_push = true;
                         }
                         blocks.push(FlowBlock::Table(index));
                     }
@@ -1930,6 +3222,7 @@ pub(crate) fn compose_document(
                     // keeps the blind reason - the model walk owns
                     // it.
                     if table_index.is_some() {
+                        table_composed = true;
                         fallback_reasons.append(&mut cell_images.reasons);
                     } else if table_carries_image(block) {
                         fallback_reasons.push(FallbackReason {
@@ -1938,11 +3231,21 @@ pub(crate) fn compose_document(
                         });
                     }
                 }
-                // T21a: a fn/en reference inside a cell renders
-                // nothing yet - the walk owns the honest reason at
-                // the table's body location, once per kind, nested
-                // tables included.
-                let notes = table_notes(block);
+                // T21a/L-NOTETBL: a fn/en reference inside a cell
+                // RENDS now (the number in the cell, the note in the
+                // page's area) - a reference that resolves discharges
+                // the reason. A DANGLING one - an entry the part does
+                // not carry, or one without paragraphs - keeps the
+                // honest reason at the table's body location, once
+                // per kind, nested tables included; so does every
+                // reference of a table that did not compose at all
+                // (no grid: nothing renders, the parser's reason
+                // owns the table).
+                let notes = if table_composed {
+                    table_dangling_notes(block, &note_numbers)
+                } else {
+                    table_notes(block)
+                };
                 if notes.footnote {
                     fallback_reasons.push(FallbackReason {
                         feature: Feature::Footnote,
@@ -2042,6 +3345,10 @@ pub(crate) fn compose_document(
                 justify_compression: resolved.alignment == Some(Alignment::Justify)
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
                 cond_run: Default::default(),
+                dark_cell: false,
+                in_cell: false,
+                // L-NBSPGLUE (re-diagnosis): the document's mode gate.
+                glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
             };
 
             // T16c/T28i: the numbering of this paragraph - the
@@ -2061,6 +3368,7 @@ pub(crate) fn compose_document(
             let mut numbering_first: Option<FirstLineBox> = None;
             let mut marker_x_tw: i32 = 0;
             let mut numbering_suffix = NumberSuffix::Tab;
+            let mut numbering_tab_stop: Option<i32> = None;
             if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
                 && let Some(instance) = styles.numbering_instance(numbering.num_id)
             {
@@ -2100,18 +3408,33 @@ pub(crate) fn compose_document(
                     };
                     marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
                     numbering_suffix = level.suffix;
-                    if counts {
+                    numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
+                    if counts || literal {
                         // Use-then-increment: the marker just shaped
                         // read `value`; the next paragraph of this level
                         // sees `value + 1`. A shallower paragraph resets
-                        // the deeper levels (law L2).
+                        // the deeper levels (law L2). G3 (law
+                        // L-NONE-RESET): a `none` level participates
+                        // in the counter machinery EXACTLY like a
+                        // counting one - it advances its own counter
+                        // (unobservable through rendering: a `%N`
+                        // reference to a none level renders empty in
+                        // LibreOffice, probe nr1c) and resets the
+                        // deeper levels of the resolved abstract (the
+                        // L4-105 golden: the DefLevel2 letters restart
+                        // at (a) after every DefinedTerms term). The
+                        // BULLET keeps its non-counter semantics (the
+                        // `counts` flag alone never includes it).
                         counters.insert(ilvl, value + 1);
                         counters.retain(|&lvl, _| lvl <= ilvl);
                     }
-                    if marker.is_none() {
+                    if marker.is_none() && !level.lvl_text.is_empty() {
                         // The level text references a level the
-                        // instance does not define (or shapes to
-                        // nothing): not representable, honest.
+                        // instance does not define: not representable,
+                        // honest. An EMPTY lvlText (law L-EMPTYMARK,
+                        // G3 L4-105: the DefTerm levels render no
+                        // marker) shapes to nothing by design - no
+                        // glyph, no reason.
                         fallback_reasons.push(FallbackReason {
                             feature: Feature::Other("numbering: marker".to_string()),
                             location: format!("body[{block_index}]"),
@@ -2169,30 +3492,71 @@ pub(crate) fn compose_document(
                     NumberSuffix::Space => marker_end + marker.space_tw,
                     NumberSuffix::Nothing => marker_end,
                     NumberSuffix::Tab => {
-                        // A firstLine level has NO implicit stop - the
-                        // marker zone IS the first line, so the text
-                        // lands on the grid (goldens L2-16 k=2, L4-69
-                        // every level). A hanging level keeps the
-                        // implicit stop at `left` with the measured
-                        // tolerance: the text stays there while the
-                        // pen is inside the FIRST GRID CELL past it -
-                        // the marker's tail overlaps the text (golden
-                        // ai-06: "100.Teschl," renders as one word,
-                        // the pen 772 past `left` 720, the stop past
-                        // it 1440); past the cell the text jumps to
-                        // the first grid stop past the pen (probe
-                        // `probe_c13c_window.py`: pen 760 past the
-                        // 708 cell edge -> 1416).
-                        if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
-                            let k = (marker_end + dts - 1) / dts;
-                            k.max(1) * dts
-                        } else {
-                            let cell = (left / dts + 1) * dts;
-                            if marker_end < cell {
-                                left
-                            } else {
-                                let k = (marker_end + dts - 1) / dts;
-                                k.max(1) * dts
+                        // L-NUMTAB-STOP (diag-130, probes Q/R under
+                        // `TMP\diag-130\probe\`): the level's
+                        // `w:tab w:val="num"` stop is the tab stop
+                        // of the numbering. Measured: a stop strictly
+                        // past the pen end and strictly below the
+                        // left filo owns the text (720 < 864 -> 720);
+                        // a stop above the filo is inert (1200 with
+                        // filo 864 -> the filo); a pen past the stop
+                        // falls to the grid law below.
+                        match numbering_tab_stop {
+                            Some(stop) if stop > marker_end && stop < left => stop,
+                            _ => {
+                                // A firstLine level has NO implicit stop - the
+                                // marker zone IS the first line, so the text
+                                // lands on the grid (goldens L2-16 k=2, L4-69
+                                // every level). A hanging level keeps the
+                                // implicit stop at `left` with the measured
+                                // tolerance: the text stays there while the
+                                // pen is inside the FIRST GRID CELL past it -
+                                // the marker's tail overlaps the text (golden
+                                // ai-06: "100.Teschl," renders as one word,
+                                // the pen 772 past `left` 720, the stop past
+                                // it 1440); past the cell the text jumps to
+                                // the first grid stop past the pen (probe
+                                // `probe_c13c_window.py`: pen 760 past the
+                                // 708 cell edge -> 1416).
+                                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
+                                    let k = (marker_end + dts - 1) / dts;
+                                    k.max(1) * dts
+                                } else if paragraph
+                                    .props
+                                    .indent
+                                    .is_some_and(|ind| ind.hanging.is_some())
+                                {
+                                    // L-NUMTAB-LEVEL (G3, the errata of
+                                    // L-NUMTAB - the L4-090 bisect verbale and
+                                    // the re-measured matrix
+                                    // `TMP\g3\numtab-level\`): a DIRECT
+                                    // `w:hanging` spec (the presence alone -
+                                    // the value is inert, `w:firstLine` rides
+                                    // the grid branch above) removes the
+                                    // implicit-stop tolerance. The text keeps
+                                    // `left` only while the pen end is still
+                                    // before it (L4-084: pen 145 < left 567 ->
+                                    // text 567, never the level left 720);
+                                    // past it the FIRST GRID STOP owns the
+                                    // target (L4-090: pen 163 past left 0 ->
+                                    // 720; L4-089: the level left is 786 and
+                                    // the golden text sits at the grid 720 -
+                                    // the level left is not a stop).
+                                    if marker_end < left {
+                                        left
+                                    } else {
+                                        let k = (marker_end + dts - 1) / dts;
+                                        k.max(1) * dts
+                                    }
+                                } else {
+                                    let cell = (left / dts + 1) * dts;
+                                    if marker_end < cell {
+                                        left
+                                    } else {
+                                        let k = (marker_end + dts - 1) / dts;
+                                        k.max(1) * dts
+                                    }
+                                }
                             }
                         }
                     }
@@ -2200,7 +3564,16 @@ pub(crate) fn compose_document(
                 // The pen never leaves the thread box (a stop past
                 // the right edge or a glued hanging marker clamp to
                 // the box; declared edge, zero measured instances).
-                let pen = pen.clamp(left, left + thread.width_tw);
+                let pen = match numbering_tab_stop {
+                    Some(stop)
+                        if matches!(numbering_suffix, NumberSuffix::Tab)
+                            && stop > marker_end
+                            && stop < left =>
+                    {
+                        stop
+                    }
+                    _ => pen.clamp(left, left + thread.width_tw),
+                };
                 let first_width_tw = thread.width_tw - (pen - left);
                 numbering_first = Some(FirstLineBox {
                     left_tw: pen,
@@ -2243,11 +3616,23 @@ pub(crate) fn compose_document(
                 .filter(|stop| stop.alignment == TabAlignment::Left)
                 .copied()
                 .collect();
-            let has_tabs = paragraph.runs.iter().any(|run| {
-                run.content
-                    .iter()
-                    .any(|content| matches!(content, RunContent::Tab))
-            });
+            // L-TAB-BEHIND (G3 lotto 23): the tab predicate must see
+            // the tabs nested inside `w:hyperlink` runs - the real
+            // TOC entries wrap number+tab+title+tab+PAGEREF in one
+            // hyperlink, and a top-level-only scan leaves the
+            // paragraph without stops (the repro `repro_l6233.py`
+            // v2-vs-v4 differential: the same ¶ fires the implicit
+            // stop with bare runs and keeps the old leader jump with
+            // hyperlink-wrapped ones). The `part_carries_fields`
+            // precedent shape.
+            fn run_has_tab(run: &Run) -> bool {
+                run.content.iter().any(|content| {
+                    matches!(content, RunContent::Tab)
+                        || matches!(content, RunContent::Hyperlink(link)
+                            if link.runs.iter().any(run_has_tab))
+                })
+            }
+            let has_tabs = paragraph.runs.iter().any(run_has_tab);
             // The grid fires only when the paragraph DECLARES no stop
             // at all (a declared center stop keeps the space mirror,
             // the T18c control).
@@ -2266,14 +3651,106 @@ pub(crate) fn compose_document(
                     })
                     .collect();
             }
+            // L-TAB-BEHIND (G3 lotto 23, probes `TMP\g3\tabbehind\`):
+            // the paragraph's own left indent carries an IMPLICIT left
+            // stop - the closing of the tab_stops.rs lacuna. The
+            // measured law (LO 26.8.3.1, black-box): the tab targets
+            // the NEAREST stop ahead of the pen among the declared
+            // stops and this implicit one; it MASKS the default grid
+            // below itself (a pen at 504 goes to the indent 2000,
+            // never to the grid stop 709) while a pen PAST it falls
+            // through to the grid (probe3 Zd - never a zero collapse,
+            // never a one-space advance); it PREEMPTS a fitting right
+            // leader stop (the TOC1 golden '1. USING', no dots) and
+            // SERVES when the right post would not fit before its
+            // stop (probe2 r4 - the '4.FORMATTING' face we glued at
+            // the pen). The carriers: L1-008 (the golden 'Sediment'
+            // at the hanging 851, we took the grid 720), the L6-233
+            // TOC1/TOC2 entries (the golden titles at the style
+            // `w:ind left`, we took the declared/leader stops). Only
+            // the tab path reads it: a center-stops paragraph keeps
+            // the space mirror (the T18c control), and the cells keep
+            // their own mirror (a declared lacuna, unchanged).
+            if has_tabs && thread.left_tw > 0 && (!right_stops.is_empty() || !left_stops.is_empty())
+            {
+                let implicit = TabStop {
+                    position: Twips::new(thread.left_tw),
+                    alignment: TabAlignment::Left,
+                    leader: None,
+                };
+                if resolved.tabs.is_empty() {
+                    // Grid case: the implicit stop masks every default
+                    // stop below itself (probe1 Xa).
+                    left_stops.retain(|stop| stop.position.get() > thread.left_tw);
+                    left_stops.insert(0, implicit);
+                } else {
+                    // Declared case: nearest-candidate (probe1 Xg/Xi -
+                    // a declared stop below the indent wins, the
+                    // indent wins over a declared stop beyond it).
+                    left_stops.push(implicit);
+                }
+            }
             // T30e: the tabs_flow flag of the segmentation - the
             // paragraph that takes the tab path keeps its inline
             // images in the chunks (the signature shape).
             let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
-            let mut segment_list = segments_with(paragraph, None, Some(&note_numbers), tabs_flow);
+            let mut segment_list =
+                segments_with(paragraph, None, Some(&note_numbers), tabs_flow, false);
+            // G3 (law L-BRSEG): set when the leading empty
+            // page-break segment is skipped below - the close rides
+            // the paragraph's own pageBreakBefore.
+            let mut leading_break_skipped = false;
+            // T22d: collect anchored (floating) images from this paragraph
+            // (L-TABIMG-DROP: the declaration moves before the tab-flow
+            // interning - a floating image chunk of a tab paragraph joins
+            // the collection there).
+            let mut anchored_images: Vec<layout::AnchoredImage> = Vec::new();
+            // G3 (law L-SECTMARK-COALESCE): the textbox watermark of
+            // this paragraph - a shape anchored in it makes the
+            // paragraph content-carrying for the mark-only test below.
+            let textbox_mark = all_textboxes.len();
+            // G3 (law L-VLINE-WRAP, lotto 25): collect this
+            // paragraph's wrapped `v:line` barriers (the recursive
+            // scan mirrors the segment walk's hyperlink descent;
+            // the run content itself is transparent to the walk -
+            // no chunk, no segment, no line). The barriers key the
+            // anchor paragraph's flow, in document order.
+            let vline_mark = all_vml_lines.len();
+            collect_vml_line_barriers(&paragraph.runs, paragraphs.len(), &mut all_vml_lines);
+            // G3 (lotto 30, law L-VMFREEFORM): collect this
+            // paragraph's painted freeforms (the recursive scan
+            // mirrors the barrier twin; the run content is
+            // transparent to the segment walk - zero flow
+            // consumption, the measured law).
+            collect_freeforms(
+                &paragraph.runs,
+                paragraphs.len(),
+                section_index,
+                styles.theme_accent1(),
+                // G3 (law L-VML-M28): the host's resolved left
+                // indent - a Text-relative freeform rides the host
+                // pen (the inline groups of L5-227).
+                resolved
+                    .indent
+                    .as_ref()
+                    .and_then(|indent| indent.left)
+                    .map(|twips| twips.get())
+                    .unwrap_or(0),
+                &mut all_freeforms,
+            );
             // T30e: intern the image chunks of a tab flow before the
             // machinery runs (the tab path owns the interning the
             // ordinary image segments do in their own branch).
+            // L-TABIMG-DROP (G3, `TMP\g3\tabimg\`): an INLINE image
+            // chunk takes the line slot wherever it sits (the pre
+            // placement below, the T30e post ones); a FLOATING image
+            // chunk never rides a line - it collects for the absolute
+            // placement like the `segment.image` branch does (the
+            // T22d law). Declared lacuna: the wrap bands and the
+            // wrap-specific honest reasons of a floating image in a
+            // tab paragraph (the tab path owns the paragraph's text
+            // flow and clears the bands - zero instances in the
+            // park, the L5-188 wrapNone carrier collects clean).
             if tabs_flow {
                 for segment in &mut segment_list {
                     for chunk in &mut segment.chunks {
@@ -2286,7 +3763,20 @@ pub(crate) fn compose_document(
                                 &format!("body[{block_index}]"),
                                 &mut fallback_reasons,
                             )? {
-                                chunk.image_slot = Some((index, width_tw, height_tw));
+                                if let WrapKind::Floating(position) = &image_ref.wrap {
+                                    anchored_images.push(layout::AnchoredImage {
+                                        image_index: index,
+                                        position: position.clone(),
+                                        paragraph_index: paragraphs.len(),
+                                        section_index,
+                                        x_tw: 0,
+                                        y_tw: 0,
+                                        width_tw: 0,
+                                        height_tw: 0,
+                                    });
+                                } else {
+                                    chunk.image_slot = Some((index, width_tw, height_tw));
+                                }
                             }
                         }
                     }
@@ -2307,9 +3797,6 @@ pub(crate) fn compose_document(
                 segment_list.pop();
             }
 
-            // T22d: collect anchored (floating) images from this paragraph
-            let mut anchored_images: Vec<layout::AnchoredImage> = Vec::new();
-
             let mut flow_lines: Vec<LineFlow> = Vec::new();
             let mut placed_lines: Vec<ComposedLine> = Vec::new();
             // T27c (R-16 Q5): the math reason names already pushed
@@ -2324,12 +3811,37 @@ pub(crate) fn compose_document(
             // (grafting the zone or keeping the own line), and every
             // other shape clears it.
             let mut graft: Option<(usize, i32)> = None;
+            // G3 (law L-IMGLINE, the p4 probe): the image line the
+            // last segment pushed - the TEXT that follows an image
+            // in the same paragraph grafts onto it (the T29c
+            // machinery), while math zones keep their no-graft law.
+            let mut img_graft: Option<(usize, i32)> = None;
+            // G3 (law L-IMGLINE, the p2 probe): whether the previous
+            // segment was an image that pushed its own line - the
+            // space-only runs the image paragraph trails are inert.
+            let mut after_image_line = false;
+            // L-NBSPGLUE (re-diagnosis): whether the paragraph's flow
+            // truly ends on a plain text segment - the tail machine
+            // may fire only there (a math zone, an image or an empty
+            // trailing unit after the whitespace makes it
+            // mid-paragraph: the convergent ordinary law owns it, the
+            // L6-236 census artifact).
+            let glue_final = segment_list.last().is_some_and(|segment| {
+                !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
+            });
             for (number, segment) in segment_list.iter().enumerate() {
+                // L-NBSPGLUE: this segment is the paragraph's final
+                // flow content (the loop-level flag plus the
+                // position).
+                let seg_final = glue_final && number + 1 == segment_list.len();
                 // T29c: a unit a hard break opened starts a fresh
                 // line - no inline graft may cross it.
                 if segment.after_line_break || segment.after_page_break {
                     graft = None;
+                    img_graft = None;
                 }
+                let prev_image_line = after_image_line;
+                after_image_line = false;
                 // T19: an image segment composes its own line - the
                 // unbreakable inline box, bottom on the baseline,
                 // always alone (mixed text+image is a declared
@@ -2355,11 +3867,103 @@ pub(crate) fn compose_document(
                     // `intern("")` always failed and the whole T22e
                     // path stayed unreachable.
                     if let WrapKind::Textbox(textbox) = &image_ref.wrap {
-                        // Compose the textbox paragraphs against the
-                        // box width (the cascade resolves the runs:
-                        // the mkt-10 carrier has no direct rFonts).
-                        let textbox_composed_lines =
-                            compose_textbox(textbox, styles, shaper, store, &mut table)?;
+                        // G3 (lotto 32, law INLINE-WPS): the
+                        // as-character shape composes its own line -
+                        // the T19 image twin with the box growing DOWN
+                        // from the line top (L-IW1). The content
+                        // composes with the same machine as the
+                        // floating boxes (the wrap at
+                        // `width - lIns - rIns`, the first baseline at
+                        // `tIns + A` - L-IW2, the T22f law reused);
+                        // a +-90/270 rotation swaps the LINE-BOX
+                        // (H_eff = cx, the drawn box swaps with it)
+                        // while the content frame keeps the
+                        // pre-rotation width (the L5-211 carrier: the
+                        // content composes non-rotated). The whole-move
+                        // fit is the line's own (L-IW4): an unbreakable
+                        // line migrates whole, never split.
+                        if textbox.position.inline {
+                            let textbox_composed_lines = compose_textbox(
+                                textbox,
+                                section_index,
+                                styles,
+                                shaper,
+                                store,
+                                &mut table,
+                                package,
+                                &mut images,
+                                &mut fallback_reasons,
+                                legacy_cellmar,
+                                glue_modern,
+                                document.compatibility_mode.is_some_and(|mode| mode >= 15),
+                                document.default_tab_stop,
+                            )?;
+                            let degrees = (textbox.position.rotation_60000 / 60_000) % 360;
+                            let degrees = if degrees < 0 { degrees + 360 } else { degrees };
+                            let rotated = degrees % 180 == 90;
+                            let h_eff_tw = if rotated {
+                                textbox.position.width_tw
+                            } else {
+                                textbox.position.height_tw
+                            };
+                            let ascent_tw = h_eff_tw + INLINE_BASELINE_PAD_TW;
+                            let line_height_tw =
+                                (h_eff_tw + INLINE_LINE_PAD_TW).max(INLINE_LINE_FLOOR_TW);
+                            let descent_tw = line_height_tw - ascent_tw;
+                            let drawn_width_tw = if rotated {
+                                textbox.position.height_tw
+                            } else {
+                                textbox.position.width_tw
+                            };
+                            let first = if number == 0 { first_box } else { None };
+                            let (flow, placed) = walk.inline_shape_line(
+                                ascent_tw,
+                                descent_tw,
+                                drawn_width_tw,
+                                first,
+                            );
+                            let line_index = flow_lines.len();
+                            // L-IW3 (the L-IMGLINE p4 twin): the text
+                            // after the shape in the same paragraph
+                            // grafts onto the shape line - the shared
+                            // baseline, the pen at the shape's right
+                            // edge (the span as a very wide word).
+                            img_graft = Some((line_index, flow.box_width_tw));
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
+                            after_image_line = true;
+                            inline_textboxes.push(InlineTextbox {
+                                paragraph_index: paragraphs.len(),
+                                line_index,
+                                ascent_tw,
+                                width_tw: drawn_width_tw,
+                                height_tw: h_eff_tw,
+                                fill: textbox.fill,
+                                stroke: textbox.stroke,
+                                stroke_width_tw: textbox.stroke_width_tw,
+                                inset_left_tw: textbox.position.inset_left_tw,
+                                lines: textbox_composed_lines,
+                            });
+                            continue;
+                        }
+                        // Compose the textbox blocks against the box
+                        // width (the cascade resolves the runs: the
+                        // mkt-10 carrier has no direct rFonts).
+                        let textbox_composed_lines = compose_textbox(
+                            textbox,
+                            section_index,
+                            styles,
+                            shaper,
+                            store,
+                            &mut table,
+                            package,
+                            &mut images,
+                            &mut fallback_reasons,
+                            legacy_cellmar,
+                            glue_modern,
+                            document.compatibility_mode.is_some_and(|mode| mode >= 15),
+                            document.default_tab_stop,
+                        )?;
                         // C3b (G3): the walk pushes the lines and
                         // the layout box in parallel - the source
                         // index pairs them whatever the host
@@ -2408,6 +4012,8 @@ pub(crate) fn compose_document(
                                     line_rule(resolved.line_spacing),
                                     walk.box_left_tw,
                                     walk.box_width_tw,
+                                    sections[section_index].text_top_tw,
+                                    sections[section_index].text_left_tw,
                                     tight,
                                 ) {
                                     Some(region) => wrap_bands = Some(region),
@@ -2423,8 +4029,20 @@ pub(crate) fn compose_document(
                             }
                             docx_model::AnchorWrap::Tight { polygon: false } => {}
                             docx_model::AnchorWrap::TopAndBottom => {
-                                if textbox.position.v_relative != docx_model::TextboxRelative::Text
-                                {
+                                // L-IMGWRAP: the margin and page
+                                // axes join the barrier law (the
+                                // image twin); the region reads
+                                // top_tw, so a vertical ALIGN on
+                                // the new axes stays unmeasured.
+                                let measurable = matches!(
+                                    textbox.position.v_relative,
+                                    docx_model::TextboxRelative::Text
+                                        | docx_model::TextboxRelative::Margin
+                                        | docx_model::TextboxRelative::Page
+                                ) && (textbox.position.v_relative
+                                    == docx_model::TextboxRelative::Text
+                                    || textbox.position.v_align.is_none());
+                                if !measurable {
                                     fallback_reasons.push(FallbackReason {
                                         feature: Feature::TextBox,
                                         location: format!("body[{block_index}]"),
@@ -2490,6 +4108,8 @@ pub(crate) fn compose_document(
                                             line_rule(resolved.line_spacing),
                                             walk.box_left_tw,
                                             walk.box_width_tw,
+                                            sections[section_index].text_top_tw,
+                                            sections[section_index].text_left_tw,
                                             tight,
                                         ) {
                                             Some(region) => wrap_bands = Some(region),
@@ -2511,15 +4131,38 @@ pub(crate) fn compose_document(
                                         // the image collects when the
                                         // measured law's vertical axis
                                         // is paragraph-relative.
-                                        if position.vertical.relative_from
-                                            != RelativeFrom::Paragraph
-                                        {
+                                        // L-IMGWRAP (G3): the margin
+                                        // and page axes join the law
+                                        // (the L5-202/203/208 golden
+                                        // carriers) - the barrier
+                                        // region is page-absolute
+                                        // there, the layout maps it.
+                                        let measurable = matches!(
+                                            position.vertical.relative_from,
+                                            RelativeFrom::Paragraph
+                                                | RelativeFrom::Margin
+                                                | RelativeFrom::Page
+                                        ) && matches!(
+                                            position.vertical.pos_or_align,
+                                            PosOrAlign::Offset(_)
+                                        );
+                                        if !measurable {
                                             fallback_reasons.push(FallbackReason {
                                                 feature: Feature::AnchoredImage,
                                                 location: format!("body[{block_index}]"),
                                             });
                                         }
                                     }
+                                    // T22d: wrapNone collects and
+                                    // renders with no reason - the
+                                    // arm the N2-1 stage B refactor
+                                    // dropped into the catch-all
+                                    // (a latent defect every wrapNone
+                                    // body image carried since
+                                    // d7d899b; the byte gate never
+                                    // saw it - the reason is not in
+                                    // the PDF bytes).
+                                    docx_model::AnchorWrap::None => {}
                                     _ => {
                                         fallback_reasons.push(FallbackReason {
                                             feature: Feature::AnchoredImage,
@@ -2560,11 +4203,20 @@ pub(crate) fn compose_document(
                                 height_tw,
                                 dist_left_tw,
                                 dist_right_tw,
+                                image_ref.src_rect,
                                 first,
                                 &mut table,
                             )?;
+                            // G3 (law L-IMGLINE, the p4 probe): the
+                            // image line can receive the TEXT that
+                            // follows it in the same paragraph - the
+                            // graft the math zones use (T29c), with
+                            // the text's pen anchored at the image's
+                            // right edge.
+                            img_graft = Some((flow_lines.len(), flow.box_width_tw));
                             flow_lines.push(flow);
                             placed_lines.push(placed);
+                            after_image_line = true;
                         }
                         // A rejected channel (alpha, palette, 16
                         // bit...) keeps the pre-T19 shape: the
@@ -2576,6 +4228,31 @@ pub(crate) fn compose_document(
                             placed_lines.push(placed);
                         }
                     }
+                    continue;
+                }
+                // G3 (law L-BRSEG): the empty segment a LEADING hard
+                // page break opens costs no line in the body either -
+                // the T28r cell law's mirror. When the paragraph
+                // starts with `w:br type=page` and its first (empty)
+                // segment does not fit, the break opens the new page
+                // and the CONTENT follows there (L4-167's phantom
+                // "ii" page: the cover ends 1.9 pt above the floor,
+                // the empty segment slides to the next page and the
+                // break then closes IT - LibreOffice anchors the TOC
+                // directly on the following page). A paragraph whose
+                // ONLY segment is the break keeps its line (the
+                // declared gap of the trailing shape).
+                if number == 0
+                    && segment.chunks.is_empty()
+                    && segment.closes_page
+                    && segment_list.len() > 1
+                {
+                    // G3 (law L-BRSEG): the page close transfers to
+                    // the paragraph's own `pageBreakBefore` - the
+                    // law L-PBB the layout already consumes - so the
+                    // following content (lines[0] after this skip)
+                    // opens the new page at the natural text top.
+                    leading_break_skipped = true;
                     continue;
                 }
                 // The unit an image opened stays empty and closes no
@@ -2592,6 +4269,19 @@ pub(crate) fn compose_document(
                     && number > 0
                     && (segment_list[number - 1].image.is_some()
                         || segment_list[number - 1].math.is_some())
+                {
+                    continue;
+                }
+                // G3 (law L-IMGLINE, the p2 probe): a spaces-only
+                // segment after an image line owns no line - the
+                // runs the image paragraph trails are inert
+                // (LibreOffice's next-paragraph baseline does not
+                // move; we added the whole space line).
+                if prev_image_line
+                    && !segment.chunks.is_empty()
+                    && segment.chunks.iter().all(|chunk| {
+                        !chunk.tab && !chunk.text.is_empty() && chunk.text.chars().all(|c| c == ' ')
+                    })
                 {
                     continue;
                 }
@@ -2613,6 +4303,10 @@ pub(crate) fn compose_document(
                     // N2-1 stage B: a math zone is outside the band
                     // driver (a declared lacuna) - the region closes.
                     wrap_bands = None;
+                    // L-IMGLINE: a zone between the image and the
+                    // text breaks the image adjacency (the no-graft
+                    // law of T29c keeps its own line).
+                    img_graft = None;
                     let first = if number == 0 { first_box } else { None };
                     match table.compose_math(store, zone)? {
                         Some(composed) => {
@@ -2660,6 +4354,7 @@ pub(crate) fn compose_document(
                                     flow_lines[index].metrics,
                                     LineMetrics {
                                         ascent_pt: composed.box_ascent_pt,
+                                        ambient_ascent_pt: 0.0,
                                         descent_pt: composed.box_descent_pt,
                                         single_tw: 0,
                                     },
@@ -2755,15 +4450,26 @@ pub(crate) fn compose_document(
                         section.page.margins.left.get(),
                         &right_stops,
                         &left_stops,
+                        // G3 (law L-HFTAB): the body keeps the frozen
+                        // T18c vocabulary - no center stops, no grid
+                        // past the last stop.
+                        &[],
+                        None,
                         &segment.chunks,
                         number,
                         first_box,
+                        // C3c (L-TABWRAP): the continuation lines of a
+                        // wrapped post flow at the paragraph's own
+                        // thread box (the pre line may carry the
+                        // first-line hanging box instead).
+                        thread.left_tw,
+                        thread.width_tw,
                         &mut table,
                     )?
                 } else {
                     let mirrored = mirror_tabs(&segment.chunks);
                     for chunk in &mirrored {
-                        if chunk.text.is_empty() {
+                        if chunk.text.is_empty() && chunk.checkbox.is_none() {
                             continue;
                         }
                         note_runs.push(chunk.note);
@@ -2778,25 +4484,96 @@ pub(crate) fn compose_document(
                     // line too wide for the remaining room.
                     // N2-1 stage B: the graft path is outside the
                     // band driver too (a declared lacuna).
-                    let can_graft = graft.is_some()
+                    // G3 (law L-IMGLINE): the image line joins the
+                    // graft sources - the text after an image in the
+                    // same paragraph rides the image's line.
+                    let can_graft = (graft.is_some() || img_graft.is_some())
                         && wrap_bands.is_none()
                         && marker.is_none()
                         && segment.chunks.iter().all(|chunk| chunk.note.is_none())
                         && !segment.chunks.is_empty();
                     if can_graft {
-                        let (index, box_w) = graft.expect("checked above");
+                        let from_image = graft.is_none();
+                        let (index, box_w) = graft
+                            .or(img_graft)
+                            .expect("one graft source is checked above");
+                        // The image graft is spent: only the segment
+                        // right after the image may ride it.
+                        img_graft = None;
                         let fill_pt = placed_lines[index].width_pt;
                         let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
+                        // L-COMPR-LAST (G3 math laws, verbale
+                        // `TMP\g3\diag-math\verbale.md` legge 1): the
+                        // graft path consults the SAME budget of the
+                        // merged line - the post's first line may
+                        // exceed the remaining room by
+                        // `K_JUSTIFY_COMPRESSION` of the merged
+                        // line's spaces (the pre text's included -
+                        // the L6-240 title: the post's own budget
+                        // is 24.2 tw short, the nine pre spaces
+                        // contribute 108.9 more and the golden keeps
+                        // ONE line). The synthetic first box widens
+                        // by the pre-line share; the shaper's own
+                        // piece budget adds the post's.
+                        let compression = walk.compression();
+                        let pre_space_pt =
+                            crate::align::stretchable_advance_sum_pt(&placed_lines[index]);
+                        let effective_pt = remaining_pt + compression * pre_space_pt;
+                        let synthetic_width_pt = if compression > 0.0 {
+                            effective_pt
+                        } else {
+                            remaining_pt
+                        };
                         let synthetic = FirstLineBox {
                             left_tw: walk.box_left_tw,
-                            width_tw: round_twips(remaining_pt),
-                            width_pt: remaining_pt,
+                            width_tw: round_twips(synthetic_width_pt),
+                            width_pt: synthetic_width_pt,
                         };
-                        let mut grafted =
-                            compose_segment(&walk, &mirrored, 0, Some(&synthetic), &mut table)?;
-                        let first_fits = grafted.first().is_some_and(|(_, placed)| {
-                            !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
-                        });
+                        let mut grafted = compose_segment(
+                            &walk,
+                            &mirrored,
+                            0,
+                            Some(&synthetic),
+                            &mut table,
+                            seg_final,
+                        )?;
+                        // The merged-budget acceptance reads the post's
+                        // FIRST line (L-DIAG-166): the first post line
+                        // closes through the budget even when the post
+                        // wraps - the remainder re-breaks naturally, as
+                        // LibreOffice does on the L6-240 «Estimators»
+                        // break.
+                        let merged_compressed = compression > 0.0
+                            && grafted.first().is_some_and(|(_, placed)| {
+                                !placed.glyphs.is_empty()
+                                    && placed.width_pt
+                                        <= effective_pt
+                                            + compression
+                                                * crate::align::stretchable_advance_sum_pt(placed)
+                                            + 1e-9
+                            });
+                        if compression > 0.0 && !merged_compressed && grafted.len() > 1 {
+                            // The post wrapped: back to today's law -
+                            // the first line breaks against the
+                            // NATURAL remaining room.
+                            let natural = FirstLineBox {
+                                left_tw: walk.box_left_tw,
+                                width_tw: round_twips(remaining_pt),
+                                width_pt: remaining_pt,
+                            };
+                            grafted = compose_segment(
+                                &walk,
+                                &mirrored,
+                                0,
+                                Some(&natural),
+                                &mut table,
+                                seg_final,
+                            )?;
+                        }
+                        let first_fits = merged_compressed
+                            || grafted.first().is_some_and(|(_, placed)| {
+                                !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
+                            });
                         if first_fits {
                             let (add_flow, add) = grafted.remove(0);
                             let run_base = placed_lines[index].runs.len();
@@ -2815,7 +4592,35 @@ pub(crate) fn compose_document(
                                 used.index += glyph_base;
                                 placed_lines[index].uses.push(used);
                             }
+                            // G3 (law L-FORMCHECK): the merged line
+                            // keeps the post's checkbox marks - the
+                            // glyph indices rebase like the spans.
+                            for mut mark in add.checkboxes {
+                                mark.glyph_index += glyph_base;
+                                placed_lines[index].checkboxes.push(mark);
+                            }
                             placed_lines[index].width_pt += add.width_pt;
+                            // G3 (law L-IMGLINE, the p4 probe): the
+                            // text grafted onto an IMAGE line anchors
+                            // its pen at the image's right edge - the
+                            // padded object's width from the box left
+                            // (the probe: the text at the image's
+                            // right edge, x 187.60 = 72 + 115.6).
+                            if from_image {
+                                placed_lines[index].anchors.push(LineAnchor {
+                                    glyph_index: glyph_base,
+                                    x_offset_tw: round_twips(fill_pt),
+                                });
+                            }
+                            // L-COMPR-LAST: the merged line accepted
+                            // through the budget - the squeeze flag
+                            // rides it (the negative e-rule).
+                            if merged_compressed
+                                && grafted.is_empty()
+                                && placed_lines[index].width_pt > remaining_pt + 1e-9
+                            {
+                                placed_lines[index].compressed = true;
+                            }
                             // T29c v2: the merged line's exemption
                             // follows the post's first line - the
                             // paragraph's end only when the post fit
@@ -2835,8 +4640,9 @@ pub(crate) fn compose_document(
                             // The first line does not fit the room
                             // after the zone: re-break at the full
                             // width, the post starts its own line.
-                            grafted =
-                                compose_segment(&walk, &mirrored, number, first_box, &mut table)?;
+                            grafted = compose_segment(
+                                &walk, &mirrored, number, first_box, &mut table, seg_final,
+                            )?;
                             // T29c v2: the post's lines follow the
                             // graft line - it is mid-paragraph and
                             // justifies around the zone.
@@ -2849,16 +4655,24 @@ pub(crate) fn compose_document(
                         // N2-1 stage B (law L-W4): the band driver
                         // owns the plain text of a wrapped region.
                         compose_segment_bands(
-                            &walk, &mirrored, number, first_box, bands, &mut table,
+                            &walk, &mirrored, number, first_box, bands, &mut table, seg_final,
                         )?
+                    } else if let (true, Some(run)) = (mirrored.is_empty(), segment.break_run) {
+                        let (flow, placed) = walk.break_pilcrow(run, &mut table)?;
+                        vec![(flow, placed)]
                     } else {
-                        compose_segment(&walk, &mirrored, number, first_box, &mut table)?
+                        compose_segment(&walk, &mirrored, number, first_box, &mut table, seg_final)?
                     }
                 };
                 if segment.closes_page
                     && let Some((flow, _)) = pairs.last_mut()
                 {
                     flow.page_break_after = true;
+                }
+                if segment.column_break_after
+                    && let Some((flow, _)) = pairs.last_mut()
+                {
+                    flow.column_break_after = true;
                 }
                 // The marker belongs to the paragraph's first line,
                 // whatever segment produced it (T16c): `take` hands
@@ -2931,7 +4745,45 @@ pub(crate) fn compose_document(
                     Some(*style_keys.entry(Some(id.clone())).or_insert(next))
                 }
             };
-            blocks.push(FlowBlock::Paragraph(paragraphs.len()));
+            // L-DIAG-210 (ii): a framed paragraph leaves the document
+            // flow; its index is still the paragraph's own (numbering
+            // unchanged) and its lines are collected aside for (iii).
+            if !frame_leaves_flow(resolved.frame.as_ref()) {
+                blocks.push(FlowBlock::Paragraph(paragraphs.len()));
+            }
+            // C3c (G3, law L-TFPUSH): the first paragraph WITH
+            // CONTENT after a top-level float takes the push mark
+            // (the empty ones flow under the overlay and keep the
+            // mark pending for the next content paragraph).
+            if pending_float_push
+                && placed_lines.iter().any(|line| {
+                    !line.runs.is_empty() || !line.images.is_empty() || !line.math.is_empty()
+                })
+            {
+                pending_float_push = false;
+                float_push.push(paragraphs.len());
+            }
+            // G3 (law L-SECTMARK-COALESCE): a paragraph is MARK-ONLY
+            // when no placed line carries content and no shape
+            // anchors in it - the pilcrow of R-04 D3 is its whole
+            // rendering. The strict reading mirrors the L-TFPUSH
+            // content test above (runs, images, math) extended with
+            // the checkboxes and the anchored shapes, whose absolute
+            // placement needs the paragraph's own line (a host the
+            // layout skipped would strand them).
+            let para_carries_content = !anchored_images.is_empty()
+                || all_textboxes.len() > textbox_mark
+                || all_vml_lines.len() > vline_mark
+                || placed_lines.iter().any(|line| {
+                    !line.runs.is_empty()
+                        || !line.images.is_empty()
+                        || !line.math.is_empty()
+                        || !line.checkboxes.is_empty()
+                        || !line.anchors.is_empty()
+                });
+            if !para_carries_content {
+                mark_only.push(paragraphs.len());
+            }
             let para_flow = if flow_lines.is_empty() {
                 // Safety net: every paragraph must have at least one line
                 // (pilcrow) even if all segments were skipped.
@@ -2945,11 +4797,31 @@ pub(crate) fn compose_document(
                     line_rule: line_rule(resolved.line_spacing),
                     keep_with_next: resolved.keep_with_next,
                     keep_lines: resolved.keep_lines,
-                    contextual_spacing: resolved.contextual_spacing,
+                    contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
                     style_key,
+                    num_id: styles.effective_num_id(&resolved),
+                    // ERRATA L-LISTSPACING + L-AUTOSPACE: the
+                    // effective autospacing attributes with their
+                    // VALUE (direct or style cascade, direct wins) -
+                    // presence drives the same-list drop, Some(true)
+                    // drives the HTML constant.
+                    after_autospacing: resolved.after_autospacing,
+                    before_autospacing: resolved
+                        .before_autospacing
+                        .filter(|_| !resolved.before_declared_directly),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
+                    border_top: resolved.border_top.clone(),
+                    out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
+                    frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
+                    // G3 (law L-PBB): the resolved pageBreakBefore
+                    // (direct or through the style chain); G3 (law
+                    // L-BRSEG): a skipped leading break segment rides
+                    // the same flag.
+                    page_break_before: resolved.page_break_before.unwrap_or(false)
+                        || leading_break_skipped,
+                    begins_with_page_break: leading_break_skipped,
                     lines: flow_lines,
                 }
             } else {
@@ -2960,11 +4832,31 @@ pub(crate) fn compose_document(
                     line_rule: line_rule(resolved.line_spacing),
                     keep_with_next: resolved.keep_with_next,
                     keep_lines: resolved.keep_lines,
-                    contextual_spacing: resolved.contextual_spacing,
+                    contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
                     style_key,
+                    num_id: styles.effective_num_id(&resolved),
+                    // ERRATA L-LISTSPACING + L-AUTOSPACE: the
+                    // effective autospacing attributes with their
+                    // VALUE (direct or style cascade, direct wins) -
+                    // presence drives the same-list drop, Some(true)
+                    // drives the HTML constant.
+                    after_autospacing: resolved.after_autospacing,
+                    before_autospacing: resolved
+                        .before_autospacing
+                        .filter(|_| !resolved.before_declared_directly),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
+                    border_top: resolved.border_top.clone(),
+                    out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
+                    frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
+                    // G3 (law L-PBB): the resolved pageBreakBefore
+                    // (direct or through the style chain); G3 (law
+                    // L-BRSEG): a skipped leading break segment rides
+                    // the same flag.
+                    page_break_before: resolved.page_break_before.unwrap_or(false)
+                        || leading_break_skipped,
+                    begins_with_page_break: leading_break_skipped,
                     lines: flow_lines,
                 }
             };
@@ -2997,6 +4889,7 @@ pub(crate) fn compose_document(
             &mut lines,
             &mut style_keys,
             &mut fallback_reasons,
+            glue_modern,
         )?);
     }
     let mut endnote_flows: Vec<NoteFlow> = Vec::with_capacity(endnote_drafts.len());
@@ -3013,6 +4906,7 @@ pub(crate) fn compose_document(
             &mut lines,
             &mut style_keys,
             &mut fallback_reasons,
+            glue_modern,
         )?);
     }
 
@@ -3061,7 +4955,9 @@ pub(crate) fn compose_document(
         };
         let mut section_floats: Vec<HfFloatingImage> = Vec::new();
         let mut section_textboxes: Vec<HfPartTextbox> = Vec::new();
+        let mut section_freeforms: Vec<HfFreeform> = Vec::new();
         let header = hf_slot(
+            HfSlotVariant::Default,
             HfKind::Header,
             header_name,
             section_index,
@@ -3076,8 +4972,10 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let footer = hf_slot(
+            HfSlotVariant::Default,
             HfKind::Footer,
             footer_name,
             section_index,
@@ -3092,8 +4990,10 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let first_header = hf_slot(
+            HfSlotVariant::First,
             HfKind::Header,
             first_header_name,
             section_index,
@@ -3108,8 +5008,10 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let first_footer = hf_slot(
+            HfSlotVariant::First,
             HfKind::Footer,
             first_footer_name,
             section_index,
@@ -3124,8 +5026,10 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let even_header = hf_slot(
+            HfSlotVariant::Even,
             HfKind::Header,
             even_header_name,
             section_index,
@@ -3140,8 +5044,10 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         let even_footer = hf_slot(
+            HfSlotVariant::Even,
             HfKind::Footer,
             even_footer_name,
             section_index,
@@ -3156,6 +5062,7 @@ pub(crate) fn compose_document(
             &mut images,
             &mut section_floats,
             &mut section_textboxes,
+            &mut section_freeforms,
         )?;
         // Law L5: the extents clamp the section's text area - the
         // DEFAULT pair on regular pages, the FIRST pair on the
@@ -3163,9 +5070,21 @@ pub(crate) fn compose_document(
         // lifted clamp, a blank first slot stays lifted), the EVEN
         // pair on physical even pages under the flag (the layout
         // owns that half of the law).
+        // L-SECTFIRST (G3, the hf/txbx verbale B3): the first-page
+        // variants activate only on a page the section OPENS
+        // through the document start or a nextPage break - the
+        // document's first section always honors `titlePg` (a
+        // `continuous` declaration on it is inert, the real L4-161
+        // shape), every other continuous section never does (not
+        // even when its content starts at a page top or a hard
+        // break opens a page inside it - the t2 artifact: the D
+        // pages after the hard break carry D's DEFAULT).
+        let effective_title_page = section.title_page
+            && (section_index == 0
+                || section.break_kind != docx_model::SectionBreakKind::Continuous);
         sections[section_index].header_extent_bottom_tw = slot_clamp(&header);
         sections[section_index].footer_extent_top_tw = slot_clamp(&footer);
-        sections[section_index].title_page = section.title_page;
+        sections[section_index].title_page = effective_title_page;
         sections[section_index].hf_variants = layout::HfVariantClamps {
             first_header_bottom_tw: slot_clamp(&first_header),
             first_footer_top_tw: slot_clamp(&first_footer),
@@ -3173,10 +5092,12 @@ pub(crate) fn compose_document(
             even_footer_top_tw: slot_clamp(&even_footer),
             even_active: document.even_and_odd_headers,
         };
-        // T28x-g: the section's floating images - the merged,
+        // T28x-g: the section's floating images - the
         // deduplicated union of the six slots (a part composed for
         // two slots lands twice; the same coordinates mean the same
-        // image).
+        // image). G3 (law L-HF-SLOT): the variant joins the key -
+        // the same logo in the FIRST and the DEFAULT slot renders
+        // on disjoint page sets, both stay.
         let mut seen = std::collections::HashSet::new();
         section_floats.retain(|image| {
             seen.insert((
@@ -3186,6 +5107,7 @@ pub(crate) fn compose_document(
                 image.width_tw,
                 image.height_tw,
                 image.behind_doc,
+                image.variant,
             ))
         });
         // DOCX-NEW causa 3c: the part textboxes merge across the
@@ -3200,8 +5122,22 @@ pub(crate) fn compose_document(
                 textbox.height_tw,
             ))
         });
+        // G3 (lotto 30, law L-VMFREEFORM): the section's painted
+        // freeforms merge across the slots with the same dedup law.
+        let mut seen_freeforms = std::collections::HashSet::new();
+        section_freeforms.retain(|freeform| {
+            seen_freeforms.insert((
+                freeform.x_tw,
+                freeform.y_tw,
+                freeform.variant,
+                freeform.subpaths.len(),
+            ))
+        });
         hf.push(SectionHf {
-            title_page: section.title_page,
+            // L-SECTFIRST: the effective reading (see the frame
+            // assignment above) - a continuous section never
+            // activates its first slot.
+            title_page: effective_title_page,
             even_headers: document.even_and_odd_headers,
             header,
             footer,
@@ -3211,6 +5147,7 @@ pub(crate) fn compose_document(
             even_footer,
             floating_images: section_floats,
             textboxes: section_textboxes,
+            freeforms: section_freeforms,
         });
     }
 
@@ -3236,6 +5173,26 @@ pub(crate) fn compose_document(
             blocks,
             anchored_images: all_anchored_images.clone(),
             textboxes: all_textboxes,
+            // G3 (law L-VLINE-WRAP, lotto 25): the `v:line`
+            // stroke-box barriers (the L-WPS3 textbox's twin).
+            vml_lines: all_vml_lines,
+            // G3 (lotto 30, law L-VMFREEFORM): the painted
+            // freeforms, stably z-sorted (probe E: the top-level
+            // shapes in ascending z; the members ride their group's
+            // z in document order, probe D).
+            freeforms: {
+                let mut freeforms = all_freeforms;
+                freeforms.sort_by_key(|freeform| freeform.position.z_index);
+                freeforms
+            },
+            // C3c (G3, law L-TFPUSH): the paragraphs the walker
+            // anchors below a preceding top-level float's exit.
+            float_push,
+            // G3 (law L-SECTMARK-COALESCE): the mark-only paragraphs.
+            mark_only,
+            // G3 (law L-SPACINGSUM): the settings flag - the
+            // boundary step sums after+before instead of the max.
+            spacing_sum: document.do_not_use_html_paragraph_auto_spacing,
         },
         lines,
         section_sizes,
@@ -3247,6 +5204,7 @@ pub(crate) fn compose_document(
         anchored_images: all_anchored_images,
         hf,
         textbox_lines: all_textbox_lines,
+        inline_textboxes,
     })
 }
 
@@ -3304,11 +5262,39 @@ fn render_page_number(value: u32, fmt: docx_model::PageNumFmt) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
+thread_local! {
+    /// The source file name of the document under composition (the
+    /// file name with its extension, verbatim): the FILENAME field's
+    /// fresh value, read by the part walk and by the body walk.
+    static SOURCE_FILE_NAME: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Installs the source file name for the composition on this
+/// thread; the guard clears it on drop, panic included.
+pub(crate) fn set_source_file_name(name: Option<String>) -> SourceFileNameGuard {
+    SOURCE_FILE_NAME.with(|slot| *slot.borrow_mut() = name);
+    SourceFileNameGuard
+}
+
+pub(crate) struct SourceFileNameGuard;
+
+impl Drop for SourceFileNameGuard {
+    fn drop(&mut self) {
+        SOURCE_FILE_NAME.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
+/// The FILENAME value (LO law: the source file name with extension,
+/// verbatim; the cached result and the switches never apply).
+fn source_file_name() -> Option<String> {
+    SOURCE_FILE_NAME.with(|slot| slot.borrow().clone())
+}
+
 impl FieldValues {
     /// The value of one placeholder instruction (law L6): the first
     /// whitespace token, case-insensitive. Anything else resolves
     /// to nothing - the parser only emits placeholders for
-    /// PAGE/NUMPAGES inside parts, and a `w:fldSimple` (or a
+    /// PAGE/NUMPAGES/FILENAME, and a `w:fldSimple` (or a
     /// non-evaluable instruction) keeps its part unrendered through
     /// the honest `Feature::Field` reason.
     fn resolve(&self, instruction: &str) -> Option<String> {
@@ -3316,6 +5302,7 @@ impl FieldValues {
         match token.to_ascii_lowercase().as_str() {
             "page" => Some(render_page_number(self.page, self.page_fmt)),
             "numpages" => Some(self.total_pages.to_string()),
+            "filename" => source_file_name(),
             _ => None,
         }
     }
@@ -3341,6 +5328,112 @@ pub struct HfFloatingImage {
     pub height_tw: i32,
     /// Whether the anchor is behind the document text (Z-order).
     pub behind_doc: bool,
+    /// Which slot variant the anchor's part composes for (G3, law
+    /// L-HF-SLOT): the image renders only on the pages that carry
+    /// that variant - a FIRST reference without `w:titlePg` never
+    /// renders, with it only on the section's first page.
+    pub variant: HfSlotVariant,
+    /// L-SRCRECT (G3, law 4): the frame extensions of the blip's
+    /// `a:srcRect` crop - `None` is the plain image. The part
+    /// placement reads the extent only (the layout never widens,
+    /// measured); the crop rides for the renderer.
+    pub crop: Option<pdf_out::ImageCrop>,
+}
+
+/// Which slot variant a header/footer part composes for (G3, law
+/// L-HF-SLOT, verbale `TMP\g3\diag-img\verbale.md`): the images a
+/// part places follow the SAME per-page slot selection as its text
+/// (the T28d laws HF-L1/HF-L2) - a FIRST reference renders only on
+/// the section's first page under `w:titlePg` (inert without it),
+/// an EVEN one only on the physical even pages under the settings
+/// flag, the DEFAULT one everywhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HfSlotVariant {
+    Default,
+    First,
+    Even,
+}
+
+/// One painted VML freeform placed by a header/footer part (G3,
+/// lotto 30, law L-VMFREEFORM): the anchored polygon with
+/// page-absolute coordinates - the HfFloatingImage placement laws
+/// (H page/margin, V page or the header's paragraph rhythm), the
+/// same per-page slot selection as the part's own text (L-HF-SLOT).
+#[derive(Debug, Clone)]
+pub struct HfFreeform {
+    /// Absolute page x, in twips.
+    pub x_tw: i32,
+    /// Absolute page y (top-down), in twips.
+    pub y_tw: i32,
+    /// Box width, in twips.
+    pub width_tw: i32,
+    /// Box height, in twips.
+    pub height_tw: i32,
+    /// The subpaths, box-relative twip offsets.
+    pub subpaths: Vec<Vec<(i32, i32)>>,
+    /// Whether each subpath closed with `x`.
+    pub subpaths_closed: Vec<bool>,
+    /// The fill color.
+    pub fill: Option<docx_model::Color>,
+    /// The stroke color.
+    pub stroke: Option<docx_model::Color>,
+    /// The stroke width in twips.
+    pub stroke_width_tw: i32,
+    /// Whether the shape paints behind the text (a negative
+    /// z-index).
+    pub behind_text: bool,
+    /// Which slot variant the anchor's part composes for (G3, law
+    /// L-HF-SLOT): the freeform renders only on the pages that
+    /// carry that variant.
+    pub variant: HfSlotVariant,
+}
+
+impl HfFreeform {
+    /// The render shape of this placed freeform.
+    fn into_render(self) -> pdf_out::RenderFreeform {
+        pdf_out::RenderFreeform {
+            x_tw: mantoconvert_units::Twips::new(self.x_tw),
+            y_tw: mantoconvert_units::Twips::new(self.y_tw),
+            width_tw: mantoconvert_units::Twips::new(self.width_tw),
+            height_tw: mantoconvert_units::Twips::new(self.height_tw),
+            subpaths: self
+                .subpaths
+                .into_iter()
+                .map(|subpath| {
+                    subpath
+                        .into_iter()
+                        .map(|(dx, dy)| {
+                            (
+                                mantoconvert_units::Twips::new(dx),
+                                mantoconvert_units::Twips::new(dy),
+                            )
+                        })
+                        .collect()
+                })
+                .collect(),
+            subpaths_closed: self.subpaths_closed,
+            fill: self.fill.map(|color| fill_color(Some(color))),
+            stroke: self.stroke.map(|color| fill_color(Some(color))),
+            stroke_width_tw: mantoconvert_units::Twips::new(self.stroke_width_tw),
+            behind_text: self.behind_text,
+        }
+    }
+}
+
+/// The slot variant one page carries (G3, law L-HF-SLOT): the
+/// text's own T28d selection - the FIRST pair on the section's
+/// first page under `w:titlePg` (a missing first slot stays
+/// blank, never the default fallback), the EVEN pair on a
+/// physical even page under the settings flag, the default pair
+/// everywhere else.
+fn page_hf_variant(section_hf: &SectionHf, first_of_section: bool, physical: u32) -> HfSlotVariant {
+    if first_of_section && section_hf.title_page {
+        HfSlotVariant::First
+    } else if section_hf.even_headers && physical.is_multiple_of(2) {
+        HfSlotVariant::Even
+    } else {
+        HfSlotVariant::Default
+    }
 }
 
 /// One VML textbox placed by a header/footer part (DOCX-NEW causa
@@ -3375,7 +5468,7 @@ pub struct HfPartTextbox {
     pub inset_right_tw: i32,
     /// The composed lines (the body's `compose_textbox` output: the
     /// box-relative baseline rides the runs).
-    pub lines: Vec<ComposedLine>,
+    pub lines: Vec<TextboxLine>,
 }
 
 /// The static header/footer of one section (T20a, I-08 amendment -
@@ -3403,12 +5496,13 @@ pub struct SectionHf {
     /// one.
     pub footer: HfSlot,
     /// The anchored (wrapNone) images of the section's header parts
-    /// (T28x-g, measured law): page-absolute coordinates, rendered
-    /// on every page of the section. The list is the merged,
-    /// deduplicated union of the slots - a first/even variant
-    /// carrying a DIFFERENT floating logo than its default twin
-    /// would over-render (declared lacuna, zero instances in the
-    /// measured documents).
+    /// (T28x-g, measured law; G3 law L-HF-SLOT): page-absolute
+    /// coordinates, each rendered only on the pages that carry its
+    /// slot variant - the images follow the SAME per-page selection
+    /// as the text (a FIRST logo never leaks past the section's
+    /// first page). The list is the deduplicated union per variant:
+    /// two slots landing the same image at the same place on the
+    /// SAME variant render once.
     pub floating_images: Vec<HfFloatingImage>,
     /// The VML textboxes of the section's header/footer parts
     /// (DOCX-NEW causa 3c, law L-HFTXBX): page-absolute coordinates,
@@ -3416,6 +5510,11 @@ pub struct SectionHf {
     /// merged, deduplicated union of the slots (the floating-images
     /// precedent).
     pub textboxes: Vec<HfPartTextbox>,
+    /// The painted VML freeforms of the section's header/footer
+    /// parts (G3, lotto 30, law L-VMFREEFORM): page-absolute
+    /// coordinates, the same variant selection as the floats, the
+    /// same deduplicated union of the slots.
+    pub freeforms: Vec<HfFreeform>,
     /// The first-page header slot (T28d): the section's own
     /// reference or the inherited one, per type like the default.
     pub first_header: HfSlot,
@@ -3592,6 +5691,56 @@ fn table_notes(block: &Block) -> NoteRefs {
     notes
 }
 
+/// The fn/en references of a block's tables that resolve to NOTHING
+/// (L-NOTETBL): the honest reason a cell reference keeps - a dangling
+/// id, an entry the part does not carry or one without paragraphs -
+/// at the table's body location, once per kind, the T21a shape. A
+/// reference that resolves renders inside its cell now: the declared
+/// T21b lacuna closed, the reason discharges.
+fn table_dangling_notes(block: &Block, numbers: &NoteNumbers) -> NoteRefs {
+    let Block::Table(table) = block else {
+        return NoteRefs::default();
+    };
+    fn run_walk(run: &Run, numbers: &NoteNumbers, notes: &mut NoteRefs) {
+        for content in &run.content {
+            match content {
+                RunContent::FootnoteRef(id) if !numbers.footnote.contains_key(&id.0) => {
+                    notes.footnote = true;
+                }
+                RunContent::EndnoteRef(id) if !numbers.endnote.contains_key(&id.0) => {
+                    notes.endnote = true;
+                }
+                RunContent::Hyperlink(link) => {
+                    for nested in &link.runs {
+                        run_walk(nested, numbers, notes);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fn walk(table: &Table, numbers: &NoteNumbers, notes: &mut NoteRefs) {
+        for row in &table.rows {
+            for cell in &row.cells {
+                for block in &cell.content {
+                    match block {
+                        Block::Paragraph(paragraph) => {
+                            for run in &paragraph.runs {
+                                run_walk(run, numbers, notes);
+                            }
+                        }
+                        Block::Table(nested) => walk(nested, numbers, notes),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut notes = NoteRefs::default();
+    walk(table, numbers, &mut notes);
+    notes
+}
+
 /// The fn/en references of a header/footer part (T21a).
 fn part_notes(part: &HeaderFooterPart) -> NoteRefs {
     let mut notes = NoteRefs::default();
@@ -3738,6 +5887,8 @@ struct NoteFlowDraft<'a> {
     text: String,
     /// The entry's paragraphs, in order.
     paragraphs: &'a [Paragraph],
+    /// The marker run's character properties (T31x, law L6bis).
+    mark_props: Option<&'a Run>,
     /// The section of the paragraph carrying the first reference.
     section: usize,
 }
@@ -3775,33 +5926,65 @@ fn note_text(is_endnote: bool, counter: u32) -> String {
     out
 }
 
+/// The fn/en references of one run, hyperlink runs included (T21b).
+fn collect_note_refs(run: &Run, out: &mut Vec<(bool, u32)>) {
+    for content in &run.content {
+        match content {
+            RunContent::FootnoteRef(id) => out.push((false, id.0)),
+            RunContent::EndnoteRef(id) => out.push((true, id.0)),
+            RunContent::Hyperlink(link) => {
+                for nested in &link.runs {
+                    collect_note_refs(nested, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The fn/en references of a table, cells and nested tables included
+/// (L-NOTETBL): rows in order, cells left to right, blocks in
+/// document order - the same order the cell composition consumes
+/// them, so the numbers the walk assigns here are the numbers the
+/// cell references render.
+fn table_note_refs(table: &Table, out: &mut Vec<(bool, u32)>) {
+    for row in &table.rows {
+        for cell in &row.cells {
+            for block in &cell.content {
+                match block {
+                    Block::Paragraph(paragraph) => {
+                        for run in &paragraph.runs {
+                            collect_note_refs(run, out);
+                        }
+                    }
+                    Block::Table(nested) => table_note_refs(nested, out),
+                    // The enum is non-exhaustive (I-02 style): a
+                    // future block carries no reference by
+                    // construction.
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 /// Assigns the note numbers of a document (T21b, law L6): the body
 /// references walk in document order - the same order the body loop
 /// consumes them - and each that resolves to a real, paragraphed
 /// entry counts once, in the sequence of its first reference (a
 /// repeated reference reuses the number; the w:id is linkage, not
 /// the number). Unresolvable references stay out: the honest reason
-/// is the body walk's. References inside tables, parts and notes
-/// never reach this walk - they do not place, so they do not count
-/// (declared lacuna, zero instances in the corpus and the campaign).
+/// is the body walk's. L-NOTETBL (the declared T21b lacuna closed):
+/// the references inside table CELLS join the same document
+/// sequence, in document order - a table's refs count where the
+/// table sits in the flow, nested tables included. The references
+/// of the parts (header/footer) and of the notes themselves stay
+/// out: they never place, so they do not count (still declared
+/// lacunae, zero instances in the park).
 fn assign_note_numbers<'a>(
     document: &'a Document,
     styles: &Styles,
 ) -> (NoteNumbers, Vec<NoteFlowDraft<'a>>, Vec<NoteFlowDraft<'a>>) {
-    fn collect(run: &Run, out: &mut Vec<(bool, u32)>) {
-        for content in &run.content {
-            match content {
-                RunContent::FootnoteRef(id) => out.push((false, id.0)),
-                RunContent::EndnoteRef(id) => out.push((true, id.0)),
-                RunContent::Hyperlink(link) => {
-                    for nested in &link.runs {
-                        collect(nested, out);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
     let mut numbers = NoteNumbers::default();
     let mut footnote_flows: Vec<NoteFlowDraft> = Vec::new();
     let mut endnote_flows: Vec<NoteFlowDraft> = Vec::new();
@@ -3813,20 +5996,32 @@ fn assign_note_numbers<'a>(
         // LibreOffice law (07725's three streams align with the
         // Heading-1 positions). Inside a chapter the numbering stays
         // by reference order (T21b L6); without the flag it stays
-        // document-wide (the T21b default).
+        // document-wide (the T21b default). A table never resets the
+        // counter: its references count under the chapter the flow
+        // sits in.
         let restart_per_chapter = section.footnote_num_restart == FootnoteNumRestart::EachSection;
         for block in &section.body {
-            let Block::Paragraph(paragraph) = block else {
-                continue;
+            let refs: Vec<(bool, u32)> = match block {
+                Block::Paragraph(paragraph) => {
+                    if restart_per_chapter && styles.outline_level(paragraph) == Some(0) {
+                        fn_counter = 0;
+                        en_counter = 0;
+                    }
+                    let mut refs = Vec::new();
+                    for run in &paragraph.runs {
+                        collect_note_refs(run, &mut refs);
+                    }
+                    refs
+                }
+                // L-NOTETBL: the cells' references, nested tables
+                // included.
+                Block::Table(table) => {
+                    let mut refs = Vec::new();
+                    table_note_refs(table, &mut refs);
+                    refs
+                }
+                _ => continue,
             };
-            if restart_per_chapter && styles.outline_level(paragraph) == Some(0) {
-                fn_counter = 0;
-                en_counter = 0;
-            }
-            let mut refs = Vec::new();
-            for run in &paragraph.runs {
-                collect(run, &mut refs);
-            }
             for (is_endnote, id) in refs {
                 let map = if is_endnote {
                     &mut numbers.endnote
@@ -3872,6 +6067,7 @@ fn assign_note_numbers<'a>(
                     id: entry.id,
                     text,
                     paragraphs: &entry.paragraphs,
+                    mark_props: entry.mark_props.as_ref(),
                     section: section_index,
                 };
                 if is_endnote {
@@ -3940,6 +6136,10 @@ fn compose_note_flow(
     lines: &mut Vec<Vec<ComposedLine>>,
     style_keys: &mut HashMap<Option<String>, u32>,
     fallback_reasons: &mut Vec<FallbackReason>,
+    // L-NBSPGLUE (re-diagnosis): the document's compatibility-mode
+    // gate, threaded from the body walk (the notes share the
+    // document's mode).
+    glue_modern: bool,
 ) -> Result<NoteFlow, EngineError> {
     let location = format!("{kind_name}s[{}]", draft.id);
     for original in draft.paragraphs {
@@ -3961,14 +6161,18 @@ fn compose_note_flow(
         paragraphs: Vec::with_capacity(draft.paragraphs.len()),
     };
     for (index, original) in draft.paragraphs.iter().enumerate() {
-        // The auto-mark (law L6): the sequence number as a default
-        // run of the note's first paragraph - the cascade resolves
-        // it to the note's own defaults (full size, no superscript).
+        // The auto-mark (law L6, errata T31x law L6bis): the sequence
+        // number as a run of the note's first paragraph, in the
+        // marker's own character style (`footnotemark` in the L4-162
+        // golden) - the cascade default when the entry carries none.
         let mut cloned = original.clone();
         if index == 0 {
+            let marker = draft.mark_props.cloned().unwrap_or_default();
             cloned.runs.insert(
                 0,
                 Run {
+                    style_id: marker.style_id,
+                    props: marker.props,
                     content: vec![RunContent::Text(draft.text.clone())],
                     ..Run::default()
                 },
@@ -3995,6 +6199,9 @@ fn compose_note_flow(
             width_pt: thread.width_pt,
             justify_compression: false,
             cond_run: Default::default(),
+            dark_cell: false,
+            in_cell: false,
+            glue_modern,
         };
 
         let mut flow_lines: Vec<LineFlow> = Vec::new();
@@ -4003,17 +6210,31 @@ fn compose_note_flow(
         // perimeter holds - the note-level reason owns it, zero
         // instances); the zone-free view keeps the T27a pilcrow
         // when nothing remains.
-        let segment_list = segments_with(&cloned, None, None, false);
+        let segment_list = segments_with(&cloned, None, None, false, false);
         let kept = segments_without_math(&segment_list);
+        // L-NBSPGLUE: the note's flow ends on a plain text segment
+        // (the `kept` view drops the zones - a note paragraph ending
+        // with a zone keeps its honest reason, so the tail before it
+        // is never final there).
+        let glue_final = kept
+            .last()
+            .is_some_and(|segment| !segment.chunks.is_empty());
         if kept.is_empty() {
-            let pairs = compose_segment(&walk, &[], 0, None, table)?;
+            let pairs = compose_segment(&walk, &[], 0, None, table, false)?;
             for (flow_line, placed) in pairs {
                 flow_lines.push(flow_line);
                 placed_lines.push(placed);
             }
         }
-        for segment in kept {
-            let pairs = compose_segment(&walk, &mirror_tabs(&segment.chunks), 0, None, table)?;
+        for (number, segment) in kept.iter().enumerate() {
+            let pairs = compose_segment(
+                &walk,
+                &mirror_tabs(&segment.chunks),
+                0,
+                None,
+                table,
+                glue_final && number + 1 == kept.len(),
+            )?;
             for (flow_line, placed) in pairs {
                 flow_lines.push(flow_line);
                 placed_lines.push(placed);
@@ -4030,6 +6251,7 @@ fn compose_note_flow(
         paragraphs.push(ParagraphFlow {
             section: draft.section,
             spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
+            begins_with_page_break: false,
             spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
             line_rule: line_rule(resolved.line_spacing),
             keep_with_next: false, // the note areas place as one flow
@@ -4037,12 +6259,27 @@ fn compose_note_flow(
             // areas is not fed (T21b places the
             // stack as one flow; zero exposure
             // in the census, declared gap)
-            contextual_spacing: resolved.contextual_spacing,
+            contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
             style_key,
+            // The note areas place as one flow (T21b) and carry no
+            // numbering markers (declared lacuna): no list identity.
+            num_id: None,
+            // ERRATA L-LISTSPACING + L-AUTOSPACE: the effective
+            // attribute with its VALUE feeds the boundary law even
+            // inside the note areas (the terms stay declared there
+            // under Some(false) - no list identity, no drop).
+            after_autospacing: resolved.after_autospacing,
+            before_autospacing: resolved
+                .before_autospacing
+                .filter(|_| !resolved.before_declared_directly),
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: resolved.border_bottom.clone(),
+            border_top: resolved.border_top.clone(),
+            out_of_flow: false,
+            frame_at: None,
             mark_revision: cloned.mark_revision,
             lines: flow_lines,
+            page_break_before: false,
         });
         lines.push(placed_lines);
     }
@@ -4062,6 +6299,7 @@ fn compose_note_flow(
 #[allow(clippy::too_many_arguments)] // the composition consumes the
 // walk services one by one, like `compose_hf_lines` below.
 fn hf_slot(
+    variant: HfSlotVariant,
     kind: HfKind,
     part_name: Option<&str>,
     section_index: usize,
@@ -4076,6 +6314,7 @@ fn hf_slot(
     images: &mut ImageTable,
     floats: &mut Vec<HfFloatingImage>,
     textboxes: &mut Vec<HfPartTextbox>,
+    freeforms: &mut Vec<HfFreeform>,
 ) -> Result<HfSlot, EngineError> {
     let Some(name) = part_name else {
         return Ok(HfSlot::Static(Vec::new()));
@@ -4089,7 +6328,7 @@ fn hf_slot(
             .iter()
             .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        let (lines, part_floats, part_textboxes) = compose_hf_lines(
+        let (lines, part_floats, part_textboxes, part_freeforms) = compose_hf_lines(
             kind,
             Some(name),
             section_index,
@@ -4104,8 +6343,20 @@ fn hf_slot(
             package,
             images,
         )?;
-        floats.extend(part_floats);
+        // G3 (law L-HF-SLOT): the floats carry the variant they
+        // compose for - the assembly renders them only on the
+        // pages that carry this slot.
+        for mut image in part_floats {
+            image.variant = variant;
+            floats.push(image);
+        }
         textboxes.extend(part_textboxes);
+        // G3 (lotto 30, law L-VMFREEFORM): the painted freeforms
+        // carry the variant they compose for, the floats' law.
+        for mut freeform in part_freeforms {
+            freeform.variant = variant;
+            freeforms.push(freeform);
+        }
         return Ok(HfSlot::Static(lines));
     }
     // T20b: the representative composition fixes the clamp (law L5
@@ -4121,7 +6372,7 @@ fn hf_slot(
         page_fmt: section.page_num_fmt,
         total_pages: 1,
     };
-    let (lines, part_floats, part_textboxes) = compose_hf_lines(
+    let (lines, part_floats, part_textboxes, part_freeforms) = compose_hf_lines(
         kind,
         Some(name),
         section_index,
@@ -4139,9 +6390,19 @@ fn hf_slot(
     // T28x-g: the floats are page-independent (absolute
     // coordinates) - the representative's copy is the one that
     // renders on every page. DOCX-NEW causa 3c: the part textboxes
-    // follow the same law.
-    floats.extend(part_floats);
+    // follow the same law. G3 (law L-HF-SLOT): the floats carry
+    // the variant they compose for.
+    for mut image in part_floats {
+        image.variant = variant;
+        floats.push(image);
+    }
     textboxes.extend(part_textboxes);
+    // G3 (lotto 30, law L-VMFREEFORM): the freeforms follow the
+    // floats' law - page-independent, variant-tagged.
+    for mut freeform in part_freeforms {
+        freeform.variant = variant;
+        freeforms.push(freeform);
+    }
     Ok(HfSlot::PerPage(PerPageHf {
         part: name.to_owned(),
         kind,
@@ -4214,7 +6475,7 @@ pub(crate) fn resolve_hf_pages(
                 // T28x-g: the per-page recomposition carries the
                 // same page-independent floats as the representative
                 // - already collected there, dropped here.
-                let (lines, _, _) = compose_hf_lines(
+                let (lines, _, _, _) = compose_hf_lines(
                     per_page.kind,
                     Some(&per_page.part),
                     section_index,
@@ -4295,11 +6556,14 @@ fn ptab_hf_line(
     let (mut flow, mut composed) = if pre.is_empty() {
         walk.pilcrow(table)?
     } else {
-        let (shape_runs, line_runs) = walk.runs(&pre, table)?;
+        let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) =
+            walk.runs(&pre, table)?;
         if shape_runs.is_empty() {
             walk.pilcrow(table)?
         } else {
-            let shaped = walk.shaper.shape(&shape_runs)?;
+            let shaped = walk
+                .shaper
+                .shape_no_break(&shape_runs, &blank_blocked, &no_break)?;
             let broken = shaped
                 .break_lines(f64::INFINITY)
                 .into_iter()
@@ -4307,7 +6571,7 @@ fn ptab_hf_line(
                 .ok_or_else(|| {
                     EngineError::Incoherent("the ptab pre produced no line".to_string())
                 })?;
-            walk.line(&shaped, &broken, &line_runs, None, table)?
+            walk.line(&shaped, &broken, &line_runs, &checkboxes, None, table)?
         }
     };
     let mut metrics = flow.metrics;
@@ -4322,11 +6586,14 @@ fn ptab_hf_line(
     }
     let box_width_tw = walk.box_width_tw;
     for (alignment, post_chunks) in groups {
-        let (shape_runs, line_runs) = walk.runs(&post_chunks, table)?;
+        let (shape_runs, blank_blocked, no_break, line_runs, _checkboxes) =
+            walk.runs(&post_chunks, table)?;
         if shape_runs.is_empty() {
             continue;
         }
-        let shaped = walk.shaper.shape(&shape_runs)?;
+        let shaped = walk
+            .shaper
+            .shape_no_break(&shape_runs, &blank_blocked, &no_break)?;
         let broken = shaped
             .break_lines(f64::INFINITY)
             .into_iter()
@@ -4396,6 +6663,7 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
             let ascent_tw = (twips as f64 * 0.8).round() as i32;
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
@@ -4404,6 +6672,7 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
             let (ascent_tw, descent_tw) = shaping::auto_box_tw(line.metrics.single_tw, n);
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
@@ -4527,15 +6796,18 @@ fn flatten_hf_table(
                     content_bottom.max(*baseline + descent_tw(&eff) + para.spacing_after_tw.max(0));
             }
         }
-        // The declared row box (T28c laws L1-L3): atLeast inflates
-        // around the stack, exact pins the whole row.
+        // The declared row box (T28c laws L1-L3 + L-EMPTYROW-H): the
+        // atLeast floor reads the row's OWN top filetto (a `nil`
+        // own top drops out - the L3-066 pitch law), exact pins the
+        // whole row.
         let declared_box = row.tr_height.and_then(|tr| match tr.rule {
             docx_model::HeightRule::Auto => None,
             docx_model::HeightRule::Exact => Some(tr.val.get()),
             docx_model::HeightRule::AtLeast => {
                 let h = tr.val.get();
                 Some(
-                    bt + row.margin_top_tw
+                    row.own_border_top_tw
+                        + row.margin_top_tw
                         + (content_bottom - content_top).max(h)
                         + row.margin_bottom_tw,
                 )
@@ -4564,7 +6836,7 @@ fn flatten_hf_table(
             }
         }
         let centering_box = match declared_box {
-            Some(box_h) => box_h - bt - row.margin_top_tw - row.margin_bottom_tw,
+            Some(box_h) => box_h - row.own_border_top_tw - row.margin_top_tw - row.margin_bottom_tw,
             None => stack_only_bottom - content_top,
         };
         for (ci, cell) in row.cells.iter().enumerate() {
@@ -4621,7 +6893,12 @@ fn flatten_hf_table(
 
 /// The output of one part composition (DOCX-NEW causa 3c): the
 /// placed lines, the anchored images and the part textboxes.
-type HfPartOutput = (Vec<HfLine>, Vec<HfFloatingImage>, Vec<HfPartTextbox>);
+type HfPartOutput = (
+    Vec<HfLine>,
+    Vec<HfFloatingImage>,
+    Vec<HfPartTextbox>,
+    Vec<HfFreeform>,
+);
 
 #[allow(clippy::too_many_arguments)]
 // the composition consumes the
@@ -4644,10 +6921,10 @@ fn compose_hf_lines(
     images: &mut ImageTable,
 ) -> Result<HfPartOutput, EngineError> {
     let Some(name) = part_name else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     };
     let Some(part) = document.header_footer_parts.get(name) else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     };
     // T20b perimeter: a field in the part keeps it unrendered - the
     // parser already reported `Feature::Field` at this location, so
@@ -4657,7 +6934,7 @@ fn compose_hf_lines(
         .iter()
         .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     }
     // T21a: a fn/en reference inside a header/footer part renders
     // nothing and says so - but the rest of the lines still compose
@@ -4685,6 +6962,15 @@ fn compose_hf_lines(
         after_tw: i32,
         before_tw: i32,
         border: Option<BorderBottom>,
+        border_top: Option<BorderBottom>,
+        /// L-DIAG-093-B: the paragraph's `w:framePr` when it leaves the
+        /// footer flow (`around` wrap, margin anchors); its lines then
+        /// take no stack line and sit on the next baseline.
+        frame: Option<docx_model::FrameProps>,
+        /// G3 (law L-LN3-bis): whether this paragraph's lines join
+        /// the hf numbering (the pStyle discriminant, computed
+        /// once here where the styles closure is at hand).
+        numbered: bool,
     }
     let mut rhythms: Vec<ParaRhythm> = Vec::new();
     // The lines of the whole part, in document order, with the
@@ -4695,10 +6981,25 @@ fn compose_hf_lines(
     // walk, one (rhythm, image, v-offset) per anchor - the y resolves
     // after the stack placement knows every paragraph's top.
     let mut floats_pending: Vec<(usize, HfFloatingImage, i32)> = Vec::new();
+    // G3 (law L-HF-PAGEREL): the page-relative V anchors - the y is
+    // final at collection (the absolute page-top coordinate), no
+    // rhythm resolution.
+    let mut floats_page: Vec<HfFloatingImage> = Vec::new();
     // DOCX-NEW causa 3c (law L-HFTXBX): the VML textboxes collected
     // during the walk, one (rhythm, box, v-offset) per anchor - the y
     // resolves on the anchor paragraph's top like the floats'.
     let mut textboxes_pending: Vec<(usize, HfPartTextbox, i32)> = Vec::new();
+    // L-FOOTER-TXBX (DOCX-NEW): a textbox whose vertical origin is the
+    // page (`relativeFrom="page"`) is final at the walk - the top is
+    // the absolute page coordinate, the paragraph rhythm never moves it
+    // (the floats' L-HF-PAGEREL law, the textbox twin).
+    let mut textboxes_page: Vec<HfPartTextbox> = Vec::new();
+    // G3 (lotto 30, law L-VMFREEFORM): the painted freeforms
+    // collected during the walk - the page-relative ones are final
+    // here, the paragraph-relative header ones wait for the rhythm
+    // (the floats' pattern).
+    let mut freeforms_page: Vec<HfFreeform> = Vec::new();
+    let mut freeforms_pending: Vec<(usize, HfFreeform, i32)> = Vec::new();
     // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating part
     // tables composed OUT of the stack, waiting for their anchor
     // paragraph - `(entries, tblpY)` pairs; the y resolves on the
@@ -4746,6 +7047,20 @@ fn compose_hf_lines(
                 // column (the full filo).
                 let (filo_tw, _) = filo(section);
                 let page_right_rel = page.width.get() - page.margins.left.get();
+                // L-CELLMARK: the part's own numbering services - a
+                // fresh counter map (the part sequences are
+                // independent of the body's, declared unmeasured)
+                // and the honest reasons at the part name.
+                let mut part_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
+                let mut part_resets: std::collections::HashSet<(u32, u32)> =
+                    std::collections::HashSet::new();
+                let mut part_numbering = CellNumbering {
+                    counters: &mut part_counters,
+                    fired_resets: &mut part_resets,
+                    reasons: Vec::new(),
+                    location: name.to_string(),
+                    default_tab_stop: document.default_tab_stop,
+                };
                 let index = compose_table(
                     docx_table,
                     section_index,
@@ -4762,10 +7077,26 @@ fn compose_hf_lines(
                     // filo itself.
                     Some(filo_tw),
                     values.copied(),
+                    // L-NOTETBL: the part tables never place note
+                    // references (the parts' own declared lacuna).
+                    None,
+                    // G3 (L-TBLIND-UNIFIED): the same document mode
+                    // gates the part tables' border law.
+                    document.compatibility_mode.is_none_or(|mode| mode <= 14),
+                    // L-NBSPGLUE (re-diagnosis): and the same mode
+                    // gates the cell paragraphs' tail machine.
+                    document.compatibility_mode.is_none_or(|mode| mode >= 15),
+                    // L-CELL-COMPRESS (T31x): the part tables read the
+                    // same explicit gate for the cell budget.
+                    document.compatibility_mode.is_some_and(|mode| mode >= 15),
                     &mut part_tables,
                     &mut cell_math,
                     &mut cell_images,
+                    &mut part_numbering,
                 )?;
+                for reason in std::mem::take(&mut part_numbering.reasons) {
+                    push_reason_once(fallback_reasons, reason.feature, &reason.location);
+                }
                 if let Some(index) = index {
                     for math_name in cell_math {
                         push_reason_once(fallback_reasons, Feature::Math(math_name), name);
@@ -4812,6 +7143,12 @@ fn compose_hf_lines(
                         after_tw: 0,
                         before_tw: 0,
                         border: None,
+                        border_top: None,
+                        frame: None,
+                        // A table group's cell lines stay out of the
+                        // hf numbering (an unmeasured shape, zero
+                        // instances in the park).
+                        numbered: false,
                     });
                     stack.push(StackUnit::Table(HfTableGroup {
                         rhythm: rhythm_index,
@@ -4822,6 +7159,7 @@ fn compose_hf_lines(
                         // table's content height.
                         metrics: LineMetrics {
                             ascent_pt: 0.0,
+                            ambient_ascent_pt: 0.0,
                             descent_pt: f64::from(height_tw) / 20.0,
                             single_tw: 0,
                         },
@@ -4835,15 +7173,75 @@ fn compose_hf_lines(
             _ => continue,
         };
         let resolved = styles.resolve_paragraph(paragraph);
+        // G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): this
+        // paragraph's lines join the hf numbering unless its pStyle
+        // names a DEFINED style of styleId `Footer`/`Header` (the
+        // built-in pair LibreOffice excludes; dangling is
+        // conservatively out, zero instances).
+        let numbered = hf_paragraph_numbers(paragraph.style_id.as_deref(), styles);
         // T22a: the header/footer threads wrap at the full filo.
         let (filo_tw, filo_pt) = filo(section);
         let thread = thread(&resolved, filo_tw, filo_pt);
+        // G3 (batch 13, law L-HFTAB): the part's tab vocabulary - the
+        // STYLE CHAIN resolves (the Footer/Header pairs declare
+        // center+right, the L-STYLETABS cascade merges the direct
+        // stops with `clear`), and a tab past the last declared stop
+        // reads the DEFAULT grid (`defaultTabStop`, LibreOffice's
+        // 709 tw fallback - the u03/u04/u09 probes and the L4-081
+        // golden: center, right, then six 720 steps). The T30e
+        // mirror: a paragraph that declares no stop at all reads the
+        // grid as LEFT stops (u05/u06: one tab = the step, two =
+        // twice the step).
+        let right_stops: Vec<TabStop> = resolved
+            .tabs
+            .iter()
+            .filter(|stop| stop.alignment == TabAlignment::Right)
+            .copied()
+            .collect();
+        let mut left_stops: Vec<TabStop> = resolved
+            .tabs
+            .iter()
+            .filter(|stop| stop.alignment == TabAlignment::Left)
+            .copied()
+            .collect();
+        let center_stops: Vec<TabStop> = resolved
+            .tabs
+            .iter()
+            .filter(|stop| stop.alignment == TabAlignment::Center)
+            .copied()
+            .collect();
+        let has_tabs = paragraph.runs.iter().any(|run| {
+            run.content
+                .iter()
+                .any(|content| matches!(content, RunContent::Tab))
+        });
+        let grid_tw =
+            has_tabs.then(|| document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32);
+        if has_tabs && resolved.tabs.is_empty() {
+            let step = grid_tw.expect("has_tabs computes the grid step");
+            left_stops.extend(
+                (1..)
+                    .map(|k| k * step)
+                    .take_while(|pos| *pos <= filo_tw + step)
+                    .map(|pos| TabStop {
+                        position: Twips::new(pos),
+                        alignment: TabAlignment::Left,
+                        leader: None,
+                    }),
+            );
+        }
         let rhythm_index = rhythms.len();
         rhythms.push(ParaRhythm {
             rule: line_rule(resolved.line_spacing),
             after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
             before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             border: resolved.border_bottom.clone(),
+            border_top: resolved.border_top.clone(),
+            frame: resolved
+                .frame
+                .clone()
+                .filter(|frame| frame_leaves_part_flow(Some(frame))),
+            numbered,
         });
         // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
         // the ANCHOR of every float table declared before it - the
@@ -4851,6 +7249,79 @@ fn compose_hf_lines(
         // line top below.
         for (entries, tblp_y) in float_tables_pending.drain(..) {
             float_tables.push((rhythm_index, entries, tblp_y));
+        }
+        // G3 (lotto 30, law L-VMFREEFORM): the part's painted
+        // freeforms collect here (before the segment walk's empty
+        // early return - a freeform-only paragraph still composes
+        // its pilcrow below, the v:line precedent). The placement
+        // laws mirror the anchored images' (T28x-g/L-HF-PAGEREL):
+        // H page is absolute, H margin/column the header's left
+        // margin, V page is absolute, V paragraph the header's
+        // rhythm - every other combination keeps the honest
+        // `v:shape` reason at the part name (declared lacuna, the
+        // floats' boundary twin).
+        let mut part_freeforms: Vec<docx_model::VmlFreeform> = Vec::new();
+        collect_part_freeforms(paragraph, &mut part_freeforms);
+        for freeform in part_freeforms {
+            let normalized = normalize_freeform(&freeform, 0, section_index, 0);
+            let behind_text = normalized.position.z_index < 0;
+            let h_base = match normalized.position.h_relative {
+                docx_model::TextboxRelative::Page => Some(0),
+                docx_model::TextboxRelative::Margin | docx_model::TextboxRelative::Text
+                    if kind == HfKind::Header =>
+                {
+                    Some(page.margins.left.get())
+                }
+                _ => None,
+            };
+            let v_page = matches!(
+                normalized.position.v_relative,
+                docx_model::TextboxRelative::Page
+            );
+            let v_paragraph = kind == HfKind::Header
+                && matches!(
+                    normalized.position.v_relative,
+                    docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
+                );
+            let shape = HfFreeform {
+                x_tw: 0,
+                y_tw: 0,
+                width_tw: normalized.position.width_tw,
+                height_tw: normalized.position.height_tw,
+                subpaths: normalized.subpaths,
+                subpaths_closed: normalized.subpaths_closed,
+                fill: normalized.fill,
+                stroke: normalized.stroke,
+                stroke_width_tw: normalized.stroke_width_tw,
+                behind_text,
+                variant: HfSlotVariant::Default,
+            };
+            match (h_base, v_page, v_paragraph) {
+                (Some(base), true, _) => {
+                    freeforms_page.push(HfFreeform {
+                        x_tw: base + normalized.position.left_tw,
+                        y_tw: normalized.position.top_tw,
+                        ..shape
+                    });
+                }
+                (Some(base), false, true) => {
+                    freeforms_pending.push((
+                        rhythm_index,
+                        HfFreeform {
+                            x_tw: base + normalized.position.left_tw,
+                            ..shape
+                        },
+                        normalized.position.top_tw,
+                    ));
+                }
+                _ => {
+                    push_reason_once(
+                        fallback_reasons,
+                        Feature::Other("v:shape in header/footer".to_string()),
+                        name,
+                    );
+                }
+            }
         }
         let walk = Walk {
             paragraph,
@@ -4863,6 +7334,11 @@ fn compose_hf_lines(
             width_pt: thread.width_pt,
             justify_compression: false,
             cond_run: Default::default(),
+            dark_cell: false,
+            in_cell: false,
+            // L-NBSPGLUE (re-diagnosis): the part's paragraphs share
+            // the document's compatibility-mode gate.
+            glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
         };
 
         // T27b: a math zone in a part does not compose (the T27a
@@ -4870,14 +7346,25 @@ fn compose_hf_lines(
         // already says so, zero instances in the corpus); the
         // zone-free view keeps the T27a pilcrow when nothing
         // remains.
-        let segment_list = segments_with(paragraph, values, None, false);
+        let segment_list = segments_with(paragraph, values, None, false, false);
         let kept = segments_without_math(&segment_list);
+        // L-NBSPGLUE (re-diagnosis): the part's flow ends on a plain
+        // text segment of the `kept` view (a zone drops out with its
+        // honest reason - declared lacuna, zero instances in the
+        // parts).
+        let glue_final = kept
+            .last()
+            .is_some_and(|segment| !segment.chunks.is_empty());
         if kept.is_empty() {
             let (flow, placed) = walk.pilcrow(table)?;
             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
             continue;
         }
+        let mut image_group_done = 0usize;
         for (number, segment) in kept.iter().enumerate() {
+            if number < image_group_done {
+                continue;
+            }
             // T28d (law HF-L4): an INLINE drawing composes on its
             // own line, like a body figure (T19 law 5.2). An
             // anchored or textbox wrap inside a part keeps the
@@ -4900,24 +7387,68 @@ fn compose_hf_lines(
                 // paragraph whose only segment is the anchor keeps
                 // its pilcrow (the body law).
                 if let WrapKind::Textbox(textbox) = &image_ref.wrap {
-                    let lines = compose_textbox(textbox, styles, shaper, store, table)?;
-                    textboxes_pending.push((
-                        rhythm_index,
-                        HfPartTextbox {
-                            x_tw: page.margins.left.get() + textbox.position.left_tw,
-                            y_tw: 0,
-                            width_tw: textbox.position.width_tw,
-                            height_tw: textbox.position.height_tw,
-                            fill: textbox.fill,
-                            stroke: textbox.stroke,
-                            stroke_width_tw: textbox.stroke_width_tw,
-                            inset_left_tw: textbox.position.inset_left_tw,
-                            inset_right_tw: textbox.position.inset_right_tw,
-                            lines,
+                    let lines = compose_textbox(
+                        textbox,
+                        section_index,
+                        styles,
+                        shaper,
+                        store,
+                        table,
+                        package,
+                        images,
+                        fallback_reasons,
+                        // G3 (law L-TBLIND-UNIFIED): the part's
+                        // textbox tables follow the document's gate.
+                        document.compatibility_mode.is_none_or(|mode| mode <= 14),
+                        // L-NBSPGLUE (re-diagnosis): the box
+                        // paragraphs' tails follow it too.
+                        document.compatibility_mode.is_none_or(|mode| mode >= 15),
+                        // L-CELL-COMPRESS (T31x): the explicit gate.
+                        document.compatibility_mode.is_some_and(|mode| mode >= 15),
+                        document.default_tab_stop,
+                    )?;
+                    let page_textbox = matches!(
+                        textbox.position.v_relative,
+                        docx_model::TextboxRelative::Page
+                    );
+                    let part_textbox = HfPartTextbox {
+                        x_tw: if textbox.position.h_relative == docx_model::TextboxRelative::Page {
+                            textbox.position.left_tw
+                        } else {
+                            page.margins.left.get() + textbox.position.left_tw
                         },
-                        textbox.position.top_tw,
-                    ));
-                    let only_anchor = kept.iter().all(|segment| segment.chunks.is_empty());
+                        y_tw: if page_textbox {
+                            textbox.position.top_tw
+                        } else {
+                            0
+                        },
+                        width_tw: textbox.position.width_tw,
+                        height_tw: textbox.position.height_tw,
+                        fill: textbox.fill,
+                        stroke: textbox.stroke,
+                        stroke_width_tw: textbox.stroke_width_tw,
+                        inset_left_tw: textbox.position.inset_left_tw,
+                        inset_right_tw: textbox.position.inset_right_tw,
+                        lines,
+                    };
+                    if page_textbox {
+                        textboxes_page.push(part_textbox);
+                    } else {
+                        textboxes_pending.push((
+                            rhythm_index,
+                            part_textbox,
+                            textbox.position.top_tw,
+                        ));
+                    }
+                    // G3 (lotto 30, law HF-FOOTER-IMG companion):
+                    // the sdt-edge marker chunks are flow-transparent
+                    // - a paragraph whose only chunks are shell edges
+                    // still counts as anchor-only (the pilcrow keeps
+                    // the paragraph alive).
+                    let only_anchor = kept.iter().all(|segment| {
+                        segment.chunks.is_empty()
+                            || segment.chunks.iter().all(|chunk| chunk.sdt_edge.is_some())
+                    });
                     if only_anchor {
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
@@ -4925,25 +7456,56 @@ fn compose_hf_lines(
                     continue;
                 }
                 if let WrapKind::Floating(position) = &image_ref.wrap {
-                    // The measured law (header only): H = left
-                    // margin + offset (align left reads as zero).
-                    // DOCX-NEW causa 5 (law L-HFANCHOR extension,
-                    // measured on the L0-01 golden at the tenth: H
-                    // = filo 1134 + 460 = 79.7 pt): a
-                    // `relativeFrom="column"` H reads the same - the
-                    // part's text column is the page left margin
-                    // (single-column approximation; the L0-01
-                    // probe). ANY wrap renders as floating here (the
-                    // wrap never engages in an anchor-only part;
+                    // The measured laws, one per axis. H: the left
+                    // margin plus the offset (align left reads as
+                    // zero) - DOCX-NEW causa 5 (law L-HFANCHOR
+                    // extension, measured on the L0-01 golden at
+                    // the tenth: H = filo 1134 + 460 = 79.7 pt): a
+                    // `relativeFrom="column"` H reads the same -
+                    // the part's text column is the page left
+                    // margin (single-column approximation; the
+                    // L0-01 probe). G3 (law L-HF-PAGEREL): a
+                    // `relativeFrom="page"` H places at the
+                    // absolute page coordinate, in a header AND a
+                    // footer (L5-227: H page/6336030 -> x0
+                    // 498,9 pt). G3 (lotto 30, law HF-FOOTER-IMG):
+                    // the margin/column base and the paragraph V
+                    // extend to the FOOTER parts - the L4-118
+                    // golden measures the footer twin (H column
+                    // + 374.9 -> 445.8 exact at the tenth; V
+                    // paragraph - 0.45 -> the image top at the
+                    // anchor paragraph's first-line box top of the
+                    // BOTTOM-ANCHORED stack, image top 788.55 pt
+                    // top-down = the rhythm top) and the L5-202
+                    // banner seals both (H page + 1.05 pt absolute,
+                    // V paragraph - 18.275 -> 712.85 = rhythm top
+                    // - 18.275; the 612.55 pt extent passes through
+                    // unclamped, the MediaBox clips). V: the
+                    // paragraph law (both kinds - the footer's
+                    // rhythm top comes from the bottom-anchored
+                    // stack) or - G3, law L-HF-PAGEREL - the
+                    // absolute page-top coordinate of a
+                    // `relativeFrom="page"` V, in a header AND a
+                    // footer (L4-088: V page/385445 -> 30,30 pt
+                    // from the page top; L5-227: the footer twin).
+                    // ANY wrap renders as floating here (the wrap
+                    // never engages in an anchor-only part;
                     // wrap-around-text is a declared lacuna) - the
                     // wrap kind is data since the parse stopped
-                    // rejecting it. V stays the paragraph law.
-                    let measured = kind == HfKind::Header
-                        && matches!(
-                            position.horizontal.relative_from,
-                            RelativeFrom::Margin | RelativeFrom::Column
-                        )
-                        && matches!(position.vertical.relative_from, RelativeFrom::Paragraph);
+                    // rejecting it (the L4-118 carrier is
+                    // wrapTight). The unmeasured combinations (a
+                    // paragraph or character H) keep the honest
+                    // reason below.
+                    let h_base = match position.horizontal.relative_from {
+                        RelativeFrom::Page => Some(0),
+                        RelativeFrom::Margin | RelativeFrom::Column => {
+                            Some(page.margins.left.get())
+                        }
+                        _ => None,
+                    };
+                    let v_page = matches!(position.vertical.relative_from, RelativeFrom::Page);
+                    let v_paragraph =
+                        matches!(position.vertical.relative_from, RelativeFrom::Paragraph);
                     let h_offset = match &position.horizontal.pos_or_align {
                         PosOrAlign::Offset(tw) => Some(*tw),
                         PosOrAlign::Align(keyword) if keyword == "left" => Some(0),
@@ -4954,26 +7516,45 @@ fn compose_hf_lines(
                         _ => None,
                     };
                     // The measured placement, when every condition
-                    // of the law holds.
-                    let placement = match (measured, h_offset, v_offset) {
-                        (true, Some(h_off), Some(v_off)) => Some((h_off, v_off)),
+                    // of the law holds: the x base, the H offset
+                    // and the V offset, with a measured V origin.
+                    let placement = match (h_base, h_offset, v_offset) {
+                        (Some(base), Some(h_off), Some(v_off)) if v_page || v_paragraph => {
+                            Some((base + h_off, v_off, v_page))
+                        }
                         _ => None,
                     };
-                    if let Some((h_off, v_off)) = placement {
+                    if let Some((x_tw, v_off, v_page)) = placement {
                         match images.intern(package, &image_ref.part, name, fallback_reasons)? {
                             Some(index) => {
-                                floats_pending.push((
-                                    rhythm_index,
-                                    HfFloatingImage {
-                                        image_index: index,
-                                        x_tw: page.margins.left.get() + h_off,
-                                        y_tw: 0,
-                                        width_tw: emu_to_twips(position.extent_cx),
-                                        height_tw: emu_to_twips(position.extent_cy),
-                                        behind_doc: position.behind_doc,
-                                    },
-                                    v_off,
-                                ));
+                                let image = HfFloatingImage {
+                                    image_index: index,
+                                    x_tw,
+                                    // G3 (law L-HF-PAGEREL): a
+                                    // page-relative V is final
+                                    // here - the anchor paragraph
+                                    // never moves it.
+                                    y_tw: if v_page { v_off } else { 0 },
+                                    width_tw: emu_to_twips(position.extent_cx),
+                                    height_tw: emu_to_twips(position.extent_cy),
+                                    behind_doc: position.behind_doc,
+                                    variant: HfSlotVariant::Default,
+                                    // L-SRCRECT (G3, law 4): the
+                                    // part anchor carries its crop
+                                    // (the L5-185 header carrier).
+                                    crop: position.src_rect.and_then(|src| {
+                                        crate::align::crop_extents(
+                                            src,
+                                            emu_to_twips(position.extent_cx),
+                                            emu_to_twips(position.extent_cy),
+                                        )
+                                    }),
+                                };
+                                if v_page {
+                                    floats_page.push(image);
+                                } else {
+                                    floats_pending.push((rhythm_index, image, v_off));
+                                }
                                 // The anchor does not consume a
                                 // line; a paragraph whose only
                                 // content is anchors still needs
@@ -4982,9 +7563,18 @@ fn compose_hf_lines(
                                 // measurable). The walk opens an
                                 // empty unit after every image,
                                 // so "only the anchor" reads as
-                                // "no chunk anywhere".
-                                let only_anchor =
-                                    kept.iter().all(|segment| segment.chunks.is_empty());
+                                // "no chunk anywhere" - the sdt-edge
+                                // marker chunks count as nothing
+                                // here too (the HF-FOOTER-IMG
+                                // companion law, the textbox twin
+                                // above).
+                                let only_anchor = kept.iter().all(|segment| {
+                                    segment.chunks.is_empty()
+                                        || segment
+                                            .chunks
+                                            .iter()
+                                            .all(|chunk| chunk.sdt_edge.is_some())
+                                });
                                 if only_anchor {
                                     let (flow, placed) = walk.pilcrow(table)?;
                                     stack.push(StackUnit::Line(Box::new((
@@ -5015,14 +7605,57 @@ fn compose_hf_lines(
                             Some(index) => {
                                 let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
                                 let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
-                                let (flow, placed) = walk.part_image_line(
+                                let mut group = vec![(
                                     index,
                                     width_tw,
                                     height_tw,
                                     dist_left_tw,
                                     dist_right_tw,
-                                    table,
-                                )?;
+                                    image_ref.src_rect,
+                                )];
+                                let mut next = number + 1;
+                                while let Some(adjacent) = kept.get(next) {
+                                    if adjacent.image.is_none()
+                                        && adjacent.math.is_none()
+                                        && adjacent.chunks.iter().all(|chunk| {
+                                            chunk.text.chars().all(|c| c == ' ')
+                                                && !chunk.tab
+                                                && chunk.ptab.is_none()
+                                        })
+                                        && !adjacent.chunks.is_empty()
+                                    {
+                                        next += 1;
+                                        continue;
+                                    }
+                                    let Some(next_ref) = adjacent.image.as_ref() else {
+                                        break;
+                                    };
+                                    if !adjacent.chunks.is_empty()
+                                        || !matches!(next_ref.wrap, WrapKind::Inline)
+                                    {
+                                        break;
+                                    }
+                                    let Some(next_index) = images.intern(
+                                        package,
+                                        &next_ref.part,
+                                        name,
+                                        fallback_reasons,
+                                    )?
+                                    else {
+                                        break;
+                                    };
+                                    group.push((
+                                        next_index,
+                                        emu_to_twips(next_ref.dimensions.width.get()),
+                                        emu_to_twips(next_ref.dimensions.height.get()),
+                                        emu_to_twips(next_ref.dist_left.get()),
+                                        emu_to_twips(next_ref.dist_right.get()),
+                                        next_ref.src_rect,
+                                    ));
+                                    next += 1;
+                                }
+                                image_group_done = next;
+                                let (flow, placed) = walk.part_image_group_line(&group, table)?;
                                 stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                             }
                             // A rejected channel (alpha, palette,
@@ -5067,12 +7700,56 @@ fn compose_hf_lines(
                 stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                 continue;
             }
+            // G3 (batch 13, law L-HFTAB): a segment carrying tabs in
+            // a part takes the tab path - the part's own stop
+            // vocabulary above (the body's T18c exclusions mirror: a
+            // ptab segment keeps its own law, note chunks never take
+            // it). Every other segment mirrors its tabs as spaces.
+            let takes_tab_path = has_tabs
+                && segment.chunks.iter().any(|chunk| chunk.tab)
+                && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
+                && segment.chunks.iter().all(|chunk| chunk.note.is_none());
+            if takes_tab_path {
+                let pairs = tab_segment(
+                    &walk,
+                    page.margins.left.get(),
+                    &right_stops,
+                    &left_stops,
+                    &center_stops,
+                    grid_tw,
+                    &segment.chunks,
+                    number,
+                    // The parts keep the T20a shape: no first-line
+                    // box (the mirror path breaks at the thread box
+                    // alone).
+                    None,
+                    thread.left_tw,
+                    thread.width_tw,
+                    table,
+                )?;
+                // G3 (law L-HFTAB, the jc clause - sonda4 v01/v03/v06
+                // and the L4-076 regression): a `w:jc` shift moves
+                // the WHOLE tab line of a part, the anchored posts
+                // included. The shift lives in the placement
+                // (`place_line_legacy` reads `line_x_tw` for the
+                // anchored spans too - zero when `jc=left`, the
+                // frozen body shape), NOT here: inflating the anchor
+                // offsets double-counts the shift for the post's
+                // later runs (the L4-076 PAGE number flew off the
+                // page - a post is multi-run when it carries a
+                // field).
+                for (flow, placed) in pairs {
+                    stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
+                }
+                continue;
+            }
             let chunks = mirror_tabs(&segment.chunks);
-            let (shape_runs, line_runs) = walk.runs(&chunks, table)?;
+            let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) =
+                walk.runs(&chunks, table)?;
             let shaped = if shape_runs.is_empty() {
                 None
             } else {
-                Some(shaper.shape(&shape_runs)?)
+                Some(shaper.shape_no_break(&shape_runs, &blank_blocked, &no_break)?)
             };
             match &shaped {
                 None => {
@@ -5080,14 +7757,19 @@ fn compose_hf_lines(
                     stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                 }
                 Some(shaped) => {
-                    let broken = shaped.break_lines(walk.width_pt);
+                    let broken = shaped.break_lines_tail_glue_with(
+                        walk.width_pt,
+                        walk.width_pt,
+                        walk.compression(),
+                        walk.tail_glue(glue_final && number + 1 == kept.len()),
+                    );
                     if broken.is_empty() {
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                     } else {
                         for line in &broken {
                             let (flow, placed) =
-                                walk.line(shaped, line, &line_runs, None, table)?;
+                                walk.line(shaped, line, &line_runs, &checkboxes, None, table)?;
                             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                         }
                     }
@@ -5095,8 +7777,29 @@ fn compose_hf_lines(
             }
         }
     }
+    // L-DIAG-093-B: a framed part paragraph leaves the stack - it
+    // takes no line and no step. Its units wait in `framed` for the
+    // baselines of the flow, below.
+    let mut framed: Vec<(usize, usize, StackUnit)> = Vec::new();
+    let mut flow_stack: Vec<StackUnit> = Vec::new();
+    for unit in stack {
+        let is_framed = matches!(
+            &unit,
+            StackUnit::Line(inner) if rhythms[inner.0].frame.is_some()
+        );
+        if is_framed {
+            let StackUnit::Line(inner) = &unit else {
+                unreachable!("the framed check matched a line")
+            };
+            framed.push((flow_stack.len(), inner.0, unit));
+        } else {
+            flow_stack.push(unit);
+        }
+    }
+    let flow_len = flow_stack.len();
+    let stack = flow_stack;
     if stack.is_empty() {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     }
     // The R-04 rhythm across the stack (the cell law of
     // `cell_height`): within a paragraph `line_advance_tw`, across
@@ -5211,7 +7914,48 @@ fn compose_hf_lines(
         _ => 0,
     };
     let clamp_tw = match kind {
-        HfKind::Header => baselines[stack.len() - 1] + descent_tw(last_metrics) + last_after,
+        // G3 (law L-HEADER-FLOOR, `TMP\g3\l4106-bisect\verbale.md`):
+        // the extent bottom also carries the FIRST paragraph's
+        // leading `before` and the LAST paragraph's auto-line extra
+        // below its last line - the mirror of L-FOOTER-AFTER (causa
+        // 15, the footer side). The T20a clamp read only
+        // `anchor + A + D + after`, so a header whose height is all
+        // spacing (the L4-106 shape: `titlePg`, `pgMar top 850`,
+        // `w:header 0`, one EMPTY paragraph `before=709 after=170
+        // line=360 auto`) left the body pinned at the bare margin -
+        // LibreOffice pushes it below `anchor + before + line box +
+        // after` = 1282 tw (the uniform dy -21.2 pt of the bisect).
+        // The extra is `trunc((line - 240) / 240 * single)` of the
+        // last line, exactly where `line_advance_tw` puts it; the
+        // below-single auto box and the atLeast/exact rules keep the
+        // footer twin's declared lacuna (extra 0, zero measured
+        // instances). The ANCHOR law L3 is untouched - the header
+        // text keeps `w:header + A`, the golden-measured anchor laws
+        // (L-HFANCHOR/L-HFTXBX/L-HF-PAGEREL) and the L4-106 header
+        // paragraph being empty, zero visible instances of a
+        // before-shifted header text. A table group reads 0 on both
+        // terms (its rhythm carries `before 0`, `Exact 0`).
+        HfKind::Header => {
+            let first_before = match &stack[0] {
+                StackUnit::Line(inner) => rhythms[inner.0].before_tw.max(0),
+                StackUnit::Table(_) => 0,
+            };
+            let last_extra = match stack.last() {
+                Some(StackUnit::Line(inner)) => match rhythms[inner.0].rule {
+                    LineRule::Auto { line } if line >= 240 => {
+                        (((line - 240) as f64 / 240.0) * last_metrics.single_tw as f64).trunc()
+                            as i32
+                    }
+                    _ => 0,
+                },
+                _ => 0,
+            };
+            baselines[stack.len() - 1]
+                + descent_tw(last_metrics)
+                + last_after
+                + first_before
+                + last_extra
+        }
         HfKind::Footer => baselines[0] - ascent_tw(first_metrics),
     };
     // T28x-g: the top of each paragraph's first line (its baseline
@@ -5228,35 +7972,38 @@ fn compose_hf_lines(
             rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics));
         }
     }
-    // DOCX-NEW causa 3c (law L-HFTXBX, the taratura-3c probe): the
-    // VML margin-top anchors at the CARRIER PARAGRAPH'S BASELINE -
-    // the footer probe moved the box by exactly the offset delta
-    // from the bottom-anchored carrier's baseline, and the header
-    // golden (L5-74: 46,66 - 33 + 3,6 = 17,26 pt) reads the same.
-    // The first text baseline then sits at the box top plus the top
-    // inset - the body's own `compose_textbox` law, verbatim.
-    let mut rhythm_baseline: Vec<Option<i32>> = vec![None; rhythms.len()];
-    for (j, unit) in stack.iter().enumerate() {
-        if let StackUnit::Line(inner) = unit
-            && rhythm_baseline[inner.0].is_none()
-        {
-            rhythm_baseline[inner.0] = Some(baselines[j]);
-        }
-    }
-    // The placed lines: one HfLine per paragraph line, one per cell
-    // line of a table group (the group's reference plus the cell's
-    // relative baseline, the cell's own box).
+    // G3 (law L-ANCHOR-TXBX, errata of the L-HFTXBX reading): the
+    // VML margin-top anchors at the CARRIER PARAGRAPH'S FIRST LINE
+    // BOX TOP - the same L-ANCH-V law the body textboxes and the
+    // part's floating images follow (`rhythm_top` above). The
+    // taratura-3c probe only measured offset DELTAS (top and
+    // baseline shift equally) and its absolute (L5-74: 46,66 =
+    // 33 + 3,6 + 10,06) reads the ¶ TOP plus the top inset plus the
+    // box's own first-line ascent - the old baseline seat matched
+    // only through the pilcrow/box ascent cancellation.
     let mut placed: Vec<HfLine> = Vec::new();
     for (j, unit) in stack.into_iter().enumerate() {
         match unit {
             StackUnit::Line(inner) => {
-                let (_, flow, line) = *inner;
+                let (rhythm, flow, line) = *inner;
+                let top_rule = rhythms[rhythm].border_top.as_ref().and_then(|border| {
+                    (border.style != docx_model::BorderStyle::Nil).then(|| HfRule {
+                        top_tw: baselines[j]
+                            + ascent_tw(&flow.metrics)
+                            + round_twips(border.space_pt as f64)
+                            + round_twips(border.width_eighths as f64 / 16.0),
+                        thickness_tw: round_twips(border.width_eighths as f64 / 8.0),
+                        color: border.color,
+                    })
+                });
                 placed.push(HfLine {
                     line,
                     baseline_tw: baselines[j],
                     box_left_tw: page.margins.left.get() + flow.box_left_tw,
                     box_width_tw: flow.box_width_tw,
                     clamp_tw,
+                    numbered: rhythms[rhythm].numbered,
+                    top_rule,
                 })
             }
             StackUnit::Table(group) => {
@@ -5267,10 +8014,49 @@ fn compose_hf_lines(
                         box_left_tw: page.margins.left.get() + entry.flow.box_left_tw,
                         box_width_tw: entry.flow.box_width_tw,
                         clamp_tw,
+                        numbered: false,
+                        top_rule: None,
                     });
                 }
             }
         }
+    }
+    // L-DIAG-093-B: a framed part paragraph sits on the baseline of
+    // the flow unit that follows it (the last unit when none does),
+    // its box at the frame's horizontal anchor (`xAlign`, measured on
+    // the L4-093 golden).
+    for (next, rhythm, unit) in framed {
+        let StackUnit::Line(inner) = unit else {
+            continue;
+        };
+        let (_, flow, line) = *inner;
+        let index = next.min(flow_len.saturating_sub(1));
+        let frame = rhythms[rhythm].frame.as_ref();
+        let content_width_tw: i32 = line
+            .glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum();
+        let frame_width_tw = frame
+            .and_then(|f| f.width)
+            .map(|w| w.get())
+            .unwrap_or(content_width_tw.min(flow.box_width_tw));
+        let (box_left_tw, box_width_tw) = match frame.and_then(|f| f.x_align.as_deref()) {
+            Some("right") => (
+                page.width.get() - page.margins.right.get() - frame_width_tw,
+                frame_width_tw,
+            ),
+            _ => (page.margins.left.get(), flow.box_width_tw),
+        };
+        placed.push(HfLine {
+            line,
+            baseline_tw: baselines[index],
+            box_left_tw,
+            box_width_tw,
+            clamp_tw,
+            numbered: rhythms[rhythm].numbered,
+            top_rule: None,
+        });
     }
     // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating tables
     // place OUT of the stack - the table TOP at the anchor
@@ -5292,25 +8078,50 @@ fn compose_hf_lines(
                 box_left_tw: page.margins.left.get() + entry.flow.box_left_tw,
                 box_width_tw: entry.flow.box_width_tw,
                 clamp_tw,
+                numbered: false,
+                top_rule: None,
             });
         }
     }
     Ok((
         placed,
-        floats_pending
-            .into_iter()
-            .filter_map(|(rhythm, mut image, v_off)| {
-                image.y_tw = rhythm_top[rhythm]? + v_off;
-                Some(image)
-            })
-            .collect(),
-        textboxes_pending
-            .into_iter()
-            .filter_map(|(rhythm, mut textbox, v_off)| {
-                textbox.y_tw = rhythm_baseline[rhythm]? + v_off;
-                Some(textbox)
-            })
-            .collect(),
+        {
+            // G3 (law L-HF-PAGEREL): the page-relative anchors join
+            // as-is - their y never read the rhythm.
+            let mut floats = floats_page;
+            floats.extend(
+                floats_pending
+                    .into_iter()
+                    .filter_map(|(rhythm, mut image, v_off)| {
+                        image.y_tw = rhythm_top[rhythm]? + v_off;
+                        Some(image)
+                    }),
+            );
+            floats
+        },
+        {
+            let mut textboxes = textboxes_page;
+            textboxes.extend(textboxes_pending.into_iter().filter_map(
+                |(rhythm, mut textbox, v_off)| {
+                    textbox.y_tw = rhythm_top[rhythm]? + v_off;
+                    Some(textbox)
+                },
+            ));
+            textboxes
+        },
+        {
+            // G3 (lotto 30, law L-VMFREEFORM): the page-relative
+            // freeforms join as-is; the paragraph-relative header
+            // ones resolve on their rhythm top (the floats' law).
+            let mut freeforms = freeforms_page;
+            freeforms.extend(freeforms_pending.into_iter().filter_map(
+                |(rhythm, mut freeform, v_off)| {
+                    freeform.y_tw = rhythm_top[rhythm]? + v_off;
+                    Some(freeform)
+                },
+            ));
+            freeforms
+        },
     ))
 }
 
@@ -5396,11 +8207,13 @@ impl ImageTable {
                         // (T31h): the pixel fields stay unused.
                         crate::image::MediaImage::Pdf(_) => 0,
                         crate::image::MediaImage::Jpeg(jpeg) => jpeg.width_px,
+                        crate::image::MediaImage::Tiff(tiff) => tiff.width_px,
                     },
                     height_px: match &media {
                         crate::image::MediaImage::Png(png) => png.height_px,
                         crate::image::MediaImage::Pdf(_) => 0,
                         crate::image::MediaImage::Jpeg(jpeg) => jpeg.height_px,
+                        crate::image::MediaImage::Tiff(tiff) => tiff.height_px,
                     },
                     pixels: match media {
                         crate::image::MediaImage::Png(png) => match png.pixels {
@@ -5415,6 +8228,17 @@ impl ImageTable {
                         crate::image::MediaImage::Jpeg(jpeg) => RenderImagePixels::Dct {
                             data: jpeg.data,
                             components: jpeg.components,
+                        },
+                        // The TIFF decode already produced the split
+                        // planes (law L-TIFF-LZW): they travel as the
+                        // RGBA PNGs do.
+                        crate::image::MediaImage::Tiff(tiff) => match tiff.pixels {
+                            crate::image::PngPixels::PassthroughIdat(idat) => {
+                                RenderImagePixels::PassthroughIdat(idat)
+                            }
+                            crate::image::PngPixels::SplitPlanes { rgb, alpha } => {
+                                RenderImagePixels::SplitPlanes { rgb, alpha }
+                            }
                         },
                     },
                 });
@@ -5456,6 +8280,26 @@ struct CellImages<'a> {
 /// `compose_table` already holds, with the cell font table the
 /// isolation law keeps apart from the render fonts and the table
 /// vector the T22b nested tables intern into.
+/// The numbering services a cell composition shares with the walk
+/// that owns its table (L-CELLMARK, G3 - the wrap verbale law 6):
+/// the DOCUMENT-WIDE counters and reset guard (the body walk's own
+/// maps - a cell paragraph counts in the same sequence, in document
+/// order, the natural mirror of the body law; declared unmeasured
+/// on the golden: the six carrier documents are bullets), the
+/// honest reasons a cell numbering keeps, the location they surface
+/// at (the cell_math pattern - the owning walk drains them once per
+/// table) and the document's default tab stop (the numbering pen
+/// law L-NUMTAB, shared verbatim with the body).
+struct CellNumbering<'a> {
+    counters: &'a mut HashMap<u32, BTreeMap<u32, u32>>,
+    fired_resets: &'a mut std::collections::HashSet<(u32, u32)>,
+    /// Owned: the nested tables push through the shared `&mut`
+    /// context and the owning walk drains once per table.
+    reasons: Vec<FallbackReason>,
+    location: String,
+    default_tab_stop: Option<u32>,
+}
+
 struct CellContext<'a, 'i, 'c> {
     styles: &'a Styles,
     store: &'a FontStore,
@@ -5470,6 +8314,14 @@ struct CellContext<'a, 'i, 'c> {
     /// `w:fldSimple` law is T22c, the note walk never resolves).
     /// `FieldValues` is `Copy` - no extra lifetime.
     values: Option<FieldValues>,
+    /// L-NOTETBL (G3, family D5 of `TMP\g3\diag-d2\verbale.md`): the
+    /// document's note numbers, shared with the body walk - a cell
+    /// reference that resolves renders its sequence number inside the
+    /// cell (the body law of T21b, mirrored). `None` in the parts
+    /// (header/footer) and the notes themselves: their references
+    /// never place, the honest reasons own them (declared lacunae,
+    /// zero instances in the park).
+    notes: Option<&'a NoteNumbers>,
     /// The math names that stay honest in this table's cells (T31c):
     /// the zone element of a guard-failed zone plus the
     /// out-of-perimeter constructs of every zone - composed or not -
@@ -5488,6 +8340,55 @@ struct CellContext<'a, 'i, 'c> {
     /// Default (all-empty) = no conditional, the ordinary
     /// resolution.
     cond_run: docx_styles::TableCondProps,
+    /// C3c (G3, law L-BTLR, stage 2): this cell renders its text
+    /// rotated (`w:textDirection btLr` - the L5-219 matrix
+    /// headers): the composition breaks against the cell's HEIGHT
+    /// (one line per paragraph), never its width.
+    rotated: bool,
+    /// G3 (law L-TBLIND-UNIFIED): the document's legacy
+    /// compatibility mode - the nested tables of this cell compose
+    /// their borders under the same mode gate as the body.
+    legacy_cellmar: bool,
+    /// L-NBSPGLUE (G3 batch 12 re-diagnosis): the document runs a
+    /// MODERN compatibility mode (absent or >= 15) - the cell
+    /// paragraphs' end-of-flow tails may take the glue machine (the
+    /// L4-121 mode-14 cells are the measured legacy carrier).
+    glue_modern: bool,
+    /// L-CELL-COMPRESS (T31x): an explicit compatibilityMode >= 15 -
+    /// the cell paragraphs read the justified-compression budget.
+    cell_compression: bool,
+    /// L-CELLMARK (G3): the numbering services shared with the
+    /// owning walk - the counters, the honest reasons and the tab
+    /// stop of the numbering pen. Two lifetimes (the `CellImages`
+    /// precedent: the context borrows the service ('i) for one
+    /// composition while the service itself borrows the walk ('c).
+    numbering: &'i mut CellNumbering<'c>,
+    /// G3 (law L-AUTOCONTRAST): this cell's EFFECTIVE background is
+    /// dark - its own solid/fill shading or the table-style band the
+    /// caller resolved with the render's own precedence
+    /// (`solid_shd.or(shd).or(band)`). The cell walk inverts its
+    /// `auto`-colored runs to white.
+    dark_cell: bool,
+    /// G3 (lotto 33, law L-ANCSHAPE-CELL): the anchored-shape
+    /// services - the table's own collection vec (the caller owns
+    /// it, the ComposedTable carries it at the end).
+    shapes: &'i mut Vec<CellAnchorShape>,
+    /// The host seat of the cell being composed (G3 lotto 33): the
+    /// row/cell indices and the column origin the collected shapes
+    /// carry.
+    seat: CellShapeSeat,
+}
+
+/// The host seat of one cell composition (G3 lotto 33, law
+/// L-ANCSHAPE-CELL): identifies the cell the anchored shapes
+/// collect against and the column origin their horizontal offsets
+/// read.
+#[derive(Debug, Clone, Copy)]
+struct CellShapeSeat {
+    row: usize,
+    cell: usize,
+    column_left_rel_tw: i32,
+    content_width_tw: i32,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -5505,8 +8406,10 @@ struct CellContext<'a, 'i, 'c> {
 /// `(column start, column width, host border thickness)`, all in
 /// the HOST's border-edge coordinates - and is `None` for a
 /// top-level table; the render clip and the LN1 left edge derive
-/// from it. Numbering inside cells renders no marker (gap 5 of the
-/// passo 0 verbale); the `exact` line rule keeps its font metrics
+/// from it. L-CELLMARK (G3, the wrap verbale law 6): a numbered
+/// cell paragraph renders its marker through the same T16c/T28i
+/// machinery as the body, counting in the shared document sequence;
+/// the `exact` line rule keeps its font metrics
 /// (the T12a box law is T17d territory, declared gap).
 #[allow(clippy::too_many_arguments)]
 // T22b: the nesting signature
@@ -5519,7 +8422,7 @@ struct CellContext<'a, 'i, 'c> {
 // image services join (the package, the XObject table and the
 // honest reasons - the cell images intern into the WALK's table,
 // the dedup law of the body).
-fn compose_table(
+fn compose_table<'w>(
     table: &Table,
     section: usize,
     styles: &Styles,
@@ -5532,9 +8435,27 @@ fn compose_table(
     available_tw: Option<i32>,
     jc_box_tw: Option<i32>,
     values: Option<FieldValues>,
+    // L-NOTETBL: the document's note numbers - the body walk passes
+    // its own, the parts pass None (their references never place).
+    notes: Option<&NoteNumbers>,
+    // G3 (law L-TBLIND-UNIFIED): the document runs a legacy
+    // compatibility mode (`compatibilityMode` absent or <= 14) -
+    // the table border keeps the cellMar subtraction there. Mode
+    // >= 15 (the letters, 112 of the 244 G3 documents) drops it.
+    legacy_cellmar: bool,
+    // L-NBSPGLUE (re-diagnosis): the document runs a MODERN mode
+    // (absent or >= 15) - the cell paragraphs' end-of-flow tails
+    // may take the glue machine.
+    glue_modern: bool,
+    // L-CELL-COMPRESS (T31x): an explicit compatibilityMode >= 15 -
+    // the justified-compression budget the body walk reads.
+    cell_compression: bool,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
-    images: &mut CellImages<'_>,
+    // L-CELLMARK: the two cell services share the walk's region
+    // ('w) - the CellContext they fill carries one 'c for both.
+    images: &mut CellImages<'w>,
+    numbering: &mut CellNumbering<'w>,
 ) -> Result<Option<usize>, EngineError> {
     if table.grid.is_empty() {
         return Ok(None);
@@ -5545,9 +8466,29 @@ fn compose_table(
     // column, and the grid scales proportionally (the last column
     // absorbs the rounding). A nested percentage keeps its honest
     // parser reason and composes on the declared grid.
+    // G3 (law L-TBLW-SCALE, lotto 33 bucket WRAP-CELLA - verbale
+    // `TMP\g3\wt-wrapcella\verbale.md` par. 2.3, probes
+    // `scale_multicol.py`/`scale-out.txt` and
+    // `tblw_scale_probe.py`): a declared DXA width BELOW the grid
+    // sum scales every column proportionally with the same W3
+    // rounded cumulative boundaries - LibreOffice reuses the
+    // percentage machine with `width = tblW` (the 11-column
+    // L4-148 replica pins the boundaries to the twip). A zero is
+    // AUTO (probe zero-0: the grid renders verbatim, errata of
+    // the verbale census), a width at or above the sum never
+    // scales in excess (probes F6/F7), and the law has NO host
+    // gate - a NESTED table scales too (probe nested-1500: the
+    // boundary lands at round(col x tblW / sum) inside the host
+    // cell). Exposure: 4 docs G3 / 8 tables, zero on the
+    // certificato, laundered and DOCK-ADV parks (census
+    // `TMP\g3\wt-wrapcella-impl\census-v2-out.txt`).
+    let grid_sum: i64 = table.grid.iter().map(|g| i64::from(g.get())).sum();
     let grid: Vec<Twips> = match (&table.props.width, available_tw) {
         (TableWidth::Percent(raw), Some(available)) if host.is_none() => {
             scale_grid(&table.grid, *raw, available)
+        }
+        (TableWidth::Fixed(w), _) if w.get() > 0 && i64::from(w.get()) + 5 < grid_sum => {
+            scale_grid_to(&table.grid, i64::from(w.get()))
         }
         _ => table.grid.clone(),
     };
@@ -5562,9 +8503,11 @@ fn compose_table(
     let margins = resolution.cell_margins;
     // T28k law L7 / T28h law L3: the left offset (computed before
     // the rows so the nested floating clamp reads it): `tblInd`
-    // minus the FIRST cell's left margin. T28x-d: a resolution with
-    // no indent at all (a styleless table - the default style's
-    // tblInd is inert there) places the border edge AT the margin.
+    // minus the FIRST cell's left margin (G3 L-TBLIND-UNIFIED: the
+    // subtraction is the LEGACY-mode behaviour only, see below).
+    // T28x-d: a resolution with no indent at all (a styleless
+    // table - the default style's tblInd is inert there) places
+    // the border edge AT the margin, in every mode.
     let first_left = table
         .rows
         .first()
@@ -5573,8 +8516,48 @@ fn compose_table(
         .unwrap_or(margins.left)
         .get();
     let left_offset_tw = match resolution.indent {
-        Some(ind) => ind.get() - first_left,
+        // G3 (law L-TBLIND-UNIFIED, verbale
+        // `TMP\g3\recon-tblind\verbale.md` par. 1): the declared
+        // indent shifts the border by itself from
+        // `compatibilityMode` 15 on - the cellMar subtraction is
+        // the legacy behaviour (the V02/V04/V12 mode-15 rows of
+        // the 47-variant matrix: LibreOffice sits at filo + ind).
+        // The absent-indent rule above is mode-independent.
+        Some(ind) if legacy_cellmar => ind.get() - first_left,
+        Some(ind) => ind.get(),
         None => 0,
+    };
+    // G3 (law L-TBLIND-UNIFIED, the float half): a TOP-LEVEL float
+    // (no host cell, placed by the paginator's `top_float` - the
+    // parts and the body compose it with both params `None`) places
+    // its border at `filo + tblpX - cm-[mode<=14]` with the declared
+    // `tblInd` INERT (the g_ind200 probe on the 013749590 letter:
+    // LibreOffice does not move) and the cell text one cellMar right
+    // of the border, once. The legacy subtraction is the L2-025
+    // falsification (a mode-14 float moved to mode 15 shifts by
+    // exactly the cellMar). This REPLACES the C3c L-TFFLOATX
+    // reading at the top level: L2-035, its carrier, is a MODE-15
+    // document whose border at the filo the unified law explains
+    // without the resolved-reference condition (errata of
+    // `c3c_float_border.rs`, repinned). A NESTED float (a host
+    // cell, the `floating` param set by the T28h walk) keeps its
+    // own measured laws below.
+    let left_offset_tw = if table.props.floating.is_some() && host.is_none() && floating.is_none() {
+        if legacy_cellmar
+            && table
+                .props
+                .floating
+                .as_ref()
+                .is_some_and(|f| !f.tblp_x_spec_center)
+        {
+            -first_left
+        } else {
+            0
+        }
+    } else if table.props.floating.is_some() && resolution.style_resolves {
+        resolution.indent.map(|tw| tw.get()).unwrap_or(0)
+    } else {
+        left_offset_tw
     };
     // DOCX-NEW causa 12 (law L-TBLJC, measured on the L2-18 and
     // L4-92 goldens): a declared alignment shifts the border
@@ -5618,38 +8601,122 @@ fn compose_table(
             },
         }
     };
-    let left_offset_tw = left_offset_tw + align_extra_tw;
+    // G3 (law L-TORIG-CENTER, the L4-135 jc matrix
+    // `TMP\g3\torig\sonda\sonda_matrix.txt`): a DECLARED center or
+    // right alignment on a TOP-LEVEL in-flow table REPLACES the
+    // indent anchor - the border places at the alignment position
+    // alone (filo + (box - W)/2, filo + box - W) and `tblInd` and
+    // the cellMar_left are inert under it: the border does not move
+    // when tblInd varies -432/0/+432, in EITHER compatibility mode
+    // (934 tw on the overwide 10373-in-9360 carrier, 1607 tw exact
+    // on the fitting 9026 one; the L4-135 residual was exactly the
+    // tblInd - cm term). The left/absent anchor keeps
+    // L-TBLIND-UNIFIED; a NESTED table keeps the measured L-TBLJC
+    // host-box formula (declared gap: the ind-under-center question
+    // was never measured inside a host cell); a floating table
+    // ignores the alignment (its geometry is the tblpPr pair - the
+    // guard keeps the tblpX anchor even under a declared jc, zero
+    // instances in the parks, census_float_jc.txt).
+    let left_offset_tw = if host.is_none()
+        && floating.is_none()
+        && table.props.floating.is_none()
+        && matches!(
+            table.props.alignment,
+            Some(docx_model::TableAlignment::Center) | Some(docx_model::TableAlignment::Right)
+        ) {
+        align_extra_tw
+    } else {
+        left_offset_tw + align_extra_tw
+    };
     let row_count = table.rows.len();
-    // DOCX-NEW2 causa C5a (laws L-BAND1..3): the conditional fills
-    // the table's `w:tblLook` selects. Computed once per row - the
-    // first row takes its own conditions (the firstRow fill, when
-    // the style declares one), the last row its own, and the rows
-    // in between alternate band1Horz/band2Horz with a band index
-    // that starts at the first banded row (`ri` minus the first-row
-    // exemption), L-BAND2: without firstRow the bands start at row
-    // 0. L-BAND4: the band is always one row - LibreOffice ignores
+    // DOCX-NEW2 causa C5a (laws L-BAND1..3) + G3 (law L-SHD-SET,
+    // `TMP\g3\shdset\verbale-passo0.md` - the 20-variant tblLook x
+    // shd matrix measured on the LO golden headless): the
+    // conditional fill ONE CELL receives, in precedence order:
+    //   1. firstRow (row 0, look-selected) - the row condition owns
+    //      the row above everything conditional;
+    //   2. lastRow (the last row, look-selected and declared);
+    //   3. the column conditions (firstCol/lastCol, look-selected
+    //      and declared) own their column in EVERY phase - bands on
+    //      or off (matrix T13/T14/T16/T17);
+    //   4. with the v-band enabled (`noVBand=0`) the VERTICAL bands
+    //      REPLACE the horz ones (T2/T20): the vert index counts the
+    //      columns no declared column condition owns, band1Vert on
+    //      the first such column (T2 raw parity; T13/T17 exempt
+    //      column 0);
+    //   5. else the horz bands of L-BAND1..3 (band index = row minus
+    //      the firstRow exemption, band1 first) on the columns no
+    //      column condition owns (T14);
+    //   6. nothing when both bands are off (T3/T16 keep the column
+    //      conditions).
+    // The cell's own `w:shd` - `solid` (L-SOLIDSHD), a hex fill (L6)
+    // or even an explicit `clear/auto` (T18, the L7-244 form) -
+    // declares the cell's background and never receives a band: the
+    // caller filters this closure through `shd_declared`.
+    // L-BAND4: the band is always one row - LibreOffice ignores
     // `w:tblStyleRowBandSize`. L-BAND5: vMerge continuation rows
-    // count (they are grid rows). A cell's own `w:shd` wins (the
-    // direct law L6, pinned by the tests).
+    // count (they are grid rows).
     let look = table.props.look;
     let conditional = resolution.conditional.clone();
-    let row_shd = |ri: usize, row_last: bool| -> Option<docx_model::Color> {
-        if look.first_row && ri == 0 {
-            return conditional.first_row.shd;
-        }
-        if look.last_row && row_last && conditional.last_row.shd.is_some() {
-            return conditional.last_row.shd;
-        }
-        if look.no_h_band {
-            return None;
-        }
-        let band = ri - usize::from(look.first_row);
-        if band.is_multiple_of(2) {
-            conditional.band1_horz.shd
-        } else {
-            conditional.band2_horz.shd
-        }
-    };
+    let first_col_active = look.first_col && conditional.first_col.shd.is_some();
+    let cell_band_shd =
+        |ri: usize, row_last: bool, start: usize, col_first: bool, col_last: bool| {
+            if look.first_row && ri == 0 {
+                return conditional.first_row.shd;
+            }
+            if look.last_row && row_last && conditional.last_row.shd.is_some() {
+                return conditional.last_row.shd;
+            }
+            let col_shd = if look.first_col && col_first && conditional.first_col.shd.is_some() {
+                conditional.first_col.shd
+            } else if look.last_col && col_last && conditional.last_col.shd.is_some() {
+                conditional.last_col.shd
+            } else {
+                None
+            };
+            if !look.no_v_band {
+                // L-SHD-SET (T2): the vert phase - the column conditions
+                // keep their columns and a column whose vert band the
+                // style DECLARES takes it (the horz bands never render
+                // there); a column with no declared vert block falls
+                // back to the horz band of its row (T20: col1 of a
+                // band1Vert+band1Horz style paints band1Horz on the
+                // band1 rows - the vert block owns the column only
+                // when it exists).
+                if col_shd.is_some() {
+                    return col_shd;
+                }
+                let band = start - usize::from(first_col_active);
+                let vert = if band.is_multiple_of(2) {
+                    conditional.band1_vert.shd
+                } else {
+                    conditional.band2_vert.shd
+                };
+                if vert.is_some() {
+                    return vert;
+                }
+                let band = ri - usize::from(look.first_row);
+                if band.is_multiple_of(2) {
+                    conditional.band1_horz.shd
+                } else {
+                    conditional.band2_horz.shd
+                }
+            } else if look.no_h_band {
+                // L-SHD-SET (T16): both bands off - the column
+                // conditions survive them.
+                col_shd
+            } else {
+                if col_shd.is_some() {
+                    return col_shd;
+                }
+                let band = ri - usize::from(look.first_row);
+                if band.is_multiple_of(2) {
+                    conditional.band1_horz.shd
+                } else {
+                    conditional.band2_horz.shd
+                }
+            }
+        };
     let mut rows = Vec::with_capacity(row_count);
     // C5c/C5c-bis (laws L-BT-SUPPRESS and the boundary law): the
     // per-row conditions (firstRow, lastRow or the band the look
@@ -5694,14 +8761,18 @@ fn compose_table(
         };
         boundaries.push(boundary);
     }
+    // G3 (lotto 33, law L-ANCSHAPE-CELL): this table's own
+    // collected in-cell anchored shapes - a fresh vec per table (the
+    // nested tables carry their own, their seats reference THEIR
+    // cells).
+    let mut cell_shapes: Vec<CellAnchorShape> = Vec::new();
     for (ri, row) in table.rows.iter().enumerate() {
         let row_last = ri + 1 == row_count;
-        let band_shd = row_shd(ri, row_last);
         let row_cond = row_conds[ri].clone();
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut column = 0usize;
         let mut height_tw = 0;
-        for cell in &row.cells {
+        for (ci, cell) in row.cells.iter().enumerate() {
             let start = column.min(table.grid.len());
             let end = (start + cell.grid_span.max(1) as usize).min(table.grid.len());
             let col_first = start == 0;
@@ -5744,6 +8815,15 @@ fn compose_table(
             };
             let start_tw: i32 = grid[..start].iter().map(|tw| tw.get()).sum();
             let width_tw: i32 = grid[start..end].iter().map(|tw| tw.get()).sum();
+            // G3 (law L-SHD-SET): the conditional fill this cell
+            // receives - per cell (the column conditions and the
+            // vert bands are per column), suppressed entirely by an
+            // explicit `w:shd` on the cell (matrix T18).
+            let band_shd = if cell.shd_declared {
+                None
+            } else {
+                cell_band_shd(ri, row_last, start, col_first, col_last)
+            };
             let composed = if cell.v_merge == VMerge::Continue {
                 // Law L5: the continued region belongs to its
                 // restart row - no text, no height contribution.
@@ -5752,9 +8832,13 @@ fn compose_table(
                 ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
-                    shd: cell.shd.or(band_shd),
+                    // G3 (law L-SOLIDSHD): the solid band wins over the fill
+                    // and the conditional band (the w:fill never
+                    // participates under solid).
+                    shd: cell.solid_shd.or(cell.shd).or(band_shd),
                     borders,
                     v_align: cell.v_align,
+                    rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
                     paragraphs: Vec::new(),
                     blocks: Vec::new(),
                 }
@@ -5778,6 +8862,15 @@ fn compose_table(
                 if col_cond.color.is_some() {
                     cond_run.color = col_cond.color;
                 }
+                // G3 (law L-AUTOCONTRAST): the effective background
+                // the render fills - the same precedence the cell's
+                // `shd` field carries below - decides the dark-cell
+                // inversion of the `auto` runs.
+                let dark_cell = cell
+                    .solid_shd
+                    .or(cell.shd)
+                    .or(band_shd)
+                    .is_some_and(background_is_dark);
                 let (paragraphs, blocks) = compose_cell_blocks(
                     table,
                     cell,
@@ -5788,28 +8881,129 @@ fn compose_table(
                         fonts,
                         tables,
                         values,
+                        // L-NOTETBL: the note numbers ride the context
+                        // into the cell compositions.
+                        notes,
                         math_names,
                         images,
+                        // G3 (lotto 33, law L-ANCSHAPE-CELL): the
+                        // shape services and the host seat of THIS
+                        // cell - the collected shapes carry the
+                        // seat's column origin (the geometric
+                        // content-box left, not the text pad).
+                        shapes: &mut cell_shapes,
+                        seat: CellShapeSeat {
+                            row: ri,
+                            cell: ci,
+                            column_left_rel_tw: start_tw + cell_margins.left.get(),
+                            content_width_tw: width_tw - cell_margins.left.get(),
+                        },
                         cond_run,
+                        // C3c (law L-BTLR): the rotated cell flag.
+                        rotated: cell.text_direction
+                            == Some(docx_model::TextDirection::BottomToTop),
+                        // G3 (L-TBLIND-UNIFIED): the mode gate rides
+                        // the context into the nested compositions.
+                        legacy_cellmar,
+                        // L-NBSPGLUE (re-diagnosis): the modern-mode
+                        // gate for the cell paragraphs' tails.
+                        glue_modern,
+                        // L-CELL-COMPRESS (T31x): the explicit >= 15 gate.
+                        cell_compression,
+                        numbering,
+                        // G3 (law L-AUTOCONTRAST).
+                        dark_cell,
                     },
                     section,
                     start_tw,
                     width_tw,
                     bt,
                     cell_margins,
+                    // G3 (law L-FILETTO-INSET, verbale
+                    // `TMP\g3\tblind-direct\verbale-passo0.md`
+                    // par. 3): from compatibilityMode 15 the IN-FLOW
+                    // cell text pads from the border box by
+                    // `max(f, f/2 + cm_left)` - `f` the cell's
+                    // resolved LEFT filetto width (the 7-point herm4
+                    // matrix, exact to the twip; the `f/2 + cm`
+                    // branch is the +5 tw the recon-tblind matrix
+                    // quantized away as stroke offset). Legacy mode
+                    // keeps `P = cm` (the L-TBLIND-UNIFIED text
+                    // law). A FLOATING table is exempt (herm5: a
+                    // mode-15 float draws its filetto OUTSIDE and
+                    // pads `cm` only - the unified float law).
+                    if legacy_cellmar
+                        || floating.is_some()
+                        || (table.props.floating.is_some() && host.is_none())
+                    {
+                        cell_margins.left.get()
+                    } else {
+                        let filetto = side_border_tw(&borders.left);
+                        filetto.max(filetto / 2 + cell_margins.left.get())
+                    },
+                    // G3 (law L-FILETTO-RSIDE, verbale
+                    // `TMP\g3\filetto-r\` - the herm10/herm11
+                    // space-threshold matrix, the declared lacuna
+                    // n.1 of the TBLIND verbale closed): the mode-15
+                    // wrap room is
+                    // `grid - ind - max(cm_l + cm_r, f_l/2 + 5)` -
+                    // the LEFT pad shifts the pen but does NOT
+                    // narrow the room, so the effective right pad is
+                    // `max(cm_l + cm_r, f_l/2 + 5) - left_pad`
+                    // (NEGATIVE under a fat left filetto with small
+                    // cellMar: the room may extend past the border
+                    // box, herm10 l16). At sz-4 the release is the
+                    // carriers' `cm_r - 5` (the m40-bisect
+                    // regressions L2-047/L3-066). The room is
+                    // f_r-INVARIANT (herm11); legacy mode and floats
+                    // keep `cm_r` (the m14 rows measure our current
+                    // arithmetic exactly; herm5).
+                    if legacy_cellmar
+                        || floating.is_some()
+                        || (table.props.floating.is_some() && host.is_none())
+                    {
+                        cell_margins.right.get()
+                    } else {
+                        let filetto = side_border_tw(&borders.left);
+                        let left_pad = filetto.max(filetto / 2 + cell_margins.left.get());
+                        (cell_margins.left.get() + cell_margins.right.get())
+                            .max(filetto / 2 + FILETTO_RSIDE_FLOOR_TW)
+                            - left_pad
+                    },
                     left_offset_tw,
                     page_right_rel,
                 )?;
                 let composed = ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
-                    shd: cell.shd.or(band_shd),
+                    // G3 (law L-SOLIDSHD): the solid band wins over the fill
+                    // and the conditional band (the w:fill never
+                    // participates under solid).
+                    shd: cell.solid_shd.or(cell.shd).or(band_shd),
                     borders,
                     v_align: cell.v_align,
+                    rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
                     paragraphs,
                     blocks,
                 };
-                height_tw = height_tw.max(cell_height(tables, &composed));
+                // C3c (G3, law L-VMERGE-HEIGHT, the L2-054
+                // calibration probe): a restart cell whose region
+                // continues below never grows the row's declared
+                // height - LibreOffice keeps the table rows at the
+                // plain cells' pitch (the probe: uniform 11.6 pt
+                // rows under a two-paragraph host).
+                let vmerge_host = cell.v_merge == VMerge::Restart
+                    && table
+                        .rows
+                        .get(ri + 1)
+                        .and_then(|below| below.cells.get(ci))
+                        .is_some_and(|c| c.v_merge == VMerge::Continue);
+                if !vmerge_host {
+                    // G3 (laws L-CELL-EXIT-LEAD + L-TBLROW-STACK-bis):
+                    // the mirror reads the same per-paragraph S lead
+                    // as the layout twin, on every row.
+                    height_tw = height_tw.max(cell_height(tables, &composed));
+                }
                 composed
             };
             cells.push(composed);
@@ -5819,36 +9013,73 @@ fn compose_table(
             height_tw,
             cells,
             tr_height: row.tr_height,
-            tbl_header: row.tbl_header,
+            // G3 (law L-TBLHEADER-STYLE, verbale
+            // `TMP\g3\wt-wrapcella\verbale.md` RED-2): the style's
+            // firstRow condition can declare `w:trPr/w:tblHeader`
+            // - row 0 of a table whose look selects firstRow gets
+            // the flag exactly like a direct declaration (the T28c
+            // repetition machine downstream is unchanged). The
+            // L4-161 measurement: DHSCtable, 11 tripletta tables,
+            // zero direct flags.
+            tbl_header: row.tbl_header
+                || (ri == 0 && look.first_row && conditional.first_row.tbl_header == Some(true)),
+            cant_split: row.cant_split,
             border_top_tw: 0,
+            cells_top_tw: 0,
+            cells_own_top_tw: 0,
+            own_border_top_tw: 0,
             border_bottom_tw: 0,
+            cells_bottom_tw: 0,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
         });
     }
-    // T28k laws L3/L4/L6: the per-row aggregates - the top filetto
-    // is the max of the table side the row faces and the row's
-    // boundary resolutions (for the rows below the first, the
-    // conflict with the row above's bottoms - the int_above_single
-    // probe); the margins are the max of the table values and the
-    // cells' declared `w:tcMar` sides.
-    let mut aggregates: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
+    // T28k laws L3/L4/L6 + L-EMPTYROW-H: the per-row aggregates -
+    // the top filetto is the max of the table side the row faces and
+    // the row's boundary resolutions (for the rows below the first,
+    // the conflict with the row above's bottoms - the
+    // int_above_single probe); the OWN top drops that conflict (a
+    // `nil` own top is 0) and feeds the atLeast declared box; the
+    // margins are the max of the table values and the cells'
+    // declared `w:tcMar` sides.
+    let mut aggregates: Vec<RowAggregates> = Vec::with_capacity(rows.len());
     for (ri, row) in rows.iter().enumerate() {
         // C5c-bis: the boundary filetti computed before the cell
         // loop - the row's top reads its own boundary, the bottom
         // the next one (the departing condition's bottom owning
         // it, `nil` suppressing).
-        let mut border_top_tw = side_border_tw(&boundaries[ri]);
+        let mut border_top_tw = side_pitch_tw(&boundaries[ri]);
+        // G3 (law L-ENTRY-BT-BIS): the CELLS-only conflict max -
+        // the same per-column conflicts the aggregate merges, with
+        // NO unconditional table-side seed (the style's insideH
+        // enters only through the per-cell inheritance the resolved
+        // borders already carry; the L4-169 float: declared sz2
+        // cells under an insideH sz4 - LibreOffice consumes 5, the
+        // aggregate reads 10).
+        let mut cells_top_tw = 0;
+        // G3 (law L-ENTRY-BT-BIS, second seat): the cells' OWN top
+        // max - conflict-less and seed-less (the atLeast box's own
+        // term; the L4-169 residual below the first row).
+        let mut cells_own_top_tw = 0;
+        // L-EMPTYROW-H: the own top starts from the same table
+        // side but never merges the row above's bottoms.
+        let mut own_border_top_tw = side_pitch_tw(&boundaries[ri]);
         // T28s-bis stadio 2b: the row's effective bottom band - the
         // table side the row faces (`bottom` for the last row,
         // `insideH` otherwise) max the cells' direct bottoms. The
         // table-exit step of a following paragraph reserves this
         // band instead of the table-level pile (the REN3 outer
         // shape: table `none` + cell sz-4 filets).
-        let mut border_bottom_tw = side_border_tw(&boundaries[ri + 1]);
+        let mut border_bottom_tw = side_pitch_tw(&boundaries[ri + 1]);
+        // G3 (law L-FLOAT-Y-ENTRY): the CELLS-only bottom max - no
+        // table-side seed (the L4-169 `nil`+`nil` mutation: LO's
+        // float-entry band reads 0 there, the aggregate keeps the
+        // seeded side).
+        let mut cells_bottom_tw = 0;
         let mut column = 0usize;
         for cell in &row.cells {
             let end = (column + cell.span.max(1) as usize).min(table.grid.len());
+            own_border_top_tw = own_border_top_tw.max(side_pitch_tw(&cell.borders.top));
             let top = if ri == 0 {
                 cell.borders.top.clone()
             } else {
@@ -5868,8 +9099,11 @@ fn compose_table(
                     .unwrap_or(None);
                 stronger(&above, &cell.borders.top)
             };
-            border_top_tw = border_top_tw.max(side_border_tw(&top));
-            border_bottom_tw = border_bottom_tw.max(side_border_tw(&cell.borders.bottom));
+            border_top_tw = border_top_tw.max(side_pitch_tw(&top));
+            cells_top_tw = cells_top_tw.max(side_pitch_tw(&top));
+            cells_own_top_tw = cells_own_top_tw.max(side_pitch_tw(&cell.borders.top));
+            border_bottom_tw = border_bottom_tw.max(side_pitch_tw(&cell.borders.bottom));
+            cells_bottom_tw = cells_bottom_tw.max(side_pitch_tw(&cell.borders.bottom));
             column = end;
         }
         let model = &table.rows[ri];
@@ -5883,18 +9117,31 @@ fn compose_table(
                 margin_bottom = margin_bottom.max(bottom.get());
             }
         }
-        aggregates.push((border_top_tw, border_bottom_tw, margin_top, margin_bottom));
+        aggregates.push(RowAggregates {
+            border_top_tw,
+            cells_top_tw,
+            cells_own_top_tw,
+            own_border_top_tw,
+            border_bottom_tw,
+            cells_bottom_tw,
+            margin_top,
+            margin_bottom,
+        });
     }
     // A row with content carries the margins, an all-continue row
     // stays at zero (the region belongs to its restart row).
     for (ri, row) in rows.iter_mut().enumerate() {
-        let (border_top_tw, border_bottom_tw, margin_top, margin_bottom) = aggregates[ri];
-        row.border_top_tw = border_top_tw;
-        row.border_bottom_tw = border_bottom_tw;
-        row.margin_top_tw = margin_top;
-        row.margin_bottom_tw = margin_bottom;
+        let agg = &aggregates[ri];
+        row.border_top_tw = agg.border_top_tw;
+        row.cells_top_tw = agg.cells_top_tw;
+        row.cells_own_top_tw = agg.cells_own_top_tw;
+        row.own_border_top_tw = agg.own_border_top_tw;
+        row.border_bottom_tw = agg.border_bottom_tw;
+        row.cells_bottom_tw = agg.cells_bottom_tw;
+        row.margin_top_tw = agg.margin_top;
+        row.margin_bottom_tw = agg.margin_bottom;
         if row.height_tw > 0 {
-            row.height_tw += margin_top + margin_bottom;
+            row.height_tw += agg.margin_top + agg.margin_bottom;
         }
     }
     // T22b: the host-cell geometry of a nested table, in the
@@ -5922,6 +9169,7 @@ fn compose_table(
         align_extra_tw,
         floating,
         top_float: None,
+        cell_shapes,
     };
     let index = tables.len();
     tables.push(composed);
@@ -5941,9 +9189,28 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     }
     // W1: whole percent, floor.
     let eff = i64::from(raw / 50);
-    // W2: eff% of the text column, rounded.
-    let width = (eff * i64::from(available) + 50) / 100;
+    // W2: eff% of the text column, rounded. C3c (G3, law
+    // L-PCTCAP, L3-072): a declaration ABOVE 100% does not grow
+    // the table past the text column - the width CAPS at the
+    // filo (the probe: a half-width grid at 105% and a full-width
+    // grid at 105% both land at the filo; 50% scales normally).
+    // L3-072 declares 5273 pct (105.46%) over a grid that already
+    // sums to the filo - the uncapped scaling drifted every
+    // column by +5.4%.
+    let width = ((eff * i64::from(available) + 50) / 100).min(i64::from(available));
     // W3: proportional boundaries.
+    scale_grid_to(grid, width)
+}
+
+/// Scales a declared grid to an absolute width (T28n W3, the
+/// rounded cumulative boundaries - the last column absorbs the
+/// remainder; G3 L-TBLW-SCALE reuses it with `width = tblW` for a
+/// dxa declaration below the grid sum).
+fn scale_grid_to(grid: &[Twips], width: i64) -> Vec<Twips> {
+    let sum: i64 = grid.iter().map(|g| i64::from(g.get())).sum();
+    if sum <= 0 {
+        return grid.to_vec();
+    }
     let mut out = Vec::with_capacity(grid.len());
     let mut cum: i64 = 0;
     let mut prev: i64 = 0;
@@ -5992,6 +9259,22 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
     // T28x-f: the top-level floating offsets travel to the layout
     // (laws TF1/TF2).
     let top_float = composed.top_float;
+    // G3 (law L-ENTRY-BT): the opening anchor's filetto - the row-0
+    // cells' effective top max (a declared side verbatim, an absent
+    // side inherits the table top); the table-side top alone never
+    // consumes vertical room in LibreOffice, so it stays out of
+    // this term whenever every row-0 cell declares below it.
+    let entry_bt_tw = composed
+        .rows
+        .first()
+        .map(|row| {
+            row.cells
+                .iter()
+                .map(|cell| side_border_tw(&cell.borders.top))
+                .max()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0);
     // T28k law L6: the row margins aggregate per row (filled by
     // `compose_table`, which sees the model-side declarations).
     let _margins = composed.resolution.cell_margins;
@@ -6002,14 +9285,21 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         grid: composed.grid.iter().map(|tw| tw.get()).collect(),
         floating_y_tw,
         top_float,
+        entry_bt_tw,
         rows: composed
             .rows
             .iter()
-            .map(|row| TableRowFlow {
+            .enumerate()
+            .map(|(ri, row)| TableRowFlow {
                 tr_height: row.tr_height,
                 tbl_header: row.tbl_header,
+                cant_split: row.cant_split,
                 border_top_tw: row.border_top_tw,
+                cells_top_tw: row.cells_top_tw,
+                cells_own_top_tw: row.cells_own_top_tw,
+                own_border_top_tw: row.own_border_top_tw,
                 border_bottom_tw: row.border_bottom_tw,
+                cells_bottom_tw: row.cells_bottom_tw,
                 margin_top_tw: row.margin_top_tw,
                 margin_bottom_tw: row.margin_bottom_tw,
                 // LARGE (law L-SPLIT-CONT): the empty-cell exception
@@ -6023,23 +9313,55 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                         .iter()
                         .all(|p| p.lines.iter().all(|l| l.glyphs.is_empty()))
                 }),
+                // L-TBLROW-112 (G-1 anchor footprint): the margin-relative
+                // in-cell anchors of this row carry their box - the row
+                // measures at least posOffsetV + extent. Paragraph-relative
+                // anchors are a declared gap (unmeasured definition).
+                anchor_footprint_tw: composed
+                    .cell_shapes
+                    .iter()
+                    .filter(|shape| shape.row == ri)
+                    .filter(|shape| {
+                        shape.position.v_relative == docx_model::TextboxRelative::Margin
+                    })
+                    .map(|shape| shape.position.top_tw + shape.position.height_tw)
+                    .max(),
                 cells: row
                     .cells
                     .iter()
-                    .map(|cell| TableCellFlow {
+                    .enumerate()
+                    .map(|(ci, cell)| TableCellFlow {
                         paragraphs: cell
                             .paragraphs
                             .iter()
                             .map(|paragraph| CellParagraphFlow {
+                                ink_exceed_tw: paragraph.ink_exceed_tw,
                                 line_rule: paragraph.line_rule,
                                 spacing_before_tw: paragraph.spacing_before_tw,
                                 spacing_after_tw: paragraph.spacing_after_tw,
                                 border_bottom: paragraph.border_bottom.clone(),
                                 lines: paragraph.flow_lines.clone(),
+                                // L-NOTETBL: the cell lines' note
+                                // flows ride the layout input.
+                                note_flows: paragraph.note_flows.clone(),
+                                // G3 (law L-TBLROW-STACK-bis): the
+                                // paragraph's own style-chain single.
+                                lead_single_tw: paragraph.lead_single_tw,
+                                contextual_spacing: paragraph.contextual_spacing,
+                                style_id: paragraph.style_id.clone(),
                             })
                             .collect(),
                         blocks: cell.blocks.clone(),
                         v_align: cell.v_align,
+                        // C3c (L-VMERGE-VALIGN): the restart owns a
+                        // region when the row immediately below
+                        // continues it (regions are contiguous).
+                        vmerge_host: cell.v_merge == VMerge::Restart
+                            && composed
+                                .rows
+                                .get(ri + 1)
+                                .and_then(|below| below.cells.get(ci))
+                                .is_some_and(|c| c.v_merge == VMerge::Continue),
                     })
                     .collect(),
             })
@@ -6069,6 +9391,17 @@ fn compose_cell_blocks(
     width_tw: i32,
     host_bt: i32,
     margins: docx_styles::CellMargins,
+    // G3 (law L-FILETTO-INSET): the effective LEFT padding of the
+    // content box - the caller resolves it (`cm` in legacy mode and
+    // for floats, `max(f, f/2 + cm)` from mode 15 on in-flow).
+    left_pad_tw: i32,
+    // G3 (law L-FILETTO-RSIDE): the effective RIGHT padding of the
+    // wrap room - `cm` in legacy mode and for floats; from mode 15
+    // on in-flow `max(cm_l + cm_r, f_l/2 + 5) - left_pad` (the left
+    // pad shifts the pen without narrowing the room, herm10/herm11 -
+    // a fat left filetto with small cellMar drives it NEGATIVE: the
+    // room then extends past the border box, as measured).
+    right_pad_tw: i32,
     host_left_offset: i32,
     page_right_rel: i32,
 ) -> Result<(Vec<ComposedCellParagraph>, Vec<layout::CellBlock>), EngineError> {
@@ -6076,8 +9409,8 @@ fn compose_cell_blocks(
     // (the old hardcoded 108/216 was the corpus-specialized case -
     // the corpus chain carries exactly 0/108/0/108, so the bytes
     // there do not move).
-    let box_left_tw = start_tw + margins.left.get();
-    let box_width_tw = (width_tw - margins.left.get() - margins.right.get()).max(0);
+    let box_left_tw = start_tw + left_pad_tw;
+    let box_width_tw = (width_tw - left_pad_tw - right_pad_tw).max(0);
     let width_pt = box_width_tw as f64 / 20.0;
     let mut paragraphs = Vec::new();
     let mut blocks = Vec::new();
@@ -6093,8 +9426,19 @@ fn compose_cell_blocks(
                 continue;
             }
             after_table = false;
-            let composed =
-                compose_cell_paragraph(table, paragraph, ctx, box_left_tw, box_width_tw, width_pt)?;
+            let composed = compose_cell_paragraph(
+                table,
+                paragraph,
+                // G3 (lotto 33, law L-ANCSHAPE-CELL): the paragraph's
+                // index into the cell's composed paragraphs - the
+                // collected anchored shapes carry it as their host
+                // seat.
+                paragraphs.len(),
+                ctx,
+                box_left_tw,
+                box_width_tw,
+                width_pt,
+            )?;
             blocks.push(layout::CellBlock::Paragraph(paragraphs.len()));
             paragraphs.push(composed);
         } else if let Block::Table(nested) = block {
@@ -6126,9 +9470,16 @@ fn compose_cell_blocks(
                     None,
                     None,
                     ctx.values,
+                    // L-NOTETBL: the nested compositions carry the
+                    // note numbers through.
+                    ctx.notes,
+                    ctx.legacy_cellmar,
+                    ctx.glue_modern,
+                    ctx.cell_compression,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
+                    &mut *ctx.numbering,
                 )? {
                     blocks.push(layout::CellBlock::Table(index));
                     // T28o law O1 (errata of the T28m M3c): the
@@ -6179,9 +9530,16 @@ fn compose_cell_blocks(
                     None,
                     None,
                     ctx.values,
+                    // L-NOTETBL: the nested compositions carry the
+                    // note numbers through.
+                    ctx.notes,
+                    ctx.legacy_cellmar,
+                    ctx.glue_modern,
+                    ctx.cell_compression,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
+                    &mut *ctx.numbering,
                 )? {
                     Some(index) => {
                         blocks.push(layout::CellBlock::Table(index));
@@ -6202,12 +9560,17 @@ fn compose_cell_blocks(
 /// part PAGE cell) is NOT empty - the values the caller carries
 /// decide, mirroring `compose_cell_paragraph`.
 fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bool {
-    segments_with(paragraph, values.as_ref(), None, false)
+    segments_with(paragraph, values.as_ref(), None, false, true)
         .iter()
         .all(|segment| {
             segment.image.is_none()
                 && segment.math.is_none()
-                && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
+                && segment
+                    .chunks
+                    .iter()
+                    // G3 (law L-FORMCHECK): a checkbox chunk is visible
+                    // content - the atom owns a line of its own.
+                    .all(|chunk| chunk.text.is_empty() && chunk.checkbox.is_none())
         })
 }
 
@@ -6222,37 +9585,80 @@ fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bo
 fn compose_cell_paragraph(
     table: &Table,
     paragraph: &Paragraph,
+    // G3 (lotto 33, law L-ANCSHAPE-CELL): this paragraph's index
+    // into the cell's composed paragraphs - the host seat of the
+    // anchored shapes it carries.
+    paragraph_index: usize,
     ctx: &mut CellContext<'_, '_, '_>,
     box_left_tw: i32,
     box_width_tw: i32,
     width_pt: f64,
 ) -> Result<ComposedCellParagraph, EngineError> {
-    let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
+    // C3c (G3, law L-BTLR, stage 2): the ROTATED cell (`btLr` -
+    // the L5-219 matrix headers) breaks its text against the
+    // cell's HEIGHT, never its width: the paragraph rides ONE
+    // line (the measured 158 G3 instances fit their tall merged
+    // headers; the overflow past the height is a declared
+    // lacuna). The narrow 23 pt box would otherwise shred the
+    // text one letter per line through the emergency cut.
+    let (box_width_tw, width_pt) = if ctx.rotated {
+        (1_000_000, f64::INFINITY)
+    } else {
+        (box_width_tw, width_pt)
+    };
+    let mut resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
+    // L-CELLMARK (G3, the wrap verbale law 6): the T16b level
+    // geometry applies inside the cell as in the body
+    // (`resolve_cell_paragraph` does not merge it): a defined numId
+    // takes the level `left` on every line and the level
+    // `firstLine` when it carries one (the direct `w:ind` slots
+    // win, the chain `right` survives); a dangling numId (or 0)
+    // switches the whole chain indent off (the T12f suppression).
+    if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0) {
+        match ctx.styles.numbering_instance(numbering.num_id) {
+            None => {
+                resolved.indent = paragraph.props.indent;
+            }
+            Some(instance) => {
+                let ilvl = numbering.level;
+                let level_left = instance
+                    .levels
+                    .get(&ilvl)
+                    .map(|level| level.left_tw)
+                    .unwrap_or_else(|| mantoconvert_units::Twips::new(360));
+                let level_first = instance
+                    .levels
+                    .get(&ilvl)
+                    .and_then(|level| level.first_line_tw);
+                let cascade = resolved.indent;
+                let direct = paragraph.props.indent;
+                let direct_hanging = direct.and_then(|ind| ind.hanging).is_some();
+                resolved.indent = Some(docx_model::Indent {
+                    left: direct.and_then(|ind| ind.left).or(Some(level_left)),
+                    right: cascade.and_then(|ind| ind.right),
+                    first_line: direct.and_then(|ind| ind.first_line).or(if direct_hanging {
+                        None
+                    } else {
+                        level_first
+                    }),
+                    hanging: direct.and_then(|ind| ind.hanging),
+                });
+            }
+        }
+    }
     // T28l (laws CI1-CI4): a cell paragraph threads through the SAME
     // indent law as the body - the content box minus the left/right
     // indents, the first line in its own firstLine/hanging box (the
     // cellind probes; the T18a point 4 amendment "the corpus carries
     // no w:ind inside a cell" held only for the corpus). The box left
     // is absolute here (start_tw + margins), so the first-line box
-    // re-anchors onto it. The numbering discriminator mirrors the
-    // body (I-08 T18a): an effective numbering owns the first line -
-    // cell markers do not render at all, a declared pre-existing
-    // lacuna with zero instances on the real acts.
+    // re-anchors onto it.
     let thread = thread(&resolved, box_width_tw, width_pt);
     let numbered = resolved
         .numbering
         .filter(|numbering| numbering.num_id != 0)
         .and_then(|numbering| ctx.styles.numbering_instance(numbering.num_id))
         .is_some();
-    let first_box = if numbered {
-        None
-    } else {
-        thread.first.as_ref().map(|first| FirstLineBox {
-            left_tw: box_left_tw + first.left_tw,
-            width_tw: first.width_tw,
-            width_pt: first.width_pt,
-        })
-    };
     let walk = Walk {
         paragraph,
         styles: ctx.styles,
@@ -6262,14 +9668,196 @@ fn compose_cell_paragraph(
         box_left_tw: box_left_tw + thread.left_tw,
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
-        justify_compression: false,
+        justify_compression: ctx.cell_compression && resolved.alignment == Some(Alignment::Justify),
         cond_run: ctx.cond_run.clone(),
+        // G3 (law L-AUTOCONTRAST)
+        // - the effective background the caller resolved.
+        dark_cell: ctx.dark_cell,
+        // L-TRAILSPACE-C: a table-cell paragraph breaks in cell mode.
+        in_cell: true,
+        // L-NBSPGLUE (re-diagnosis): the document's mode gate.
+        glue_modern: ctx.glue_modern,
     };
 
     let fonts = &mut *ctx.fonts;
     let math_names = &mut *ctx.math_names;
     let mut flow_lines: Vec<LineFlow> = Vec::new();
     let mut placed_lines: Vec<ComposedLine> = Vec::new();
+    // L-CELLMARK (G3, the wrap verbale law 6): the numbering of
+    // this cell paragraph - the counter update and the marker of
+    // its first line, the body walk's T16c/T28i machinery mirrored
+    // verbatim. A DECIMAL (or letter/roman) level counts in the
+    // SHARED document sequence; a BULLET level renders its literal
+    // lvlText; everything else keeps the honest reason at the
+    // table's location. A dangling numId (T12f) touches nothing
+    // here.
+    let mut marker: Option<MarkerRun> = None;
+    // The synthetic first-line box of the numbered paragraph (the
+    // tab pen, L-NUMTAB mirrored) and the marker's absolute x.
+    let mut numbering_first: Option<FirstLineBox> = None;
+    let mut marker_x_tw: i32 = 0;
+    let mut numbering_suffix = NumberSuffix::Tab;
+    let mut numbering_tab_stop: Option<i32> = None;
+    if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
+        && let Some(instance) = ctx.styles.numbering_instance(numbering.num_id)
+    {
+        let ilvl = numbering.level;
+        let format = instance.levels.get(&ilvl).map(|level| &level.num_fmt);
+        let counts = format.is_some_and(NumberingFormat::is_counter);
+        let bullet = matches!(format, Some(NumberingFormat::Bullet))
+            && instance
+                .levels
+                .get(&ilvl)
+                .is_some_and(|level| !level.lvl_text.is_empty());
+        let literal = matches!(format, Some(NumberingFormat::Literal));
+        if counts || bullet || literal {
+            let level = &instance.levels[&ilvl];
+            // Law L-SHAREDCOUNTER: the counters live on the
+            // abstract, shared with the body walk (document order).
+            let counters = ctx
+                .numbering
+                .counters
+                .entry(instance.abstract_id)
+                .or_default();
+            if let Some(reset) = instance.start_overrides.get(&ilvl)
+                && !ctx
+                    .numbering
+                    .fired_resets
+                    .contains(&(numbering.num_id, ilvl))
+            {
+                counters.insert(ilvl, *reset);
+                ctx.numbering.fired_resets.insert((numbering.num_id, ilvl));
+            }
+            let value = match counters.get(&ilvl) {
+                Some(value) => *value,
+                None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
+            };
+            marker = walk.marker(instance, ilvl, value, counters, &mut *fonts)?;
+            numbering_suffix = level.suffix;
+            numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
+            if counts || literal {
+                // Use-then-increment, the shallower paragraph
+                // resets the deeper levels (law L2). G3 (law
+                // L-NONE-RESET): a `none` level participates like a
+                // counting one (advance + reset), the bullet does
+                // not - the body-walk law mirrored verbatim.
+                counters.insert(ilvl, value + 1);
+                counters.retain(|&lvl, _| lvl <= ilvl);
+            }
+            if marker.is_none() && !level.lvl_text.is_empty() {
+                // The level text references a level the instance
+                // does not define: honest. An EMPTY lvlText (law
+                // L-EMPTYMARK) shapes to nothing by design.
+                push_reason_once(
+                    &mut ctx.numbering.reasons,
+                    Feature::Other("numbering: marker".to_string()),
+                    &ctx.numbering.location,
+                );
+            }
+        } else {
+            let name = match format {
+                Some(NumberingFormat::Bullet) => "bullet".to_string(),
+                Some(NumberingFormat::Other(raw)) => raw.clone(),
+                _ => "none".to_string(),
+            };
+            push_reason_once(
+                &mut ctx.numbering.reasons,
+                Feature::Other(format!("numbering: {name}")),
+                &ctx.numbering.location,
+            );
+        }
+    }
+    // L-NUMTAB mirrored: the tab pen of the numbered first line -
+    // where the text after the marker starts and what it wraps
+    // against. The pen arithmetic stays in the thread-relative
+    // coordinates of the body law (the wrap origin 0 = the cell's
+    // content box), the synthetic box re-anchors absolutely.
+    if let Some(marker) = &marker {
+        let left = thread.left_tw;
+        marker_x_tw = box_left_tw + left + marker.x_offset_tw;
+        let advance: i32 = marker
+            .glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum();
+        let marker_end = left + marker.x_offset_tw + advance;
+        let dts = ctx
+            .numbering
+            .default_tab_stop
+            .filter(|v| *v > 0)
+            .unwrap_or(709) as i32;
+        let pen = match numbering_suffix {
+            NumberSuffix::Space => marker_end + marker.space_tw,
+            NumberSuffix::Nothing => marker_end,
+            NumberSuffix::Tab => {
+                // A firstLine level has NO implicit stop (the marker
+                // zone IS the first line); a hanging level keeps the
+                // implicit stop at `left` while the pen stays inside
+                // the first grid cell past it (the body law, the
+                // goldens L2-16/L4-69/ai-06).
+                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
+                    let k = (marker_end + dts - 1) / dts;
+                    k.max(1) * dts
+                } else if paragraph
+                    .props
+                    .indent
+                    .is_some_and(|ind| ind.hanging.is_some())
+                {
+                    // L-NUMTAB-LEVEL (G3, the body law mirrored): a
+                    // DIRECT `w:hanging` spec removes the
+                    // implicit-stop tolerance - `left` while the pen
+                    // end is before it, the first grid stop past it
+                    // (L4-084 vs L4-090/L4-089, the re-measured
+                    // matrix `TMP\g3\numtab-level\`).
+                    if marker_end < left {
+                        left
+                    } else {
+                        let k = (marker_end + dts - 1) / dts;
+                        k.max(1) * dts
+                    }
+                } else {
+                    let cell = (left / dts + 1) * dts;
+                    if marker_end < cell {
+                        left
+                    } else {
+                        let k = (marker_end + dts - 1) / dts;
+                        k.max(1) * dts
+                    }
+                }
+            }
+        };
+        // The pen never leaves the thread box (the body law,
+        // declared edge, zero measured instances).
+        let pen = match numbering_tab_stop {
+            Some(stop)
+                if matches!(numbering_suffix, NumberSuffix::Tab)
+                    && stop > marker_end
+                    && stop < left =>
+            {
+                stop
+            }
+            _ => pen.clamp(left, left + thread.width_tw),
+        };
+        let first_width_tw = thread.width_tw - (pen - left);
+        numbering_first = Some(FirstLineBox {
+            left_tw: box_left_tw + pen,
+            width_tw: first_width_tw,
+            width_pt: first_width_tw as f64 / 20.0,
+        });
+    }
+    // T18a (I-08 amendment) mirrored: the numbered paragraph takes
+    // the synthetic pen box when its marker composed, the resolved
+    // first-line box otherwise (a dangling numId keeps the T12f
+    // behavior).
+    let first_box = if numbered {
+        numbering_first
+    } else {
+        thread.first.as_ref().map(|first| FirstLineBox {
+            left_tw: box_left_tw + first.left_tw,
+            width_tw: first.width_tw,
+            width_pt: first.width_pt,
+        })
+    };
     // T31c: the cell composes its math zones with the body's own
     // inline-flow law (T27b display form + the T29c graft) - the
     // papers carry dozens of them (06399: 22 zones in cells, 30231:
@@ -6277,9 +9865,16 @@ fn compose_cell_paragraph(
     // and its name in `math_names` (the table-level reason); a zone
     // that composes discharges the zone-element name, its
     // out-of-perimeter constructs stay.
-    let segment_list = segments_with(paragraph, ctx.values.as_ref(), None, false);
+    // L-NOTETBL: the note numbers ride the segment walk - a cell
+    // reference that resolves becomes its sequence-number chunk (the
+    // body law of T21b, mirrored), and the placed lines record the
+    // note flows they carry for the layout's note areas.
+    let segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
     let mut graft: Option<(usize, i32)> = None;
     let mut produced = false;
+    // L-NOTETBL: the (line, flows) pairs of this paragraph's placed
+    // lines - the cell twin of the body's `LineNoteRef` push.
+    let mut note_flows: Vec<(usize, Vec<usize>)> = Vec::new();
     // T31o: whether the PREVIOUS segment was an image that produced
     // a line (its own image line, or the rejection pilcrow) - the
     // trailing-empty skip below fires only then. A non-inline wrap
@@ -6287,7 +9882,27 @@ fn compose_cell_paragraph(
     // keeps the paragraph in the layout (the T22f pattern).
     let mut image_produced = false;
     let mut prev_image_produced;
+    // L-NBSPGLUE (re-diagnosis): the cell paragraph's flow ends on a
+    // plain text segment (the L6-236 shape - a zone after the tail -
+    // reads mid-paragraph here, the machine stays off).
+    let glue_final = segment_list.last().is_some_and(|segment| {
+        !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
+    });
     for (number, segment) in segment_list.iter().enumerate() {
+        // L-NBSPGLUE: this segment is the paragraph's final flow
+        // content.
+        let seg_final = glue_final && number + 1 == segment_list.len();
+        // L-BRCELL (G3, the diag-c6 verbale family F1): a unit a
+        // hard break opened starts a fresh line - no inline graft
+        // may cross it, the body's own T29c reset mirrored. Without
+        // this the segment after a `w:br` textWrapping grafted onto
+        // the previous line whenever it fit, rendering the two runs
+        // FUSED (the L2-019 `Frequency:Weekly,` shape: LibreOffice
+        // closes the line at the break, one line lower the block
+        // below).
+        if segment.after_line_break || segment.after_page_break {
+            graft = None;
+        }
         prev_image_produced = image_produced;
         image_produced = false;
         // T28r law L-A: the empty segment a LEADING hard page break
@@ -6310,7 +9925,7 @@ fn compose_cell_paragraph(
         // the image now owns its line. A non-inline wrap produces
         // nothing: its trailing segment stays, keeping the paragraph
         // in the layout - the T22f pattern.)
-        if segment.chunks.is_empty()
+        if (segment.chunks.is_empty() || segment.is_space_only() || segment.is_tab_only())
             && segment.image.is_none()
             && segment.math.is_none()
             && !segment.closes_page
@@ -6361,6 +9976,7 @@ fn compose_cell_paragraph(
                             flow_lines[index].metrics,
                             LineMetrics {
                                 ascent_pt: composed.box_ascent_pt,
+                                ambient_ascent_pt: 0.0,
                                 descent_pt: composed.box_descent_pt,
                                 single_tw: 0,
                             },
@@ -6455,6 +10071,7 @@ fn compose_cell_paragraph(
                                 height_tw,
                                 dist_left_tw,
                                 dist_right_tw,
+                                image_ref.src_rect,
                                 first,
                                 fonts,
                             )?;
@@ -6470,6 +10087,104 @@ fn compose_cell_paragraph(
                         }
                     }
                 }
+                // G3 (lotto 33, law L-ANCSHAPE-CELL, verbale
+                // `TMP/g3/wt-ancshape-in-cell/`): an ANCHORED wps
+                // shape inside the cell is no blind reason - the
+                // golden places it page-absolute off the HOST CELL
+                // PARAGRAPH (the V twin's geometry, the Choice's
+                // paint), zero flow consumption. A `rect` preset
+                // (or a VML twin, `prst_geom` None) collects for the
+                // assembly; every other preset keeps an HONEST,
+                // typed reason (the L5-230 arrows). An anchored
+                // IMAGE stays the blind reason's territory (the
+                // declared lacuna of the L-CELLIMG law).
+                WrapKind::Textbox(textbox) if !textbox.position.inline => {
+                    let rect = textbox
+                        .prst_geom
+                        .as_deref()
+                        .is_none_or(|prst| prst == "rect");
+                    // An alignment keyword (the `wp:align` axis
+                    // alternative) or a `line` relative stays outside
+                    // the measured vocabulary - the honest reason.
+                    let aligned =
+                        textbox.position.h_align.is_some() || textbox.position.v_align.is_some();
+                    if rect && !aligned {
+                        ctx.shapes.push(CellAnchorShape {
+                            row: ctx.seat.row,
+                            cell: ctx.seat.cell,
+                            paragraph: paragraph_index,
+                            column_left_rel_tw: ctx.seat.column_left_rel_tw,
+                            content_width_tw: ctx.seat.content_width_tw,
+                            position: textbox.position.clone(),
+                            fill: textbox.fill,
+                            stroke: textbox.stroke,
+                            stroke_width_tw: textbox.stroke_width_tw,
+                            image: None,
+                        });
+                    } else {
+                        let why = if rect && aligned {
+                            "wps shape in table cell: align".to_string()
+                        } else {
+                            format!(
+                                "wps shape in table cell: {}",
+                                textbox.prst_geom.as_deref().unwrap_or("?")
+                            )
+                        };
+                        ctx.images.reasons.push(FallbackReason {
+                            feature: Feature::Other(why),
+                            location: ctx.images.location.clone(),
+                        });
+                    }
+                }
+                WrapKind::Floating(position) => {
+                    let width_tw = emu_to_twips(image_ref.dimensions.width.get());
+                    let height_tw = emu_to_twips(image_ref.dimensions.height.get());
+                    let offset = |axis: &docx_model::AnchorAxis| match axis.pos_or_align {
+                        docx_model::PosOrAlign::Offset(tw) => Some(tw),
+                        docx_model::PosOrAlign::Align(_) => None,
+                    };
+                    let relative = |from: docx_model::RelativeFrom| match from {
+                        docx_model::RelativeFrom::Margin => docx_model::TextboxRelative::Margin,
+                        docx_model::RelativeFrom::Page => docx_model::TextboxRelative::Page,
+                        _ => docx_model::TextboxRelative::Text,
+                    };
+                    let (Some(left_tw), Some(top_tw)) =
+                        (offset(&position.horizontal), offset(&position.vertical))
+                    else {
+                        ctx.images.reasons.push(FallbackReason {
+                            feature: Feature::Other("image in table cell: align".to_string()),
+                            location: ctx.images.location.clone(),
+                        });
+                        continue;
+                    };
+                    if let Some(index) = ctx.images.table.intern(
+                        ctx.images.package,
+                        &image_ref.part,
+                        &ctx.images.location,
+                        &mut ctx.images.reasons,
+                    )? {
+                        ctx.shapes.push(CellAnchorShape {
+                            row: ctx.seat.row,
+                            cell: ctx.seat.cell,
+                            paragraph: paragraph_index,
+                            column_left_rel_tw: ctx.seat.column_left_rel_tw,
+                            content_width_tw: ctx.seat.content_width_tw,
+                            position: docx_model::TextboxPosition {
+                                left_tw,
+                                top_tw,
+                                width_tw,
+                                height_tw,
+                                h_relative: relative(position.horizontal.relative_from),
+                                v_relative: relative(position.vertical.relative_from),
+                                ..Default::default()
+                            },
+                            fill: None,
+                            stroke: None,
+                            stroke_width_tw: 0,
+                            image: Some(index),
+                        });
+                    }
+                }
                 _ => {
                     ctx.images.reasons.push(FallbackReason {
                         feature: Feature::Other("image in table cell".to_string()),
@@ -6482,11 +10197,27 @@ fn compose_cell_paragraph(
         // T18c: tabs inside cells keep the space mirror (a
         // declared lacuna of the passo-0 census).
         let mirrored = mirror_tabs(&segment.chunks);
+        // L-NOTETBL: the note chunks of this segment by shape-run
+        // index (the body walk's mechanism, verbatim): `runs` skips
+        // the empty chunks on both sides - a checkbox chunk owns a
+        // run of its own (L-FORMCHECK) - so the indices stay aligned.
+        let mut note_runs: Vec<Option<NoteMark>> = Vec::new();
+        for chunk in &mirrored {
+            if chunk.text.is_empty() && chunk.checkbox.is_none() {
+                continue;
+            }
+            note_runs.push(chunk.note);
+        }
         // T29c mirrored: a plain text segment after a grafted zone
         // (or a zone's own line) continues on that line - its first
         // line breaks against the remaining width and merges into
-        // the graft line when it fits.
-        let can_graft = graft.is_some() && !segment.chunks.is_empty();
+        // the graft line when it fits. L-NOTETBL: a segment carrying
+        // a note chunk never grafts (the body's declared lacuna of
+        // the graft path, mirrored - the reference line arithmetic
+        // owns its line).
+        let can_graft = graft.is_some()
+            && !segment.chunks.is_empty()
+            && segment.chunks.iter().all(|chunk| chunk.note.is_none());
         let pairs = if can_graft {
             let (index, box_w) = graft.expect("checked above");
             let fill_pt = placed_lines[index].width_pt;
@@ -6496,7 +10227,8 @@ fn compose_cell_paragraph(
                 width_tw: round_twips(remaining_pt),
                 width_pt: remaining_pt,
             };
-            let mut grafted = compose_segment(&walk, &mirrored, 0, Some(&synthetic), fonts)?;
+            let mut grafted =
+                compose_segment(&walk, &mirrored, 0, Some(&synthetic), fonts, seg_final)?;
             let first_fits = grafted.first().is_some_and(|(_, placed)| {
                 !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
             });
@@ -6518,6 +10250,13 @@ fn compose_cell_paragraph(
                     used.index += glyph_base;
                     placed_lines[index].uses.push(used);
                 }
+                // G3 (law L-FORMCHECK): the merged line keeps the
+                // post's checkbox marks - the glyph indices rebase
+                // onto the receiving line like the spans and the uses.
+                for mut mark in add.checkboxes {
+                    mark.glyph_index += glyph_base;
+                    placed_lines[index].checkboxes.push(mark);
+                }
                 placed_lines[index].width_pt += add.width_pt;
                 // The merged line's last-line state follows the
                 // post's first line (the T29c v2 law).
@@ -6531,15 +10270,56 @@ fn compose_cell_paragraph(
                 // The first line does not fit the room after the
                 // zone: re-break at the full width, the post starts
                 // its own line (and the graft line justifies).
-                grafted = compose_segment(&walk, &mirrored, number, first_box.as_ref(), fonts)?;
+                grafted = compose_segment(
+                    &walk,
+                    &mirrored,
+                    number,
+                    first_box.as_ref(),
+                    fonts,
+                    seg_final,
+                )?;
                 if !grafted.is_empty() {
                     placed_lines[index].last_line = false;
                 }
             }
             grafted
         } else {
-            compose_segment(&walk, &mirrored, number, first_box.as_ref(), fonts)?
+            let mut pairs = compose_segment(
+                &walk,
+                &mirrored,
+                number,
+                first_box.as_ref(),
+                fonts,
+                seg_final,
+            )?;
+            if segment.is_space_only() && segment.image.is_none() && segment.math.is_none() {
+                let mark = walk.pilcrow_metrics(fonts)?;
+                for (flow, _) in &mut pairs {
+                    flow.metrics = merge_metrics(flow.metrics, mark);
+                }
+            }
+            pairs
         };
+        // L-NOTETBL: the line-level footnote references of this
+        // segment - the body's NoteMark walk, mirrored (a number is
+        // one unbreakable chunk, so every glyph of the reference
+        // lands on one line; a line may bring more than one note,
+        // each once). The (line, flows) pairs land on the paragraph's
+        // `note_flows` for the layout.
+        let base_line = flow_lines.len();
+        for (local, (_, placed)) in pairs.iter().enumerate() {
+            let mut flows: Vec<usize> = Vec::new();
+            for glyph in &placed.glyphs {
+                if let Some(Some(NoteMark::Footnote(flow))) = note_runs.get(glyph.run)
+                    && !flows.contains(flow)
+                {
+                    flows.push(*flow);
+                }
+            }
+            if !flows.is_empty() {
+                note_flows.push((base_line + local, flows));
+            }
+        }
         for (flow, placed) in pairs {
             flow_lines.push(flow);
             placed_lines.push(placed);
@@ -6569,14 +10349,157 @@ fn compose_cell_paragraph(
         flow_lines.push(flow);
         placed_lines.push(placed);
     }
+    // L-CELLMARK: the marker belongs to the paragraph's first line
+    // (T16c), whatever segment produced it - the T28v metrics merge
+    // (the marker is a real run on the line it leads) and the box
+    // rebase onto the receiving line (the synthetic numbering box
+    // carries the tab pen), mirrored from the body walk.
+    // L-EMPTYCELL-BOX: captured before the merge moves the value -
+    // a numbered paragraph is never mark-only (the marker is ink).
+    let has_marker = marker.is_some();
+    if let Some(mut marker) = marker
+        && let (Some(flow), Some(composed)) = (flow_lines.first_mut(), placed_lines.first_mut())
+    {
+        flow.metrics = merge_metrics(flow.metrics, marker.marker_metrics);
+        marker.x_offset_tw = marker_x_tw - flow.box_left_tw;
+        composed.marker = Some(marker);
+    }
+    // C3c (G3, law L-INKSTACK, `TMP\g3\verbale-c3c-l3072.md`): the
+    // vertAlign runs' raised ink poking ABOVE the line box top.
+    // The L3-072 dagger - a sz-less superscript inheriting a size
+    // bigger than the ambient - raises its box past the line's
+    // ascent, and the vAlign-center stack grows by the exceed (the
+    // probe: exceed 2.66 pt, centering shift 1.6 pt; the sibling
+    // cell without the run stays put). The line METRICS stay
+    // untouched (T12d holds - only the centering reads this).
+    let mut ink_exceed_tw = 0;
+    for (flow, placed) in flow_lines.iter().zip(&placed_lines) {
+        let ascent_tw = round_twips(flow.metrics.ambient_ascent_pt);
+        for run in &placed.runs {
+            if run.baseline_offset_tw > 0 {
+                let metrics = fonts.face_metrics(run.font);
+                let em = f64::from(metrics.units_per_em);
+                let va_ascent_tw = round_twips(
+                    run.size_pt * f64::from(metrics.hhea.ascender + metrics.hhea.line_gap) / em,
+                );
+                ink_exceed_tw =
+                    ink_exceed_tw.max(run.baseline_offset_tw + va_ascent_tw - ascent_tw);
+            }
+        }
+    }
+    // L-NOTETBL: the (line, flows) pairs become the per-line map,
+    // index-aligned with the placed lines.
+    let mut line_note_flows: Vec<Vec<usize>> = vec![Vec::new(); placed_lines.len()];
+    for (line, flows) in note_flows {
+        if let Some(slot) = line_note_flows.get_mut(line) {
+            slot.extend(flows);
+        }
+    }
+    // G3 (law L-EMPTYCELL-BOX, `TMP\g3\emptycell\verbale-passo0.md`):
+    // a cell paragraph whose content is ONLY the paragraph mark (no
+    // text chunk, no image, no math zone, no numbering marker, no
+    // break - a mark-only line) reads the FULL proportional box
+    // `trunc(N x single(mark) / 240)` for `auto N > 240`, with the
+    // exact-box 80/20 split and ZERO rule extra, on EVERY row, the
+    // table's LAST included. The LO matrix (border-gap channel):
+    // a mark-only TNR-12 cell reads 276/414/552/690/828 at N
+    // 240/360/480/600/720 while a text cell reads single+S there
+    // (the exitbis law, untouched); the box scales with the MARK's
+    // own single (24 pt mark -> 1104) and is invariant on the
+    // document default - the opposite of the exit lead's S. The
+    // measured defect this closes: the LAST row read
+    // `single + exit_lead` (the probe: -23 tw at N=480, -44 at
+    // N=720 with S=253); the interior rows were already right by
+    // arithmetic (A+D ink + the full departing extra = the box),
+    // so every multi-paragraph redistribution is height-neutral -
+    // the box merely re-distributes the ascent, descent and extra
+    // internally (the docM probes). N = 240 degenerates to the
+    // single (the transform never fires - the certified park's 43
+    // mark-only cell paragraphs all sit there, byte-immune by
+    // census); `atLeast`, `exact` and the auto percent box keep
+    // their own laws (measured boundaries, verbale section 2).
+    // The transform rides the existing Exact machinery - the box
+    // split in the metrics, the zero extra in every downstream
+    // seat (cell_height, the layout content bottom, the outgoing
+    // boundary, the exit slack) - one branch, no per-seat surgery.
+    let mut rule = line_rule(resolved.line_spacing);
+    let mark_only = !has_marker
+        && segment_list.iter().all(|segment| {
+            segment.chunks.is_empty()
+                && segment.image.is_none()
+                && segment.math.is_none()
+                && !segment.closes_page
+                && !segment.after_line_break
+        });
+    if mark_only
+        && let LineRule::Auto { line } = rule
+        && line > 240
+        && let Some(first) = flow_lines.first()
+    {
+        let box_tw = (f64::from(line) * f64::from(first.metrics.single_tw) / 240.0).trunc() as i32;
+        // The exact-box convention (the layout's
+        // `effective_metrics` reads the same split from the rule).
+        let ascent_tw = (f64::from(box_tw) * 0.8).round() as i32;
+        for flow in &mut flow_lines {
+            flow.metrics.ascent_pt = f64::from(ascent_tw) / 20.0;
+            flow.metrics.descent_pt = f64::from(box_tw - ascent_tw) / 20.0;
+        }
+        rule = LineRule::Exact { twips: box_tw };
+    }
     Ok(ComposedCellParagraph {
-        line_rule: line_rule(resolved.line_spacing),
+        line_rule: rule,
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
         border_bottom: resolved.border_bottom.clone(),
+        ink_exceed_tw,
         flow_lines,
         lines: placed_lines,
+        note_flows: line_note_flows,
+        lead_single_tw: paragraph_lead_single_tw(ctx.styles, paragraph),
+        contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
+        style_id: paragraph.style_id.clone(),
     })
+}
+
+/// G3 (laws L-TBLROW-STACK-bis + L-DEF-11, `TMP\g3\wt-tblrow\`): the
+/// single a cell paragraph's `auto N > 240` trailing lead reads -
+/// the standard-metrics (2355/2048 em, the Liberation-Serif
+/// signature) single at the paragraph's STYLE-CHAIN size. The chain
+/// resolves a STYLELESS run against the paragraph (its `w:pStyle`
+/// chain, docDefaults and the default character style): the runs'
+/// DIRECT size never enters (the probe matrix: sz44 marks and
+/// direct sz24 runs are inert), only the chain's size moves it
+/// (pStyle sz24 doubles the lead over an 11 pt default - the
+/// L4-082 regression). The fallback when no `w:sz` survives the
+/// cascade is ELEVEN points - the S seat's own measured constant
+/// (the sz-less sonda: LibreOffice pitches single + 37 + bt with
+/// 12 pt cells at `auto 276`, i.e. S = 253), NOT the 10 pt render
+/// default of `ldef_size` (the five no-size goldens' dominant `Tf`
+/// - the L2-051 regression read it and lost 3 tw per row).
+fn paragraph_lead_single_tw(styles: &Styles, paragraph: &Paragraph) -> i32 {
+    let props = styles.resolve_run(paragraph, &docx_model::Run::default());
+    let size_pt = props.font_size.map_or(11.0, |size| size.to_points());
+    (2355.0 / 2048.0 * size_pt * 20.0).round() as i32
+}
+
+/// L-CELL-CONTEXT (T16a twin of the body rule, `layout/document.rs`):
+/// the boundary between two paragraphs of one cell carries
+/// `max(after, before)`, but the `after` dies when both share a style
+/// and the departing paragraph is contextual, and the `before` dies
+/// when both are contextual too. The body applies the same AND gate.
+fn cell_boundary_spacing_tw(prev: &ComposedCellParagraph, next: &ComposedCellParagraph) -> i32 {
+    let same_style = prev.style_id == next.style_id;
+    let after = if same_style && prev.contextual_spacing {
+        0
+    } else {
+        prev.spacing_after_tw.max(0)
+    };
+    let before = if same_style && prev.contextual_spacing && next.contextual_spacing {
+        0
+    } else {
+        next.spacing_before_tw.max(0)
+    };
+    after.max(before)
 }
 
 /// The height of one cell's content (law L2): `ascent(first) +
@@ -6625,12 +10548,27 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                     &prev_line.metrics,
                     &next_line.metrics,
                     &prev_para.line_rule,
-                ) + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
+                ) + cell_boundary_spacing_tw(prev_para, next_para)
                     + border_bottom_tw(prev_para.border_bottom.as_ref());
             }
         }
-        if let Some((_, last)) = lines.last() {
+        if let Some((last_index, last)) = lines.last() {
             total += descent_tw(&last.metrics);
+            // C3c (G3, law L-LINEXIT-CELL): the last paragraph's
+            // line-rule extra joins the stack below its last
+            // line's descent - the same seat as the trailing
+            // `after` (a single-line `auto 480` cell paragraph
+            // doubles the row pitch, the real L2-035).
+            // G3 (laws L-CELL-EXIT-LEAD + L-TBLROW-STACK-bis):
+            // EVERY row carries the reduced S trailing lead (the
+            // L2-047 bisection for the last row, the L4-121 matrix
+            // for the interior ones) - the paragraph's OWN
+            // style-chain single, never the full cell extra.
+            total += exit_lead_tw(
+                &cell.paragraphs[*last_index].line_rule,
+                last.metrics.single_tw,
+                cell.paragraphs[*last_index].lead_single_tw,
+            );
         }
         // T31i-c-1 (law L-CELL-AFTER): the LAST paragraph's
         // trailing `after` joins the natural stack - the twin of
@@ -6675,7 +10613,7 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                                 &first.metrics,
                                 &prev_para.line_rule,
                             )
-                            + prev_para.spacing_after_tw.max(para.spacing_before_tw)
+                            + cell_boundary_spacing_tw(prev_para, para)
                             + border_bottom_tw(prev_para.border_bottom.as_ref())
                     }
                     // LN3: the paragraph anchors one ascent below
@@ -6698,6 +10636,24 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                             .last()
                             .expect("a cell paragraph has lines")
                             .metrics,
+                    )
+                    // C3c (G3, law L-LINEXIT-CELL): the block
+                    // branch's paragraph bottom carries the same
+                    // trailing rule extra as the flat branch.
+                    // G3 (laws L-CELL-EXIT-LEAD + L-TBLROW-STACK-bis):
+                    // EVERY row carries the reduced S trailing lead -
+                    // the paragraph's own style-chain single (only the
+                    // surviving last paragraph's term matters - the
+                    // intermediate bottoms are overwritten by the next
+                    // block).
+                    + exit_lead_tw(
+                        &para.line_rule,
+                        para.flow_lines
+                            .last()
+                            .expect("a cell paragraph has lines")
+                            .metrics
+                            .single_tw,
+                        para.lead_single_tw,
                     );
                 trailing_after = para.spacing_after_tw.max(0);
             }
@@ -6747,6 +10703,68 @@ fn descent_tw(metrics: &LineMetrics) -> i32 {
     round_twips(metrics.descent_pt)
 }
 
+/// C3c (G3, law L-LINEXIT-CELL): the line-rule extra below a
+/// paragraph's LAST line - the layout's `departing_extra` twin
+/// (the table-exit boundary term). `auto L >= 240` adds
+/// `trunc((L - 240) / 240 * single)`; `atLeast` adds
+/// `max(0, N - single)`; the percent box (`auto < 240`) and
+/// `exact` carry their law inside their boxes and add nothing.
+/// Measured on the hermetic 2x2 probe and the real L2-035 (the
+/// doubled 27.6 pt rows); the corpus and the campaign carry zero
+/// cell line-spacing declarations (byte-immune by census).
+fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
+    match *rule {
+        LineRule::Auto { line } if line < 240 => 0,
+        LineRule::Auto { line } => {
+            (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+        }
+        LineRule::AtLeast { twips } => (twips - single_tw).max(0),
+        LineRule::Exact { .. } => 0,
+    }
+}
+
+/// L-TXBX-PARAFTER (G3 lotto 33, the measured L5-199 golden p13):
+/// the inter-block line step of a textbox paragraph - the departing
+/// paragraph's own rule read on the MARK probe's single. `atLeast`
+/// floors at `max(single, N)` (the carrier: the 280 floor over the
+/// 230 single of the Arial mark, golden pitch 450 = 280 + 170);
+/// `exact` pins N; the auto multiple folds the single like the box's
+/// own T22f step law (the mkt-10 calibration `276/240 x single`),
+/// the sub-single percent box truncating like `auto_box_tw`.
+fn box_boundary_step_tw(rule: &LineRule, single_tw: i32) -> i32 {
+    match *rule {
+        LineRule::Auto { line } if line < 240 => {
+            let pct = (line as f64 * 100.0 / 240.0).round() as i32;
+            ((single_tw as f64) * (pct as f64) / 100.0).trunc() as i32
+        }
+        LineRule::Auto { line } => {
+            single_tw + (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+        }
+        LineRule::AtLeast { twips } => single_tw.max(twips),
+        LineRule::Exact { twips } => twips,
+    }
+}
+
+/// G3 (law L-CELL-EXIT-LEAD, errata L-EXIT-bis, `TMP\g3\exitbis\
+/// \verbale-passo0.md`): the trailing lead below the ink of a
+/// table row - an `auto N > 240` cell paragraph contributes
+/// `trunc((N - 240)/240 * S)` where S is the PARAGRAPH'S OWN
+/// style-chain single (`lead_single_tw`, the L-TBLROW-STACK-bis
+/// refinement of the former document-level seat), not the full
+/// font-proportional extra (the interior pitch law above) and not
+/// a flat twip count. The layout twin of `exit_lead_tw`; the probe
+/// matrix measured the lead font-free (only the style chain's size
+/// moves it). Every other rule keeps the `departing_extra_tw`
+/// reading (declared lacuna, see the verbale).
+fn exit_lead_tw(rule: &LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
+    match *rule {
+        LineRule::Auto { line } if line > 240 => {
+            (((line - 240) as f64 / 240.0) * exit_single_tw as f64).trunc() as i32
+        }
+        _ => departing_extra_tw(rule, single_tw),
+    }
+}
+
 /// The bottom-border term of the boundary step (R-04 section 4.1
 /// errata): `space + width/8` points; absence and `Nil` contribute
 /// nothing. Declared duplication of `layout` (the T12c precedent).
@@ -6782,6 +10800,65 @@ struct Walk<'a> {
     /// conditions). All-empty on every non-cell paragraph - the
     /// ordinary resolution. `Copy`, no extra lifetime.
     cond_run: docx_styles::TableCondProps,
+    /// G3 (law L-AUTOCONTRAST): this paragraph sits in a table cell
+    /// whose EFFECTIVE background is dark (the cell's own solid/fill
+    /// shading or the table-style band, resolved by the caller) - an
+    /// `auto`-colored run (a `None` through the whole cascade) fills
+    /// WHITE here. `false` on every non-cell paragraph.
+    dark_cell: bool,
+    /// L-TRAILSPACE-C (G3 lotto 20, additive I-05 amendment): this
+    /// paragraph sits in a table cell - its breaks read
+    /// `break_lines_in_cell_tail_glue_with`, where a remainder of
+    /// spaces alone never opens a line of its own. `false` on every
+    /// other paragraph.
+    in_cell: bool,
+    /// L-NBSPGLUE (G3 batch 12 re-diagnosis): the document runs a
+    /// MODERN compatibility mode (`compatibilityMode` absent or >=
+    /// 15) - the paragraph-end NBSP tail machine may fire. A legacy
+    /// mode (< 15, the L4-121 mode-14 A/B) keeps the whole machine
+    /// off: no break, no ghost, the tail invisible.
+    glue_modern: bool,
+}
+
+impl Walk<'_> {
+    /// L-NBSPGLUE (re-diagnosis): the paragraph-end tail machine's
+    /// regime for this paragraph - the full law on a modern
+    /// left-aligned paragraph, `BreakOnly` on a justified one (the
+    /// structural break fires, the tail renders inline, no ghost -
+    /// the mw-ust raw dump), `Off` when the machine is off (a legacy
+    /// compatibility mode) or the flow does not end here (a math
+    /// zone, an image after the tail - the L6-236 census artifact).
+    fn tail_glue(&self, final_flow: bool) -> shaping::TailGlue {
+        if !final_flow || !self.glue_modern {
+            shaping::TailGlue::Off
+        } else if self.alignment == Alignment::Justify {
+            shaping::TailGlue::BreakOnly
+        } else {
+            shaping::TailGlue::Full
+        }
+    }
+}
+
+/// L-TRAILSPACE-C: the paragraph's break entry point - the table-cell
+/// machine when the walk sits in a cell, the ordinary body law
+/// otherwise.
+fn break_cell_or_body(
+    shaped: &shaping::ShapedText,
+    walk: &Walk<'_>,
+    first_width_pt: f64,
+    rest_width_pt: f64,
+    glue: shaping::TailGlue,
+) -> Vec<shaping::Line> {
+    if walk.in_cell {
+        shaped.break_lines_in_cell_tail_glue_with(
+            first_width_pt,
+            rest_width_pt,
+            walk.compression(),
+            glue,
+        )
+    } else {
+        shaped.break_lines_tail_glue_with(first_width_pt, rest_width_pt, walk.compression(), glue)
+    }
 }
 
 /// L-PALETTE (DOCX-NEW causa 19): the tracked-change mark of a run -
@@ -6838,6 +10915,42 @@ fn ldef_size(props: &RunProps) -> f64 {
     props.font_size.map_or(10.0, |size| size.to_points())
 }
 
+/// L-OPENSYMBOL-MARKERFALLBACK (G3 lotto 21): a marker text is SYMBOLIC
+/// when it carries at least one character and none of them is
+/// alphanumeric - the shape of the bullet levels the law covers ('●'
+/// U+25CF, '▪' U+25AA, '♦' U+2666). The text markers ("1.") are
+/// excluded on measured evidence: LibreOffice answers a missing family
+/// on them with family matching, not the symbol fallback ('Arial Bold'
+/// -> ArialMT on the L3-071/L4-105 goldens, `TMP\g3\diag-c10` step5b
+/// falsification).
+fn symbolic_marker_text(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|character| !character.is_alphanumeric())
+}
+
+/// G3 (law LNNUM-DRIFT, `TMP\g3\lnnumdrift\verbale-passo0.md`
+/// section 3): the font the line-number column shapes on - the
+/// DOCUMENT-DEFAULT run (`w:rPrDefault` resolved alone: family
+/// through the theme with the L-DEF fallbacks, never the numbered
+/// line's own; the size with the 10pt spec default), selected once
+/// per document through the walk's font table before it closes.
+/// Returns the render font index and the size.
+pub(crate) fn number_column_font(
+    styles: &Styles,
+    store: &FontStore,
+    table: &mut FontTable,
+) -> Result<(usize, f64), EngineError> {
+    let props = styles.default_run();
+    let family = ldef_family(&props, styles);
+    let size_pt = ldef_size(&props);
+    let (_face, index) = table.select(
+        store,
+        &family,
+        props.bold.unwrap_or(false),
+        props.italic.unwrap_or(false),
+    )?;
+    Ok((index, size_pt))
+}
+
 impl Walk<'_> {
     /// T28x-e: the compression factor this paragraph's breaks read -
     /// the public constant when the justified-compression budget is
@@ -6850,17 +10963,110 @@ impl Walk<'_> {
         }
     }
 
-    /// The runs of one segment: the shaper input and the placement
-    /// data, in the same order (empty chunks skipped on both sides,
-    /// so the indices stay aligned).
-    fn runs(
-        &self,
-        chunks: &[Chunk<'_>],
-        table: &mut FontTable,
-    ) -> Result<(Vec<ShapeRun>, Vec<LineRun>), EngineError> {
+    /// G3 (law L-AUTOCONTRAST): the fill of one run of this
+    /// paragraph - the ordinary [`fill_color`] with the dark-cell
+    /// inversion: a run whose color is `auto` through the whole
+    /// cascade (`None`, the Word default) fills WHITE when the
+    /// effective cell background is dark. An explicit color never
+    /// inverts (the verbale's v2 probe: explicit black on black stays
+    /// black). Every Walk consumption of the run color reads this -
+    /// the text runs, the small-caps segments, the tab leader and
+    /// the numbering marker: one law, one predicate.
+    fn run_fill(&self, props: &RunProps) -> pdf_out::Color {
+        if props.color.is_none() && self.dark_cell {
+            pdf_out::Color {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+            }
+        } else {
+            fill_color(props.color)
+        }
+    }
+
+    /// The runs of one segment: the shaper input, the L-SDT-ROOM
+    /// blank-blocked flags (parallel to the shape runs), the
+    /// placement data in the same order and the checkbox geometry,
+    /// keyed by run index (empty chunks skipped on every side, so
+    /// the indices stay aligned).
+    fn runs(&self, chunks: &[Chunk<'_>], table: &mut FontTable) -> Result<RunsOutput, EngineError> {
         let mut shape_runs = Vec::new();
+        let mut blank_blocked = Vec::new();
+        let mut no_break = Vec::new();
         let mut line_runs = Vec::new();
+        let mut checkboxes: CheckBoxRuns = Vec::new();
         for chunk in chunks {
+            // G3 (law L-FORMCHECK): the checkbox chunk - the atom is a
+            // synthetic NBSP of the CONTROL font (the run that closed
+            // the field, the chunk's own run) with its advance
+            // overridden to the font's lineHeight, never emitting ink
+            // (the L-ZEROINK placement path advances the pen, notes
+            // nothing and places nothing). The square geometry rides
+            // the run-keyed vector the line assembly reads back.
+            if let Some(checked) = chunk.checkbox {
+                let props = if self.cond_run.bold.is_none() && self.cond_run.color.is_none() {
+                    self.styles.resolve_run(self.paragraph, chunk.run)
+                } else {
+                    self.styles
+                        .resolve_cell_run(&self.cond_run, self.paragraph, chunk.run)
+                };
+                let family = ldef_family(&props, self.styles);
+                let size_pt = ldef_size(&props);
+                let (face, font_index) = table.select(
+                    self.store,
+                    &family,
+                    props.bold.unwrap_or(false),
+                    props.italic.unwrap_or(false),
+                )?;
+                let metrics = table.face_metrics(font_index);
+                let em = f64::from(metrics.units_per_em);
+                // The law (sonda matrix): W = lineHeight = (asc + gap +
+                // |desc|) x S, the square W - 50 tw, its top
+                // round((asc + gap) x S x 20) - 25 tw above the
+                // baseline, inset 25 tw from the pen.
+                let ascent_gap = f64::from(metrics.hhea.ascender + metrics.hhea.line_gap);
+                let descent = f64::from(-metrics.hhea.descender);
+                let line_height_tw = ((ascent_gap + descent) / em * size_pt * 20.0).round() as i32;
+                shape_runs.push(ShapeRun {
+                    text: "\u{a0}".to_string(),
+                    face,
+                    size_pt,
+                    // The control's metrics own the atom: no kern, no
+                    // tracking, no scale (the measured law reads the
+                    // font's box alone).
+                    kern: false,
+                    tracking_pt: 0.0,
+                    scale_percent: 100,
+                    advance_tw: Some(line_height_tw),
+                    box_size_pt: None,
+                    space_advance_em: None,
+                });
+                blank_blocked.push(false);
+                no_break.push(false);
+                line_runs.push(LineRun {
+                    font: font_index,
+                    size_pt,
+                    color: self.run_fill(&props),
+                    underline: false,
+                    highlight: None,
+                    baseline_offset_tw: 0,
+                    units_per_em: metrics.units_per_em,
+                    tracking_tw: 0,
+                    revision: None,
+                    scale_percent: 100,
+                    zero_ink: true,
+                });
+                checkboxes.push((
+                    line_runs.len() - 1,
+                    CheckBoxGeom {
+                        dx_tw: 25,
+                        top_tw: (ascent_gap / em * size_pt * 20.0).round() as i32 - 25,
+                        side_tw: line_height_tw - 50,
+                        checked,
+                    },
+                ));
+                continue;
+            }
             if chunk.text.is_empty() {
                 continue;
             }
@@ -6876,33 +11082,6 @@ impl Walk<'_> {
             // tracked-change wrapper paints in the mark color and
             // carries its stroke pattern.
             let revision = chunk.run.revision.map(revision_mark);
-            // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
-            // in its declared family - the `w:sym` font, not the
-            // resolved run family. The run's own size and style
-            // props still apply (the golden scales the symbol with
-            // the carrying run).
-            let family = match &chunk.sym {
-                Some(declared) => declared.clone(),
-                None => ldef_family(&props, self.styles),
-            };
-            let size_pt = ldef_size(&props);
-            let (face, font_index) = table.select(
-                self.store,
-                &family,
-                props.bold.unwrap_or(false),
-                props.italic.unwrap_or(false),
-            )?;
-            // The vertAlign law (T12d): the reduced size shapes the
-            // glyphs and widths, the offset shifts the baseline at
-            // emission. The line box is untouched by construction.
-            let placement = props.vert_align.map(|kind| {
-                let metrics = table.face_metrics(font_index);
-                vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
-            });
-            let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
-            // T12e (K1/T1): the kern consumption is boolean on
-            // val > 0 (the golden ignores the ECMA half-point
-            // threshold); the tracking law is val/20 pt per glyph.
             // DOCX-NEW causa 8 (law L-CAPS): the all-caps run
             // uppercases before shaping - the glyphs, the widths
             // and the text layer all read the uppercase form (the
@@ -6912,72 +11091,195 @@ impl Walk<'_> {
             } else {
                 chunk.text.clone()
             };
-            // DOCX-NEW causa 10 (law L-SMALLCAPS): the small-caps run
-            // uppercases with the originally-lowercase letters at
-            // 0.8x the run size and the originally-uppercase letters
-            // (and the non-letters) at full size (measured on the LO
-            // probe: Tf 9.6 on a 12 pt run, 14.4 on 18 pt). The chunk
-            // splits into same-case segments, each its own
-            // ShapeRun/LineRun pair - the kerning across a segment
-            // boundary is lost (declared lacuna, the letter-case
-            // boundaries). The interplay with `w:caps` (both on) is
-            // unmeasured: `w:caps` wins, the small-caps transform
-            // only fires alone.
-            if props.small_caps.unwrap_or(false) && !props.caps.unwrap_or(false) {
-                let mut segments: Vec<(String, bool)> = Vec::new();
-                for character in text.chars() {
-                    let full = !character.is_lowercase();
-                    let upper = character.to_uppercase().next().unwrap_or(character);
-                    match segments.last_mut() {
-                        Some((segment, segment_full)) if *segment_full == full => {
-                            segment.push(upper);
+            // G3 SCRIPT-COMPLESSI (law L-SIZCS): the run splits into
+            // script segments - the CTL text of the chunk shapes at
+            // `w:szCs` and bolds/italicizes at `w:bCs`/`w:iCs`, the
+            // Latin text keeps the plain properties, and the
+            // whitespace attaches to the preceding strong segment
+            // (the `lo-ctl3` per-glyph probe). The kerning across a
+            // segment boundary is lost (the small-caps lacuna's
+            // shape).
+            for (class, text) in script::segments(&text, props.font_hint) {
+                // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
+                // in its declared family - the `w:sym` font, not the
+                // resolved run family. The run's own size and style
+                // props still apply (the golden scales the symbol with
+                // the carrying run). G3 L-SCRIPTSLOT: the script
+                // classes resolve their own slots - the CTL text
+                // through `w:cs` (the default CTL family when nothing
+                // resolves), the CJK text through `w:eastAsia`, the
+                // Latin text through the ascii slot as before.
+                let family = match &chunk.sym {
+                    Some(declared) => declared.clone(),
+                    None => match class {
+                        script::ScriptClass::Ctl => props
+                            .font_family_cs
+                            .clone()
+                            .unwrap_or_else(|| script::CTL_DEFAULT_FAMILY.to_string()),
+                        script::ScriptClass::EastAsia => props
+                            .font_family_east_asia
+                            .clone()
+                            .unwrap_or_else(|| ldef_family(&props, self.styles)),
+                        _ => ldef_family(&props, self.styles),
+                    },
+                };
+                let size_pt = match class {
+                    script::ScriptClass::Ctl => props
+                        .font_size_cs
+                        .map_or_else(|| ldef_size(&props), |size| size.to_points()),
+                    _ => ldef_size(&props),
+                };
+                // The measured matrix: `w:b` alone never bolds the
+                // CTL text, `w:bCs` does - and only the CTL segment.
+                let bold = match class {
+                    script::ScriptClass::Ctl => props.bold_cs.unwrap_or(false),
+                    _ => props.bold.unwrap_or(false),
+                };
+                let italic = match class {
+                    script::ScriptClass::Ctl => props.italic_cs.unwrap_or(false),
+                    _ => props.italic.unwrap_or(false),
+                };
+                let (mut face, mut font_index) = table.select(self.store, &family, bold, italic)?;
+                // G3 L-SCRIPTSLOT: the coverage ladder of the CTL
+                // segment - a face that cannot map the segment's
+                // characters (the bench's italic Arial carries no
+                // Arabic) retries the measured families, Tahoma
+                // first. The style carries over (the ladder faces
+                // without an italic variant degrade through the
+                // store's approximation, exactly like the reference's
+                // Tahoma). Latin and CJK segments never ladder.
+                if class == script::ScriptClass::Ctl && !script::covered(&face, &text) {
+                    for ladder in script::CTL_FALLBACK_LADDER {
+                        let (try_face, try_index) =
+                            table.select(self.store, ladder, bold, italic)?;
+                        if script::covered(&try_face, &text) {
+                            face = try_face;
+                            font_index = try_index;
+                            break;
                         }
-                        _ => segments.push((upper.to_string(), full)),
                     }
                 }
-                for (segment, full) in segments {
-                    let segment_size = if full { run_size_pt } else { run_size_pt * 0.8 };
-                    shape_runs.push(ShapeRun {
-                        text: segment,
-                        face: face.clone(),
-                        size_pt: segment_size,
-                        kern: props.kern.is_some_and(|value| value > 0),
-                        tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
-                    });
-                    line_runs.push(LineRun {
-                        font: font_index,
-                        size_pt: segment_size,
-                        color: revision.map_or(fill_color(props.color), |mark| mark.color),
-                        underline: props.underline.is_some(),
-                        highlight: highlight_color(props.highlight),
-                        baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
-                        units_per_em: table.face_metrics(font_index).units_per_em,
-                        tracking_tw: props.tracking.unwrap_or(0),
-                        revision,
-                    });
+                // The vertAlign law (T12d): the reduced size shapes the
+                // glyphs and widths, the offset shifts the baseline at
+                // emission. The line box is untouched by construction.
+                let placement = props.vert_align.map(|kind| {
+                    let metrics = table.face_metrics(font_index);
+                    vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
+                });
+                let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
+                // T12e (K1/T1): the kern consumption is boolean on
+                // val > 0 (the golden ignores the ECMA half-point
+                // threshold); the tracking law is val/20 pt per glyph.
+                // DOCX-NEW causa 10 (law L-SMALLCAPS): the small-caps run
+                // uppercases with the originally-lowercase letters at
+                // 0.8x the run size and the originally-uppercase letters
+                // (and the non-letters) at full size (measured on the LO
+                // probe: Tf 9.6 on a 12 pt run, 14.4 on 18 pt). The chunk
+                // splits into same-case segments, each its own
+                // ShapeRun/LineRun pair - the kerning across a segment
+                // boundary is lost (declared lacuna, the letter-case
+                // boundaries). The interplay with `w:caps` (both on) is
+                // unmeasured: `w:caps` wins, the small-caps transform
+                // only fires alone.
+                if props.small_caps.unwrap_or(false) && !props.caps.unwrap_or(false) {
+                    let mut segments: Vec<(String, bool)> = Vec::new();
+                    for character in text.chars() {
+                        let full = !character.is_lowercase();
+                        let upper = character.to_uppercase().next().unwrap_or(character);
+                        match segments.last_mut() {
+                            Some((segment, segment_full)) if *segment_full == full => {
+                                segment.push(upper);
+                            }
+                            _ => segments.push((upper.to_string(), full)),
+                        }
+                    }
+                    for (segment, full) in segments {
+                        let segment_size = if full { run_size_pt } else { run_size_pt * 0.8 };
+                        // L-ZEROINK: a spaces-only SEGMENT (the small-caps
+                        // transform keeps spaces at full size) stays zero
+                        // ink like the plain branch below - never a
+                        // synthetic mirror chunk.
+                        let zero_ink = !chunk.mirror && segment.bytes().all(|byte| byte == b' ');
+                        shape_runs.push(ShapeRun {
+                            text: segment,
+                            face: face.clone(),
+                            size_pt: segment_size,
+                            kern: props.kern.is_some_and(|value| value > 0),
+                            tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                            scale_percent: props.text_scale.unwrap_or(100),
+                            advance_tw: None,
+                            box_size_pt: Some(run_size_pt),
+                            space_advance_em: None,
+                        });
+                        // L-SDT-ROOM: the small-caps transform keeps the
+                        // spaces at full size - a blocked spaces segment
+                        // counts its metrics like the plain branch below.
+                        blank_blocked.push(chunk.sdt_blocked);
+                        // L-NOBREAKHYPHEN: the element's '-' is not
+                        // lowercase - the flag survives the small-caps
+                        // split whole (one segment).
+                        no_break.push(chunk.no_break_hyphen);
+                        line_runs.push(LineRun {
+                            font: font_index,
+                            size_pt: segment_size,
+                            color: revision.map_or(self.run_fill(&props), |mark| mark.color),
+                            underline: props.underline.is_some(),
+                            highlight: highlight_color(props.highlight),
+                            baseline_offset_tw: placement
+                                .map_or(0, |placed| placed.baseline_offset_tw),
+                            units_per_em: table.face_metrics(font_index).units_per_em,
+                            tracking_tw: props.tracking.unwrap_or(0),
+                            revision,
+                            scale_percent: props.text_scale.unwrap_or(100),
+                            zero_ink,
+                        });
+                    }
+                    continue;
                 }
-                continue;
+                // L-ZEROINK (G3): the run's whole text is ASCII spaces -
+                // the rsid separator shape, never a synthetic mirror
+                // chunk (the column-break and tab mirrors keep their
+                // T10/T18c emission). Computed BEFORE the text moves
+                // into the shaper input - on the CHUNK's text, never
+                // the segment's: a whitespace segment of a mixed chunk
+                // (the L-SCRIPTSLOT split) renders like the reference
+                // does (the `lo-ctl3` case 08 spaces).
+                let zero_ink = !chunk.mirror && chunk.text.bytes().all(|byte| byte == b' ');
+                // L-SSIM-037-QUATER: the eastAsia space of a `w:hint`
+                // run with the eastAsia slot absent advances 0.5 em of
+                // the body (the bench lacks the golden's NSimSun).
+                let space_advance_em = (class == script::ScriptClass::EastAsia
+                    && props.font_hint == Some(docx_model::FontHint::EastAsia)
+                    && props.font_family_east_asia.is_none())
+                .then_some(0.5);
+                shape_runs.push(ShapeRun {
+                    text,
+                    face,
+                    size_pt: run_size_pt,
+                    kern: props.kern.is_some_and(|value| value > 0),
+                    tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                    scale_percent: props.text_scale.unwrap_or(100),
+                    advance_tw: None,
+                    box_size_pt: placement.map(|_| size_pt),
+                    space_advance_em,
+                });
+                no_break.push(chunk.no_break_hyphen);
+                line_runs.push(LineRun {
+                    font: font_index,
+                    size_pt: run_size_pt,
+                    color: revision.map_or(self.run_fill(&props), |mark| mark.color),
+                    underline: props.underline.is_some(),
+                    highlight: highlight_color(props.highlight),
+                    baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
+                    units_per_em: table.face_metrics(font_index).units_per_em,
+                    tracking_tw: props.tracking.unwrap_or(0),
+                    revision,
+                    scale_percent: props.text_scale.unwrap_or(100),
+                    zero_ink,
+                });
             }
-            shape_runs.push(ShapeRun {
-                text,
-                face,
-                size_pt: run_size_pt,
-                kern: props.kern.is_some_and(|value| value > 0),
-                tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
-            });
-            line_runs.push(LineRun {
-                font: font_index,
-                size_pt: run_size_pt,
-                color: revision.map_or(fill_color(props.color), |mark| mark.color),
-                underline: props.underline.is_some(),
-                highlight: highlight_color(props.highlight),
-                baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
-                units_per_em: table.face_metrics(font_index).units_per_em,
-                tracking_tw: props.tracking.unwrap_or(0),
-                revision,
-            });
         }
-        Ok((shape_runs, line_runs))
+        Ok((shape_runs, blank_blocked, no_break, line_runs, checkboxes))
     }
 
     /// The resolved placement of the tab run (T18c): the face that
@@ -7011,7 +11313,7 @@ impl Walk<'_> {
             LineRun {
                 font: font_index,
                 size_pt: run_size_pt,
-                color: fill_color(props.color),
+                color: self.run_fill(&props),
                 underline: props.underline.is_some(),
                 highlight: highlight_color(props.highlight),
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
@@ -7020,6 +11322,8 @@ impl Walk<'_> {
                 // The tab leader never carries a tracked change (the
                 // runs it mirrors may; the leader itself is synthetic).
                 revision: None,
+                scale_percent: props.text_scale.unwrap_or(100),
+                zero_ink: false,
             },
         ))
     }
@@ -7038,10 +11342,31 @@ impl Walk<'_> {
         shaped: &ShapedText,
         broken_line: &shaping::Line,
         line_runs: &[LineRun],
+        checkboxes: &CheckBoxRuns,
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, line_runs, table)?;
+        // G3 (law L-FORMCHECK): the checkbox atoms of this line - one
+        // mark per glyph of a checkbox run (the run owns exactly one
+        // synthetic NBSP), carrying the square geometry the placement
+        // reads back at the atom's pen.
+        let marks: Vec<CheckBoxMark> = glyphs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, glyph)| {
+                checkboxes
+                    .iter()
+                    .find(|(run, _)| *run == glyph.run)
+                    .map(|(_, geom)| CheckBoxMark {
+                        glyph_index: index,
+                        dx_tw: geom.dx_tw,
+                        top_tw: geom.top_tw,
+                        side_tw: geom.side_tw,
+                        checked: geom.checked,
+                    })
+            })
+            .collect();
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
             None => (self.box_left_tw, self.box_width_tw),
@@ -7052,6 +11377,8 @@ impl Walk<'_> {
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
+                image_height_tw: None,
             },
             ComposedLine {
                 alignment: self.alignment,
@@ -7062,6 +11389,14 @@ impl Walk<'_> {
                     // golden master's razor last line).
                     BreakKind::ParagraphEnd
                 ),
+                // L-COMPR-LAST + MODE-15 (errata T28x-e): the
+                // overfull admission through the budget carries the
+                // squeeze flag - the negative e-rule of the
+                // placement (the p7a law). The T30d compressed close
+                // AND the mid-paragraph space admission ride it: the
+                // golden master squeezes both to the filo, never
+                // natural past the margin.
+                compressed: broken_line.compressed,
                 marker: None,
                 anchors: Vec::new(),
                 runs: line_runs.to_vec(),
@@ -7070,7 +11405,9 @@ impl Walk<'_> {
                 uses,
                 images: Vec::new(),
                 math: Vec::new(),
+                checkboxes: marks,
                 width_pt: broken_line.width_pt,
+                centre_pt: Some(broken_line.centre_pt),
             },
         ))
     }
@@ -7093,13 +11430,32 @@ impl Walk<'_> {
         height_tw: i32,
         dist_left_tw: i32,
         dist_right_tw: i32,
+        src_rect: Option<docx_model::SrcRect>,
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
+        // G3 (law L-IMGLINE, `TMP\g3\diag-geom\verbale.md` legge 3):
+        // the image line OWNS the box - the image is pure ascent and
+        // the descent is ZERO under single and atLeast spacing (the
+        // mark, its `w:pPr/w:rPr` size and the trailing space-only
+        // runs are inert); an AUTO multiple leaves its excess BELOW
+        // the image, `(ratio - 1) x single(mark)` twips (the
+        // line-rule sweep: TNR 10 pt at 276/360/480 gains
+        // 34/115/231 tw; the mkt-06 corpus golden measures
+        // 0.15 x the Cambria single, NOT the mark's descent - the
+        // T19 "pilcrow descent" reading was a misattribution the
+        // raster gate's tolerance never falsified).
+        let descent_pt = match self.styles.resolve_paragraph(self.paragraph).line_spacing {
+            Some(LineSpacing::Multiple(ratio)) if ratio > 1.0 => {
+                f64::from(ratio - 1.0) * f64::from(pilcrow.single_tw) / 20.0
+            }
+            _ => 0.0,
+        };
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(f64::from(height_tw) / 20.0),
-            descent_pt: pilcrow.descent_pt,
+            ambient_ascent_pt: 0.0,
+            descent_pt,
             single_tw: 0,
         };
         let (box_left_tw, box_width_tw) = match first_box {
@@ -7112,10 +11468,14 @@ impl Walk<'_> {
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
+                image_height_tw: Some(height_tw),
             },
             ComposedLine {
+                centre_pt: None,
                 alignment: self.alignment,
                 last_line: true,
+                compressed: false,
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
@@ -7126,6 +11486,11 @@ impl Walk<'_> {
                     x_offset_tw: None,
                     dist_left_tw,
                     dist_right_tw,
+                    // L-SRCRECT (G3, law 4): the crop is render-only
+                    // - the metrics above read the extent (the
+                    // visible region), never the enlarged frame.
+                    crop: src_rect
+                        .and_then(|src| crate::align::crop_extents(src, width_tw, height_tw)),
                 }],
                 math: Vec::new(),
                 glyphs: Vec::new(),
@@ -7135,60 +11500,128 @@ impl Walk<'_> {
                 // object (extent + distL + distR) - what the flow
                 // and the justification arithmetic see.
                 width_pt: f64::from(width_tw + dist_left_tw + dist_right_tw) / 20.0,
+                checkboxes: Vec::new(),
             },
         ))
     }
 
-    /// The flow/placement pair of one image line INSIDE a
-    /// header/footer part (T28d, law HF-L4): the body twin of
-    /// [`image_line`](Self::image_line) with the measured part
-    /// divergence - the descent is ZERO (the DOCK-ADV footer
-    /// banner bottom sits on the anchor within 1 tw; the body law
-    /// keeps the pilcrow's descent, both measured on their own
-    /// ground). Declared duplication of `image_line`: the body
-    /// path is frozen corpus ground, the divergence belongs to
-    /// the parts alone.
-    fn part_image_line(
+    /// The flow/placement pair of one INLINE shape line (G3, lotto
+    /// 32, law INLINE-WPS, verbale L-IW1): the T19 image twin with
+    /// the box growing DOWN from the line top - the shape box is
+    /// `[riga_top, riga_top + H_eff]`, the baseline sits 0.90 pt below
+    /// the shape bottom (the text beside shares it) and the line
+    /// height is `max(H_eff + 1.95 pt, 14.50 pt)`, a fixed floor the
+    /// host font never moves. The single step is zero like the
+    /// image's (the boundary below reads a pure font step). The shape
+    /// itself never rides the line - the assembly draws it through
+    /// the textbox channel at this line's seat.
+    fn inline_shape_line(
         &self,
-        image: usize,
-        width_tw: i32,
-        height_tw: i32,
-        dist_left_tw: i32,
-        dist_right_tw: i32,
+        ascent_tw: i32,
+        descent_tw: i32,
+        span_tw: i32,
+        first_box: Option<&FirstLineBox>,
+    ) -> (LineFlow, ComposedLine) {
+        let (box_left_tw, box_width_tw) = match first_box {
+            Some(first) => (first.left_tw, first.width_tw),
+            None => (self.box_left_tw, self.box_width_tw),
+        };
+        (
+            LineFlow {
+                metrics: LineMetrics {
+                    ascent_pt: f64::from(ascent_tw) / 20.0,
+                    ambient_ascent_pt: 0.0,
+                    descent_pt: f64::from(descent_tw) / 20.0,
+                    single_tw: 0,
+                },
+                box_left_tw,
+                box_width_tw,
+                page_break_after: false,
+                column_break_after: false,
+                image_height_tw: None,
+            },
+            ComposedLine {
+                centre_pt: None,
+                alignment: self.alignment,
+                last_line: true,
+                compressed: false,
+                marker: None,
+                anchors: Vec::new(),
+                runs: Vec::new(),
+                images: Vec::new(),
+                math: Vec::new(),
+                glyphs: Vec::new(),
+                actual: Vec::new(),
+                uses: Vec::new(),
+                // The line's own width is the shape's span - what the
+                // graft arithmetic reads (the text after anchors its
+                // pen at the shape's right edge).
+                width_pt: f64::from(span_tw) / 20.0,
+                checkboxes: Vec::new(),
+            },
+        )
+    }
+
+    /// The flow/placement pair of a header/footer line carrying
+    /// several adjacent inline images (L4-074, golden master): the
+    /// images share ONE baseline, the line owns the tallest ascent,
+    /// the widths sum across the line. One image is the
+    /// [`part_image_line`](Self::part_image_line) shape exactly.
+    fn part_image_group_line(
+        &self,
+        images: &[(usize, i32, i32, i32, i32, Option<docx_model::SrcRect>)],
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
+        let tallest_tw = images.iter().map(|image| image.2).max().unwrap_or(0);
         let metrics = LineMetrics {
-            ascent_pt: pilcrow.ascent_pt.max(f64::from(height_tw) / 20.0),
+            ascent_pt: pilcrow.ascent_pt.max(f64::from(tallest_tw) / 20.0),
+            ambient_ascent_pt: 0.0,
             descent_pt: 0.0,
             single_tw: 0,
         };
+        let width_tw: i32 = images.iter().map(|image| image.1 + image.3 + image.4).sum();
         Ok((
             LineFlow {
                 metrics,
                 box_left_tw: self.box_left_tw,
                 box_width_tw: self.box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
+                image_height_tw: Some(tallest_tw),
             },
             ComposedLine {
+                centre_pt: None,
                 alignment: self.alignment,
                 last_line: true,
+                compressed: false,
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
-                images: vec![LineImage {
-                    image,
-                    width_tw,
-                    height_tw,
-                    x_offset_tw: None,
-                    dist_left_tw,
-                    dist_right_tw,
-                }],
+                images: images
+                    .iter()
+                    .map(
+                        |&(image, width_tw, height_tw, dist_left_tw, dist_right_tw, src_rect)| {
+                            LineImage {
+                                image,
+                                width_tw,
+                                height_tw,
+                                x_offset_tw: None,
+                                dist_left_tw,
+                                dist_right_tw,
+                                crop: src_rect.and_then(|src| {
+                                    crate::align::crop_extents(src, width_tw, height_tw)
+                                }),
+                            }
+                        },
+                    )
+                    .collect(),
                 math: Vec::new(),
                 glyphs: Vec::new(),
                 actual: Vec::new(),
                 uses: Vec::new(),
-                width_pt: f64::from(width_tw + dist_left_tw + dist_right_tw) / 20.0,
+                width_pt: f64::from(width_tw) / 20.0,
+                checkboxes: Vec::new(),
             },
         ))
     }
@@ -7220,6 +11653,7 @@ impl Walk<'_> {
         let pilcrow = self.pilcrow_metrics(table)?;
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(box_ascent_pt),
+            ambient_ascent_pt: 0.0,
             descent_pt: pilcrow.descent_pt.max(box_descent_pt),
             single_tw: pilcrow.single_tw,
         };
@@ -7234,8 +11668,11 @@ impl Walk<'_> {
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
+                image_height_tw: None,
             },
             ComposedLine {
+                centre_pt: None,
                 // DOCX-NEW causa 17 (law L-DISPLAYJC): a display
                 // zone's justification OVERRIDES the paragraph's -
                 // the ECMA default of `m:oMathPara` is center (the
@@ -7244,6 +11681,7 @@ impl Walk<'_> {
                 // keeps the paragraph's own alignment.
                 alignment: zone_jc.unwrap_or(self.alignment),
                 last_line: true,
+                compressed: false,
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
@@ -7253,6 +11691,7 @@ impl Walk<'_> {
                 images: Vec::new(),
                 math: vec![render],
                 width_pt,
+                checkboxes: Vec::new(),
             },
         ))
     }
@@ -7267,10 +11706,14 @@ impl Walk<'_> {
                 box_left_tw: self.box_left_tw,
                 box_width_tw: self.box_width_tw,
                 page_break_after: false,
+                column_break_after: false,
+                image_height_tw: None,
             },
             ComposedLine {
+                centre_pt: None,
                 alignment: self.alignment,
                 last_line: true,
+                compressed: false,
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
@@ -7280,6 +11723,7 @@ impl Walk<'_> {
                 images: Vec::new(),
                 math: Vec::new(),
                 width_pt: 0.0,
+                checkboxes: Vec::new(),
             },
         ))
     }
@@ -7292,7 +11736,30 @@ impl Walk<'_> {
     /// the style cascade and shaped on a probe glyph.
     fn pilcrow_metrics(&self, table: &mut FontTable) -> Result<LineMetrics, EngineError> {
         let probe = self.paragraph.mark.clone().unwrap_or_default();
-        let props = self.styles.resolve_run(self.paragraph, &probe);
+        self.pilcrow_metrics_of(&probe, table)
+    }
+
+    /// L-SSIM-002: the pilcrow line of an empty unit a hard line break
+    /// opened - sized from the run that carries the break (its own
+    /// size, inherited through the cascade), not from the paragraph
+    /// mark.
+    fn break_pilcrow(
+        &self,
+        run: &Run,
+        table: &mut FontTable,
+    ) -> Result<(LineFlow, ComposedLine), EngineError> {
+        let metrics = self.pilcrow_metrics_of(run, table)?;
+        let (mut flow, placed) = self.pilcrow(table)?;
+        flow.metrics = metrics;
+        Ok((flow, placed))
+    }
+
+    fn pilcrow_metrics_of(
+        &self,
+        probe: &Run,
+        table: &mut FontTable,
+    ) -> Result<LineMetrics, EngineError> {
+        let props = self.styles.resolve_run(self.paragraph, probe);
         let family = ldef_family(&props, self.styles);
         let size_pt = ldef_size(&props);
         let (face, _) = table.select(
@@ -7312,6 +11779,10 @@ impl Walk<'_> {
             // simplification, not a regression.
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: props.text_scale.unwrap_or(100),
+            advance_tw: None,
+            box_size_pt: None,
+            space_advance_em: None,
         }])?;
         shaped
             .break_lines(self.width_pt)
@@ -7351,7 +11822,20 @@ impl Walk<'_> {
                 None => return Ok(None),
             }
         };
-        let props = self.styles.resolve_run(self.paragraph, &Run::default());
+        // G3 (law L-MARKER-CHAIN, `TMP\g3\diag-render\verbale.md`
+        // legge L5 - the T28i/T28m joint amendment): when the level
+        // declares no rPr, the marker inherits from the paragraph
+        // MARK chain - `w:pPr/w:rPr` > the paragraph style >
+        // docDefaults, the same chain as the pilcrow (T28m M1: the
+        // mark run feeds the resolution, not the bare default). The
+        // L5-223 probe: the mark's Arial + bold renders the marker
+        // "1." as Arial-BoldMT; the L1-013 probe: the mark's sz 22
+        // renders the Symbol bullet at 11.0 (we fell to the default,
+        // ignoring the direct pPr/rPr).
+        let props = self.styles.resolve_run(
+            self.paragraph,
+            &self.paragraph.mark.clone().unwrap_or_default(),
+        );
         // T28i laws B2/B3: the level's rPr overrides the marker's
         // family and size; the paragraph default chain answers
         // whatever it leaves open (the runs never count - probe3).
@@ -7363,12 +11847,49 @@ impl Walk<'_> {
             Some(size) => size.to_points(),
             None => ldef_size(&props),
         };
-        let (face, font_index) = table.select(
-            self.store,
-            &family,
-            props.bold.unwrap_or(false),
-            props.italic.unwrap_or(false),
-        )?;
+        let bold = props.bold.unwrap_or(false);
+        let italic = props.italic.unwrap_or(false);
+        let (face, font_index) = table.select(self.store, &family, bold, italic)?;
+        // L-OPENSYMBOL-MARKERFALLBACK (G3 lotto 21, verbale
+        // `TMP\g3\wt-osmf\verbale-passo0.md`): a marker whose resolved
+        // family is absent from every source (LastResort) renders from
+        // the product's symbol face - OpenSymbol, the T31a bundle -
+        // when its cmap carries every character of the level text.
+        // Measured on the goldens: the 'Noto Sans Symbols' bullets of
+        // L3-068/L4-076 embed EAAAAA+OpenSymbol in LibreOffice while
+        // the ordinary cascade answers Carlito, at identical x/y (only
+        // the marker's ink and font move). The law fires only on
+        // SYMBOL texts - the text markers of a missing family ("1.",
+        // 'Arial Bold' on L3-071/L4-105) keep the ordinary resolution
+        // because LibreOffice answers those with family matching
+        // ('Arial Bold' -> ArialMT), a different law - and never over a
+        // family that resolves (the step5b falsification: the level
+        // mutated to 'Arial' embeds ArialMT). A character OpenSymbol
+        // lacks (the L4-090 U+25FB, LibreOffice's system fallback to
+        // YuGothicUI) keeps the ordinary resolution too: the chain
+        // past the bundle is a declared lacuna. The face caches on the
+        // math fallback's slot (T30b) - the same bundle face, resolved
+        // once per document.
+        let (face, font_index) =
+            if self.store.resolves_to_last_resort(&family) && symbolic_marker_text(&text) {
+                let (symbol, available) = FontTable::resolve_fallback(
+                    self.store,
+                    &mut table.symbol_face,
+                    crate::math::FALLBACK_FAMILY,
+                    &face,
+                )?;
+                if available
+                    && text
+                        .chars()
+                        .all(|character| symbol.glyph_ink(character).is_some())
+                {
+                    table.select(self.store, crate::math::FALLBACK_FAMILY, bold, italic)?
+                } else {
+                    (face, font_index)
+                }
+            } else {
+                (face, font_index)
+            };
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
             // Cloned: the `w:suff space` separator below shapes one
@@ -7380,6 +11901,10 @@ impl Walk<'_> {
             // no kern or tracking).
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: props.text_scale.unwrap_or(100),
+            advance_tw: None,
+            box_size_pt: None,
+            space_advance_em: None,
         }])?;
         // Every marker glyph on one line: the break has no room to
         // act on (an unbreakable prefix).
@@ -7397,7 +11922,7 @@ impl Walk<'_> {
         let marker_run = LineRun {
             font: font_index,
             size_pt,
-            color: fill_color(props.color),
+            color: self.run_fill(&props),
             underline: false,
             // Declared simplification (T23): the numbering marker
             // never highlights - no corpus or campaign carrier, the
@@ -7408,6 +11933,9 @@ impl Walk<'_> {
             tracking_tw: 0,
             // The synthetic marker never carries a tracked change.
             revision: None,
+            scale_percent: props.text_scale.unwrap_or(100),
+            // The marker is real text ("1."), never zero ink.
+            zero_ink: false,
         };
         // The marker never joins the label race (fix4, declared
         // lacuna: a custom `lvlText` can carry precomposed letters,
@@ -7430,16 +11958,30 @@ impl Walk<'_> {
         // over the level's (the T16b slot precedent); the style
         // chain's is replaced by the level (probe
         // `probe_c13b_left_absent.py`).
-        let direct_first_line = self
-            .paragraph
-            .props
-            .indent
-            .as_ref()
-            .and_then(|ind| ind.first_line);
-        let x_offset_tw = match direct_first_line.or(level.first_line_tw) {
-            Some(first_line) => first_line.get(),
-            None => -level.hanging_tw.get(),
-        };
+        // L-MARKPOS (G3 diag-c3 3.1, the T28i follow-up): the pen
+        // reads the paragraph's EFFECTIVE hanging - the DIRECT
+        // `w:ind` wins over the level's (L4-084: direct 567/567 over
+        // a 360-hanging level -> the marker at the margin, +10.35pt
+        // measured; the p4 carrier 1134/425 -> +3.25pt; the text
+        // stays on the L-NUMTAB pen at `left` in both engines). The
+        // level hanging owns the pen only when the paragraph
+        // declares none (the T16c/T28i corpus law). The style
+        // chain's hanging stays dropped (the resolver's T16b slot
+        // semantics, no measured instance - declared lacuna).
+        let direct_indent = self.paragraph.props.indent.as_ref();
+        let direct_first_line = direct_indent.and_then(|ind| ind.first_line);
+        let x_offset_tw =
+            match direct_first_line.or(if direct_indent.and_then(|ind| ind.hanging).is_some() {
+                None
+            } else {
+                level.first_line_tw
+            }) {
+                Some(first_line) => first_line.get(),
+                None => -direct_indent
+                    .and_then(|ind| ind.hanging)
+                    .map(|hanging| hanging.get())
+                    .unwrap_or(level.hanging_tw.get()),
+            };
         // Law L-NUMTAB, `w:suff space` (golden L5-60): the separator
         // is one space of the marker's own face and size.
         let space_tw = if level.suffix == NumberSuffix::Space {
@@ -7449,6 +11991,10 @@ impl Walk<'_> {
                 size_pt,
                 kern: false,
                 tracking_pt: 0.0,
+                scale_percent: 100,
+                advance_tw: None,
+                box_size_pt: None,
+                space_advance_em: None,
             }])?;
             space
                 .break_lines(f64::INFINITY)
@@ -7928,9 +12474,10 @@ impl FontTable {
     /// glyph always carries the same font data).
     fn note(&mut self, font: usize, id: u16, cluster: &str, advance_units: i32, units_per_em: u16) {
         self.builders[font].note(id, cluster);
+        let faces = &self.faces;
         self.widths[font]
             .entry(id)
-            .or_insert_with(|| glyph_width_units(advance_units, units_per_em));
+            .or_insert_with(|| w_entry(faces, font, id, advance_units, units_per_em));
     }
 
     /// Notes only the natural width (T22g): the glyph of a
@@ -7938,9 +12485,10 @@ impl FontTable {
     /// ActualText span owns its extraction, so the CMap leaves the
     /// cid unmapped like the golden master's.
     fn note_width(&mut self, font: usize, id: u16, advance_units: i32, units_per_em: u16) {
+        let faces = &self.faces;
         self.widths[font]
             .entry(id)
-            .or_insert_with(|| glyph_width_units(advance_units, units_per_em));
+            .or_insert_with(|| w_entry(faces, font, id, advance_units, units_per_em));
     }
 
     /// Finishes the render fonts with their Unicode maps and their
@@ -8052,6 +12600,43 @@ fn thread(resolved: &ParagraphProps, wrap_width_tw: i32, wrap_width_pt: f64) -> 
     }
 }
 
+/// Whether a paragraph's resolved frame takes the paragraph out of the
+/// flow (L-DIAG-210, perimeter c): `notBeside` wrap with PAGE anchors.
+/// Margin anchors and every other wrap stay in the flow.
+fn frame_leaves_flow(frame: Option<&docx_model::FrameProps>) -> bool {
+    frame.is_some_and(|f| {
+        f.wrap.as_deref() == Some("notBeside")
+            && f.h_anchor.as_deref() == Some("page")
+            && f.v_anchor.as_deref() == Some("page")
+    })
+}
+
+/// Whether a part paragraph's frame takes it out of the footer flow
+/// (L-DIAG-093-B, measured on the L4-093 golden): the `around` wrap
+/// with a text vertical anchor and a margin horizontal anchor. The
+/// body keeps its own rule (`frame_leaves_flow`, L-DIAG-210).
+fn frame_leaves_part_flow(frame: Option<&docx_model::FrameProps>) -> bool {
+    frame.is_some_and(|f| {
+        f.wrap.as_deref() == Some("around")
+            && f.v_anchor.as_deref() == Some("text")
+            && f.h_anchor.as_deref() == Some("margin")
+    })
+}
+
+/// The absolute position of an out-of-flow frame (L-DIAG-210): the
+/// page-anchored x and y in twips. `None` for every paragraph that
+/// stays in the flow.
+fn frame_position(frame: Option<&docx_model::FrameProps>) -> Option<layout::FramePosition> {
+    if !frame_leaves_flow(frame) {
+        return None;
+    }
+    let f = frame?;
+    Some(layout::FramePosition {
+        x_tw: f.x?.get(),
+        y_tw: f.y?.get(),
+    })
+}
+
 /// The line-spacing rule of a paragraph (R-02): the resolved I-02
 /// spacing mapped onto the I-05 rule. `Multiple` is the auto rule -
 /// the 240ths line of the XML comes back as a ratio and returns to
@@ -8110,7 +12695,75 @@ struct Chunk<'a> {
     /// tab machinery runs (`None` until then, or when the channel
     /// is rejected - the honest reason owns it).
     image_slot: Option<(usize, i32, i32)>,
+    /// L-ZEROINK (G3): the chunk is one of the SYNTHETIC space
+    /// mirrors - the column-break mirror and the un-honored tab
+    /// mirror of [`mirror_tabs`] - not a run the document wrote.
+    /// The zero-ink law targets real spaces-only runs (the rsid
+    /// separators); a mirror keeps its T10/T18c emission (one
+    /// placed space of the carrying run's face), so it never marks
+    /// its `LineRun` zero-ink.
+    mirror: bool,
+    /// G3 (law L-FORMCHECK): the chunk is a legacy form checkbox -
+    /// the checked state of the `w:checkBox` field whose closing run
+    /// carries this chunk. The chunk holds no text: the atom is a
+    /// synthetic NBSP the walk shapes with an overridden advance
+    /// (`Walk::runs`), and the square geometry rides the line's
+    /// checkbox marks.
+    checkbox: Option<bool>,
+    /// G3 (law L-SDT-ROOM): the chunk is one sdt boundary marker -
+    /// `Some(true)` an opening `w:sdt` tag, `Some(false)` a closing
+    /// one, `None` an ordinary chunk. The marker carries no text and
+    /// no layout of its own: only the blocked-blank scan reads it.
+    sdt_edge: Option<bool>,
+    /// G3 (law L-SDT-ROOM): this whitespace-only chunk is BLOCKED by
+    /// an sdt boundary - it sits inside a `w:sdt`, or an edge lies
+    /// between it and the next non-blank chunk of the segment (or
+    /// the segment end). A blocked blank counts its own R-02 metrics
+    /// in the line box (`Walk::runs` un-exempts it) while its
+    /// advance stays its own. Computed by [`mark_sdt_blocked`] on
+    /// the whole segment, before the tab machinery splits the
+    /// chunks.
+    sdt_blocked: bool,
+    /// G3 (lotto 19, law L-NOBREAKHYPHEN): the chunk is the
+    /// non-breaking hyphen - a plain '-' (U+002D, the same glyph
+    /// and width as the literal one) that never offers a division
+    /// point of R-03. `Walk::runs` passes the flag to the shaper
+    /// parallel to the shape runs (the `blank_blocked` pattern).
+    no_break_hyphen: bool,
 }
+
+/// The square geometry of one checkbox run (G3, law L-FORMCHECK):
+/// keyed by the run index of [`Walk::runs`]'s output, consumed by
+/// [`Walk::line`] when the line's glyphs are collected (the mark
+/// needs the line-glyph index of the atom).
+struct CheckBoxGeom {
+    /// The square's left edge from the atom's pen, in twips.
+    dx_tw: i32,
+    /// The square's top above the line baseline, in twips.
+    top_tw: i32,
+    /// The square side in twips.
+    side_tw: i32,
+    /// Whether the checked X rides the square.
+    checked: bool,
+}
+
+/// The checkbox runs of one walk (G3, law L-FORMCHECK): the geometry
+/// keyed by the run index of [`Walk::runs`]'s output.
+type CheckBoxRuns = Vec<(usize, CheckBoxGeom)>;
+
+/// The output of [`Walk::runs`] (G3, law L-SDT-ROOM): the shaper
+/// input, the blank-blocked flags (parallel to it), the
+/// non-breaking-hyphen flags (parallel to it, lotto 19
+/// L-NOBREAKHYPHEN), the placement data in the same order and the
+/// checkbox geometry - empty chunks skipped on every side, so the
+/// indices stay aligned.
+type RunsOutput = (
+    Vec<ShapeRun>,
+    Vec<bool>,
+    Vec<bool>,
+    Vec<LineRun>,
+    CheckBoxRuns,
+);
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
 /// together (the run each chunk comes from, for the style
@@ -8142,6 +12795,15 @@ struct Segment<'a> {
     /// on its own line - the unbreakable inline box. A unit with a
     /// zone carries no chunks.
     math: Option<MathZone>,
+    /// L-COLW (I-06 amendment): the unit ends at an explicit column
+    /// break - its last line carries `column_break_after`, the layout
+    /// opens the next column at its top.
+    column_break_after: bool,
+    /// L-SSIM-002: the run that carries the hard line break opening
+    /// this unit. An empty unit's pilcrow is sized from this run's
+    /// own formatting (the golden sizes the bare break line by the
+    /// run it sits in, not by the paragraph mark).
+    break_run: Option<&'a Run>,
 }
 
 impl<'a> Segment<'a> {
@@ -8153,6 +12815,388 @@ impl<'a> Segment<'a> {
             after_line_break: false,
             image: None,
             math: None,
+            column_break_after: false,
+            break_run: None,
+        }
+    }
+
+    /// The unit carries only ASCII space text: a trailing such unit after
+    /// a cell image owns no line.
+    fn is_space_only(&self) -> bool {
+        !self.chunks.is_empty()
+            && self.chunks.iter().all(|c| {
+                c.text.chars().all(|ch| ch == ' ')
+                    && !c.tab
+                    && c.ptab.is_none()
+                    && c.note.is_none()
+                    && c.image.is_none()
+            })
+    }
+
+    /// L-SSIM-077: a segment of bare tabs with no post text (the
+    /// trailing tab after an inline image) - LibreOffice ignores it.
+    fn is_tab_only(&self) -> bool {
+        self.chunks.iter().any(|c| c.tab)
+            && self.chunks.iter().all(|c| {
+                (c.tab || c.text.is_empty())
+                    && c.ptab.is_none()
+                    && c.note.is_none()
+                    && c.image.is_none()
+            })
+    }
+}
+
+/// G3 (lotto 30, law L-VMFREEFORM): the painted freeforms of one
+/// part paragraph's runs (the body collector's twin, borrowing the
+/// shapes for the part-level placement).
+fn collect_part_freeforms(
+    paragraph: &docx_model::Paragraph,
+    out: &mut Vec<docx_model::VmlFreeform>,
+) {
+    fn walk_runs(runs: &[docx_model::Run], out: &mut Vec<docx_model::VmlFreeform>) {
+        for run in runs {
+            for content in &run.content {
+                match content {
+                    docx_model::RunContent::VmlFreeform(freeform) => out.push(freeform.clone()),
+                    docx_model::RunContent::Hyperlink(hyperlink) => {
+                        walk_runs(&hyperlink.runs, out);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    walk_runs(&paragraph.runs, out);
+}
+
+/// G3 (lotto 30, law L-VMFREEFORM): collect the painted freeforms
+/// of one paragraph's runs - the recursive scan mirrors the barrier
+/// twin's hyperlink descent (the run content itself is transparent
+/// to the segment walk: no chunk, no segment, no line - the measured
+/// zero-flow-consumption law). Each shape normalizes onto its
+/// ANCHOR-RELATIVE box: the group members through the measured
+/// transform chain, the path points into box-relative integer twip
+/// offsets.
+fn collect_freeforms(
+    runs: &[docx_model::Run],
+    paragraph_index: usize,
+    section_index: usize,
+    accent1: Option<[u8; 3]>,
+    host_indent_tw: i32,
+    out: &mut Vec<layout::Freeform>,
+) {
+    for run in runs {
+        for content in &run.content {
+            match content {
+                docx_model::RunContent::VmlFreeform(freeform) => {
+                    out.push(normalize_freeform(
+                        freeform,
+                        paragraph_index,
+                        section_index,
+                        host_indent_tw,
+                    ));
+                }
+                docx_model::RunContent::VmlStroke(stroke) => {
+                    out.push(normalize_stroke(
+                        stroke,
+                        paragraph_index,
+                        section_index,
+                        host_indent_tw,
+                    ));
+                }
+                docx_model::RunContent::Hyperlink(hyperlink) => {
+                    collect_freeforms(
+                        &hyperlink.runs,
+                        paragraph_index,
+                        section_index,
+                        accent1,
+                        host_indent_tw,
+                        out,
+                    );
+                }
+                docx_model::RunContent::Connector(connector) => {
+                    collect_connector(
+                        connector,
+                        paragraph_index,
+                        section_index,
+                        accent1,
+                        host_indent_tw,
+                        out,
+                    );
+                }
+                // G3 (law L-WPG-LINES): the group's line members paint
+                // as stroked freeforms - the parser already folded the
+                // group transform into the points (anchor twips,
+                // relative to the line's own box), so this is a pure
+                // pass-through on the connector's channel.
+                docx_model::RunContent::WpgLine(line) => {
+                    out.push(layout::Freeform {
+                        position: line.position.clone(),
+                        paragraph_index,
+                        section_index,
+                        host_indent_tw,
+                        subpaths: line.subpaths.clone(),
+                        subpaths_closed: vec![false; line.subpaths.len()],
+                        fill: None,
+                        stroke: Some(
+                            line.stroke_hex
+                                .as_deref()
+                                .and_then(parse_hex_color)
+                                .unwrap_or(docx_model::Color { r: 0, g: 0, b: 0 }),
+                        ),
+                        stroke_width_tw: line.stroke_width_tw,
+                        x_tw: 0,
+                        y_tw: 0,
+                        width_tw: line.position.width_tw,
+                        height_tw: line.position.height_tw,
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// L-CONNECTOR-PAINT: a served `wps:wsp` connector paints as two
+/// freeforms of the painted channel - the segment (one open
+/// two-point subpath along the box diagonal, stroked in the `a:ln`
+/// ink) and, when the `a:tailEnd` draws a head, a closed triangle
+/// filled in the same ink at the end point. The measured law
+/// (verbale `TMP\l-connector-map2\verbale-round2.md`): accent1 solid
+/// (79,129,189), the body at the quantized `a:ln` width, the head a
+/// 5.9 pt base. An unparseable ink falls back to black (the `a:ln`
+/// default), never a silent drop.
+fn collect_connector(
+    connector: &docx_model::Connector,
+    paragraph_index: usize,
+    section_index: usize,
+    accent1: Option<[u8; 3]>,
+    host_indent_tw: i32,
+    out: &mut Vec<layout::Freeform>,
+) {
+    // G3 (law L-CONNECTOR-INK): the ink precedence - the explicit
+    // `a:ln` solidFill first, then the `wps:style/a:lnRef` theme
+    // reference (`accent1`, the only scheme the park carries), then
+    // the black Word default. A scheme the law does not consult, or
+    // a theme without the slot, falls back to black (a declared
+    // approximation, zero instances).
+    let ink = connector
+        .stroke_hex
+        .as_deref()
+        .and_then(parse_hex_color)
+        .or_else(|| {
+            if connector.style_scheme.as_deref() == Some("accent1") {
+                accent1.map(|[r, g, b]| docx_model::Color { r, g, b })
+            } else {
+                None
+            }
+        })
+        .unwrap_or(docx_model::Color { r: 0, g: 0, b: 0 });
+    // The width precedence: the explicit `a:ln/@w`, then the lnRef
+    // lane - the measured idx-2 lane of the L5-201 carriers
+    // (2.5 pt, verbale round 2).
+    let stroke_width_tw = if connector.stroke_width_tw > 0 {
+        connector.stroke_width_tw
+    } else if connector.style_scheme.is_some() {
+        LNREF_LANE_TW
+    } else {
+        connector.stroke_width_tw
+    };
+    let width = connector.position.width_tw;
+    let height = connector.position.height_tw;
+    let segment = layout::Freeform {
+        position: connector.position.clone(),
+        paragraph_index,
+        section_index,
+        host_indent_tw,
+        subpaths: vec![vec![(0, 0), (width, height)]],
+        subpaths_closed: vec![false],
+        fill: None,
+        stroke: Some(ink),
+        stroke_width_tw,
+        x_tw: 0,
+        y_tw: 0,
+        width_tw: width,
+        height_tw: height,
+    };
+    out.push(segment);
+    if connector.head_triangle {
+        let half = HEAD_BASE_TW / 2;
+        let (tip_x, tip_y) = (width, height);
+        let head = layout::Freeform {
+            position: connector.position.clone(),
+            paragraph_index,
+            section_index,
+            host_indent_tw,
+            subpaths: vec![vec![
+                (tip_x - half, tip_y),
+                (tip_x + half, tip_y),
+                (tip_x, tip_y),
+            ]],
+            subpaths_closed: vec![true],
+            fill: Some(ink),
+            stroke: None,
+            stroke_width_tw: 0,
+            x_tw: 0,
+            y_tw: 0,
+            width_tw: width,
+            height_tw: height,
+        };
+        out.push(head);
+    }
+}
+
+/// The triangle head base of a connector, twips: the measured 5.9 pt
+/// (verbale round 2), 118 tw.
+const HEAD_BASE_TW: i32 = 118;
+
+/// The lnRef lane width of a connector, twips (G3 law
+/// L-CONNECTOR-INK): the measured 2.5 pt body of the L5-201
+/// carriers - the idx-2 lane the bare `a:ln` of a styled connector
+/// draws at (verbale round 2, converging at 150/300/600 dpi).
+const LNREF_LANE_TW: i32 = 50;
+
+/// Parse a six-digit `RRGGBB` hex colour verbatim (the `a:ln`
+/// solidFill of a connector), `None` when malformed.
+fn parse_hex_color(hex: &str) -> Option<docx_model::Color> {
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some(docx_model::Color {
+        r: channel(0)?,
+        g: channel(2)?,
+        b: channel(4)?,
+    })
+}
+
+/// L-VLINE-EMIT (the render half of L-VLINE-WRAP): a plain stroked
+/// `v:line` paints as one OPEN stroked path (no fill, no closepath)
+/// on its anchor-relative box - the golden draws the filet as the
+/// horizontal `m`/`l` at the from-y, weight `strokeweight`, color
+/// `strokecolor`, from the from-x to the to-x.
+fn normalize_stroke(
+    stroke: &docx_model::VmlStroke,
+    paragraph_index: usize,
+    section_index: usize,
+    host_indent_tw: i32,
+) -> layout::Freeform {
+    let length = stroke.to_x_tw - stroke.from_x_tw;
+    let mut position = stroke.position.clone();
+    position.left_tw = stroke.from_x_tw;
+    position.top_tw = stroke.from_y_tw;
+    position.width_tw = length;
+    position.height_tw = 0;
+    layout::Freeform {
+        position,
+        paragraph_index,
+        section_index,
+        host_indent_tw,
+        subpaths: vec![vec![(0, 0), (length, 0)]],
+        subpaths_closed: vec![false],
+        fill: None,
+        stroke: stroke.stroke,
+        stroke_width_tw: stroke.weight_tw,
+        x_tw: 0,
+        y_tw: 0,
+        width_tw: 0,
+        height_tw: 0,
+    }
+}
+/// Normalize one painted freeform onto its anchor-relative box (G3,
+/// lotto 30, law L-VMFREEFORM): the member geometry passes through
+/// the group transform (the measured L5-200 chain - the purple
+/// circle's box lands at page x 945, its path at 945..1619 tw), the
+/// path points normalize against the shape's own coordinate window
+/// into box-relative offsets, rounded once at the end.
+fn normalize_freeform(
+    freeform: &docx_model::VmlFreeform,
+    paragraph_index: usize,
+    section_index: usize,
+    host_indent_tw: i32,
+) -> layout::Freeform {
+    let mut position = freeform.position.clone();
+    let (scale_x, scale_y) = match &freeform.group {
+        Some(group) => {
+            position.left_tw = (f64::from(group.left_tw)
+                + (f64::from(position.left_tw) - group.origin_x) * group.scale_x)
+                .round() as i32;
+            position.top_tw = (f64::from(group.top_tw)
+                + (f64::from(position.top_tw) - group.origin_y) * group.scale_y)
+                .round() as i32;
+            position.width_tw = (f64::from(position.width_tw) * group.scale_x).round() as i32;
+            position.height_tw = (f64::from(position.height_tw) * group.scale_y).round() as i32;
+            (group.scale_x, group.scale_y)
+        }
+        None => (1.0, 1.0),
+    };
+    // The path points: the shape's coordinate window maps onto the
+    // box (the RAW member width for a member - the group scale then
+    // carries it into anchor twips), one rounding at the end.
+    let raw_width = f64::from(freeform.position.width_tw);
+    let raw_height = f64::from(freeform.position.height_tw);
+    let subpaths = freeform
+        .subpaths
+        .iter()
+        .map(|subpath| {
+            subpath
+                .iter()
+                .map(|&(x, y)| {
+                    let dx =
+                        (x - freeform.coord_origin.0) / freeform.coord_size.0 * raw_width * scale_x;
+                    let dy = (y - freeform.coord_origin.1) / freeform.coord_size.1
+                        * raw_height
+                        * scale_y;
+                    (dx.round() as i32, dy.round() as i32)
+                })
+                .collect()
+        })
+        .collect();
+    layout::Freeform {
+        host_indent_tw,
+        position,
+        paragraph_index,
+        section_index,
+        subpaths,
+        subpaths_closed: freeform.subpaths_closed.clone(),
+        fill: freeform.fill,
+        stroke: freeform.stroke,
+        stroke_width_tw: freeform.stroke_width_tw,
+        x_tw: 0,
+        y_tw: 0,
+        width_tw: 0,
+        height_tw: 0,
+    }
+}
+
+/// G3 (law L-VLINE-WRAP, lotto 25, verbale
+/// `TMP\g3\wt-vline-anchor\verbale.md`): collect the wrapped
+/// `v:line` stroke-box barriers of one paragraph's runs - the
+/// recursive scan mirrors the segment walk's hyperlink descent (the
+/// run content itself is transparent to the walk: no chunk, no
+/// segment, no line). Only the WRAPPED lines arm the barrier (the
+/// IMGWRAP boundary twin); the parse already keeps every other
+/// shape outside the vocabulary, so no honest reason fires here.
+fn collect_vml_line_barriers(
+    runs: &[docx_model::Run],
+    paragraph_index: usize,
+    out: &mut Vec<layout::VmlLineBarrier>,
+) {
+    for run in runs {
+        for content in &run.content {
+            match content {
+                docx_model::RunContent::VmlLine(line) if line.wrap => {
+                    out.push(layout::VmlLineBarrier {
+                        paragraph_index,
+                        region_top_tw: line.region_top_tw,
+                        region_height_tw: line.region_height_tw,
+                    });
+                }
+                docx_model::RunContent::Hyperlink(hyperlink) => {
+                    collect_vml_line_barriers(&hyperlink.runs, paragraph_index, out);
+                }
+                _ => {}
+            }
         }
     }
 }
@@ -8202,6 +13246,7 @@ fn segments_with<'a>(
     values: Option<&FieldValues>,
     notes: Option<&NoteNumbers>,
     tabs_flow: bool,
+    in_cell: bool,
 ) -> Vec<Segment<'a>> {
     fn walk<'a>(
         run: &'a Run,
@@ -8209,6 +13254,7 @@ fn segments_with<'a>(
         values: Option<&FieldValues>,
         notes: Option<&NoteNumbers>,
         tabs_flow: bool,
+        in_cell: bool,
     ) {
         for content in &run.content {
             match content {
@@ -8219,12 +13265,17 @@ fn segments_with<'a>(
                         .push(Chunk {
                             run,
                             text: value.clone(),
+                            mirror: false,
                             tab: false,
                             note: None,
                             image: None,
                             image_slot: None,
                             sym: None,
                             ptab: None,
+                            checkbox: None,
+                            sdt_edge: None,
+                            sdt_blocked: false,
+                            no_break_hyphen: false,
                         });
                 }
                 RunContent::Break(WordBreak::Page) => {
@@ -8240,6 +13291,8 @@ fn segments_with<'a>(
                 // carries the marker - no inline graft may cross a
                 // hard line break.
                 RunContent::Break(WordBreak::Line) => {
+                    let closed = out.last_mut().expect("the first segment opens the list");
+                    closed.break_run = Some(run);
                     out.push(Segment::new(false));
                     out.last_mut().expect("just pushed").after_line_break = true;
                 }
@@ -8254,11 +13307,64 @@ fn segments_with<'a>(
                             run,
                             text: String::new(),
                             tab: true,
+                            mirror: false,
                             note: None,
                             image: None,
                             image_slot: None,
                             sym: None,
                             ptab: None,
+                            checkbox: None,
+                            sdt_edge: None,
+                            sdt_blocked: false,
+                            no_break_hyphen: false,
+                        });
+                }
+                // G3 (lotto 19, law L-NOBREAKHYPHEN): the element is
+                // a text chunk of its own - a plain '-' that keeps
+                // its place between the surrounding text pieces and
+                // rides the run's own props, flagged so the shaper
+                // never offers the division after it (probe S2).
+                RunContent::NoBreakHyphen => {
+                    out.last_mut()
+                        .expect("the first segment opens the list")
+                        .chunks
+                        .push(Chunk {
+                            run,
+                            text: "-".to_string(),
+                            tab: false,
+                            mirror: false,
+                            note: None,
+                            image: None,
+                            image_slot: None,
+                            sym: None,
+                            ptab: None,
+                            checkbox: None,
+                            sdt_edge: None,
+                            sdt_blocked: false,
+                            no_break_hyphen: true,
+                        });
+                }
+                // G3 (law L-SDT-ROOM): the boundary marker is a
+                // chunk of its own - no text, no placement, only
+                // the edge the blocked-blank scan reads.
+                RunContent::SdtEdge { open } => {
+                    out.last_mut()
+                        .expect("the first segment opens the list")
+                        .chunks
+                        .push(Chunk {
+                            run,
+                            text: String::new(),
+                            tab: false,
+                            mirror: false,
+                            note: None,
+                            image: None,
+                            image_slot: None,
+                            sym: None,
+                            ptab: None,
+                            checkbox: None,
+                            sdt_edge: Some(*open),
+                            sdt_blocked: false,
+                            no_break_hyphen: false,
                         });
                 }
                 // DOCX-NEW causa 3a (law L-PTAB): the positional
@@ -8274,10 +13380,15 @@ fn segments_with<'a>(
                             text: String::new(),
                             tab: false,
                             ptab: Some(*spec),
+                            mirror: false,
                             note: None,
                             image: None,
                             image_slot: None,
                             sym: None,
+                            checkbox: None,
+                            sdt_edge: None,
+                            sdt_blocked: false,
+                            no_break_hyphen: false,
                         });
                 }
                 // DOCX-NEW causa 8 (law L-SYM): the symbol character
@@ -8297,30 +13408,60 @@ fn segments_with<'a>(
                                 tab: false,
                                 ptab: None,
                                 sym: Some(family.clone()),
+                                mirror: false,
                                 note: None,
                                 image: None,
                                 image_slot: None,
+                                checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
+                                no_break_hyphen: false,
                             });
                     }
                 }
-                RunContent::Break(WordBreak::Column) => {
+                // G3 (law L-FORMCHECK): the checkbox field's atom -
+                // the chunk carries the checked state on the run that
+                // closed the field (the control-font owner, sonda 3);
+                // the text stays empty, `Walk::runs` shapes the
+                // synthetic NBSP with the overridden advance.
+                RunContent::CheckBox(checkbox) => {
                     out.last_mut()
                         .expect("the first segment opens the list")
                         .chunks
                         .push(Chunk {
                             run,
-                            text: " ".to_string(),
+                            text: String::new(),
                             tab: false,
+                            ptab: None,
+                            sym: None,
+                            mirror: false,
                             note: None,
                             image: None,
                             image_slot: None,
-                            sym: None,
-                            ptab: None,
+                            checkbox: Some(checkbox.checked),
+                            sdt_edge: None,
+                            sdt_blocked: false,
+                            no_break_hyphen: false,
                         });
+                }
+                // L-COLW: an explicit column break ends the column - the
+                // unit it closes carries the flag onto its last line, the
+                // layout opens the next column at its top (no mirror space:
+                // the break is structure, not text).
+                // L-BRCELL-COL: inside a table cell the column break
+                // is no structure at all (the cell has no columns):
+                // it adds no line, measured on L5-189 against LO.
+                RunContent::Break(WordBreak::Column) if in_cell => {}
+                RunContent::Break(WordBreak::Column) => {
+                    out.last_mut()
+                        .expect("the first segment opens the list")
+                        .column_break_after = true;
+                    out.push(Segment::new(false));
+                    out.last_mut().expect("just pushed").after_line_break = true;
                 }
                 RunContent::Hyperlink(hyperlink) => {
                     for nested in &hyperlink.runs {
-                        walk(nested, out, values, notes, tabs_flow);
+                        walk(nested, out, values, notes, tabs_flow, in_cell);
                     }
                 }
                 // T20b (law L6): with the page's field values, the
@@ -8328,8 +13469,18 @@ fn segments_with<'a>(
                 // the run that carries it; without values (the body
                 // walk) the field renders nothing, as ever.
                 RunContent::Field(field) => {
-                    if let Some(text) = values.and_then(|values| values.resolve(&field.instruction))
-                    {
+                    let body_value = if values.is_none() {
+                        let token = field.instruction.split_whitespace().next();
+                        token
+                            .filter(|token| token.eq_ignore_ascii_case("filename"))
+                            .and_then(|_| source_file_name())
+                    } else {
+                        None
+                    };
+                    let resolved = values
+                        .and_then(|values| values.resolve(&field.instruction))
+                        .or(body_value);
+                    if let Some(text) = resolved {
                         out.last_mut()
                             .expect("the first segment opens the list")
                             .chunks
@@ -8337,11 +13488,16 @@ fn segments_with<'a>(
                                 run,
                                 text,
                                 tab: false,
+                                mirror: false,
                                 note: None,
                                 image: None,
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
+                                checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
+                                no_break_hyphen: false,
                             });
                     }
                 }
@@ -8362,10 +13518,15 @@ fn segments_with<'a>(
                                 text: number.text.clone(),
                                 tab: false,
                                 note: Some(NoteMark::Footnote(number.flow)),
+                                mirror: false,
                                 image: None,
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
+                                checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
+                                no_break_hyphen: false,
                             });
                     }
                 }
@@ -8379,10 +13540,15 @@ fn segments_with<'a>(
                                 text: number.text.clone(),
                                 tab: false,
                                 note: Some(NoteMark::Endnote),
+                                mirror: false,
                                 image: None,
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
+                                checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
+                                no_break_hyphen: false,
                             });
                     }
                 }
@@ -8394,7 +13560,13 @@ fn segments_with<'a>(
                 // image line). T30e: a paragraph that takes the tab
                 // path keeps the image in its chunks instead (the
                 // letter's signature shape) - the tab machinery
-                // places it at the stop.
+                // places it at the stop. G3 (lotto 30, law
+                // HF-FOOTER-IMG companion): a unit whose only
+                // chunks are sdt-edge markers counts as empty -
+                // the flow-transparent shell edge must not strand
+                // alone before the image unit (the L5-202 banner
+                // carrier: the marker composed a PHANTOM LINE above
+                // the field text, one line taller than LO's stack).
                 RunContent::Image(image) => {
                     if tabs_flow {
                         out.last_mut()
@@ -8406,14 +13578,21 @@ fn segments_with<'a>(
                                 tab: false,
                                 note: None,
                                 image: Some(image.clone()),
+                                mirror: false,
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
+                                checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
+                                no_break_hyphen: false,
                             });
                         continue;
                     }
                     let current = out.last_mut().expect("the first segment opens the list");
-                    if current.chunks.is_empty() && current.image.is_none() {
+                    let flow_empty = current.chunks.is_empty()
+                        || current.chunks.iter().all(|chunk| chunk.sdt_edge.is_some());
+                    if flow_empty && current.image.is_none() {
                         current.image = Some(image.clone());
                     } else {
                         out.push(Segment {
@@ -8423,6 +13602,8 @@ fn segments_with<'a>(
                             after_line_break: false,
                             image: Some(image.clone()),
                             math: None,
+                            column_break_after: false,
+                            break_run: None,
                         });
                     }
                     out.push(Segment::new(false));
@@ -8446,6 +13627,8 @@ fn segments_with<'a>(
                             after_line_break: false,
                             image: None,
                             math: Some(zone.clone()),
+                            column_break_after: false,
+                            break_run: None,
                         });
                     }
                     out.push(Segment::new(false));
@@ -8460,6 +13643,7 @@ fn segments_with<'a>(
                         // placement); the fields carry the default.
                         dist_left: mantoconvert_units::Emu::new(114_300),
                         dist_right: mantoconvert_units::Emu::new(114_300),
+                        src_rect: None,
                     };
                     let current = out.last_mut().expect("the first segment opens the list");
                     if current.chunks.is_empty() && current.image.is_none() {
@@ -8472,6 +13656,8 @@ fn segments_with<'a>(
                             after_line_break: false,
                             image: Some(image_ref),
                             math: None,
+                            column_break_after: false,
+                            break_run: None,
                         });
                     }
                     out.push(Segment::new(false));
@@ -8482,9 +13668,65 @@ fn segments_with<'a>(
     }
     let mut out = vec![Segment::new(false)];
     for run in &paragraph.runs {
-        walk(run, &mut out, values, notes, tabs_flow);
+        walk(run, &mut out, values, notes, tabs_flow, in_cell);
+    }
+    // G3 (law L-SDT-ROOM): the blocked-blank flags are computed on
+    // the WHOLE segment chunk list, before any consumer splits it
+    // (the tab machinery's pre/posts) - the forward scan must see
+    // past the split points.
+    for segment in &mut out {
+        mark_sdt_blocked(&mut segment.chunks);
     }
     out
+}
+
+/// G3 (law L-SDT-ROOM, `TMP\g3\sdtroom\`): mark the whitespace-only
+/// chunks an sdt boundary BLOCKS. A blank is blocked when it sits
+/// inside a `w:sdt` (its cumulative edge depth is positive) or when
+/// an edge lies between it and the next non-blank chunk of the
+/// segment - the measured LibreOffice geometry: the blank-portion
+/// merge looks forward, an edge between the blank and the next
+/// non-blank run kills it (probe 1 S1/B2/B10), a plain text run
+/// first keeps it (probe 2 C1), the paragraph end without an edge
+/// keeps it (probe 1 sdtsingle), and an edge with nothing but
+/// blanks after it still blocks (probe 2 G1/H1).
+fn mark_sdt_blocked(chunks: &mut [Chunk<'_>]) {
+    // The cumulative sdt depth at each chunk (markers included up to
+    // and including their own position: a blank right after an
+    // opening tag is inside).
+    let mut depth = 0i32;
+    let mut depths = vec![0i32; chunks.len()];
+    for (index, chunk) in chunks.iter().enumerate() {
+        if let Some(open) = chunk.sdt_edge {
+            depth += i32::from(open) * 2 - 1;
+        }
+        depths[index] = depth;
+    }
+    let blank = |chunk: &Chunk<'_>| {
+        chunk.note.is_none()
+            && chunk.image.is_none()
+            && chunk.checkbox.is_none()
+            && chunk.sym.is_none()
+            && (chunk.tab || chunk.ptab.is_some() || chunk.text.bytes().all(|byte| byte == b' '))
+    };
+    for index in 0..chunks.len() {
+        if chunks[index].sdt_edge.is_some() || !blank(&chunks[index]) {
+            continue;
+        }
+        let mut blocked = depths[index] > 0;
+        if !blocked {
+            for chunk in &chunks[index + 1..] {
+                if chunk.sdt_edge.is_some() {
+                    blocked = true;
+                    break;
+                }
+                if !blank(chunk) {
+                    break;
+                }
+            }
+        }
+        chunks[index].sdt_blocked = blocked;
+    }
 }
 
 /// The space-mirror normalization (T18c): a tab the law does not
@@ -8505,6 +13747,14 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     image: None,
                     image_slot: None,
                     sym: None,
+                    mirror: true,
+                    checkbox: None,
+                    sdt_edge: None,
+                    // L-SDT-ROOM: the mirrored space of a BLOCKED tab
+                    // counts the tab run's metrics like the golden's
+                    // tab portion does (probe 1 S4).
+                    sdt_blocked: chunk.sdt_blocked,
+                    no_break_hyphen: false,
                 }
             } else {
                 chunk.clone()
@@ -8552,44 +13802,72 @@ fn anchor_position_of_textbox(
         dist_bottom: position.dist_bottom,
         dist_left: position.dist_left,
         dist_right: position.dist_right,
+        // A textbox carries no image crop.
+        src_rect: None,
     }
 }
 
 /// The wrap region of an anchor (N2-1 laws L-W1..L-W3,
-/// `TMP\docx-new2\verbale-n2-1.md`): the image rect from the
+/// `TMP\docx-new2\verbale-n2-1.md`; G3 L-IMGWRAP extends the axes,
+/// `TMP\g3\diag-wrap\verbale.md` legge 1): the image rect from the
 /// position axes - H margin/column (align right at the filo, left
 /// at the left edge, center, or an offset from it; one column is
 /// the margin frame of the walk box, a multi-column section
-/// approximates to the current column - declared), V
-/// paragraph-relative only (the measured law) - inflated by the
-/// four `wp:anchor` distances, and the narrowed thread on the side
-/// the image sits (the side with less room). Flow coordinates are
-/// twips from the anchor paragraph's first line top. `None` = an
-/// axis outside the measured law, the honest reason stays.
+/// approximates to the current column - declared), H page counts
+/// the offset from the page's LEFT EDGE (the L5-210 golden: the
+/// textbox pen at 349.95 = posH 349.85 + inset, not text_left +
+/// 349.85), V paragraph/margin/page - the paragraph offset is
+/// verbatim, the margin origin is the text area top (which the
+/// page-top assumption maps to the anchor paragraph's first line
+/// top - the L2-019 golden: the DWP logo band [-200, 1800] flow
+/// narrows the title at img right + distR), the page origin is
+/// the page top edge (flow = offset - text_top, the L5-210
+/// golden) - inflated by the four `wp:anchor` distances, and the
+/// narrowed thread on the side the image sits (the side with less
+/// room). Flow coordinates are twips from the anchor paragraph's
+/// first line top. `None` = an axis outside the measured law, the
+/// honest reason stays.
 fn wrap_region_of(
     position: &docx_model::AnchorPosition,
     rule: LineRule,
     box_left_tw: i32,
     box_width_tw: i32,
+    text_top_tw: i32,
+    text_left_tw: i32,
     tight: bool,
 ) -> Option<WrapBands> {
-    if position.vertical.relative_from != RelativeFrom::Paragraph {
-        return None;
-    }
     let PosOrAlign::Offset(v_off) = &position.vertical.pos_or_align else {
         return None;
+    };
+    let v_off = match position.vertical.relative_from {
+        RelativeFrom::Paragraph | RelativeFrom::Margin => *v_off,
+        RelativeFrom::Page => *v_off - text_top_tw,
+        RelativeFrom::Column => return None,
     };
     let img_width_tw = emu_to_twips(position.extent_cx);
     let img_height_tw = emu_to_twips(position.extent_cy);
     let box_right_tw = box_left_tw + box_width_tw;
-    let img_x0 = match &position.horizontal.pos_or_align {
-        PosOrAlign::Align(keyword) => match keyword.as_str() {
-            "left" => box_left_tw,
-            "right" => box_right_tw - img_width_tw,
-            "center" => box_left_tw + (box_width_tw - img_width_tw) / 2,
-            _ => return None,
+    let img_x0 = match (
+        &position.horizontal.relative_from,
+        &position.horizontal.pos_or_align,
+    ) {
+        // L-IMGWRAP: a page-relative H offset counts from the
+        // page's left edge (the L5-210 golden: the textbox pen at
+        // 349.95 = posH 349.85 + inset, not text_left + 349.85) -
+        // translated into the walk's column-relative coordinates
+        // by the section's text left (a multi-column section
+        // approximates to the first column - declared, the
+        // single-column reading of the whole band driver).
+        (RelativeFrom::Page, PosOrAlign::Offset(h_off)) => *h_off - text_left_tw,
+        _ => match &position.horizontal.pos_or_align {
+            PosOrAlign::Align(keyword) => match keyword.as_str() {
+                "left" => box_left_tw,
+                "right" => box_right_tw - img_width_tw,
+                "center" => box_left_tw + (box_width_tw - img_width_tw) / 2,
+                _ => return None,
+            },
+            PosOrAlign::Offset(h_off) => box_left_tw + h_off,
         },
-        PosOrAlign::Offset(h_off) => box_left_tw + h_off,
     };
     let img_x1 = img_x0 + img_width_tw;
     let dist_l = emu_to_twips(position.dist_left.get());
@@ -8835,6 +14113,7 @@ fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
             let ascent_tw = (twips as f64 * 0.8).round() as i32;
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: metrics.single_tw,
             }
@@ -8843,6 +14122,7 @@ fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
             let (ascent_tw, descent_tw) = shaping::auto_box_tw(metrics.single_tw, n);
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: metrics.single_tw,
             }
@@ -8871,12 +14151,17 @@ fn compose_segment_bands(
     first_box: Option<&FirstLineBox>,
     bands: &mut WrapBands,
     table: &mut FontTable,
+    final_flow: bool,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
-    let (shape_runs, line_runs) = walk.runs(chunks, table)?;
+    let tail_glue = walk.tail_glue(final_flow);
+    let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let Some(shaped) = (if shape_runs.is_empty() {
         None
     } else {
-        Some(walk.shaper.shape(&shape_runs)?)
+        Some(
+            walk.shaper
+                .shape_no_break(&shape_runs, &blank_blocked, &no_break)?,
+        )
     }) else {
         let (flow, placed) = walk.pilcrow(table)?;
         let eff = band_effective(&bands.curr_rule, &flow.metrics);
@@ -8908,7 +14193,8 @@ fn compose_segment_bands(
             BandThread::Narrow => bands.narrow_width_pt,
             BandThread::Straddle { width_tw, .. } => width_tw as f64 / 20.0,
         };
-        let broken = shaped.break_lines_from(cursor, width_pt, walk.compression());
+        let broken =
+            shaped.break_lines_from_tail_glue(cursor, width_pt, walk.compression(), tail_glue);
         if broken.is_empty() {
             break;
         }
@@ -8947,7 +14233,14 @@ fn compose_segment_bands(
                     }
                 }
             };
-            pairs.push(walk.line(&shaped, line, &line_runs, line_box.as_ref(), table)?);
+            pairs.push(walk.line(
+                &shaped,
+                line,
+                &line_runs,
+                &checkboxes,
+                line_box.as_ref(),
+                table,
+            )?);
             bands.land(eff);
         }
         match switched {
@@ -8965,18 +14258,27 @@ fn compose_segment_bands(
 /// body): shape, break and compose the lines of one segment whose
 /// tabs are already mirrored. The first line of the first segment
 /// breaks against the first-line box when the paragraph owns one.
+/// `final_flow` (L-NBSPGLUE re-diagnosis): this segment is the
+/// paragraph's last flow content - the paragraph-end tail machine
+/// may fire on its trailing whitespace (gated by the walk's mode and
+/// alignment).
 fn compose_segment(
     walk: &Walk<'_>,
     chunks: &[Chunk<'_>],
     number: usize,
     first_box: Option<&FirstLineBox>,
     table: &mut FontTable,
+    final_flow: bool,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
-    let (shape_runs, line_runs) = walk.runs(chunks, table)?;
+    let tail_glue = walk.tail_glue(final_flow);
+    let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let shaped = if shape_runs.is_empty() {
         None
     } else {
-        Some(walk.shaper.shape(&shape_runs)?)
+        Some(
+            walk.shaper
+                .shape_no_break(&shape_runs, &blank_blocked, &no_break)?,
+        )
     };
     let mut pairs: Vec<(LineFlow, ComposedLine)> = Vec::new();
     match &shaped {
@@ -8990,9 +14292,9 @@ fn compose_segment(
             let broken = if number == 0
                 && let Some(first) = first_box
             {
-                shaped.break_lines_justify_with(first.width_pt, walk.width_pt, walk.compression())
+                break_cell_or_body(shaped, walk, first.width_pt, walk.width_pt, tail_glue)
             } else {
-                shaped.break_lines_justify_with(walk.width_pt, walk.width_pt, walk.compression())
+                break_cell_or_body(shaped, walk, walk.width_pt, walk.width_pt, tail_glue)
             };
             if broken.is_empty() {
                 pairs.push(walk.pilcrow(table)?);
@@ -9005,7 +14307,7 @@ fn compose_segment(
                     } else {
                         None
                     };
-                    pairs.push(walk.line(shaped, line, &line_runs, first, table)?);
+                    pairs.push(walk.line(shaped, line, &line_runs, &checkboxes, first, table)?);
                 }
             }
         }
@@ -9019,6 +14321,7 @@ fn compose_segment(
 fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
     LineMetrics {
         ascent_pt: a.ascent_pt.max(b.ascent_pt),
+        ambient_ascent_pt: 0.0,
         descent_pt: a.descent_pt.max(b.descent_pt),
         single_tw: a.single_tw.max(b.single_tw),
     }
@@ -9042,7 +14345,14 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
 ///   distance in whole twips and `g` the dot pitch floored to whole
 ///   twips - integer products only, never float division against
 ///   the exact pitch (a fractional pitch like 55.44 tw makes the
-///   float floor drop the dot LO draws);
+///   float floor drop the dot LO draws). The fill law (L-LEADGAP,
+///   G3, `TMP\g3\leadgap\`): the pitch is an integer per-mille of
+///   the run size relative to the floored natural advance, with a
+///   kern that keeps the last-dot-to-post gap within
+///   `(LEADER_FILL_OFFSET_PM - 1, LEADER_FILL_OFFSET_PM + 1]`
+///   per-mille per dot - a two-wide plateau holds the natural
+///   floored pitch, compression below, stretch above (see
+///   [`LEADER_FILL_OFFSET_PM`]);
 /// - a pen past post_start - or past every stop - degenerates to a
 ///   ZERO advance: no leader, the post glued right after the pre
 ///   ink (it may overflow past the stop);
@@ -9059,15 +14369,27 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
 /// T28x-e note: the left_stops parameter joins the right ones; the
 /// eight-argument shape mirrors the frozen tab pipeline (the T28h
 /// `place_row_lines` precedent - a justified exception).
+/// G3 (batch 13, law L-HFTAB): the CENTER stops join the vocabulary
+/// (a center stop CENTERS its post on the stop - the Footer/Header
+/// style pairs' first half; sonda u01) and `grid_tw` serves a tab
+/// that passes every declared stop: the pen advances to the next
+/// DEFAULT-GRID multiple and the post BEGINS there (the T30e left
+/// semantics; sonda u03/u04 and the L4-081 golden, 18 x 720). The
+/// body and textbox call sites pass the frozen shape (no centers,
+/// no grid) - byte-identical.
 #[allow(clippy::too_many_arguments)]
 fn tab_segment(
     walk: &Walk<'_>,
     margin_left_tw: i32,
     right_stops: &[TabStop],
     left_stops: &[TabStop],
+    center_stops: &[TabStop],
+    grid_tw: Option<i32>,
     chunks: &[Chunk<'_>],
     number: usize,
     first_box: Option<&FirstLineBox>,
+    cont_left_tw: i32,
+    cont_width_tw: i32,
     table: &mut FontTable,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
     // Split at the tabs: the pre text, then one (tab, post) group
@@ -9083,7 +14405,9 @@ fn tab_segment(
             pre.push(chunk.clone());
         }
     }
-    let mut pairs = compose_segment(walk, &pre, number, first_box, table)?;
+    // L-NBSPGLUE: the pre never ends the flow (a tab always follows
+    // it by construction), the machine stays off on it.
+    let mut pairs = compose_segment(walk, &pre, number, first_box, table, false)?;
     // T30e: a tab at line start (an empty pre) no longer mirrors -
     // the DEFAULT grid gives every tab its stop, so the machinery
     // runs from the pilcrow line (the letter's signature shape:
@@ -9100,11 +14424,145 @@ fn tab_segment(
     // no breaking space).
     let mut pen_pt = composed.width_pt;
     let mut metrics = flow.metrics;
-    for (tab_chunk, post_chunks) in groups {
+    // L-TABIMG-DROP (G3, verbale diag-c7 §2.1 with the passo-0
+    // errata, `TMP\g3\tabimg\`): the PRE image rides the line's
+    // last pre line - the T30e post law mirrored. The measured
+    // golden law (probe0i, the L4-077/082 porters): the image's
+    // left at the pen, its bottom on the line baseline (the T19
+    // placement), the line box grown to the image height, and the
+    // pen past its width BEFORE the stop selection - the leader
+    // and the post measure from the image's right edge. The prior
+    // state dropped the pre image silently: the tab machinery
+    // placed only the post chunks, so an image before the first
+    // tab never reached the PDF (no honest reason; the verbale's
+    // "knife-edge" was a dims false positive - the drop is
+    // unconditional).
+    for chunk in &pre {
+        if let Some((index, width_tw, height_tw)) = chunk.image_slot {
+            // L-SRCRECT: the crop rides the placed image like the
+            // ordinary T19 path (the L4-082 logo's `a:srcRect`
+            // measures golden-identical through it).
+            let crop = chunk
+                .image
+                .as_ref()
+                .and_then(|image| image.src_rect)
+                .and_then(|src| crate::align::crop_extents(src, width_tw, height_tw));
+            composed.images.push(LineImage {
+                image: index,
+                width_tw,
+                height_tw,
+                x_offset_tw: Some(round_twips(pen_pt)),
+                dist_left_tw: 0,
+                dist_right_tw: 0,
+                crop,
+            });
+            metrics = merge_metrics(
+                metrics,
+                LineMetrics {
+                    ascent_pt: f64::from(height_tw) / 20.0,
+                    ambient_ascent_pt: 0.0,
+                    descent_pt: 0.0,
+                    single_tw: 0,
+                },
+            );
+            // L-IMGLINE (the image_line twin, measured FALSIFIED on
+            // the L4-082 carrier): when the pre is image-ONLY the
+            // line is the pilcrow and the mark is INERT - its
+            // descent never enters the line box, and neither does
+            // the AUTO-multiple excess of the image_line formula
+            // (the L4-082 measurement: ratio 1.2 through the Normal
+            // chain, LO keeps the whole page under the logo at
+            // image-height + ~0, our formula's 2.88 pt excess was
+            // the entire residual +2.75). A pre with TEXT keeps its
+            // glyphs' real descent (the L4-077 CIV line, -0.05).
+            // Declared lacuna: an AUTO-multiple image-only tab line
+            // where LO truly applies the excess (zero carriers).
+            if pre
+                .iter()
+                .all(|chunk| chunk.text.is_empty() && chunk.checkbox.is_none())
+            {
+                metrics.descent_pt = 0.0;
+            }
+            pen_pt += f64::from(width_tw) / 20.0;
+        }
+    }
+    // C3c (G3, law L-TABWRAP): the continuation lines of a
+    // wrapped LEFT-stop post - collected here (the `flow` and
+    // `composed` borrows own `pairs` for the whole loop) and
+    // appended after the loop, in document order.
+    let mut wrapped_conts: Vec<(LineFlow, ComposedLine)> = Vec::new();
+    // L-TOC-LASTLINE: the last continuation line of the current
+    // group's wrapped post (its ink width, its box left) - the tab
+    // that follows the wrapped post serves on that line.
+    let mut wrapped_last: Option<(f64, i32)> = None;
+    // L-TAB-EOFL (G3 lotto 29): the line the tab machine writes -
+    // the pre's last line until an end-of-line tab moves the flow to
+    // its continuation lines (the double-EOFL shape of the declared
+    // probe d1: every following group serves on the new last line).
+    // `box_left_tw` follows the cursor (the stop arithmetic stays
+    // absolute); the pre line's metrics flush before the move.
+    let mut box_left_tw = box_left_tw;
+    let mut metrics_flushed = false;
+    let mut group_index = 0;
+    while group_index < groups.len() {
+        let (tab_chunk, post_chunks) = &groups[group_index];
+        if let Some((width_pt, cont_box_left)) = wrapped_last.take() {
+            // L-TOC-LASTLINE: the wrapped post's continuation lines join
+            // the flow now, and the pen resumes on the last of them.
+            if let Some((_, line)) = pairs.last_mut() {
+                line.last_line = false;
+            }
+            pairs.append(&mut wrapped_conts);
+            let (cur_flow, cur_composed) = pairs
+                .last_mut()
+                .expect("compose_segment returns at least the pilcrow");
+            cur_composed.last_line = true;
+            cur_flow.metrics = metrics;
+            box_left_tw = margin_left_tw + cont_box_left;
+            pen_pt = width_pt;
+            metrics_flushed = true;
+        }
+        let (cur_flow, cur_composed) = pairs
+            .last_mut()
+            .expect("compose_segment returns at least the pilcrow");
+        let mut line_metrics = if metrics_flushed {
+            cur_flow.metrics
+        } else {
+            metrics
+        };
+        // The EOFL move of this group: the continuation lines land in
+        // `pending` and join `pairs` after the borrows close.
+        let mut pending: Vec<(LineFlow, ComposedLine)> = Vec::new();
+        let mut moved = false;
         // The tab run's resolved face owns the leader: the dot
         // glyph and its pitch (probe-tabs p2 - a Cambria bold tab
         // run draws Cambria bold dots).
         let (face, tab_line_run) = walk.tab_run(tab_chunk.run, table)?;
+        // G3 (law L-SDT-ROOM): a BLOCKED tab chunk counts its own
+        // R-02 metrics in the combined line's box (probe 1 S4: a
+        // tabs-only sz-44 run between sdt boxes raises the line
+        // exactly like the tab+space shape). The one-space probe
+        // with the merge flag off reads the run's own metrics - the
+        // same numbers a text chunk of the run would contribute.
+        if tab_chunk.sdt_blocked {
+            let probe = walk.shaper.shape_marked(
+                &[ShapeRun {
+                    text: " ".to_string(),
+                    face: face.clone(),
+                    size_pt: tab_line_run.size_pt,
+                    kern: false,
+                    tracking_pt: 0.0,
+                    scale_percent: 100,
+                    advance_tw: None,
+                    box_size_pt: None,
+                    space_advance_em: None,
+                }],
+                &[true],
+            )?;
+            if let Some(line) = probe.break_lines(f64::INFINITY).into_iter().next() {
+                line_metrics = merge_metrics(line_metrics, line.metrics);
+            }
+        }
         let dot = walk.shaper.shape(&[ShapeRun {
             text: ".".to_string(),
             face,
@@ -9113,6 +14571,10 @@ fn tab_segment(
             // untracked, un-kerned glyph.
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            box_size_pt: None,
+            space_advance_em: None,
         }])?;
         let dot_line = dot
             .break_lines(f64::INFINITY)
@@ -9140,10 +14602,15 @@ fn tab_segment(
         // The post: shaped unbreakable (the marker pattern). The
         // glyphs push after the leader - the ink order is pre,
         // leader, post.
-        let (post_shape_runs, post_line_runs) = walk.runs(&post_chunks, table)?;
+        let (post_shape_runs, post_blank_blocked, post_no_break, post_line_runs, _post_checkboxes) =
+            walk.runs(post_chunks, table)?;
         let mut post: Option<(ShapedText, shaping::Line)> = None;
         if !post_shape_runs.is_empty() {
-            let shaped = walk.shaper.shape(&post_shape_runs)?;
+            let shaped = walk.shaper.shape_no_break(
+                &post_shape_runs,
+                &post_blank_blocked,
+                &post_no_break,
+            )?;
             let broken = shaped
                 .break_lines(f64::INFINITY)
                 .into_iter()
@@ -9166,55 +14633,31 @@ fn tab_segment(
         // instances - the letters' tabs declare none). A mixed
         // paragraph (left and right stops) reads left-first, a
         // declared approximation (zero instances).
+        // L-TAB-HANGING: the implicit left stop of a hanging paragraph
+        // serves a leading tab (nothing before it) when the pen sits on
+        // it - the >= applies to that case only; the grid, the declared
+        // stops and the later tabs keep the strict >.
+        let leading_tab = pre.is_empty() && group_index == 0;
         let left_stop = left_stops
+            .iter()
+            .filter(|stop| {
+                let at = margin_left_tw + stop.position.get();
+                let implicit_leading =
+                    leading_tab && stop.position.get() == cont_left_tw && at >= pen_tw;
+                at > pen_tw || implicit_leading
+            })
+            .min_by_key(|stop| stop.position.get())
+            .copied();
+        // The center and right candidates compute ahead of the chain
+        // (pure lookups - the original short-circuit order kept them
+        // behind the left branch's `continue`, the while-form hoists
+        // them; identical selection).
+        let center_stop = center_stops
             .iter()
             .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
             .min_by_key(|stop| stop.position.get())
             .copied();
-        if let Some(stop) = left_stop {
-            let stop_x_tw = margin_left_tw + stop.position.get();
-            if let Some((shaped, line)) = &post {
-                let start = push_post(composed, table, shaped, line, &post_line_runs)?;
-                composed.anchors.push(LineAnchor {
-                    glyph_index: start,
-                    x_offset_tw: stop_x_tw - box_left_tw,
-                });
-                metrics = merge_metrics(metrics, line.metrics);
-            }
-            // T30e: the image chunk of the post rides the line AT
-            // the stop (the letter's signature shape) - the bottom
-            // on the baseline, the ascent grown to the image height
-            // (the T19 law), the pen past its width.
-            for chunk in &post_chunks {
-                if let Some((index, width_tw, height_tw)) = chunk.image_slot {
-                    composed.images.push(LineImage {
-                        image: index,
-                        width_tw,
-                        height_tw,
-                        x_offset_tw: Some(stop_x_tw - box_left_tw),
-                        // T31q-A2 declared lacuna: the tab-flow
-                        // placement measures AT the stop (T30e,
-                        // golden-identical on the letter); the wrap
-                        // distance does not shift it.
-                        dist_left_tw: 0,
-                        dist_right_tw: 0,
-                    });
-                    metrics = merge_metrics(
-                        metrics,
-                        LineMetrics {
-                            ascent_pt: f64::from(height_tw) / 20.0,
-                            descent_pt: 0.0,
-                            single_tw: 0,
-                        },
-                    );
-                    pen_pt = f64::from(stop_x_tw - box_left_tw + width_tw) / 20.0;
-                }
-            }
-            // The pen resumes at the stop.
-            pen_pt = pen_pt.max(f64::from(stop_x_tw - box_left_tw) / 20.0);
-            continue;
-        }
-        let stop = right_stops
+        let right_stop = right_stops
             .iter()
             .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
             .min_by_key(|stop| stop.position.get())
@@ -9222,117 +14665,499 @@ fn tab_segment(
         // The aligned placement needs a stop right of the pen whose
         // post start the pen has not passed; everything else
         // degenerates to the zero-advance glue.
-        let aligned = stop.and_then(|stop| {
+        let aligned = right_stop.and_then(|stop| {
             let stop_x_tw = margin_left_tw + stop.position.get();
             let post_start_tw = stop_x_tw - round_twips(post_width_pt);
             (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
         });
-        match aligned {
-            Some((stop_x_tw, post_start_tw, stop)) => {
-                // The leader: real '.' glyphs in the tab run's
-                // face, from the pen forward - only the dot leader
-                // (every other variety is a declared lacuna that
-                // aligns without ink). Two T25 laws share the same
-                // span: the COUNT `n = (W - 2) div g` with g the
-                // natural pitch floored to whole twips (a float
-                // floor against the exact pitch, e.g. 55.44 tw,
-                // systematically drops the dot LibreOffice draws),
-                // and the FILL pitch below.
-                let w_tw = post_start_tw - pen_tw;
-                let g_tw = (pitch_pt * 20.0) as i32;
-                let n = if g_tw > 0 {
-                    w_tw.checked_sub(2).map_or(0, |span| (span / g_tw) as usize)
-                } else {
-                    0
-                };
-                if stop.leader == Some(docx_model::TabLeader::Dots) && n > 0 {
-                    // The fill law (sondas 10y/10z/10z2): the dots
-                    // do not advance the natural pitch - the span is
-                    // filled evenly, quantized to whole per-mille of
-                    // the run size. Compresses below the natural
-                    // advance (250 pm against Calibri's 252.44) and
-                    // stretches above it (the 18 pt rows reach
-                    // 253). The +-1 pm residual scatter on ~8% of
-                    // the sweep rows is a declared lacuna (safe
-                    // sign, never short); n in [48, 147] validated,
-                    // smaller counts have zero instances in corpus
-                    // and campaign.
-                    let size_pt = tab_line_run.size_pt;
-                    let pitch_pm = ((w_tw as f64 - 2.0) * 50.0 / (size_pt * n as f64)).round();
-                    let fill_pt = pitch_pm * size_pt / 1000.0;
-                    let leader_run = composed.runs.len();
-                    composed.runs.push(tab_line_run);
-                    composed.anchors.push(LineAnchor {
-                        glyph_index: composed.glyphs.len(),
-                        x_offset_tw: pen_tw - box_left_tw,
-                    });
-                    for _ in 0..n {
-                        composed.glyphs.push(LineGlyph {
-                            id: dot_id,
-                            advance_pt: fill_pt,
-                            run: leader_run,
-                            stretchable: false,
-                            advance_units: dot_data.advance_units,
-                            x_offset_pt: 0.0,
+        if let Some(stop) = left_stop {
+            let stop_x_tw = margin_left_tw + stop.position.get();
+            if let Some((shaped, _unbroken)) = &post {
+                let stop_rel_tw = stop_x_tw - box_left_tw;
+                let avail_first_pt =
+                    (f64::from(cur_flow.box_width_tw) - f64::from(stop_rel_tw)) / 20.0;
+                // L-NBSPGLUE (re-diagnosis): the tab post may end the
+                // paragraph's flow - the tail machine follows the
+                // walk's gates (zero census carriers take the tab
+                // path; the C3c wrapped post is the only break here).
+                // The compression stays zero - the frozen tab
+                // pipeline never read the budget.
+                let broken = shaped.break_lines_tail_glue_with(
+                    avail_first_pt.max(1.0),
+                    f64::from(cont_width_tw) / 20.0,
+                    0.0,
+                    walk.tail_glue(true),
+                );
+                let (first, rest) = broken
+                    .split_first()
+                    .expect("break_lines returns at least one line");
+                if first.break_kind == shaping::BreakKind::EmergencyCut {
+                    // L-TAB-EOFL (G3 lotto 29, `TMP\g3\workbook\verbale.md`
+                    // §8 + the probes `TMP\g3\wt-ltabeofl\probe_eofl*.py`):
+                    // a stop that leaves the post's first word no room
+                    // SPEAKS THE LINE BREAK. LibreOffice closes the line
+                    // BEFORE the tab - never an emergency cut into the
+                    // remainder, never a narrowed continuation thread
+                    // (the workbook's 94-vs-73-page defect: the 138-tw
+                    // thread wrapped every later line at one to two
+                    // characters). The pre line keeps its own ink width
+                    // and metrics; the tab RE-SERVES at caporiga on the
+                    // continuation lines.
+                    cur_composed.last_line = false;
+                    cur_flow.metrics = line_metrics;
+                    cur_composed.width_pt = pen_pt;
+                    metrics_flushed = true;
+                    moved = true;
+                    // The re-serve: the nearest left stop ahead of the
+                    // thread box left (the grid's 720 - the golden
+                    // 'children' at x 92.8); a stop that STILL cannot
+                    // host the first word drops the tab (the
+                    // zero-advance degeneration of T18c - probe d1: the
+                    // declared 9000 leaves 'Know' flowing at caporiga,
+                    // x 56.8). The stop positions and the thread box
+                    // are margin-relative (the LineFlow convention);
+                    // the anchor offset reads in the served line's own
+                    // box space.
+                    let reserve_pos_tw = left_stops
+                        .iter()
+                        .filter(|stop| stop.position.get() > cont_left_tw)
+                        .min_by_key(|stop| stop.position.get())
+                        .map(|stop| stop.position.get());
+                    let stop_rel_cont_tw = reserve_pos_tw.map_or(0, |pos| pos - cont_left_tw);
+                    let reserve_room_pt =
+                        (f64::from(cont_width_tw) - f64::from(stop_rel_cont_tw)) / 20.0;
+                    let reserved = shaped.break_lines_tail_glue_with(
+                        reserve_room_pt.max(1.0),
+                        f64::from(cont_width_tw) / 20.0,
+                        0.0,
+                        walk.tail_glue(true),
+                    );
+                    let anchored = reserve_pos_tw.is_some()
+                        && reserved.first().is_some_and(|line| {
+                            line.break_kind != shaping::BreakKind::EmergencyCut
                         });
+                    let served = if anchored {
+                        reserved
+                    } else {
+                        shaped.break_lines_tail_glue_with(
+                            f64::from(cont_width_tw) / 20.0,
+                            f64::from(cont_width_tw) / 20.0,
+                            0.0,
+                            walk.tail_glue(true),
+                        )
+                    };
+                    // Every served line flows at the paragraph's own
+                    // thread box - the wrap box of EVERY line stays the
+                    // filo (the measured law); the anchored first line
+                    // begins at the re-served stop.
+                    let last_index = served.len() - 1;
+                    for (index, line) in served.iter().enumerate() {
+                        let mut cont = ComposedLine {
+                            centre_pt: None,
+                            alignment: cur_composed.alignment,
+                            last_line: index == last_index,
+                            compressed: false,
+                            marker: None,
+                            anchors: Vec::new(),
+                            runs: post_line_runs.clone(),
+                            glyphs: Vec::new(),
+                            actual: Vec::new(),
+                            uses: Vec::new(),
+                            images: Vec::new(),
+                            math: Vec::new(),
+                            width_pt: line.width_pt,
+                            checkboxes: Vec::new(),
+                        };
+                        let (glyphs, spans, uses) =
+                            collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                        cont.glyphs = glyphs;
+                        cont.actual = spans;
+                        cont.uses = uses;
+                        if index == 0 && anchored {
+                            cont.anchors.push(LineAnchor {
+                                glyph_index: 0,
+                                x_offset_tw: stop_rel_cont_tw,
+                            });
+                        }
+                        pending.push((
+                            LineFlow {
+                                metrics: line.metrics,
+                                box_left_tw: cont_left_tw,
+                                box_width_tw: cont_width_tw,
+                                page_break_after: false,
+                                column_break_after: false,
+                                image_height_tw: None,
+                            },
+                            cont,
+                        ));
                     }
-                    metrics = merge_metrics(metrics, dot_line.metrics);
-                }
-                // The post, right-aligned with its right edge at
-                // the stop.
-                if let Some((shaped, line)) = &post {
-                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
-                    composed.anchors.push(LineAnchor {
+                    // The pen resumes at the last served line's ink end
+                    // (relative to the cursor's box - a following group
+                    // serves on that line, the probe d1 shape). The
+                    // pre line's metrics are already flushed above; the
+                    // served lines carry their own, so this iteration
+                    // skips the metrics write-back below.
+                    let origin_tw = if anchored && served.len() == 1 {
+                        stop_rel_cont_tw
+                    } else {
+                        0
+                    };
+                    pen_pt = f64::from(origin_tw) / 20.0
+                        + served.last().map_or(0.0, |line| line.width_pt);
+                } else {
+                    // C3c (G3, law L-TABWRAP, measured on the
+                    // CSL-BIBLIOGRAPHY references of L2-035 p2 and the
+                    // plain tab probe): the post of a LEFT stop WRAPS.
+                    // The first line fits from the stop to the
+                    // thread's right edge (the anchor keeps the stop
+                    // law), the continuation lines flow as ordinary
+                    // paragraph lines at the paragraph's own box (the
+                    // probe: continuation at the filo; L2-035's
+                    // Bibliography style: continuation at the
+                    // `w:ind left`). A post that fits entirely stays
+                    // on ONE line - the letters' short Oggetto posts
+                    // keep the frozen behavior byte-identically.
+                    let start = push_post(cur_composed, table, shaped, first, &post_line_runs)?;
+                    cur_composed.anchors.push(LineAnchor {
                         glyph_index: start,
-                        x_offset_tw: post_start_tw - box_left_tw,
+                        x_offset_tw: stop_rel_tw,
                     });
-                    metrics = merge_metrics(metrics, line.metrics);
+                    line_metrics = merge_metrics(line_metrics, first.metrics);
+                    // C3c (G3, law L-STYLETABS - the L4-149 TOC shape):
+                    // the pen resumes at the post's INK END. A following
+                    // tab in the same paragraph (the toc entry's right
+                    // leader after the left stop) must fill from after
+                    // the text, never from the stop itself - the
+                    // measured LO geometry: the dots start at the ink
+                    // end of "manual" (x185.2), not at the 440 stop
+                    // (x92.8). The single-tab frozen shapes never read
+                    // the pen after the post (byte-immune).
+                    pen_pt = f64::from(stop_rel_tw) / 20.0 + first.width_pt;
+                    if !rest.is_empty() {
+                        // The wrapped line's width covers the first
+                        // post line's ink; the frozen single-line path
+                        // keeps the legacy pen (the stop edge).
+                        // The pre line is no longer the paragraph's
+                        // last: the justify exemption moves to the
+                        // final continuation.
+                        cur_composed.last_line = false;
+                        let last_index = rest.len() - 1;
+                        for (index, line) in rest.iter().enumerate() {
+                            let mut cont = ComposedLine {
+                            centre_pt: None,
+                                alignment: cur_composed.alignment,
+                                last_line: index == last_index,
+                                compressed: false,
+                                marker: None,
+                                anchors: Vec::new(),
+                                runs: post_line_runs.clone(),
+                                glyphs: Vec::new(),
+                                actual: Vec::new(),
+                                uses: Vec::new(),
+                                images: Vec::new(),
+                                math: Vec::new(),
+                                width_pt: line.width_pt,
+                                checkboxes: Vec::new(),
+                            };
+                            let (glyphs, spans, uses) =
+                                collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                            cont.glyphs = glyphs;
+                            cont.actual = spans;
+                            cont.uses = uses;
+                            if index == last_index {
+                                wrapped_last = Some((line.width_pt, cont_left_tw));
+                            }
+                            if index == last_index {
+                                wrapped_last = Some((line.width_pt, cont_left_tw));
+                            }
+                            wrapped_conts.push((
+                                LineFlow {
+                                    metrics: line.metrics,
+                                    // C3c (L-TABWRAP): the continuation
+                                    // box is the paragraph's own thread
+                                    // box (the style's `w:ind left` -
+                                    // L2-035's Bibliography hangs its
+                                    // references at 504 tw), never the
+                                    // pre line's first-line box.
+                                    box_left_tw: cont_left_tw,
+                                    box_width_tw: cont_width_tw,
+                                    page_break_after: false,
+                                    column_break_after: false,
+                                    image_height_tw: None,
+                                },
+                                cont,
+                            ));
+                        }
+                    }
                 }
-                // The pen resumes at the stop - the post's right
-                // edge.
-                pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
             }
-            None => {
-                // The zero-advance degeneration: no leader, the
-                // post glued right after the pre ink. T30e: an
-                // image post glues at the pen the same way.
-                if let Some((shaped, line)) = &post {
-                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
-                    composed.anchors.push(LineAnchor {
-                        glyph_index: start,
-                        x_offset_tw: pen_tw - box_left_tw,
-                    });
-                    metrics = merge_metrics(metrics, line.metrics);
-                }
-                for chunk in &post_chunks {
+            // T30e: the image chunk of the post rides the line AT
+            // the stop (the letter's signature shape) - the bottom
+            // on the baseline, the ascent grown to the image height
+            // (the T19 law), the pen past its width. L-TAB-EOFL: an
+            // end-of-line tab owns its post chunks on the served
+            // lines (a declared lacuna - zero image posts measured
+            // under the law; the census owns the count).
+            if !moved {
+                for chunk in post_chunks {
                     if let Some((index, width_tw, height_tw)) = chunk.image_slot {
-                        composed.images.push(LineImage {
+                        cur_composed.images.push(LineImage {
                             image: index,
                             width_tw,
                             height_tw,
-                            x_offset_tw: Some(pen_tw - box_left_tw),
-                            // T31q-A2 declared lacuna: see the
-                            // left-stop site above.
+                            x_offset_tw: Some(stop_x_tw - box_left_tw),
+                            // T31q-A2 declared lacuna: the tab-flow
+                            // placement measures AT the stop (T30e,
+                            // golden-identical on the letter); the wrap
+                            // distance does not shift it.
                             dist_left_tw: 0,
                             dist_right_tw: 0,
+                            // L-SRCRECT declared lacuna: the tab-flow
+                            // image slot carries no crop (zero measured
+                            // instances in the park).
+                            crop: None,
                         });
-                        metrics = merge_metrics(
-                            metrics,
+                        line_metrics = merge_metrics(
+                            line_metrics,
                             LineMetrics {
                                 ascent_pt: f64::from(height_tw) / 20.0,
+                                ambient_ascent_pt: 0.0,
                                 descent_pt: 0.0,
                                 single_tw: 0,
                             },
                         );
-                        pen_pt += f64::from(width_tw) / 20.0;
+                        pen_pt = f64::from(stop_x_tw - box_left_tw + width_tw) / 20.0;
                     }
                 }
-                pen_pt += post_width_pt;
+                // The pen resumes at the stop.
+                pen_pt = pen_pt.max(f64::from(stop_x_tw - box_left_tw) / 20.0);
+            }
+        } else if let Some(stop) = center_stop {
+            let stop_x_tw = margin_left_tw + stop.position.get();
+            let post_start_tw = stop_x_tw - round_twips(post_width_pt / 2.0);
+            if pen_tw <= post_start_tw {
+                if let Some((shaped, line)) = &post {
+                    let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                    cur_composed.anchors.push(LineAnchor {
+                        glyph_index: start,
+                        x_offset_tw: post_start_tw - box_left_tw,
+                    });
+                    line_metrics = merge_metrics(line_metrics, line.metrics);
+                }
+                // The pen resumes at the post's ink end.
+                pen_pt = f64::from(post_start_tw - box_left_tw) / 20.0 + post_width_pt;
+            } else {
+                // The degeneration of the right-stop law: a post that
+                // would start left of the pen glues at the pen (zero
+                // advance).
+                if let Some((shaped, line)) = &post {
+                    let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                    cur_composed.anchors.push(LineAnchor {
+                        glyph_index: start,
+                        x_offset_tw: pen_tw - box_left_tw,
+                    });
+                    line_metrics = merge_metrics(line_metrics, line.metrics);
+                }
+            }
+        } else {
+            match aligned {
+                Some((stop_x_tw, post_start_tw, stop)) => {
+                    // The leader: real '.' glyphs in the tab run's
+                    // face, from the pen forward - only the dot leader
+                    // (every other variety is a declared lacuna that
+                    // aligns without ink). Two T25 laws share the same
+                    // span: the COUNT `n = (W - 2) div g` with g the
+                    // natural pitch floored to whole twips (a float
+                    // floor against the exact pitch, e.g. 55.44 tw,
+                    // systematically drops the dot LibreOffice draws),
+                    // and the FILL pitch below.
+                    let w_tw = post_start_tw - pen_tw;
+                    let g_tw = (pitch_pt * 20.0) as i32;
+                    let n = if g_tw > 0 {
+                        w_tw.checked_sub(2).map_or(0, |span| (span / g_tw) as usize)
+                    } else {
+                        0
+                    };
+                    if stop.leader == Some(docx_model::TabLeader::Dots) && n > 0 {
+                        // The fill law (T25 sonde 10y/10z/10z2, refined by
+                        // L-LEADGAP on the G3 TOC docs): the dots advance
+                        // an integer per-mille of the run size relative to
+                        // the floored natural width W_int - the kern s
+                        // keeps the last-dot-to-post gap within
+                        // (c - 1, c + 1] per-mille per dot (c = 0.578, the
+                        // measured plateau offset): a two-per-mille plateau
+                        // holds the natural floored pitch, compression
+                        // below it (the Calibri TOCs measure s = -1/-2),
+                        // stretch above it (the G3 TOC fonts, gap up to
+                        // ~1.6 pt). The T25 round fill closed the gap to
+                        // ~0.1 pt and crossed pdftotext's space threshold
+                        // against LibreOffice on every TOC-heavy doc.
+                        let size_pt = tab_line_run.size_pt;
+                        // The floored natural width W_int in per-mille,
+                        // from the integer font units - never from the
+                        // float advance (252 units at 11 pt floor to
+                        // 251.999...9 and drop a per-mille; the T25
+                        // count-law lesson applied to the fill).
+                        let w_int = f64::from(glyph_width_units(
+                            dot_data.advance_units,
+                            tab_line_run.units_per_em,
+                        ));
+                        let d = w_tw as f64 * 50.0 / (size_pt * n as f64) - w_int;
+                        let u = d - LEADER_FILL_OFFSET_PM;
+                        let mut kern = u.ceil();
+                        if u > 0.0 {
+                            kern -= 1.0;
+                        }
+                        let pitch_pm = w_int + kern;
+                        let fill_pt = pitch_pm * size_pt / 1000.0;
+                        let leader_run = cur_composed.runs.len();
+                        cur_composed.runs.push(tab_line_run);
+                        cur_composed.anchors.push(LineAnchor {
+                            glyph_index: cur_composed.glyphs.len(),
+                            x_offset_tw: pen_tw - box_left_tw,
+                        });
+                        for _ in 0..n {
+                            cur_composed.glyphs.push(LineGlyph {
+                                id: dot_id,
+                                advance_pt: fill_pt,
+                                run: leader_run,
+                                stretchable: false,
+                                advance_units: dot_data.advance_units,
+                                x_offset_pt: 0.0,
+                            });
+                        }
+                        line_metrics = merge_metrics(line_metrics, dot_line.metrics);
+                    }
+                    // The post, right-aligned with its right edge at
+                    // the stop.
+                    if let Some((shaped, line)) = &post {
+                        let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                        cur_composed.anchors.push(LineAnchor {
+                            glyph_index: start,
+                            x_offset_tw: post_start_tw - box_left_tw,
+                        });
+                        line_metrics = merge_metrics(line_metrics, line.metrics);
+                    }
+                    // The pen resumes at the stop - the post's right
+                    // edge.
+                    pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
+                }
+                None => {
+                    // G3 (batch 13, law L-HFTAB): a tab that passes every
+                    // declared stop (no left, center or right stop right
+                    // of the pen) reads the DEFAULT GRID - the pen
+                    // advances to the next `defaultTabStop` multiple and
+                    // the post BEGINS there (the T30e left semantics;
+                    // sonda u03/u04 and the L4-081 golden: center, right,
+                    // then six 720 steps to 12960). The frozen body and
+                    // textbox shapes pass `None` and keep the
+                    // degeneration below.
+                    if let Some(step) = grid_tw.filter(|_| right_stop.is_none()) {
+                        let k = (pen_tw - margin_left_tw).div_euclid(step) + 1;
+                        let stop_x_tw = margin_left_tw + k * step;
+                        if let Some((shaped, line)) = &post {
+                            let start =
+                                push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                            cur_composed.anchors.push(LineAnchor {
+                                glyph_index: start,
+                                x_offset_tw: stop_x_tw - box_left_tw,
+                            });
+                            line_metrics = merge_metrics(line_metrics, line.metrics);
+                            pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0 + post_width_pt;
+                        } else {
+                            pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
+                        }
+                    } else {
+                        // The zero-advance degeneration: no leader, the
+                        // post glued right after the pre ink. T30e: an
+                        // image post glues at the pen the same way.
+                        if let Some((shaped, line)) = &post {
+                            let start =
+                                push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                            cur_composed.anchors.push(LineAnchor {
+                                glyph_index: start,
+                                x_offset_tw: pen_tw - box_left_tw,
+                            });
+                            line_metrics = merge_metrics(line_metrics, line.metrics);
+                        }
+                        for chunk in post_chunks {
+                            if let Some((index, width_tw, height_tw)) = chunk.image_slot {
+                                cur_composed.images.push(LineImage {
+                                    image: index,
+                                    width_tw,
+                                    height_tw,
+                                    x_offset_tw: Some(pen_tw - box_left_tw),
+                                    // T31q-A2 declared lacuna: see the
+                                    // left-stop site above.
+                                    dist_left_tw: 0,
+                                    dist_right_tw: 0,
+                                    // L-SRCRECT declared lacuna: see the
+                                    // left-stop site above.
+                                    crop: None,
+                                });
+                                line_metrics = merge_metrics(
+                                    line_metrics,
+                                    LineMetrics {
+                                        ascent_pt: f64::from(height_tw) / 20.0,
+                                        ambient_ascent_pt: 0.0,
+                                        descent_pt: 0.0,
+                                        single_tw: 0,
+                                    },
+                                );
+                                pen_pt += f64::from(width_tw) / 20.0;
+                            }
+                        }
+                        pen_pt += post_width_pt;
+                    }
+                }
             }
         }
+        // The line's metrics write-back: the pre line's accumulator
+        // until the flow moves, the cursor line's own afterwards
+        // (the moved iteration flushed the pre line inside the EOFL
+        // branch - its served lines carry their own metrics).
+        if !moved {
+            if metrics_flushed {
+                cur_flow.metrics = line_metrics;
+            } else {
+                metrics = line_metrics;
+            }
+        }
+        // L-TAB-EOFL: the move appends the pending continuation
+        // lines to the flow - after this iteration's borrows close.
+        // Any C3c wrapped continuations of EARLIER groups join first
+        // (document order), and the previous last line loses the
+        // justify exemption to the incoming lines.
+        if moved {
+            if let Some((_, line)) = pairs.last_mut() {
+                line.last_line = false;
+            }
+            pairs.append(&mut wrapped_conts);
+            if let Some((_, line)) = pairs.last_mut() {
+                line.last_line = false;
+            }
+            pairs.append(&mut pending);
+            // The cursor follows (page coordinates - the stop
+            // arithmetic of a following group serves on the new last
+            // line, probe d1's second tab measured mid-continuation):
+            // the thread box left is margin-relative, the group
+            // arithmetic page.
+            box_left_tw = margin_left_tw + cont_left_tw;
+        }
+        group_index += 1;
     }
-    flow.metrics = metrics;
-    composed.width_pt = pen_pt;
+    if !metrics_flushed {
+        let (flow, composed) = pairs
+            .last_mut()
+            .expect("compose_segment returns at least the pilcrow");
+        flow.metrics = metrics;
+        composed.width_pt = pen_pt;
+    }
+    // C3c (L-TABWRAP): the wrapped continuations join the flow in
+    // document order (a multi-tab paragraph whose FIRST tab wraps
+    // places its continuations after the whole tab group - a
+    // declared lacuna, zero instances in the park).
+    pairs.append(&mut wrapped_conts);
     Ok(pairs)
 }
 
@@ -9422,6 +15247,15 @@ fn collect_glyphs(
             advance_units: data.advance_units,
             x_offset_pt: data.x_offset_pt,
         });
+        // L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
+        // spaces-only run draws no ink. Its glyph keeps its line slot
+        // (the placement pen reads the advance) but carries no
+        // ToUnicode entry, no /W width and no label use - the race
+        // walks painted uses only, and the reference emits no text
+        // op for the lone spaces.
+        if run.zero_ink {
+            continue;
+        }
         if data.cluster.is_empty() {
             // A non-final member of a decomposition group: the next
             // glyph shares this cluster, so the group opens here (or
@@ -9467,19 +15301,65 @@ fn is_space_cluster(cluster: &str) -> bool {
     !cluster.is_empty() && cluster.chars().all(|c| c == ' ')
 }
 
+/// The inter-paragraph boundary state of a textbox walk (G3 lotto 33,
+/// the L-TXBX-BOUNDARY + L-TXBX-PARAFTER semantic merge): the
+/// departing paragraph's exit - its last line's real metrics (the
+/// break's pilcrow for a break-only paragraph, the mark-probed
+/// pilcrow for an empty one), its resolved line rule and after, its
+/// contextualSpacing flag and style id. The arriving paragraph's
+/// first line steps through the unified boundary law:
+/// `box_boundary_step_tw(rule, single) + max(after, before)` with
+/// the body's contextualSpacing suppressions (T16a + L-CTX-BEFORE).
+#[derive(Debug, Clone)]
+struct BoxBoundary {
+    metrics: LineMetrics,
+    rule: LineRule,
+    after_tw: i32,
+    contextual: bool,
+    style_id: Option<String>,
+}
+
 /// Compose a VML textbox (T22e): shape and break its paragraphs into
 /// lines within the textbox width. Returns composed lines with glyphs
 /// for rendering (baselines relative to textbox top, top-down, in twips).
+#[allow(clippy::too_many_arguments)]
+/// L-ROUNDRECT-INSET (famiglia Y, verbale `TMP\yconst\`): a roundRect
+/// box insets its first baseline by the corner radius, measured on the
+/// L5-196 minimal as `r * (1 - sqrt(1/2))`, `r = min(w,h) * adj / 100000`.
+/// The rect preset (no adj) keeps the zero inset.
+fn corner_inset_tw(position: &docx_model::TextboxPosition) -> i32 {
+    let Some(adj) = position.round_adj else {
+        return 0;
+    };
+    let short = position.width_tw.min(position.height_tw).max(0) as f64;
+    let radius = short * f64::from(adj) / 100_000.0;
+    (radius * (1.0 - 0.5_f64.sqrt())).round() as i32
+}
+
 fn compose_textbox(
     textbox: &docx_model::Textbox,
+    section: usize,
     styles: &Styles,
     shaper: &Shaper,
     store: &FontStore,
     table: &mut FontTable,
-) -> Result<Vec<ComposedLine>, EngineError> {
-    use crate::align::LineRun;
-    use shaping::ShapeRun;
-
+    package: &Package,
+    images: &mut ImageTable,
+    fallback_reasons: &mut Vec<FallbackReason>,
+    // G3 (law L-TBLIND-UNIFIED): the document's legacy
+    // compatibility gate - the textbox tables follow it like the
+    // body ones.
+    legacy_cellmar: bool,
+    // L-NBSPGLUE (re-diagnosis): the document's modern-mode gate -
+    // the box paragraphs' end-of-flow tails may take the glue
+    // machine.
+    glue_modern: bool,
+    // L-CELL-COMPRESS (T31x): the explicit >= 15 gate for the cell budget.
+    cell_compression: bool,
+    // L-TXBX-MARK (G3): the document's default tab stop - the
+    // numbering pen law (L-NUMTAB) reads it like the body walk's.
+    default_tab_stop: Option<u32>,
+) -> Result<Vec<TextboxLine>, EngineError> {
     // The content box (T22f second cycle, mkt-10 geometry
     // diagnosis): the text wraps at the box width minus the VML
     // insets (LO wraps at 200 - 5.85 - 5.85 = 188.3 pt) and the
@@ -9489,181 +15369,551 @@ fn compose_textbox(
         - textbox.position.inset_right_tw)
         .max(1);
     let wrap_width_pt = wrap_width_tw as f64 / 20.0;
-    let top_inset_tw = textbox.position.inset_top_tw;
+    let top_inset_tw = textbox.position.inset_top_tw + corner_inset_tw(&textbox.position);
 
     let mut composed_lines = Vec::new();
     let mut current_baseline_tw = top_inset_tw;
-    let mut paragraph_index = 0;
+    // G3 (law L-ANCHOR-TXBX): the box's first line still owes its
+    // seat - one effective ascent below the top inset, a normal
+    // first line (the golden's L5-186 title box: tIns 3.6 + the
+    // 45.04 pt ascent of its own 48 pt first line; the mkt-10
+    // carrier measured the old "baseline at the inset" reading only
+    // because its host pilcrow and its box first line share the
+    // metrics, the two errors cancelling on the text).
+    let mut box_first_line = true;
+    // G3 (law L-TXBX-TBL): the running content bottom of the box -
+    // a table block anchors its top there (the fondo inchiostro law
+    // the part tables follow, `HfTableGroup` ascent 0), the first
+    // block at the top inset.
+    let mut flow_bottom_tw = top_inset_tw;
+    // The exit of a table block: the first line after it anchors at
+    // the table bottom plus its own ascent (the body's exit law).
+    let mut table_bottom: Option<i32> = None;
 
-    for para in &textbox.paragraphs {
-        // Split paragraph into segments (hard breaks, etc.)
-        let segment_list = segments_with(para, None, None, false);
+    // L-TXBX-MARK (G3, the A4 lacuna L-TXBX-PAR declared): the
+    // BOX's own numbering services - one local counter map per
+    // textbox (the part precedent: a box's sequences never join the
+    // body's document-wide counters, declared unmeasured on the
+    // golden), shared by the box's paragraphs AND its tables. The
+    // default tab stop arrives from the document (the body's L-NUMTAB
+    // law reads the same value).
+    let mut box_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
+    let mut box_resets: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    let mut box_numbering = CellNumbering {
+        counters: &mut box_counters,
+        fired_resets: &mut box_resets,
+        reasons: Vec::new(),
+        location: "textbox".to_string(),
+        default_tab_stop,
+    };
+    // G3 (lotto 33, laws L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified -
+    // the semantic merge of the two parallel developments of the same
+    // mechanism): the inter-paragraph boundary state - the departing
+    // paragraph's exit (last-line metrics, rule, after,
+    // contextualSpacing flag, style id). The arriving paragraph's
+    // first line reads the unified boundary law through it; `None`
+    // at the box's start and after a table block (the table-exit
+    // anchor is absolute).
+    let mut boundary: Option<BoxBoundary> = None;
 
-        // For textboxes, we don't have style cascade - use direct formatting only
-        let alignment = para.props.alignment.unwrap_or_default();
-
-        // Compute thread for this paragraph (no indents for textbox paragraphs)
-        let thread = Thread {
-            left_tw: 0,
-            width_tw: wrap_width_tw,
-            width_pt: wrap_width_pt,
-            first: None,
-        };
-
-        // Process each segment
-        for segment in segment_list.iter() {
-            if let Some(_image_ref) = &segment.image {
-                // Inline image in textbox - not supported in MVP
-                continue;
-            }
-            // T27b: a math zone in a textbox stays uncomposed (the
-            // honest reason of T27a owns it, zero instances).
-            if segment.math.is_some() {
-                continue;
-            }
-
-            // Collect text chunks from this segment
-            let chunks: Vec<_> = segment
-                .chunks
-                .iter()
-                .filter(|c| !c.text.is_empty())
-                .cloned()
-                .collect();
-            if chunks.is_empty() && !segment.closes_page && !segment.after_page_break {
-                // Empty segment - skip unless it's a hard break
-                continue;
-            }
-
-            if chunks.is_empty() {
-                // Hard break or page break - advance baseline
-                // Use default line metrics for the step
-                let props = styles.resolve_run(para, &Run::default());
-                let family = ldef_family(&props, styles);
-                let size_pt = ldef_size(&props);
-                let (face, _) = table.select(
+    for block in textbox.blocks.iter() {
+        // G3 (law L-TXBX-TBL): the table block composes with the
+        // body's own machine (the part-table precedent, law
+        // L-HFTBL) - the local table vector keeps it out of the
+        // document flow (a textbox never paginates), the cell lines
+        // flatten at an unlimited bottom with their own cell boxes.
+        let docx_table = match block {
+            docx_model::Block::Table(docx_table) => docx_table,
+            docx_model::Block::Paragraph(para) => {
+                compose_textbox_paragraph(
+                    para,
+                    styles,
+                    shaper,
                     store,
-                    &family,
-                    props.bold.unwrap_or(false),
-                    props.italic.unwrap_or(false),
-                )?;
-                let shaped = shaper.shape(&[ShapeRun {
-                    text: "x".to_string(),
-                    face,
-                    size_pt,
-                    kern: false,
-                    tracking_pt: 0.0,
-                }])?;
-                let metrics = shaped
-                    .break_lines(wrap_width_pt)
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| {
-                        EngineError::Incoherent("pilcrow probe produced no line".to_string())
-                    })?
-                    .metrics;
-
-                current_baseline_tw += metrics.single_tw;
-                continue;
-            }
-
-            // Shape runs for this segment
-            let mut shape_runs = Vec::new();
-            let mut line_runs = Vec::new();
-            for chunk in &chunks {
-                let props = styles.resolve_run(para, chunk.run);
-                let family = props.font_family.clone().ok_or_else(|| {
-                    EngineError::Incoherent(
-                        "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-                    )
-                })?;
-                // C1 (G3, L5-205): the last-resort size when the
-                // whole cascade declares none - 10 pt, the LibreOffice
-                // default measured on the golden (the main walk's own
-                // fallback, compose.rs 6605, reads the same).
-                let size_pt = props.font_size.map_or(10.0, |s| s.to_points());
-                let (face, font_index) = table.select(
-                    store,
-                    &family,
-                    props.bold.unwrap_or(false),
-                    props.italic.unwrap_or(false),
-                )?;
-                let placement = props.vert_align.map(|kind| {
-                    let metrics = table.face_metrics(font_index);
-                    vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
-                });
-                let run_size_pt = placement.map_or(size_pt, |p| p.size_pt);
-                // Causa 19: a tracked-change run inside a textbox
-                // paints in the mark color too (the palette index
-                // rides the Revision itself).
-                let revision = chunk.run.revision.map(revision_mark);
-                shape_runs.push(ShapeRun {
-                    text: chunk.text.clone(),
-                    face,
-                    size_pt: run_size_pt,
-                    kern: props.kern.is_some_and(|v| v > 0),
-                    tracking_pt: props.tracking.map_or(0.0, |v| v as f64 / 20.0),
-                });
-                line_runs.push(LineRun {
-                    font: font_index,
-                    size_pt: run_size_pt,
-                    color: revision.map_or(fill_color(props.color), |mark| mark.color),
-                    underline: props.underline.is_some(),
-                    highlight: highlight_color(props.highlight),
-                    baseline_offset_tw: placement.map_or(0, |p| p.baseline_offset_tw),
-                    units_per_em: table.face_metrics(font_index).units_per_em,
-                    tracking_tw: props.tracking.unwrap_or(0),
-                    revision,
-                });
-            }
-
-            if shape_runs.is_empty() {
-                continue;
-            }
-
-            // Shape and break
-            let shaped = shaper.shape(&shape_runs)?;
-            let broken = shaped.break_lines(wrap_width_pt);
-
-            // The step law of the box (T22f second cycle, R-02/I-05):
-            // the resolved spacing of the content paragraph - the
-            // auto multiple folds from the docDefaults pPrDefault
-            // like the body paragraphs (the mkt-10 carrier steps
-            // 276/240 x single = 14.80 pt, not the bare single).
-            let rule = line_rule(styles.resolve_paragraph(para).line_spacing);
-            let mut prev_metrics: Option<&LineMetrics> = None;
-            for broken_line in broken.iter() {
-                if let Some(prev) = prev_metrics {
-                    current_baseline_tw += line_advance_tw(prev, &broken_line.metrics, &rule);
-                }
-                let composed = place_textbox_line(
-                    &thread,
-                    alignment,
-                    &shaped,
-                    broken_line,
-                    &line_runs,
-                    current_baseline_tw,
-                    paragraph_index,
                     table,
+                    wrap_width_tw,
+                    wrap_width_pt,
+                    &mut current_baseline_tw,
+                    &mut flow_bottom_tw,
+                    &mut table_bottom,
+                    &mut boundary,
+                    &mut composed_lines,
+                    &mut box_first_line,
+                    &mut box_numbering,
+                    glue_modern,
                 )?;
-                prev_metrics = Some(&broken_line.metrics);
-                composed_lines.push(composed);
+                // L-TXBX-MARK: the honest reasons of the box's
+                // paragraphs surface once composed (the table branch
+                // drains the same shared service below).
+                fallback_reasons.append(&mut box_numbering.reasons);
+                continue;
+            }
+            // The enum is non-exhaustive (I-02 style): a future
+            // block carries no textbox line by construction.
+            _ => continue,
+        };
+        let mut box_tables: Vec<ComposedTable> = Vec::new();
+        // T31c mirror: the math the cell composition could not
+        // resolve keeps its honest reason, once per name.
+        let mut cell_math: Vec<String> = Vec::new();
+        // L-TXBX-MARK: the table composes on the SAME box map - a
+        // short-lived view over the hoisted counters (the invariant
+        // `&mut` fields of `CellNumbering` would otherwise pin the
+        // walk's region for the whole box, the two-lifetime lesson
+        // of `CellContext`). The view's own reasons drain per
+        // table, the `part` precedent.
+        let mut table_numbering = CellNumbering {
+            counters: &mut *box_numbering.counters,
+            fired_resets: &mut *box_numbering.fired_resets,
+            reasons: Vec::new(),
+            location: "textbox".to_string(),
+            default_tab_stop,
+        };
+        // T31o mirror: the cell-image services - the interning joins
+        // the caller's XObject table, the rejections surface once.
+        let mut cell_images = CellImages {
+            package,
+            table: images,
+            reasons: Vec::new(),
+            location: "textbox".to_string(),
+        };
+        // The box is the wrap width: the pct base (T28n law W2), the
+        // alignment box (law L-TBLJC) and the nested-float clamp all
+        // read the content width.
+        let index = compose_table(
+            docx_table,
+            section,
+            styles,
+            store,
+            shaper,
+            table,
+            None,
+            wrap_width_tw,
+            None,
+            Some(wrap_width_tw),
+            Some(wrap_width_tw),
+            None,
+            // L-NOTETBL: the textbox tables never place note
+            // references (the box's own declared lacuna, the part
+            // precedent).
+            None,
+            // G3 (law L-TBLIND-UNIFIED): the textbox tables follow
+            // the document's compatibility gate like the body ones.
+            legacy_cellmar,
+            glue_modern,
+            cell_compression,
+            &mut box_tables,
+            &mut cell_math,
+            &mut cell_images,
+            &mut table_numbering,
+        )?;
+        for math_name in cell_math {
+            push_reason_once(fallback_reasons, Feature::Math(math_name), "textbox");
+        }
+        fallback_reasons.append(&mut cell_images.reasons);
+        fallback_reasons.append(&mut table_numbering.reasons);
+        let Some(index) = index else {
+            // A gridless table composes nothing: the honest
+            // `Feature::Table` reason at the textbox location (the
+            // part-table law).
+            push_reason_once(fallback_reasons, Feature::Table, "textbox");
+            continue;
+        };
+        let (entries, height_tw) =
+            flatten_hf_table(&box_tables[index], fallback_reasons, "textbox");
+        let table_top_tw = flow_bottom_tw;
+        for entry in entries {
+            let mut line = entry.line;
+            // The box-relative baseline rides the T12d run-offset
+            // channel (the paragraph lines' law) - additive, so a
+            // vert-align run keeps its own offset.
+            let baseline = table_top_tw + entry.baseline_rel_tw;
+            for run in &mut line.runs {
+                run.baseline_offset_tw += baseline;
+            }
+            composed_lines.push(TextboxLine {
+                line,
+                box_left_tw: entry.flow.box_left_tw,
+                box_width_tw: entry.flow.box_width_tw.max(1),
+            });
+        }
+        flow_bottom_tw = table_top_tw + height_tw;
+        table_bottom = Some(flow_bottom_tw);
+    }
+
+    // L-WPS-BOTTOM: a bottom-anchored shape hangs its stack from the
+    // box bottom - the running flow bottom (the last baseline plus its
+    // descent) rides `height - bIns`, every line moves by the same
+    // delta, so the first baseline rises one line advance per extra
+    // line.
+    if textbox.position.text_bottom_anchored && !composed_lines.is_empty() {
+        let delta =
+            (textbox.position.height_tw - textbox.position.inset_bottom_tw) - flow_bottom_tw;
+        for entry in &mut composed_lines {
+            for run in &mut entry.line.runs {
+                run.baseline_offset_tw += delta;
             }
         }
+    }
 
-        paragraph_index += 1;
+    Ok(composed_lines)
+}
 
-        // Inter-paragraph spacing (simplified: one line advance)
-        if paragraph_index < textbox.paragraphs.len() {
-            // Use default line advance for spacing
+/// Composes one textbox paragraph (T22f; L-TXBX-PAR, G3 fila A): a
+/// thin wrapper around the BODY's own composition machine - the
+/// T28l cell pattern. The resolved thread (R-05: the direct `w:ind`
+/// and the style cascade's), the first-line box, the run resolution
+/// and the tab-stop vocabulary (the declared stops, the T30e default
+/// grid) all read the body's laws; the vertical seat stays the box's
+/// own (the first baseline at the top inset, the T22f step law, the
+/// simplified inter-block advance) and the box-relative baseline
+/// rides the T12d run-offset channel. The table-exit anchor
+/// (L-TXBX-TBL): the first line after a table block anchors at the
+/// table bottom plus its own ascent; the running flow bottom feeds
+/// the next table's top anchor.
+///
+/// Declared lacunae (the pre-existing simplifications): an inline
+/// image or a math zone keeps its honest skip; the inter-block
+/// advance stays the simplified one-line step. L-TXBX-MARK (G3)
+/// closed the verbale's A4 half: the numbering marker now renders
+/// through the body's own T16c/T28i machinery (the L-CELLMARK
+/// precedent), on the box's local counters.
+// The signature carries the box state the blocks walk shares with
+// the paragraph law (the `compose_cell_blocks` precedent: bundling
+// would hide the geometry the tests pin one by one).
+#[allow(clippy::too_many_arguments)]
+fn compose_textbox_paragraph(
+    para: &Paragraph,
+    styles: &Styles,
+    shaper: &Shaper,
+    store: &FontStore,
+    table: &mut FontTable,
+    wrap_width_tw: i32,
+    wrap_width_pt: f64,
+    current_baseline_tw: &mut i32,
+    flow_bottom_tw: &mut i32,
+    table_bottom: &mut Option<i32>,
+    // G3 (lotto 33, L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified): the
+    // departing paragraph's exit state - this paragraph's first line
+    // reads the unified boundary law through it (the step formula of
+    // L-TXBX-PARAFTER, the contextualSpacing mirror included) and its
+    // own exit refills it for the next block.
+    boundary: &mut Option<BoxBoundary>,
+    composed_lines: &mut Vec<TextboxLine>,
+    // G3 (law L-ANCHOR-TXBX): the box's first-line seat is still
+    // owed - the first pushed line sits one effective ascent below
+    // the top inset.
+    first_line: &mut bool,
+    // L-TXBX-MARK (G3): the box's own numbering service - the local
+    // counters and the honest reasons (the part precedent).
+    numbering: &mut CellNumbering<'_>,
+    // L-NBSPGLUE (re-diagnosis): the document's modern-mode gate.
+    glue_modern: bool,
+) -> Result<(), EngineError> {
+    use shaping::ShapeRun;
+
+    // L-TXBX-PAR (G3, fila A of `TMP/g3/diag-hftxbx/verbale.md`):
+    // the paragraph composes with the body's own machine - the
+    // T28l cell pattern. The resolved thread (R-05: the direct
+    // `w:ind` AND the style cascade's, the verbale's A1), the
+    // first-line box and the tab vocabulary (A2/A3) read the same
+    // laws the body walk reads; only the vertical seat stays the
+    // box's own (the T22f step law and the simplified inter-block
+    // advance below).
+    let resolved = styles.resolve_paragraph(para);
+    let thread = thread(&resolved, wrap_width_tw, wrap_width_pt);
+    // The numbering discriminator mirrors the cell (I-08 T18a): an
+    // effective numbering owns the first line. The level geometry
+    // threads through `resolve_paragraph` (T16b).
+    let numbered = resolved
+        .numbering
+        .filter(|numbering| numbering.num_id != 0)
+        .and_then(|numbering| styles.numbering_instance(numbering.num_id))
+        .is_some();
+    let walk = Walk {
+        paragraph: para,
+        styles,
+        shaper,
+        store,
+        alignment: resolved.alignment.unwrap_or_default(),
+        box_left_tw: thread.left_tw,
+        box_width_tw: thread.width_tw,
+        width_pt: thread.width_pt,
+        justify_compression: false,
+        cond_run: Default::default(),
+        dark_cell: false,
+        in_cell: false,
+        glue_modern,
+    };
+
+    // L-TXBX-MARK (G3, the A4 half of L-TXBX-PAR): the numbering of
+    // this box paragraph - the counter update and the marker of its
+    // first line, the body walk's T16c/T28i machinery mirrored
+    // verbatim (the cell precedent L-CELLMARK). The counters are the
+    // BOX's own (the part precedent, declared unmeasured on the
+    // golden): a fresh map per textbox, the body's document-wide
+    // sequence never leaks in. A DECIMAL (or letter/roman) level
+    // counts; a BULLET level renders its literal lvlText; everything
+    // else - any other format, an empty bullet lvlText, a level the
+    // abstract does not define - keeps the honest reason at the
+    // textbox's location. A dangling numId (T12f) touches nothing
+    // here.
+    let mut marker: Option<MarkerRun> = None;
+    // The synthetic first-line box of the numbered paragraph (the
+    // tab pen, L-NUMTAB mirrored) and the marker's x in walk
+    // coordinates.
+    let mut numbering_first: Option<FirstLineBox> = None;
+    let mut marker_x_tw: i32 = 0;
+    let mut numbering_suffix = NumberSuffix::Tab;
+    let mut numbering_tab_stop: Option<i32> = None;
+    if let Some(num) = resolved.numbering.filter(|n| n.num_id != 0)
+        && let Some(instance) = styles.numbering_instance(num.num_id)
+    {
+        let ilvl = num.level;
+        let format = instance.levels.get(&ilvl).map(|level| &level.num_fmt);
+        let counts = format.is_some_and(NumberingFormat::is_counter);
+        let bullet = matches!(format, Some(NumberingFormat::Bullet))
+            && instance
+                .levels
+                .get(&ilvl)
+                .is_some_and(|level| !level.lvl_text.is_empty());
+        let literal = matches!(format, Some(NumberingFormat::Literal));
+        if counts || bullet || literal {
+            let level = &instance.levels[&ilvl];
+            // Law L-SHAREDCOUNTER on the box's own map: the counters
+            // live on the abstract, the box's paragraphs continue
+            // one sequence; a startOverride resets it at its numId's
+            // first use of the level.
+            let counters = numbering.counters.entry(instance.abstract_id).or_default();
+            if let Some(reset) = instance.start_overrides.get(&ilvl)
+                && !numbering.fired_resets.contains(&(num.num_id, ilvl))
+            {
+                counters.insert(ilvl, *reset);
+                numbering.fired_resets.insert((num.num_id, ilvl));
+            }
+            let value = match counters.get(&ilvl) {
+                Some(value) => *value,
+                None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
+            };
+            marker = walk.marker(instance, ilvl, value, counters, table)?;
+            numbering_suffix = level.suffix;
+            numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
+            if counts || literal {
+                // Use-then-increment, the shallower paragraph
+                // resets the deeper levels (law L2). G3 (law
+                // L-NONE-RESET): a `none` level participates like a
+                // counting one (advance + reset), the bullet does
+                // not - the body-walk law mirrored verbatim.
+                counters.insert(ilvl, value + 1);
+                counters.retain(|&lvl, _| lvl <= ilvl);
+            }
+            if marker.is_none() && !level.lvl_text.is_empty() {
+                // The level text references a level the instance
+                // does not define: honest. An EMPTY lvlText (law
+                // L-EMPTYMARK) shapes to nothing by design.
+                push_reason_once(
+                    &mut numbering.reasons,
+                    Feature::Other("numbering: marker".to_string()),
+                    &numbering.location,
+                );
+            }
+        } else {
+            let name = match format {
+                Some(NumberingFormat::Bullet) => "bullet".to_string(),
+                Some(NumberingFormat::Other(raw)) => raw.clone(),
+                _ => "none".to_string(),
+            };
+            push_reason_once(
+                &mut numbering.reasons,
+                Feature::Other(format!("numbering: {name}")),
+                &numbering.location,
+            );
+        }
+    }
+    // L-NUMTAB mirrored (the body law, thread-relative coordinates -
+    // the wrap origin is the box's content border): the tab pen of
+    // the numbered first line - where the text after the marker
+    // starts and what it wraps against. The pen is the FIRST STOP
+    // past the marker's pen end: the implicit stop at `left` when
+    // the marker fits its zone, else the first stop of the default
+    // grid `k * defaultTabStop` (the document's declaration, the
+    // 709 tw LibreOffice metric fallback when absent). `w:suff`
+    // decides the separator (the body law).
+    if let Some(marker) = &marker {
+        let left = thread.left_tw;
+        marker_x_tw = left + marker.x_offset_tw;
+        let advance: i32 = marker
+            .glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum();
+        let marker_end = marker_x_tw + advance;
+        let dts = numbering.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
+        let pen = match numbering_suffix {
+            NumberSuffix::Space => marker_end + marker.space_tw,
+            NumberSuffix::Nothing => marker_end,
+            NumberSuffix::Tab => {
+                // A firstLine level has NO implicit stop (the marker
+                // zone IS the first line); a hanging level keeps the
+                // implicit stop at `left` while the pen stays inside
+                // the first grid cell past it (the body law, the
+                // goldens L2-16/L4-69/ai-06).
+                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
+                    let k = (marker_end + dts - 1) / dts;
+                    k.max(1) * dts
+                } else if para.props.indent.is_some_and(|ind| ind.hanging.is_some()) {
+                    // L-NUMTAB-LEVEL (G3, the body law mirrored): a
+                    // DIRECT `w:hanging` spec removes the
+                    // implicit-stop tolerance - `left` while the pen
+                    // end is before it, the first grid stop past it
+                    // (L4-084 vs L4-090/L4-089, the re-measured
+                    // matrix `TMP\g3\numtab-level\`).
+                    if marker_end < left {
+                        left
+                    } else {
+                        let k = (marker_end + dts - 1) / dts;
+                        k.max(1) * dts
+                    }
+                } else {
+                    let cell = (left / dts + 1) * dts;
+                    if marker_end < cell {
+                        left
+                    } else {
+                        let k = (marker_end + dts - 1) / dts;
+                        k.max(1) * dts
+                    }
+                }
+            }
+        };
+        // The pen never leaves the thread box (the body law,
+        // declared edge, zero measured instances).
+        let pen = match numbering_tab_stop {
+            Some(stop)
+                if matches!(numbering_suffix, NumberSuffix::Tab)
+                    && stop > marker_end
+                    && stop < left =>
+            {
+                stop
+            }
+            _ => pen.clamp(left, left + thread.width_tw),
+        };
+        let first_width_tw = thread.width_tw - (pen - left);
+        numbering_first = Some(FirstLineBox {
+            left_tw: pen,
+            width_tw: first_width_tw,
+            width_pt: first_width_tw as f64 / 20.0,
+        });
+    }
+    // T18a (I-08 amendment) mirrored: the numbered paragraph takes
+    // the synthetic pen box when its marker composed, the resolved
+    // first-line box otherwise (a dangling numId keeps the T12f
+    // behavior).
+    let first_box = if numbered {
+        numbering_first
+    } else {
+        thread.first.clone()
+    };
+
+    // The stop vocabulary of the paragraph (T18c/T28x-e): its
+    // declared right and left stops, resolved direct-plus-style.
+    // T30e: a paragraph with tabs and NO declared stop reads the
+    // DEFAULT grid - a left stop every 720 tw (the verbale's A3,
+    // the v5-notab mutant), measured from the content border like
+    // every stop.
+    let right_stops: Vec<TabStop> = resolved
+        .tabs
+        .iter()
+        .filter(|stop| stop.alignment == TabAlignment::Right)
+        .copied()
+        .collect();
+    let mut left_stops: Vec<TabStop> = resolved
+        .tabs
+        .iter()
+        .filter(|stop| stop.alignment == TabAlignment::Left)
+        .copied()
+        .collect();
+    let has_tabs = para.runs.iter().any(|run| {
+        run.content
+            .iter()
+            .any(|content| matches!(content, RunContent::Tab))
+    });
+    if has_tabs && resolved.tabs.is_empty() {
+        left_stops = (1..)
+            .map(|k| k * 720)
+            .take_while(|pos| *pos <= wrap_width_tw + 720)
+            .map(|pos| TabStop {
+                position: Twips::new(pos),
+                alignment: TabAlignment::Left,
+                leader: None,
+            })
+            .collect();
+    }
+    // T30e: the tabs_flow flag of the segmentation - the paragraph
+    // that takes the tab path keeps its images in the chunks.
+    let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
+    // Split paragraph into segments (hard breaks, etc.)
+    let segment_list = segments_with(para, None, None, tabs_flow, false);
+
+    // The step law of the box (T22f second cycle, R-02/I-05): the
+    // resolved spacing of the content paragraph - the auto multiple
+    // folds from the docDefaults pPrDefault like the body paragraphs
+    // (the mkt-10 carrier steps 276/240 x single = 14.80 pt, not the
+    // bare single). The chain spans the whole paragraph: a unit a
+    // hard break opens starts a fresh line (T18b, the body law - the
+    // reduced path overlapped them).
+    let rule = line_rule(resolved.line_spacing);
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the paragraph's own
+    // resolved spacing terms - the boundary reads
+    // max(departing after, arriving before), the body's R-04 4.1.
+    let before_tw = resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0);
+    let after_tw = resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0);
+    // G3 (lotto 33, L-TXBX-PARAFTER second errata - the T16a mirror):
+    // this paragraph's own contextualSpacing flag, the AND term of
+    // the before suppression.
+    let before_ctx = resolved.contextual_spacing.unwrap_or(false);
+    let mut prev_metrics: Option<LineMetrics> = None;
+    // L-NBSPGLUE (re-diagnosis): the box paragraph's flow ends on a
+    // plain text segment (an image or a zone after the tail keeps the
+    // machine off).
+    let glue_final = segment_list.last().is_some_and(|segment| {
+        !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
+    });
+    // G3 (lotto 33, law L-TXBX-BOUNDARY): the exit metrics of a
+    // paragraph that landed no line but advanced a hard break.
+    let mut break_exit: Option<LineMetrics> = None;
+    // The lines this paragraph landed (the empty-paragraph exit
+    // below discriminates on it).
+    let mut landed = 0usize;
+    for (number, segment) in segment_list.iter().enumerate() {
+        if let Some(_image_ref) = &segment.image {
+            // Inline image in textbox - not supported in MVP
+            continue;
+        }
+        // T27b: a math zone in a textbox stays uncomposed (the
+        // honest reason of T27a owns it, zero instances).
+        if segment.math.is_some() {
+            continue;
+        }
+
+        // The visible chunks of the segment (a tab chunk carries no
+        // text - it rides the tab path below; a checkbox chunk is
+        // visible content, L-FORMCHECK).
+        let has_visible = segment
+            .chunks
+            .iter()
+            .any(|chunk| !chunk.text.is_empty() || chunk.checkbox.is_some());
+        let has_tab_chunks = segment.chunks.iter().any(|chunk| chunk.tab);
+        if !has_visible && !has_tab_chunks && !segment.closes_page && !segment.after_page_break {
+            // Empty segment - skip unless it's a hard break
+            continue;
+        }
+
+        if !has_visible && !has_tab_chunks {
+            // Hard break or page break - advance baseline
+            // Use default line metrics for the step
             let props = styles.resolve_run(para, &Run::default());
-            let family = props.font_family.clone().ok_or_else(|| {
-                EngineError::Incoherent(
-                    "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-                )
-            })?;
-            // C1 (G3, L5-205): the 10 pt last resort, the twin of
-            // the run loop above.
-            let size_pt = props.font_size.map_or(10.0, |s| s.to_points());
+            let family = ldef_family(&props, styles);
+            let size_pt = ldef_size(&props);
             let (face, _) = table.select(
                 store,
                 &family,
@@ -9676,6 +15926,10 @@ fn compose_textbox(
                 size_pt,
                 kern: false,
                 tracking_pt: 0.0,
+                scale_percent: props.text_scale.unwrap_or(100),
+                advance_tw: None,
+                box_size_pt: None,
+                space_advance_em: None,
             }])?;
             let metrics = shaped
                 .break_lines(wrap_width_pt)
@@ -9685,64 +15939,258 @@ fn compose_textbox(
                     EngineError::Incoherent("pilcrow probe produced no line".to_string())
                 })?
                 .metrics;
-            current_baseline_tw += metrics.single_tw;
+
+            *current_baseline_tw += metrics.single_tw;
+            *flow_bottom_tw = *current_baseline_tw + descent_tw(&metrics);
+            // G3 (lotto 33, law L-TXBX-BOUNDARY): the break's own
+            // line is this paragraph's exit - the pilcrow metrics.
+            break_exit = Some(metrics);
+            continue;
+        }
+
+        // T18c: a segment carrying tabs in a paragraph that owns
+        // stops takes the tab path (the note-chunk and ptab
+        // exclusions mirror the body); every other segment mirrors
+        // its tabs as spaces.
+        let takes_tab_path = has_tab_chunks
+            && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
+            && (!right_stops.is_empty() || !left_stops.is_empty())
+            && segment.chunks.iter().all(|chunk| chunk.note.is_none());
+        let pairs = if takes_tab_path {
+            // The stops measure from the CONTENT BORDER of the box
+            // (the verbale's A2: the wrap origin is the content
+            // origin and the paragraph's own `w:ind` never shifts
+            // it) - the body's `margin_left_tw` parameter is 0
+            // here, every coordinate stays content-relative like
+            // the `TextboxLine` contract.
+            tab_segment(
+                &walk,
+                0,
+                &right_stops,
+                &left_stops,
+                // G3 (law L-HFTAB): the textbox keeps the frozen
+                // vocabulary (the L-TXBX-PAR law measured no centers).
+                &[],
+                None,
+                &segment.chunks,
+                number,
+                first_box.as_ref(),
+                thread.left_tw,
+                thread.width_tw,
+                table,
+            )?
+        } else {
+            let mirrored = mirror_tabs(&segment.chunks);
+            compose_segment(
+                &walk,
+                &mirrored,
+                number,
+                first_box.as_ref(),
+                table,
+                glue_final && number + 1 == segment_list.len(),
+            )?
+        };
+
+        // The table-exit anchor (L-TXBX-TBL): the first line
+        // after a table block anchors at the table bottom plus
+        // its own ascent (the body's exit law); the paragraphs
+        // of a table-free box never enter here.
+        if let Some(bottom) = table_bottom.take()
+            && let Some((flow, _)) = pairs.first()
+        {
+            *current_baseline_tw = bottom + ascent_tw(&flow.metrics);
+            prev_metrics = None;
+            // The exit anchor already seats the line at its own
+            // ascent (L-ANCHOR-TXBX): the first-line seat is spent
+            // and the paragraph boundary is ABSOLUTE here (the
+            // table's exit law, never the R-04 4.1 step).
+            *first_line = false;
+            *boundary = None;
+        }
+        for (mut flow, mut placed) in pairs {
+            // L-TXBX-MARK: the marker belongs to the paragraph's
+            // first line (T16c), whatever segment produced it - the
+            // T28v metrics merge (the marker is a real run on the
+            // line it leads) and the x rebase onto the receiving
+            // line's box (the synthetic numbering box carries the
+            // tab pen), mirrored from the body walk.
+            if let Some(mut marker) = marker.take() {
+                flow.metrics = merge_metrics(flow.metrics, marker.marker_metrics);
+                marker.x_offset_tw = marker_x_tw - flow.box_left_tw;
+                placed.marker = Some(marker);
+            }
+            if let Some(prev) = prev_metrics {
+                *current_baseline_tw += line_advance_tw(&prev, &flow.metrics, &rule);
+            } else if *first_line {
+                // G3 (law L-ANCHOR-TXBX): the box's first line is a
+                // normal first line - one effective ascent below the
+                // top inset, not a baseline glued to it. The paragraph's
+                // own `before` offsets it (L-TXBX-FIRST-BEFORE, L5-170).
+                *current_baseline_tw += before_tw.max(0) + ascent_tw(&flow.metrics);
+                *first_line = false;
+            } else if let Some(prev) = boundary.take() {
+                // G3 (lotto 33, L-TXBX-BOUNDARY + L-TXBX-PARAFTER
+                // unified): the first line of a non-first paragraph
+                // steps through the unified boundary law - the
+                // departing paragraph's line rule read on its exit
+                // line's single (`box_boundary_step_tw`, the
+                // L-TXBX-PARAFTER measurement: the atLeast floor
+                // `max(single, N)` reproduces the golden L5-199
+                // 450 tw exactly where the body's
+                // `boundary_advance_tw` reads 7 tw short - the hhea
+                // gap term the box layout does not carry) plus
+                // `max(departing after, this before)` with the
+                // contextualSpacing mirror of the body (T16a +
+                // L-CTX-BEFORE: the departing after dies at a
+                // same-style boundary when its paragraph carried the
+                // flag, this before only when BOTH carry it).
+                let same_style = prev.style_id == para.style_id;
+                let after_term = if same_style && prev.contextual {
+                    0
+                } else {
+                    prev.after_tw
+                };
+                let before_term = if same_style && prev.contextual && before_ctx {
+                    0
+                } else {
+                    before_tw
+                };
+                *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
+                    + after_term.max(before_term);
+            }
+            // The box-relative baseline rides the T12d run-offset
+            // channel, ADDITIVE - a vert-align run keeps its own
+            // offset (the table-branch law).
+            for run in &mut placed.runs {
+                run.baseline_offset_tw += *current_baseline_tw;
+            }
+            // The line's box is its own thread box (the first
+            // line's firstLine/hanging box included) - the table's
+            // cell lines carry their own, L-TXBX-TBL.
+            composed_lines.push(TextboxLine {
+                line: placed,
+                box_left_tw: flow.box_left_tw,
+                box_width_tw: flow.box_width_tw.max(1),
+            });
+            landed += 1;
+            *flow_bottom_tw = *current_baseline_tw + descent_tw(&flow.metrics);
+            prev_metrics = Some(flow.metrics);
         }
     }
 
-    Ok(composed_lines)
+    // G3 (lotto 33, L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified): the
+    // paragraph's exit - the state the NEXT block's first line steps
+    // through. The old simplified tail (one probe single at every
+    // non-final block) is gone: the boundary advance moved to the
+    // arriving line, where the real metrics and the max(after,
+    // before) live. The exit is three-way (the L-TXBX-BOUNDARY
+    // structure): a landed paragraph exits on its last line's real
+    // metrics, a break-only paragraph on the break's pilcrow, and
+    // the EMPTY paragraph (the body's law mirrored) consumes one
+    // pilcrow line of its own - probed through the paragraph MARK's
+    // run (the T28m M1 mirror, the L-TXBX-PARAFTER measurement: the
+    // carrier's Arial mark, not the style's default declaration).
+    let contextual = resolved.contextual_spacing.unwrap_or(false);
+    if landed > 0 {
+        if let Some(last) = prev_metrics {
+            *boundary = Some(BoxBoundary {
+                metrics: last,
+                rule,
+                after_tw,
+                contextual,
+                style_id: para.style_id.clone(),
+            });
+        }
+    } else if let Some(break_metrics) = break_exit {
+        // A paragraph that only advanced a hard break exits on the
+        // break's own pilcrow line.
+        *boundary = Some(BoxBoundary {
+            metrics: break_metrics,
+            rule,
+            after_tw,
+            contextual,
+            style_id: para.style_id.clone(),
+        });
+    } else {
+        // The empty paragraph (the body's law mirrored): one
+        // pilcrow line of its own resolved mark run, seated through
+        // the same boundary law, then the exit.
+        let probe = para.mark.clone().unwrap_or_default();
+        let props = styles.resolve_run(para, &probe);
+        let family = props.font_family.clone().ok_or_else(|| {
+            EngineError::Incoherent(
+                "a resolved run carries no font family (docDefaults, R-01)".to_string(),
+            )
+        })?;
+        // C1 (G3, L5-205): the 10 pt last resort, the twin of
+        // the run loop above.
+        let size_pt = props.font_size.map_or(10.0, |s| s.to_points());
+        let (face, _) = table.select(
+            store,
+            &family,
+            props.bold.unwrap_or(false),
+            props.italic.unwrap_or(false),
+        )?;
+        let shaped = shaper.shape(&[ShapeRun {
+            text: "x".to_string(),
+            face,
+            size_pt,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: props.text_scale.unwrap_or(100),
+            advance_tw: None,
+            box_size_pt: None,
+            space_advance_em: None,
+        }])?;
+        let metrics = shaped
+            .break_lines(wrap_width_pt)
+            .into_iter()
+            .next()
+            .ok_or_else(|| EngineError::Incoherent("pilcrow probe produced no line".to_string()))?
+            .metrics;
+        if let Some(prev) = boundary.take() {
+            let same_style = prev.style_id == para.style_id;
+            let after_term = if same_style && prev.contextual {
+                0
+            } else {
+                prev.after_tw
+            };
+            let before_term = if same_style && prev.contextual && contextual {
+                0
+            } else {
+                before_tw
+            };
+            *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
+                + after_term.max(before_term);
+        } else if *first_line {
+            *current_baseline_tw += ascent_tw(&metrics);
+            *first_line = false;
+        }
+        *flow_bottom_tw = *current_baseline_tw + descent_tw(&metrics);
+        *boundary = Some(BoxBoundary {
+            metrics,
+            rule,
+            after_tw,
+            contextual,
+            style_id: para.style_id.clone(),
+        });
+    }
+
+    Ok(())
 }
 
-/// Place a single broken line inside a textbox (T22f): the glyphs
-/// are collected like the body lines and the `w:jc` law is left to
-/// `place_line` at assemble time (the box is the justify box). The
-/// line's baseline inside the box (top-down, twips) travels on the
-/// T12d run-offset channel - the assemble reads it back as the
-/// `RenderLine` baseline; the emission consumes it once.
-#[allow(clippy::too_many_arguments)]
-fn place_textbox_line(
-    _thread: &Thread,
-    alignment: docx_model::Alignment,
-    shaped: &shaping::ShapedText,
-    broken_line: &shaping::Line,
-    line_runs: &[LineRun],
-    baseline_tw: i32,
-    _paragraph_index: usize,
-    table: &mut FontTable,
-) -> Result<ComposedLine, EngineError> {
-    use crate::align::ComposedLine;
+#[cfg(test)]
+mod cut_region_top_tests {
+    use super::cut_region_top;
 
-    let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, line_runs, table)?;
-
-    // The composed width: the plain sum of the advances (pt at the
-    // run sizes) - the same law `Line::width_pt` follows on the
-    // body path.
-    let composed_width_pt = glyphs.iter().map(|glyph| glyph.advance_pt).sum();
-
-    let runs = line_runs
-        .iter()
-        .map(|run| LineRun {
-            baseline_offset_tw: baseline_tw,
-            ..run.clone()
-        })
-        .collect();
-
-    let composed = ComposedLine {
-        alignment,
-        // No justify stretch inside a textbox (the carrier lines
-        // are centered or left; a justified box is a declared
-        // simplification).
-        last_line: true,
-        marker: None,
-        // No tab anchors: the box thread has no stops.
-        anchors: Vec::new(),
-        runs,
-        glyphs,
-        actual,
-        uses,
-        images: Vec::new(),
-        math: Vec::new(),
-        width_pt: composed_width_pt,
-    };
-
-    Ok(composed)
+    #[test]
+    fn a_zero_height_last_row_anchors_the_region_at_its_restart() {
+        let natural_top = 12777;
+        let top = cut_region_top(true, Some((14213, 0)), 10, 0, natural_top);
+        assert_eq!(top, natural_top);
+    }
 }
+
+
+
+

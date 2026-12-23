@@ -51,12 +51,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -68,6 +71,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -85,6 +89,8 @@ fn line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -96,6 +102,8 @@ fn lines(count: usize) -> Vec<LineFlow> {
 /// control on (the paginate.rs fixture).
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -103,11 +111,17 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
@@ -115,6 +129,8 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 /// need clean geometric splits, no retreats.
 fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         widow_control: false,
         ..para(lines)
     }
@@ -124,6 +140,8 @@ fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
 /// configurable `after` (the between-notes spacing of law L5).
 fn note_para(lines: Vec<LineFlow>, after_tw: i32) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         spacing_after_tw: after_tw,
         ..para(lines)
     }
@@ -161,7 +179,12 @@ fn note_document(
     let mut paragraphs = body;
     paragraphs.extend(tail);
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -500,7 +523,12 @@ fn table_placement_respects_the_note_floor() {
     // 4418), row 10 (bottom 4710) crosses the separator line box
     // and re-opens on page 2 at the page top.
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -545,10 +573,19 @@ fn table(count: usize) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        // L-ENTRY-BT flip: every generated row carries bt 10 (the
+        // `rows` expr is a closure collection, so the derived form
+        // cannot clone it).
+        entry_bt_tw: 10,
         rows: (0..count)
             .map(|_| TableRowFlow {
                 cells: vec![TableCellFlow {
                     paragraphs: vec![CellParagraphFlow {
+                        lead_single_tw: 240,
+                        contextual_spacing: false,
+                        style_id: None,
+                        note_flows: Vec::new(),
+                        ink_exceed_tw: 0,
                         line_rule: single(),
                         spacing_before_tw: 0,
                         spacing_after_tw: 0,
@@ -557,14 +594,21 @@ fn table(count: usize) -> TableFlow {
                     }],
                     blocks: Vec::new(),
                     v_align: VAlign::Top,
+                    vmerge_host: false,
                 }],
                 tr_height: None,
                 tbl_header: false,
+                cant_split: false,
                 border_top_tw: 10,
+                cells_top_tw: 10,
+                own_border_top_tw: 10,
+                cells_own_top_tw: 10,
                 border_bottom_tw: 10,
+                cells_bottom_tw: 10,
                 margin_top_tw: 0,
                 margin_bottom_tw: 0,
                 has_empty_cell: false,
+                anchor_footprint_tw: None,
             })
             .collect(),
         nested: None,
@@ -580,6 +624,8 @@ fn cell_lines(count: usize) -> Vec<LineFlow> {
             box_left_tw: 108,
             box_width_tw: 2784,
             page_break_after: false,
+            column_break_after: false,
+            image_height_tw: None,
         })
         .collect()
 }
@@ -703,7 +749,12 @@ fn note_paragraphs_are_exempt_from_block_references() {
     // the note paragraph is not - the tail is exempt from the
     // "referenced by no block" check (I-06 amendment).
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -724,7 +775,12 @@ fn note_paragraphs_are_exempt_from_block_references() {
 #[test]
 fn a_block_referencing_a_note_paragraph_is_rejected() {
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -791,7 +847,12 @@ fn duplicate_note_paragraph_is_rejected() {
 #[test]
 fn note_start_beyond_the_paragraphs_is_rejected() {
     let doc = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {

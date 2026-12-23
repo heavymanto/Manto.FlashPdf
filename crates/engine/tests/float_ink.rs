@@ -68,6 +68,37 @@
 //! the pile read the same way - only the row arithmetic under
 //! them moved). The real acts confirm the new geometry: REN3
 //! 0.9624 -> 0.9627, ATT2 and DDS1 identical, no regressions.
+//!
+//! RE-PIN (C3c, law L-LINEXIT-CELL, 7 Dec 2026): the docDefaults
+//! also carry `w:line="276" w:lineRule="auto"` and the fixture's
+//! cell rows now count their LAST paragraph's line-rule extra
+//! below the last line's descent (the same seat as the after) -
+//! every COMPLETED cell row grows by `trunc(0.15 * 220)` = 33
+//! and everything below shifts by the cumulative multiples (the
+//! first float line 1426 -> 1459, the two-row marks +66, the
+//! three-row low float +99). Measured against LibreOffice: the
+//! 2x2 hermetic probe at 240/276/360/480 matches at the tenth
+//! (13.8 / 15.9 / 20.7 / 27.6 pt), so this is the fixture's own
+//! true geometry - the old pins encoded our pre-law behavior.
+//! The real acts' cells resolve to `exact 206` (extra 0) and the
+//! corpus to `auto 240` single (byte-immune by census); the L-INK
+//! laws are again UNCHANGED - only the row arithmetic moved.
+
+//! RE-PIN (G3, law L-CELL-EXIT-LEAD, 8 Dec 2026,
+//! `TMP\g3\diag-c2\verbale.md` section 2.5): the fixture's cells
+//! resolve docDefaults `auto 276` and the table's LAST row now
+//! carries the reduced trailing lead `(N - 240)/20` pt = 36 tw
+//! (was the full extra 33 -> every nested last row's footprint and
+//! the pushed mark below it grow by 3), while the outer table exit
+//! DROPS the departing paragraph's auto extra (-33: net -30 where
+//! the departing line is the pushed mark, exact -33 in the
+//! collapsed path - the departing line there is the float's own
+//! last line, whose baseline never moves). Measured at 480 on the
+//! L2-047 bisection (the supplementary-tables cluster); the 276
+//! reading is the law's formula, unmeasured at this value. The
+//! L-INK laws are AGAIN unchanged - only the row arithmetic under
+//! them moved; the real acts' cells resolve `exact 206` (extra 0,
+//! lead 0 - immune by census).
 
 mod support;
 
@@ -235,9 +266,32 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
             para("AFTER")
         ),
     );
+    // RE-PIN (G3, law L-EXIT-bis, 9 Dec 2026: the trailing lead
+    // scales on the document-default single - trunc(36/240*253)
+    // = 37 at this fixture's 11 pt default, was the flat 36 - and
+    // the table exit carries it: the footprint marks gain 1 tw, the
+    // AFTER exits gain the lead (37/38 tw).)
+    // RE-PIN (G3, law L-EMPTYCELL-BOX, 9 Dec 2026): the pushed trailing
+    // mark resolves the docDefaults `auto 276` and now reads the
+    // FULL proportional box trunc(276 x 220 / 240) = 253 with the
+    // exact-box split - the mark anchors at footprint + 202 (the
+    // box ascent, was the ink 176: +26) and its Exact rule carries
+    // NO exit lead, so the AFTER exit reads the mark's box descent
+    // 51 + the natural + the after 200 (was D 44 + lead 37: net
+    // -4). The L-INK laws (the band 10, the max, the pile) are
+    // UNCHANGED - only the row arithmetic under them moved, the
+    // same shape as the four re-pins above. The real acts' trailing
+    // marks resolve `exact 206` (no auto rule, no transform -
+    // immune); the mark's anchor split is unmeasurable in LO (no
+    // ink), the box HEIGHT is the measured law.
+    // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026,
+    // `TMP\g3\wt-tblrow\`): the float's interior `auto 276` rows
+    // now read the S lead trunc(36/240*253) = 37 instead of the
+    // cell extra 33 (+4 per row) - the same document-default term
+    // the exit already carries.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1426, 1913, 2366],
+        vec![896, 949, 1463, 2013, 2440],
         "the pushed mark anchors below the float's ink: {:?}",
         baselines(&composed)
     );
@@ -256,9 +310,29 @@ fn the_float_ink_band_scales_with_the_width() {
             para("AFTER")
         ),
     );
+    // RE-PIN (G3, law L-EXIT-bis, 9 Dec 2026: the trailing lead
+    // scales on the document-default single - trunc(36/240*253)
+    // = 37 at this fixture's 11 pt default, was the flat 36 - and
+    // the table exit carries it: the footprint marks gain 1 tw, the
+    // AFTER exits gain the lead (37/38 tw).)
+    // RE-PIN (G3, law L-EMPTYCELL-BOX, 9 Dec 2026): the mark line
+    // becomes the auto-276 box (anchor +202, descent 51, no lead) -
+    // the same +26/-4 shift as the sz-4 pin above.
+    // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026): the interior
+    // auto-276 rows read the S lead 37 (was the cell extra 33): +4
+    // per row. ERRATA (the merge follow-up, 11 Dec 2026): the first
+    // re-pin of this test updated only the float's own line (1459 ->
+    // 1463) and left the pushed mark and AFTER at their pre-law
+    // values (2019/2446) - a pin typo, invisible to the lot's gate
+    // run; the measured value of the law on the delivered tree AND on
+    // the merged tree (the L-OPENSYMBOL-MARKERFALLBACK merge, no
+    // numbering in this fixture - the marker path never runs here)
+    // is the SAME [.., 2023, 2450]: the +4 S lead on the float's
+    // completed rows grows its footprint and everything below (the
+    // pushed mark and the AFTER exit) follows by the same 4.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1426, 1923, 2376],
+        vec![896, 949, 1463, 2023, 2450],
         "the ink band scales with the filet width: {:?}",
         baselines(&composed)
     );
@@ -300,9 +374,22 @@ fn the_lower_filetless_float_wins_the_max() {
         para(""),
     );
     let composed = fixture(&dir, &format!("{body}{}", para("AFTER")));
+    // RE-PIN (G3, law L-EXIT-bis, 9 Dec 2026: the trailing lead
+    // scales on the document-default single - trunc(36/240*253)
+    // = 37 at this fixture's 11 pt default, was the flat 36 - and
+    // the table exit carries it: the footprint marks gain 1 tw, the
+    // AFTER exits gain the lead (37/38 tw).)
+    // RE-PIN (G3, law L-EMPTYCELL-BOX, 9 Dec 2026): both pushed
+    // marks become the auto-276 box (anchor +202, no lead - the
+    // +26/-4 shift of the pins above); the MAX law itself is the
+    // unchanged discriminator (the higher float's band still never
+    // reaches the exit).
+    // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026): the interior
+    // auto-276 rows read the S lead 37 (was the cell extra 33): +4
+    // per row.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 949, 1426, 1426, 1903, 1913, 2380, 2833],
+        vec![896, 949, 949, 1463, 1463, 1977, 2013, 2517, 2944],
         "the lowest ink wins: the higher float's band is inert: {:?}",
         baselines(&composed)
     );
@@ -324,9 +411,16 @@ fn collapsed_trailing_keeps_the_pile_path() {
             para("AFTER")
         ),
     );
+    // RE-PIN (G3, law L-EXIT-bis, 9 Dec 2026: the trailing lead
+    // scales on the document-default single - trunc(36/240*253)
+    // = 37 at this fixture's 11 pt default, was the flat 36 - and
+    // the table exit carries it: the footprint marks gain 1 tw, the
+    // AFTER exits gain the lead (37/38 tw).)
+    // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026): the float's
+    // interior auto-276 row reads the S lead 37 (was 33): +4.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1426, 1946],
+        vec![896, 949, 1463, 1987],
         "the collapsed path reads the band through the pile: {:?}",
         baselines(&composed)
     );

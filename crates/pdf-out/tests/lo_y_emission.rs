@@ -117,15 +117,19 @@ fn portrait_document(underline: bool) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
+                rotated: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
                 runs: vec![simple_run(&spec, 1442, underline)],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),
@@ -144,15 +148,19 @@ fn landscape_document() -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(16838),
             height_tw: Twips::new(11906),
             lines: vec![RenderLine {
+                rotated: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(7416),
                 images: Vec::new(),
                 runs: vec![simple_run(&spec, 1136, false)],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

@@ -383,6 +383,7 @@ fn image_in_header_composes_on_its_own_line() {
             height_tw: Twips::new(1500),
             floating: false,
             behind_doc: false,
+            crop: None,
         }],
         "the centered figure: 720 + (10466 - 3000) / 2, extent from EMU, bottom on the baseline"
     );
@@ -391,6 +392,77 @@ fn image_in_header_composes_on_its_own_line() {
         "the image extent (clamp 1860) pushes the body down"
     );
     assert!(!has_line_at(page, 896));
+}
+
+/// A header part whose single paragraph carries two adjacent inline
+/// drawings with no text between them (the L4-074 letterhead shape):
+/// the second drawing shares the first one's line.
+fn two_adjacent_images_part(root: &str) -> String {
+    let drawing = |id: u32, cx: u32, cy: u32| {
+        format!(
+            concat!(
+                r#"<w:r><w:drawing>"#,
+                r#"<wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+                r#"<wp:extent cx="{}" cy="{}"/>"#,
+                r#"<wp:docPr id="{}" name="Logo {}"/>"#,
+                r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+                r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="{}" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+                r#"<pic:blipFill><a:blip r:embed="rIdImg1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+                r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{}" cy="{}"/></a:xfrm>"#,
+                r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+                r#"</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#,
+            ),
+            cx, cy, id, id, id, cx, cy
+        )
+    };
+    format!(
+        concat!(
+            r#"<?xml version="1.0"?><w:{} xmlns:w="{}" xmlns:r="{}" xmlns:wp="{}" xmlns:a="{}" xmlns:pic="{}">"#,
+            r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{}{}</w:p></w:{}>"#,
+        ),
+        root,
+        support::W_NS,
+        R_NS,
+        WP_NS,
+        A_NS,
+        PIC_NS,
+        drawing(1, 1905000, 952500),
+        drawing(2, 1200000, 800000),
+        root
+    )
+}
+
+#[test]
+fn two_adjacent_images_in_a_header_share_one_line() {
+    // L4-074 (golden master): two adjacent inline drawings with no
+    // text between them sit on one common baseline. The header's
+    // single line carries both images; the body follows the one-line
+    // extent (baseline 360 + 1500 = 1860 -> the body starts at 2036).
+    let dir = TempDir::new("hf-two-images-hdr");
+    let mut spec = base(&["Corpo"]);
+    spec.hf_parts.push((
+        "word/header1.xml".to_string(),
+        two_adjacent_images_part("hdr"),
+    ));
+    spec.header_refs.push("header1.xml".to_string());
+    spec.part_rels
+        .push(("word/header1.xml".to_string(), image_part_rels()));
+    spec.media
+        .push(("word/media/logo.png".to_string(), flat_png(6, 3, 2, 0x80)));
+    let composed = compose(&dir, &spec);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let page = &composed.document.pages[0];
+    let line = page
+        .lines
+        .iter()
+        .find(|line| line.images.len() == 2)
+        .expect("both adjacent images compose on one line");
+    assert_eq!(line.images[0].y_tw, line.images[1].y_tw, "common baseline");
+    assert!(has_line_at(page, 1860), "one-line extent, not two");
+    assert!(
+        !has_line_at(page, 2036 + 1500),
+        "the second image is not on its own line"
+    );
 }
 
 #[test]

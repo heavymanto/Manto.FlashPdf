@@ -50,12 +50,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 2800,
         column_count: 2,
         column_gap_tw: 400,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -67,6 +70,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -84,6 +88,8 @@ fn line(metrics: LineMetrics) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 2800,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -95,6 +101,8 @@ fn lines(metrics: LineMetrics, count: usize) -> Vec<LineFlow> {
 /// control on (the R-12 D5 default).
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -102,17 +110,28 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),
@@ -238,6 +257,11 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
     // from the column-2 origin 4200) and the flow after it
     // continues in column 2 - B's line sits at x=4200.
     let cell_para = CellParagraphFlow {
+        lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
+        note_flows: Vec::new(),
+        ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -251,19 +275,29 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000],
+        // L-ENTRY-BT flip: the single row's bt 10 (the `rows` expr
+        // moves `cell_para`, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![TableRowFlow {
             cells: vec![TableCellFlow {
                 paragraphs: vec![cell_para],
                 blocks: Vec::new(),
                 v_align: VAlign::Top,
+                vmerge_host: false,
             }],
             tr_height: None,
             tbl_header: false,
+            cant_split: false,
             border_top_tw: 10,
+            cells_top_tw: 10,
+            own_border_top_tw: 10,
+            cells_own_top_tw: 10,
             border_bottom_tw: 10,
+            cells_bottom_tw: 10,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
             has_empty_cell: false,
+            anchor_footprint_tw: None,
         }],
         nested: None,
     };
@@ -313,4 +347,71 @@ fn exact_rule_lines_keep_their_rhythm_across_columns() {
     assert_eq!(placed[0], (1000, 1560));
     assert_eq!(placed[4], (1000, 1560 + 4 * 700));
     assert_eq!(placed[5], (4200, 1560));
+}
+
+// --- law L-COLW: unequal column widths (L5-227 round 3) -----------------------
+
+#[test]
+fn explicit_unequal_columns_place_each_column_at_its_own_origin() {
+    // The section 5 shape of L5-227, reduced to three columns: widths
+    // 3290 / 1264 / 2205 with a 40 tw gap (verbatim w:col values).
+    // The break of the scale paragraph (w:br type="column") opens
+    // column 2 at text_left + 3290 + 40 = 4330 - the origin the
+    // LibreOffice golden measures (column starts 0 / 166.5 / 231.7 pt
+    // in the real section), not the equal-grid 4200 of rame().
+    let mut frame = frame();
+    frame.column_count = 3;
+    frame.column_widths_tw = vec![3290, 1264, 2205];
+    frame.column_gap_tw = 40;
+    let mut para = para(lines(body(), 14));
+    para.widow_control = false;
+    let mut doc = document(vec![para]);
+    doc.sections = vec![frame];
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(placed(&pages[0])[13], (4330, 1200));
+}
+
+#[test]
+fn per_column_gaps_place_column_two_at_width_plus_its_own_space() {
+    // L-COLWIDTH (law, measured on LibreOffice and on the L5-187
+    // section 5): column k opens at text_left + sum(w_j + space_j) for
+    // j < k, each gap being the `w:space` of its own `w:col`. Here
+    // col1 = 5233 with space 386 - column 2 opens at 1000 + 5233 + 386
+    // = 6619, not at the uniform-gap 1000 + 5233 + 720.
+    let mut frame = frame();
+    frame.column_count = 2;
+    frame.column_widths_tw = vec![5233, 5310];
+    frame.column_gap_tw = 720;
+    frame.column_gaps_tw = vec![386, 720];
+    let mut para = para(lines(body(), 14));
+    para.widow_control = false;
+    let mut doc = document(vec![para]);
+    doc.sections = vec![frame];
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(placed(&pages[0])[13], (6619, 1200));
+}
+
+#[test]
+fn explicit_column_break_advances_to_the_next_column_top() {
+    // L-COLW stage c (verbale §8): a `w:br type="column"` ends the
+    // column - the line after the break opens the next column at its
+    // own origin and at the column top, on the same page.
+    let mut frame = frame();
+    frame.column_count = 3;
+    frame.column_widths_tw = vec![3290, 1264, 2205];
+    frame.column_gap_tw = 40;
+    let mut first = line(body());
+    first.column_break_after = true;
+    let mut para = para(vec![first, line(body()), line(body())]);
+    para.widow_control = false;
+    let mut doc = document(vec![para]);
+    doc.sections = vec![frame];
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(
+        placed(&pages[0]),
+        vec![(1000, 1200), (4330, 1200), (4330, 1500)]
+    );
 }

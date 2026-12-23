@@ -22,8 +22,8 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::math::MathZone;
 use crate::paragraph::{
-    Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
-    TabAlignment, TabLeader, TabStop,
+    Alignment, BorderBottom, FrameProps, Indent, LineSpacing, NumberingRef, Paragraph,
+    ParagraphProps, TabAlignment, TabLeader, TabStop,
 };
 use crate::run::{FieldRef, Hyperlink, Revision, RevisionKind, Run, RunContent};
 use crate::table::BorderStyle;
@@ -32,7 +32,10 @@ use crate::unsupported::Feature;
 use super::math::parse_math_zone;
 use super::run::{FieldState, parse_run, rgb};
 use super::section::SectionProps;
-use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off};
+use super::{
+    ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off,
+    on_off_attribute,
+};
 
 /// Parse one `w:p`. Returns the paragraph and, when its `pPr`
 /// carries a `w:sectPr`, the properties of the section that this
@@ -54,6 +57,7 @@ pub(crate) fn parse_paragraph(
     // (R-13 par. 5; the part-mode placeholder law since T20b): see
     // [`FieldState`].
     let mut fields = FieldState::new();
+    fields.carry_toc(context.toc_open);
     // Causa 19 (L-CHANGE-BAR): any tracked change in this paragraph
     // raises the bar flag.
     let mut changed = false;
@@ -257,6 +261,7 @@ pub(crate) fn parse_paragraph(
     if fields.saw_toc_field() {
         context.after_toc_field = true;
     }
+    context.toc_open = fields.inside_toc();
     Ok((paragraph, section_props))
 }
 
@@ -333,6 +338,16 @@ fn parse_ppr(
                         props.props.spacing_before =
                             scanner.attribute_twips(&element, "w:before")?;
                         props.props.spacing_after = scanner.attribute_twips(&element, "w:after")?;
+                        // ERRATA L-LISTSPACING (batch 10): the
+                        // autospacing attributes ride the same
+                        // element - presence is the payload, the
+                        // value is carried for the record.
+                        props.props.before_autospacing =
+                            on_off_attribute(scanner, &element, "w:beforeAutospacing")?;
+                        props.props.after_autospacing =
+                            on_off_attribute(scanner, &element, "w:afterAutospacing")?;
+                        props.props.before_declared_directly = props.props.spacing_before.is_some()
+                            && props.props.before_autospacing.is_none();
                         if let Some(line) = scanner.attribute_twips(&element, "w:line")? {
                             props.props.line_spacing =
                                 match scanner.attribute(&element, "w:lineRule")?.as_deref() {
@@ -376,11 +391,11 @@ fn parse_ppr(
                         scanner.skip_content(empty)?;
                     }
                     "w:contextualSpacing" => {
-                        props.props.contextual_spacing = on_off(scanner, &element)?;
+                        props.props.contextual_spacing = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
                     "w:pageBreakBefore" => {
-                        props.props.page_break_before = on_off(scanner, &element)?;
+                        props.props.page_break_before = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
                     "w:keepNext" => {
@@ -391,6 +406,10 @@ fn parse_ppr(
                         props.props.keep_lines = on_off(scanner, &element)?;
                         scanner.skip_content(empty)?;
                     }
+                    "w:framePr" => {
+                        props.props.frame = parse_frame_pr(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
                     "w:widowControl" => {
                         props.props.widow_control = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
@@ -399,7 +418,9 @@ fn parse_ppr(
                         props.props.numbering = parse_numpr(scanner, context, empty)?;
                     }
                     "w:pBdr" => {
-                        props.props.border_bottom = parse_pbdr(scanner, context, empty)?;
+                        let (bottom, top) = parse_pbdr(scanner, context, empty)?;
+                        props.props.border_bottom = bottom;
+                        props.props.border_top = top;
                     }
                     // I-02 amendment (T28m, law M1): the
                     // paragraph-mark rPr parses with the run parser
@@ -462,12 +483,32 @@ struct ParagraphProperties {
 /// section 4.1 errata). The other sides are counted under their
 /// qualified names, never silent (R-01 D9); anything unknown
 /// inside the subtree becomes `Feature::Other`.
+/// `w:framePr` attributes (I-02 amendment L-DIAG-210). Every attribute
+/// is optional: an absent one is inherited from the style chain.
+fn parse_frame_pr(
+    scanner: &mut Scanner<'_>,
+    element: &BytesStart<'_>,
+) -> Result<Option<FrameProps>, ModelError> {
+    let frame = FrameProps {
+        width: scanner.attribute_twips(element, "w:w")?,
+        height: scanner.attribute_twips(element, "w:h")?,
+        x: scanner.attribute_twips(element, "w:x")?,
+        y: scanner.attribute_twips(element, "w:y")?,
+        h_anchor: scanner.attribute(element, "w:hAnchor")?,
+        v_anchor: scanner.attribute(element, "w:vAnchor")?,
+        wrap: scanner.attribute(element, "w:wrap")?,
+        x_align: scanner.attribute(element, "w:xAlign")?,
+    };
+    Ok(Some(frame))
+}
+
 fn parse_pbdr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
-) -> Result<Option<BorderBottom>, ModelError> {
+) -> Result<(Option<BorderBottom>, Option<BorderBottom>), ModelError> {
     let mut bottom = None;
+    let mut top = None;
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -488,7 +529,10 @@ fn parse_pbdr(
                             scanner.skip_content(empty)?;
                         }
                         "w:top" => {
-                            context.note_skipped("w:pBdr/w:top");
+                            top = parse_border_bottom(scanner, &element, context)?;
+                            if top.is_none() {
+                                context.note_skipped("w:pBdr/w:top");
+                            }
                             scanner.skip_content(empty)?;
                         }
                         "w:left" => {
@@ -519,7 +563,7 @@ fn parse_pbdr(
             }
         }
     }
-    Ok(bottom)
+    Ok((bottom, top))
 }
 
 /// Parse one `w:bottom` side (I-02 amendment): `w:val` (style),
@@ -653,28 +697,30 @@ fn parse_tabs(
                 context.count_rsid_attributes(&element);
                 if element.name().as_ref() == "w:tab" {
                     let value = scanner.attribute(&element, "w:val")?;
-                    // "clear" removes an inherited stop: nothing to
-                    // model.
-                    if value.as_deref() != Some("clear") {
-                        tabs.push(TabStop {
-                            position: scanner
-                                .attribute_twips(&element, "w:pos")?
-                                .unwrap_or_default(),
-                            alignment: match value.as_deref() {
-                                Some("center") => TabAlignment::Center,
-                                Some("right") => TabAlignment::Right,
-                                Some("decimal") => TabAlignment::Decimal,
-                                Some("bar") => TabAlignment::Bar,
-                                _ => TabAlignment::Left,
-                            },
-                            leader: match scanner.attribute(&element, "w:leader")?.as_deref() {
-                                Some("dot") => Some(TabLeader::Dots),
-                                Some("hyphen") => Some(TabLeader::Hyphens),
-                                Some("underscore") => Some(TabLeader::Underscore),
-                                _ => None,
-                            },
-                        });
-                    }
+                    // C3c (law L-STYLETABS): "clear" removes an
+                    // inherited stop - the declaration flows so
+                    // the cascade merge can consume it (a direct
+                    // clear removes the style stop at its
+                    // position; the LO `clear-removes` probe).
+                    tabs.push(TabStop {
+                        position: scanner
+                            .attribute_twips(&element, "w:pos")?
+                            .unwrap_or_default(),
+                        alignment: match value.as_deref() {
+                            Some("clear") => TabAlignment::Clear,
+                            Some("center") => TabAlignment::Center,
+                            Some("right") => TabAlignment::Right,
+                            Some("decimal") => TabAlignment::Decimal,
+                            Some("bar") => TabAlignment::Bar,
+                            _ => TabAlignment::Left,
+                        },
+                        leader: match scanner.attribute(&element, "w:leader")?.as_deref() {
+                            Some("dot") => Some(TabLeader::Dots),
+                            Some("hyphen") => Some(TabLeader::Hyphens),
+                            Some("underscore") => Some(TabLeader::Underscore),
+                            _ => None,
+                        },
+                    });
                     scanner.skip_content(empty)?;
                 } else {
                     context.note_unsupported(feature_other(element.name().as_ref()));
@@ -718,9 +764,11 @@ fn parse_hyperlink(
         (String::new(), false)
     };
 
+    let in_toc = !external && fields.inside_toc() && anchor.is_some() && id.is_none();
     let mut hyperlink = Hyperlink {
         target,
         external,
+        in_toc,
         runs: Vec::new(),
     };
     if !empty {

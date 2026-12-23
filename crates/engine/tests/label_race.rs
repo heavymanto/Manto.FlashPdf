@@ -88,6 +88,8 @@ fn run(font: usize) -> LineRun {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
+        scale_percent: 100,
+        zero_ink: false,
     }
 }
 
@@ -125,8 +127,10 @@ fn line_with(
     width_pt: f64,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
         alignment: Alignment::Left,
         last_line: true,
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs: vec![run(0)],
@@ -135,6 +139,7 @@ fn line_with(
         uses,
         images: Vec::new(),
         math: Vec::new(),
+        checkboxes: Vec::new(),
         width_pt,
     }
 }

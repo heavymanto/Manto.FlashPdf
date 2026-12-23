@@ -42,12 +42,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 2940,
         column_count: 2,
         column_gap_tw: 120,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -58,6 +61,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -73,11 +77,18 @@ fn cell_line() -> LineFlow {
         box_left_tw: 108,
         box_width_tw: 2784,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
 fn cell_para(lines: usize) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
+        note_flows: Vec::new(),
+        ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -92,14 +103,21 @@ fn text_row() -> TableRowFlow {
             paragraphs: vec![cell_para(1)],
             blocks: Vec::new(),
             v_align: VAlign::Top,
+            vmerge_host: false,
         }],
         tr_height: None,
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -111,6 +129,8 @@ fn table(rows: usize) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        // L-ENTRY-BT flip: every text row carries bt 10.
+        entry_bt_tw: 10,
         rows: (0..rows).map(|_| text_row()).collect(),
         nested: None,
     }
@@ -118,6 +138,8 @@ fn table(rows: usize) -> TableFlow {
 
 fn para(lines: usize) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -125,16 +147,24 @@ fn para(lines: usize) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: false,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
+        page_break_before: false,
+        begins_with_page_break: false,
         lines: (0..lines)
             .map(|_| LineFlow {
                 metrics: body(),
                 box_left_tw: 0,
                 box_width_tw: 2940,
                 page_break_after: false,
+                column_break_after: false,
+                image_height_tw: None,
             })
             .collect(),
     }
@@ -142,7 +172,12 @@ fn para(lines: usize) -> ParagraphFlow {
 
 fn doc(paragraphs: Vec<ParagraphFlow>, tables: Vec<TableFlow>, blocks: Vec<FlowBlock>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),

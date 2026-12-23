@@ -84,15 +84,19 @@ fn math_document(fonts: Vec<RenderFont>, math: RenderMath) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
+                rotated: false,
                 math: vec![math],
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
                 runs: Vec::new(),
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

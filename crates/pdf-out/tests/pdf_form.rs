@@ -84,6 +84,7 @@ fn face() -> FaceSpec {
 /// at x 720 (the campaign geometry).
 fn image_line(image: usize) -> RenderLine {
     RenderLine {
+        rotated: false,
         math: Vec::new(),
         baseline_tw: Twips::new(896),
         runs: Vec::new(),
@@ -95,7 +96,9 @@ fn image_line(image: usize) -> RenderLine {
             x_tw: Twips::new(720),
             width_tw: Twips::new(3000),
             height_tw: Twips::new(1500),
+            crop: None,
         }],
+        checkboxes: Vec::new(),
     }
 }
 
@@ -103,6 +106,7 @@ fn image_line(image: usize) -> RenderLine {
 fn text_line(baseline: i32) -> RenderLine {
     let spec = face();
     RenderLine {
+        rotated: false,
         math: Vec::new(),
         baseline_tw: Twips::new(baseline),
         runs: vec![PlacedRun {
@@ -122,6 +126,7 @@ fn text_line(baseline: i32) -> RenderLine {
             revision: None,
         }],
         images: Vec::new(),
+        checkboxes: Vec::new(),
     }
 }
 
@@ -129,7 +134,9 @@ fn text_line(baseline: i32) -> RenderLine {
 fn page(lines: Vec<RenderLine>) -> RenderPage {
     RenderPage {
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         change_bars: Vec::new(),
+        frame: None,
         anchored_images: Vec::new(),
         width_tw: Twips::new(11906),
         height_tw: Twips::new(16838),

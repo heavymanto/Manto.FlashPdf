@@ -49,12 +49,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 2800,
         column_count: 2,
         column_gap_tw: 400,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -66,6 +69,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -81,6 +85,8 @@ fn line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 2800,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -91,6 +97,8 @@ fn lines(count: usize) -> Vec<LineFlow> {
 /// A paragraph of section 0 with the given keep flags.
 fn para(lines: Vec<LineFlow>, keep_next: bool, keep_lines: bool) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -98,11 +106,17 @@ fn para(lines: Vec<LineFlow>, keep_next: bool, keep_lines: bool) -> ParagraphFlo
         keep_with_next: keep_next,
         keep_lines,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
@@ -127,7 +141,12 @@ fn document() -> Document {
     let mut paragraphs = body;
     paragraphs.extend(tail);
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {

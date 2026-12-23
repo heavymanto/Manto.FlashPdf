@@ -39,6 +39,10 @@ fn paragraph_carries_style_props_and_tabs() {
         mark_revision: false,
         after_toc_field: false,
         props: ParagraphProps {
+            border_top: None,
+            after_autospacing: None,
+            before_autospacing: None,
+            before_declared_directly: false,
             alignment: Some(Alignment::Justify),
             line_spacing: Some(LineSpacing::Multiple(1.15)),
             spacing_before: Some(Twips::new(240)),
@@ -49,11 +53,12 @@ fn paragraph_carries_style_props_and_tabs() {
                 first_line: Some(Twips::new(360)),
                 hanging: None,
             }),
-            contextual_spacing: false,
+            contextual_spacing: None,
             mark_revision: false,
-            page_break_before: true,
+            page_break_before: Some(true),
             keep_with_next: true,
             keep_lines: true,
+            frame: None,
             widow_control: Some(false),
             numbering: Some(NumberingRef {
                 num_id: 3,
@@ -81,10 +86,10 @@ fn paragraph_carries_style_props_and_tabs() {
         props.indent.as_ref().unwrap().first_line,
         Some(Twips::new(360))
     );
-    assert!(props.page_break_before);
+    assert_eq!(props.page_break_before, Some(true));
     assert!(props.keep_with_next);
     assert!(props.keep_lines);
-    assert!(!props.contextual_spacing);
+    assert_eq!(props.contextual_spacing, None);
     assert_eq!(props.widow_control, Some(false));
     assert_eq!(props.numbering.as_ref().unwrap().num_id, 3);
     assert_eq!(props.numbering.as_ref().unwrap().level, 1);
@@ -115,6 +120,7 @@ fn run_carries_formatting() {
     let run = Run {
         style_id: Some("Emphasis".to_owned()),
         revision: None,
+        hidden: false,
         props: RunProps {
             bold: Some(true),
             italic: Some(false),
@@ -137,6 +143,13 @@ fn run_carries_formatting() {
             kern: None,
             caps: None,
             small_caps: None,
+            text_scale: None,
+            font_size_cs: None,
+            bold_cs: None,
+            italic_cs: None,
+            font_family_cs: None,
+            font_family_east_asia: None,
+            font_hint: None,
         },
         content: vec![RunContent::Text("rare".to_owned())],
     };
@@ -172,13 +185,16 @@ fn run_content_covers_the_contract_kinds() {
             wrap: WrapKind::Inline,
             dist_left: Emu::new(0),
             dist_right: Emu::new(0),
+            src_rect: None,
         }),
         RunContent::Hyperlink(Hyperlink {
             target: "https://example.com/page".to_owned(),
             external: true,
+            in_toc: false,
             runs: vec![Run {
                 style_id: None,
                 revision: None,
+                hidden: false,
                 props: RunProps::default(),
                 content: vec![RunContent::Text("link text".to_owned())],
             }],
@@ -225,14 +241,18 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                     grid_span: 2,
                     v_merge: VMerge::Restart,
                     shd: None,
+                    solid_shd: None,
+                    shd_declared: false,
                     width: TableWidth::Auto,
                     borders: CellBorderDecls::default(),
                     cell_margins: CellMarginDecls::default(),
                     v_align: VAlign::Top,
+                    text_direction: None,
                     content: vec![Block::Paragraph(Paragraph::default())],
                 }],
                 tr_height: None,
                 tbl_header: false,
+                cant_split: false,
             },
             TableRow {
                 cells: vec![
@@ -240,10 +260,13 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                         grid_span: 1,
                         v_merge: VMerge::Continue,
                         shd: None,
+                        solid_shd: None,
+                        shd_declared: false,
                         width: TableWidth::Auto,
                         borders: CellBorderDecls::default(),
                         cell_margins: CellMarginDecls::default(),
                         v_align: VAlign::Top,
+                        text_direction: None,
                         content: Vec::new(),
                     },
                     TableCell {
@@ -254,10 +277,13 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                             g: 0xDC,
                             b: 0xDB,
                         }),
+                        solid_shd: None,
+                        shd_declared: false,
                         width: TableWidth::Fixed(Twips::new(4675)),
                         borders: CellBorderDecls::default(),
                         cell_margins: CellMarginDecls::default(),
                         v_align: VAlign::Top,
+                        text_direction: None,
                         // Nested tables live in the structure
                         // (I-02 decision 3); rendering decides later.
                         content: vec![Block::Table(Table {
@@ -270,6 +296,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                 ],
                 tr_height: None,
                 tbl_header: false,
+                cant_split: false,
             },
         ],
         style_id: Some("Grigliatabella".to_owned()),
@@ -344,6 +371,7 @@ fn image_is_a_lazy_part_reference() {
         wrap: WrapKind::Inline,
         dist_left: Emu::new(0),
         dist_right: Emu::new(0),
+        src_rect: None,
     };
     assert_eq!(image.part, "word/media/image2.png");
     assert_eq!(image.dimensions.width, Emu::new(952_500));
@@ -364,10 +392,14 @@ fn full_document_assembles() {
             headers_footers: HeadersFooters::default(),
             title_page: false,
             columns: ColumnLayout::Single,
+            page_borders: None,
             footnote_num_restart: FootnoteNumRestart::Continuous,
             page_num_start: None,
+            column_widths: Vec::new(),
+            column_spaces: Vec::new(),
             page_num_fmt: PageNumFmt::Decimal,
             break_kind: SectionBreakKind::NextPage,
+            grid_line_pitch: None,
             line_numbering: None,
             body: vec![
                 Block::Paragraph(Paragraph {
@@ -379,6 +411,7 @@ fn full_document_assembles() {
                     runs: vec![Run {
                         style_id: None,
                         revision: None,
+                        hidden: false,
                         props: RunProps::default(),
                         content: vec![RunContent::Text("body text".to_owned())],
                     }],

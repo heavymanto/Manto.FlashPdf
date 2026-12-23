@@ -44,6 +44,30 @@ pub struct ImageRef {
     /// unaffected (measured).
     pub dist_left: Emu,
     pub dist_right: Emu,
+    /// L-SRCRECT (G3, law 4 of `TMP\g3\diag-c2\verbale.md`): the
+    /// `a:srcRect` crop of the blip, the inline channel. The
+    /// declared extent stays the VISIBLE region (the layout never
+    /// widens - measured); the renderer draws the whole source in
+    /// the enlarged frame `extent / (1 - crop%)` per axis, clipped
+    /// to the extent. `None` when the blip carries no crop.
+    pub src_rect: Option<SrcRect>,
+}
+
+/// The `a:srcRect` crop of one blip (I-02 amendment, L-SRCRECT,
+/// G3 law 4 of `TMP\g3\diag-c2\verbale.md`): the per-side crop
+/// fractions in ST_Percentage units (100000 = the whole side).
+/// Signed: the park carries `-1` dust (LibreOffice keeps the same
+/// algebra, a negative crop shrinks the frame inside the box).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SrcRect {
+    /// Fraction cropped from the TOP.
+    pub top: i32,
+    /// Fraction cropped from the RIGHT.
+    pub right: i32,
+    /// Fraction cropped from the BOTTOM.
+    pub bottom: i32,
+    /// Fraction cropped from the LEFT.
+    pub left: i32,
 }
 
 /// Declared size of an image, in EMU (I-02).
@@ -143,6 +167,14 @@ pub struct AnchorPosition {
     pub dist_bottom: Emu,
     pub dist_left: Emu,
     pub dist_right: Emu,
+    /// L-SRCRECT (G3, law 4): the `a:srcRect` crop of the anchored
+    /// blip, carried for the renderer. The crop NEVER affects the
+    /// layout - the wrap region and the flow read the extent
+    /// (measured: the caption under a cropped figure keeps its
+    /// baseline under wrapThrough, wrapSquare and no wrap alike) -
+    /// so the field rides the position data wholesale and the
+    /// layout passes it through untouched.
+    pub src_rect: Option<SrcRect>,
 }
 
 /// How an image sits in the text (I-02, extended at T22d).

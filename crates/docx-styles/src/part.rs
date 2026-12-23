@@ -25,10 +25,12 @@ use quick_xml::events::{BytesStart, Event};
 use crate::cascade::{CascadeParagraph, CascadeRun, CascadeTable, FontSlots, SlotRef};
 use crate::error::StylesError;
 use crate::report::{Property, StyleType};
-use crate::xml::{Scanner, attribute, attribute_i32, attribute_twips, attribute_u32, on_off};
+use crate::xml::{
+    Scanner, attribute, attribute_i32, attribute_twips, attribute_u32, on_off, on_off_attribute,
+};
 use docx_model::{
-    Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, ThemeFontKind,
-    UnderlineStyle, VertAlign,
+    Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, TabAlignment, TabLeader,
+    TabStop, ThemeFontKind, UnderlineStyle, VertAlign,
 };
 use mantoconvert_units::{HalfPoints, Twips};
 
@@ -63,6 +65,10 @@ pub(crate) struct RawStyle {
     pub is_default: bool,
     pub based_on: Option<String>,
     pub link: Option<String>,
+    /// The display name (`w:name`): metadata for the cascade, read
+    /// by the exact-name laws (G3 L-HLSZ: the "Hyperlink" character
+    /// style reserves its size slot).
+    pub name: Option<String>,
     pub declaration: Declaration,
 }
 
@@ -212,6 +218,7 @@ fn parse_style(
         is_default,
         based_on: None,
         link: None,
+        name: None,
         declaration: Declaration::default(),
     };
     if !empty {
@@ -274,8 +281,17 @@ fn parse_style(
                                 empty,
                             )?;
                         }
-                        // Name, aliases, next, uiPriority, qFormat,
-                        // rsid and the conditional formats
+                        // G3 (law L-HLSZ): the style's display name
+                        // - the exact-name "Hyperlink" character
+                        // style reserves its size slot over the
+                        // direct `w:sz` (the measured LibreOffice
+                        // behaviour, the privacy-notice URLs).
+                        "w:name" => {
+                            style.name = attribute(scanner, &child, "w:val")?;
+                            scanner.skip_content(empty)?;
+                        }
+                        // Aliases, next, uiPriority, qFormat, rsid
+                        // and the conditional formats
                         // (`w:tblStylePr`, inert for the measured
                         // vocabulary): metadata or other style
                         // types' machinery, not cascade declarations.
@@ -311,6 +327,14 @@ fn parse_ppr(
                     "w:spacing" => {
                         paragraph.spacing_before = attribute_twips(scanner, &element, "w:before")?;
                         paragraph.spacing_after = attribute_twips(scanner, &element, "w:after")?;
+                        // ERRATA L-LISTSPACING (batch 10): the
+                        // autospacing attributes ride the same
+                        // element - presence is the payload, the
+                        // value is carried for the record.
+                        paragraph.before_autospacing =
+                            on_off_attribute(scanner, &element, "w:beforeAutospacing")?;
+                        paragraph.after_autospacing =
+                            on_off_attribute(scanner, &element, "w:afterAutospacing")?;
                         if let Some(line) = attribute_twips(scanner, &element, "w:line")? {
                             paragraph.line_spacing =
                                 match attribute(scanner, &element, "w:lineRule")?.as_deref() {
@@ -406,11 +430,26 @@ fn parse_ppr(
                         paragraph.keep_lines = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
-                    "w:tabs" => {
-                        // I-03 extension (9 Nov 2026): style tabs do
-                        // not merge; only the direct stops survive.
-                        drop_one(dropped, Property::Other("w:tabs".to_owned()));
+                    "w:framePr" => {
+                        paragraph.frame = Some(docx_model::FrameProps {
+                            width: attribute_twips(scanner, &element, "w:w")?,
+                            height: attribute_twips(scanner, &element, "w:h")?,
+                            x: attribute_twips(scanner, &element, "w:x")?,
+                            y: attribute_twips(scanner, &element, "w:y")?,
+                            h_anchor: attribute(scanner, &element, "w:hAnchor")?,
+                            v_anchor: attribute(scanner, &element, "w:vAnchor")?,
+                            wrap: attribute(scanner, &element, "w:wrap")?,
+                            x_align: attribute(scanner, &element, "w:xAlign")?,
+                        });
                         scanner.skip_content(empty)?;
+                    }
+                    "w:tabs" => {
+                        // C3c (G3, law L-STYLETABS): the style
+                        // stops join the cascade - merged by
+                        // position with the more direct
+                        // declarations (the L4-149 TOC entries
+                        // carry their stops in the toc styles).
+                        parse_style_tabs(scanner, paragraph, empty)?;
                     }
                     name => {
                         drop_one(dropped, Property::Other(name.to_owned()));
@@ -460,7 +499,20 @@ fn parse_pbdr(
                     }
                     scanner.skip_content(empty)?;
                 }
-                "w:top" | "w:left" | "w:right" | "w:between" => {
+                "w:top" => {
+                    if let Some(border) = parse_border_bottom(
+                        scanner,
+                        &element,
+                        dropped,
+                        border_color_theme_without_val,
+                    )? {
+                        paragraph.border_top = Some(border);
+                    } else {
+                        drop_one(dropped, Property::ParagraphBorder);
+                    }
+                    scanner.skip_content(empty)?;
+                }
+                "w:left" | "w:right" | "w:between" => {
                     drop_one(dropped, Property::ParagraphBorder);
                     scanner.skip_content(empty)?;
                 }
@@ -571,6 +623,16 @@ fn parse_tblstylepr(
                 "w:rPr" => {
                     parse_cond_rpr(scanner, conditional, kind.as_deref(), element_empty)?;
                 }
+                // G3 (law L-TBLHEADER-STYLE, verbale
+                // `TMP\g3\wt-wrapcella\verbale.md` RED-2): the
+                // condition's row properties - `w:tblHeader` of
+                // the firstRow condition flags row 0 of every
+                // table the look selects (the T28c repetition
+                // machine). Parsed for every condition; consumed
+                // from firstRow only.
+                "w:trPr" => {
+                    parse_cond_trpr(scanner, conditional, kind.as_deref(), element_empty)?;
+                }
                 _ => scanner.skip_content(element_empty)?,
             },
             Event::End(element) if element.name().as_ref() == "w:tblStylePr" => return Ok(()),
@@ -629,6 +691,52 @@ fn parse_style_tcpr(
             _ => {}
         }
     }
+}
+
+/// The `w:trPr` of one conditional block (G3 lotto 33, law
+/// L-TBLHEADER-STYLE): `w:tblHeader` - an ST_OnOff value, so an
+/// explicit `w:val="0"` is `Some(false)` (the PBB precedent).
+/// Everything else the block may carry is skipped.
+fn parse_cond_trpr(
+    scanner: &mut Scanner<'_>,
+    conditional: &mut crate::resolver::TableConditional,
+    kind: Option<&str>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    let mut tbl_header = None;
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if element.name().as_ref() == "w:tblHeader" {
+                    tbl_header = Some(on_off(scanner, &element)?);
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(element) if element.name().as_ref() == "w:trPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    if let (Some(kind), Some(flag)) = (kind, tbl_header) {
+        let slot = match kind {
+            "firstRow" => &mut conditional.first_row,
+            "lastRow" => &mut conditional.last_row,
+            "firstCol" => &mut conditional.first_col,
+            "lastCol" => &mut conditional.last_col,
+            "band1Horz" => &mut conditional.band1_horz,
+            "band2Horz" => &mut conditional.band2_horz,
+            "band1Vert" => &mut conditional.band1_vert,
+            "band2Vert" => &mut conditional.band2_vert,
+            _ => return Ok(()),
+        };
+        slot.tbl_header = Some(flag);
+    }
+    Ok(())
 }
 
 /// The `w:rPr` of one conditional block (C5b): bold and color.
@@ -992,25 +1100,28 @@ fn parse_dxa(
     }
 }
 
-/// `w:numPr` inside a style (R-01 par. 5): the numbering reference
-/// of a list style. Without `w:numId` there is no numbering at all
-/// (the Subtitle style of the corpus template carries such a
+/// `w:numPr` inside a style (R-01 par. 5, amended by L-NUMPARTIAL):
+/// the numbering reference of a list style, per component - a
+/// style may declare only `w:ilvl` or only `w:numId`, and the
+/// missing component merges in from the basedOn chain. A chain
+/// that never declares a `w:numId` is no numbering at all (the
+/// Subtitle style of the corpus template carries such a
 /// numPr and nothing renders).
 fn parse_numpr(
     scanner: &mut Scanner<'_>,
     empty: bool,
-) -> Result<Option<docx_model::NumberingRef>, StylesError> {
+) -> Result<Option<crate::cascade::CascadeNumbering>, StylesError> {
     let mut numbering = None;
     if !empty {
         let mut num_id = None;
-        let mut level = 0u32;
+        let mut level = None;
         loop {
             let event = scanner.next()?;
             let empty = matches!(event, Event::Empty(_));
             match event {
                 Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
                     "w:ilvl" => {
-                        level = attribute_u32(scanner, &element, "w:val")?.unwrap_or(0);
+                        level = attribute_u32(scanner, &element, "w:val")?;
                         scanner.skip_content(empty)?;
                     }
                     "w:numId" => {
@@ -1024,9 +1135,7 @@ fn parse_numpr(
                 _ => {}
             }
         }
-        if let Some(num_id) = num_id {
-            numbering = Some(docx_model::NumberingRef { num_id, level });
-        }
+        numbering = Some(crate::cascade::CascadeNumbering { num_id, level });
     }
     Ok(numbering)
 }
@@ -1050,6 +1159,18 @@ fn parse_rpr(
                     "w:rFonts" => {
                         let slots = parse_rfonts(scanner, &element)?;
                         run.ascii = slots.ascii.clone();
+                        // G3 SCRIPT-COMPLESSI (law L-SCRIPTSLOT): the
+                        // per-script slots cascade like the ascii one.
+                        run.cs = slots.cs.clone();
+                        run.east_asia = slots.east_asia.clone();
+                        run.font_hint = attribute(scanner, &element, "w:hint")?
+                            .as_deref()
+                            .and_then(|hint| match hint {
+                                "default" => Some(docx_model::FontHint::Default),
+                                "eastAsia" => Some(docx_model::FontHint::EastAsia),
+                                "cs" => Some(docx_model::FontHint::Cs),
+                                _ => None,
+                            });
                         declaration.fonts = Some(slots);
                         scanner.skip_content(empty)?;
                     }
@@ -1091,6 +1212,22 @@ fn parse_rpr(
                     "w:sz" => {
                         run.font_size =
                             attribute_u32(scanner, &element, "w:val")?.map(HalfPoints::new);
+                        scanner.skip_content(empty)?;
+                    }
+                    // G3 SCRIPT-COMPLESSI (law L-SIZCS): the
+                    // complex-script twins cascade like their plain
+                    // siblings.
+                    "w:szCs" => {
+                        run.font_size_cs =
+                            attribute_u32(scanner, &element, "w:val")?.map(HalfPoints::new);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:bCs" => {
+                        run.bold_cs = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:iCs" => {
+                        run.italic_cs = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
                     "w:color" => {
@@ -1136,11 +1273,11 @@ fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
-                    // Complex-script variants (D6).
-                    "w:bCs" | "w:iCs" | "w:szCs" => {
-                        drop_one(&mut declaration.dropped, Property::ComplexScriptVariant);
-                        scanner.skip_content(empty)?;
-                    }
+                    // Complex-script variants (D6): the
+                    // `w:bCs`/`w:iCs`/`w:szCs` twins left this drop
+                    // arm for the cascade (G3 law L-SIZCS); the
+                    // remaining complex-script elements (`w:rtl`,
+                    // `w:cs`) fall to the catch-all below.
                     // T12e (I-03 amendment, 13 Nov 2026): the run
                     // `w:spacing` is character tracking, not line
                     // spacing - parsed into the cascade like the
@@ -1156,6 +1293,20 @@ fn parse_rpr(
                     "w:kern" => {
                         if let Some(value) = attribute_i32(scanner, &element, "w:val")? {
                             run.kern = Some(value);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // G3 (law L-WSCALE): the `w:w` text scale, an
+                    // integer percent - the cascade overlays it like
+                    // the other run properties. (Collapsed form: the
+                    // L-ATSPLIT worktree's clippy gate runs over this
+                    // dependency - a mechanical lint fix, no law
+                    // change.)
+                    "w:w" => {
+                        if let Some(raw) = attribute(scanner, &element, "w:val")?
+                            && let Ok(percent) = raw.trim().parse::<u32>()
+                        {
+                            run.text_scale = Some(percent);
                         }
                         scanner.skip_content(empty)?;
                     }
@@ -1256,5 +1407,59 @@ fn drop_one(dropped: &mut Vec<(Property, usize)>, property: Property) {
         found.1 += 1;
     } else {
         dropped.push((property, 1));
+    }
+}
+
+/// w:tabs inside a style (C3c, G3, law L-STYLETABS): the stops
+/// feed the cascade's merge-by-position vocabulary - the direct
+/// declaration wins at the same position, clear removes the
+/// inherited stop. Mirrors the I-02 direct parser (the leader and
+/// alignment vocabulary are the same).
+fn parse_style_tabs(
+    scanner: &mut Scanner<'_>,
+    paragraph: &mut CascadeParagraph,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let tab_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if element.name().as_ref() == "w:tab" {
+                    let position = attribute(scanner, &element, "w:pos")?
+                        .and_then(|value| value.parse::<i32>().ok())
+                        .map(Twips::new)
+                        .unwrap_or_default();
+                    let alignment = match attribute(scanner, &element, "w:val")?.as_deref() {
+                        Some("clear") => TabAlignment::Clear,
+                        Some("center") => TabAlignment::Center,
+                        Some("right") => TabAlignment::Right,
+                        Some("decimal") => TabAlignment::Decimal,
+                        Some("bar") => TabAlignment::Bar,
+                        _ => TabAlignment::Left,
+                    };
+                    let leader = match attribute(scanner, &element, "w:leader")?.as_deref() {
+                        Some("dot") => Some(TabLeader::Dots),
+                        Some("hyphen") => Some(TabLeader::Hyphens),
+                        Some("underscore") => Some(TabLeader::Underscore),
+                        _ => None,
+                    };
+                    paragraph.tabs.push(TabStop {
+                        position,
+                        alignment,
+                        leader,
+                    });
+                    scanner.skip_content(tab_empty)?;
+                } else {
+                    scanner.skip_content(tab_empty)?;
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "w:tabs" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
     }
 }

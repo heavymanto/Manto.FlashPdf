@@ -22,7 +22,10 @@
 
 use unicode_linebreak::linebreaks;
 
-use crate::types::{BreakKind, K_HYPHEN_DIVISION, Line, LineMetrics, ShapedText};
+use crate::types::{
+    BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_MID_STRETCH,
+    K_PUNCT_PREFIX_CHARS, Line, LineMetrics, ShapedText, TailGlue,
+};
 
 /// A break opportunity of R-03 par. 4.1, already filtered: strictly
 /// inside the text, after a space or after a hyphen (T31t: or after
@@ -37,6 +40,63 @@ struct Opportunity {
     /// T31t: after `!` or `?` - the mark rides the line, no
     /// threshold, `BreakKind::Punctuation`.
     punct: bool,
+    /// A STRUCTURAL division: never subject to the R-03 par. 4.3
+    /// threshold, but only firing where a break is NEEDED (the
+    /// needed-guard: the word carrying the mark must overflow the
+    /// thread). Two members:
+    ///
+    /// - L-HYPHEN-CELL (G3 lotto 20, verbale
+    ///   `TMP\g3\diag-c10\verbale.md` legge 3, probes
+    ///   `TMP\g3\hyphcell-impl\`): the ASCII hyphen follows a
+    ///   contiguous NUMERIC CONTEXT - a maximal run of ASCII digits
+    ///   and the measured numeric separators (`.` `/` `,` `;` `)`)
+    ///   holding at least one digit. The reference breaks a
+    ///   date/version/identifier token structurally: the opportunity
+    ///   after a hyphen-digit exists (UAX#14 LB25 glues it here) and
+    ///   every numeric-context hyphen - digit- or letter-followed -
+    ///   skips the threshold (the L4-126 portator '17/23-XI-1998;'
+    ///   divides at slack 28.3 against `run('XI') + c` = 21.5; the
+    ///   gate1/gate2 probes divide at slack 32.2/34.3). A separator
+    ///   run without a digit, a letter anywhere in the run and '('
+    ///   (not a numeric separator) leave the glue and the gate
+    ///   standing.
+    /// - L-EN-DASH (G3 lotto 26, probes `TMP\g3\endash-impl\`): the
+    ///   EN DASH U+2013, in EVERY context - the numeric context is
+    ///   not needed ('ab–cd' and 'aaa–01' divide where the ASCII
+    ///   twins glue or gate), because UAX#14 classes it BA (not HY)
+    ///   and offers the post-dash position itself. The reference
+    ///   divides ungated at any slack (measured up to ~473 pt) and
+    ///   keeps the needed-guard ('20–29 ' and 'ab–cd ' stay whole).
+    /// - L-EM-DASH (G3 lotto 28, probes `TMP\g3\emdash-impl\`): the
+    ///   EM DASH U+2014 is UAX#14 class B2 - the break comes on BOTH
+    ///   sides. The after-break is the EN DASH twin's law (every
+    ///   context, ungated up to ~466 pt of slack, needed-guard,
+    ///   rightmost); the before-break fires when the after-piece
+    ///   does not fit but the before-piece does (the reference
+    ///   renders 'aaaa' | U+2014 | 'bbbb', the dash landing ALONE on
+    ///   the line it opens - the B2 signature), token-ending dashes
+    ///   included ('mmmm' | U+2014 + ' nnn'). The needed-guard reads
+    ///   the whole word on both halves ('20—29 ', 'ab—cd ' and
+    ///   'aaaa—bb ' stay whole); a dash that opens its token after a
+    ///   space never breaks before itself (the space break at the
+    ///   same byte already governs, the L-HYPHEN2010 razor).
+    structural: bool,
+}
+
+/// The detected paragraph-end NBSP glue tail (L-NBSPGLUE): where
+/// the text portion ends and which trailing runs render as ghost
+/// lines.
+struct GlueTail {
+    /// Glyph index the text portion ends at: the final space run is
+    /// always a ghost; in the two-run shape the NBSP run glues to
+    /// the last word and stays in the text portion instead.
+    text_end: usize,
+    /// The two-run shape: force the chunk from the last opportunity
+    /// onto a line of its own (the structural break).
+    structural: bool,
+    /// The ghost runs' glyph ranges, in order (one in the two-run
+    /// shape, two otherwise).
+    ghosts: Vec<(usize, usize)>,
 }
 
 impl ShapedText {
@@ -77,7 +137,38 @@ impl ShapedText {
         rest_width_pt: f64,
         compression: f64,
     ) -> Vec<Line> {
-        self.break_range(0, first_width_pt, rest_width_pt, compression)
+        self.break_lines_tail_glue_with(first_width_pt, rest_width_pt, compression, TailGlue::Full)
+    }
+
+    /// The gate-aware break (L-NBSPGLUE re-diagnosis): the same laws
+    /// as [`break_lines_justify_with`] with the paragraph-end NBSP
+    /// tail machine in the measured `glue` regime - `Full` is the
+    /// default every legacy caller keeps, `BreakOnly` is a justified
+    /// paragraph (the break fires, the tail renders inline, no
+    /// ghost), `Off` disables the machine entirely (a legacy
+    /// compatibility mode, or flow content following the tail).
+    pub fn break_lines_tail_glue_with(
+        &self,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+        glue: TailGlue,
+    ) -> Vec<Line> {
+        self.break_range(0, first_width_pt, rest_width_pt, compression, glue, false)
+    }
+
+    /// L-TRAILSPACE-C (G3 lotto 20, the L2-058 header cell '20-29 '):
+    /// [`break_lines`] for a table cell, where a remainder of spaces
+    /// alone never opens a line of its own - the trailing space hangs
+    /// on the last line. The body keeps the ordinary law.
+    pub fn break_lines_in_cell_tail_glue_with(
+        &self,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+        glue: TailGlue,
+    ) -> Vec<Line> {
+        self.break_range(0, first_width_pt, rest_width_pt, compression, glue, true)
     }
 
     /// N2-1 stage B (law L-W4, `TMP\docx-new2\verbale-n2-1.md`):
@@ -90,23 +181,99 @@ impl ShapedText {
     /// not the paragraph's head, the first-line thread does not
     /// apply).
     pub fn break_lines_from(&self, start: usize, width_pt: f64, compression: f64) -> Vec<Line> {
-        self.break_range(start, width_pt, width_pt, compression)
+        self.break_lines_from_tail_glue(start, width_pt, compression, TailGlue::Full)
     }
 
-    /// The break loop over `[start, total)`: the first line of the
-    /// RANGE breaks against `first_width_pt`, every following one
-    /// against `rest_width_pt`.
+    /// The band driver's gate-aware re-break (L-NBSPGLUE
+    /// re-diagnosis): [`break_lines_from`] with the tail machine in
+    /// the measured `glue` regime.
+    pub fn break_lines_from_tail_glue(
+        &self,
+        start: usize,
+        width_pt: f64,
+        compression: f64,
+        glue: TailGlue,
+    ) -> Vec<Line> {
+        self.break_range(start, width_pt, width_pt, compression, glue, false)
+    }
+
+    /// The break entry point over `[start, total)`: the full
+    /// paragraph's laws, with the L-NBSPGLUE paragraph-end tail
+    /// dispatched to its own machine under the measured `glue`
+    /// regime.
     fn break_range(
         &self,
         start: usize,
         first_width_pt: f64,
         rest_width_pt: f64,
         compression: f64,
+        glue: TailGlue,
+        cell: bool,
+    ) -> Vec<Line> {
+        // L-NBSPGLUE (G3 batch 12, verbale `TMP\g3\nbspglue\
+        // verbale.md`, gates from the re-diagnosis `TMP\g3\
+        // nbsp-glue-impl\discr2\`): a paragraph whose trailing
+        // whitespace suffix ends with a space run and contains an
+        // NBSP run breaks and ghosts at the end - the law lives in
+        // `break_glued`. The gates: a legacy compatibility mode (<
+        // 15) or non-final flow content (a math zone, an image after
+        // the tail) disables the machine entirely.
+        if glue != TailGlue::Off
+            && let Some(glue_tail) = self.nbsp_glue_tail()
+        {
+            return self.break_glued(
+                start,
+                &glue_tail,
+                first_width_pt,
+                rest_width_pt,
+                compression,
+                glue,
+            );
+        }
+        self.break_span(
+            start,
+            self.glyphs.len(),
+            first_width_pt,
+            rest_width_pt,
+            compression,
+            BreakKind::ParagraphEnd,
+            true,
+            cell,
+        )
+    }
+
+    /// The break loop over a range: the first line of the RANGE
+    /// breaks against `first_width_pt`, every following one against
+    /// `rest_width_pt`. The range's final close carries `close_kind`
+    /// (the full paragraph's `ParagraphEnd`, or the mid-paragraph
+    /// `Space` of a forced L-NBSPGLUE break) and may lean on the
+    /// T30d justified-compression close only when `end_budget` says
+    /// the range ends the paragraph.
+    // The span laws read the whole break context (the range bounds
+    // and the thread) straight from the break loop - the same
+    // justification as `space_budget` below.
+    #[allow(clippy::too_many_arguments)]
+    fn break_span(
+        &self,
+        start: usize,
+        total: usize,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+        close_kind: BreakKind,
+        end_budget: bool,
+        cell: bool,
     ) -> Vec<Line> {
         let opportunities = self.opportunities();
-        let total = self.glyphs.len();
         let mut lines = Vec::new();
         let mut start = start;
+        // L-EMERGCUT-SLASH: whether the line being built opens with
+        // a word a space break MOVED here - the LANDED regime (the
+        // word-piece reads the same K_PUNCT_PREFIX_CHARS gate as a
+        // mid-line word; below the gate the landed line char-fills).
+        // The first line of the range is never landed; every other
+        // close kind lands mid-word (the HOME regime, no gate).
+        let mut landed = false;
 
         while start < total {
             // The thread of the line being built: the first line
@@ -116,9 +283,17 @@ impl ShapedText {
             } else {
                 rest_width_pt
             };
-            // The whole remainder fits: the paragraph ends here.
-            if self.prefix[total] - self.prefix[start] <= width_pt {
-                lines.push(self.line(start, total, BreakKind::ParagraphEnd));
+            // L-TRAILSPACE-C (cell only): a remainder of spaces alone
+            // never opens a line of its own after an emitted line - the
+            // trailing space hangs on the last line.
+            if cell && !lines.is_empty() && (start..total).all(|index| self.is_space_glyph(index)) {
+                break;
+            }
+            // The whole remainder fits: the range ends here. The
+            // trailing space glyphs hang and never count (R-03
+            // amendment, the general form of L-TRAILSPACE-C).
+            if self.prefix[self.text_end(start, total)] - self.prefix[start] <= width_pt {
+                lines.push(self.line(start, total, close_kind, false));
                 break;
             }
             // T30d (the letter 013749590's razor, probe
@@ -129,53 +304,73 @@ impl ShapedText {
             // the letter, inside the 15% budget) instead of breaking
             // the last word away. Without the budget (a ragged
             // paragraph, a pre-15 mode) the ordinary break follows.
-            if compression > 0.0
+            // MODE-15 (errata T28x-e): the paragraph-end budget is
+            // a QUARTER of the space advance sum (the V-words flip,
+            // 0.25 exact) and the ellipsis cliff zeroes it (the
+            // L1-001 dotted module wraps even at a 0.1 pt deficit).
+            if end_budget
+                && compression > 0.0
+                && !self.ellipsis_cliff(start, total)
                 && self.prefix[total] - self.prefix[start]
                     <= width_pt + compression * self.space_advance_sum(start, total)
             {
-                lines.push(self.line(start, total, BreakKind::ParagraphEndCompressed));
+                lines.push(self.line(start, total, BreakKind::ParagraphEndCompressed, true));
                 break;
             }
 
             // R-03 par. 4.2: the rightmost eligible opportunity whose
             // piece fits; retreat left when it does not.
             let start_byte = self.glyphs[start].byte_start;
-            // N2-7a (the last-resort law): whether any SPACE
-            // opportunity of this line fits (the compression budget
-            // included, as the space branch reads it) - a punctuation
-            // division never competes with a fitting space.
-            let mut space_fits = false;
-            for space in opportunities.iter() {
-                if space.pos <= start_byte || space.hyphen || space.punct {
-                    continue;
-                }
-                let carrier = self.first_glyph_at_or_after(space.pos) - 1;
-                if carrier <= start {
-                    continue;
-                }
-                let piece = self.prefix[carrier] - self.prefix[start];
-                let budget = compression * self.space_advance_sum(start, carrier);
-                if piece <= width_pt + budget {
-                    space_fits = true;
-                    break;
-                }
-            }
-            let mut chosen: Option<(usize, usize, BreakKind)> = None;
-            for opportunity in opportunities.iter().rev() {
+            // The chosen break: glyph range, next glyph, close kind
+            // and whether the admission leaned on the budget (the
+            // render's squeeze flag).
+            let mut chosen: Option<(usize, usize, BreakKind, bool)> = None;
+            for (index, opportunity) in opportunities.iter().enumerate().rev() {
                 if opportunity.pos <= start_byte {
                     // Everything further left belongs to closed lines.
                     break;
                 }
                 // The glyph carrying the break character: the last one
                 // starting before the break position.
-                let carrier = self.first_glyph_at_or_after(opportunity.pos) - 1;
+                // C2 (G3, stability): guard the subtract (the linear
+                // finder of a non-monotonic order can return 0) and
+                // reject a carrier before the line's start - it
+                // belongs to a closed piece, and the hyphen/punct
+                // width checks below would read a NEGATIVE piece
+                // (always fitting) otherwise.
+                let at = self.first_glyph_at_or_after(opportunity.pos);
+                if at == 0 {
+                    continue;
+                }
+                let carrier = at - 1;
+                if carrier < start {
+                    continue;
+                }
                 if opportunity.hyphen {
                     let piece = self.prefix[carrier + 1] - self.prefix[start];
                     if piece > width_pt {
                         continue;
                     }
-                    if self.hyphen_eligible(opportunity, width_pt - piece) {
-                        chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision));
+                    // L-HYPHEN-CELL / L-EN-DASH: a structural
+                    // division - the threshold never reads it, but it
+                    // only fires where a break is NEEDED: the word
+                    // carrying the mark must overflow the thread from
+                    // the line start. A paragraph whose only overflow
+                    // is the trailing space run keeps its token whole -
+                    // the emergency fill is the reference's rendering
+                    // there (the L2-058 header cell '20-29 ': golden
+                    // and gated engine both keep '20-29', the ungated
+                    // division split it; the '20–29 ' and 'ab–cd '
+                    // knife-edge probes hold for the en dash too).
+                    if opportunity.structural
+                        && self.prefix[self.word_end_from(opportunity.pos)] - self.prefix[start]
+                            <= width_pt
+                    {
+                        continue;
+                    }
+                    if opportunity.structural || self.hyphen_eligible(opportunity, width_pt - piece)
+                    {
+                        chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision, false));
                         break;
                     }
                 } else if opportunity.punct {
@@ -203,62 +398,376 @@ impl ShapedText {
                     if piece + one_char > width_pt {
                         continue;
                     }
-                    // N2-7a (the last-resort law): a punctuation
-                    // division never competes with a fitting SPACE
-                    // break - LibreOffice uses the slash/bang marks
-                    // only when the line holds the token alone (no
-                    // space opportunity fits). The leg-06/08 legal
-                    // paragraphs and the 07725 golden p1 pandoc block
-                    // refuse the mark and move the whole token;
-                    // the matrix cells, the E1 probes and the verbatim
-                    // namespace rows (token alone) take it. Hyphen
-                    // divisions are NOT last-resort (the T4 probe:
-                    // `aaaaa-` divides with spaces around).
-                    if space_fits {
+                    // L-EMERGCUT-SLASH (G3 batch 15, verbale
+                    // `TMP\g3\emergcut\verbale.md`): the eligibility
+                    // is a per-line regime decided by the word's
+                    // position and history - the abrogated N2-7a
+                    // last-resort law (a punct division never
+                    // competes with a fitting space) was an
+                    // artifact of out-of-gate pieces.
+                    //
+                    // The word this opportunity lives in starts at
+                    // `word_start`, just after the last space before
+                    // it (0 when the word opens the text). HOME: the
+                    // word opens the line or spans its start (a
+                    // char-fill continuation) - no gate, the
+                    // rightmost fitting opportunity wins, space
+                    // breaks included (probe Q2; Ccont45: a
+                    // 47-character piece taken on a continuation).
+                    // LANDED and PREFIX read the SAME character
+                    // gate: the word-piece must count at least
+                    // K_PUNCT_PREFIX_CHARS characters (the 65/66
+                    // razor, in characters). Below the gate the
+                    // word moves whole (probe P2/D3L2: landed
+                    // refusals at 21 characters); above it the
+                    // moved word divides on the line it lands on
+                    // (the golden L4-093: a moved 82-character URL
+                    // piece breaks at the last slash) and a
+                    // mid-line word divides the line it overflows
+                    // (probe Q2). Errata of the first reading: the
+                    // landed regime is NOT atomic - the measured
+                    // landed refusals never reached the gate.
+                    let word_start = self.text[..opportunity.pos]
+                        .rfind(' ')
+                        .map(|index| index + 1)
+                        .unwrap_or(0);
+                    // The gate's whole-move fallback: a PREFIX
+                    // refusal hands the line to the word's
+                    // preceding space break ("below the gate the
+                    // word moves whole"). When that break does
+                    // not exist the fallback is impossible and
+                    // LibreOffice divides below the gate - UAX#14
+                    // LB13 prohibits the break BEFORE `?`, `!` and
+                    // `/` even after a space, so a token OPENING
+                    // with one of those marks can never move (the
+                    // L5-226 '?' matrix family, the misura-50
+                    // bisect: the golden divides the 46-character
+                    // piece where the gated engine char-filled to
+                    // the filo). A word that opens the line is
+                    // always movable in this sense: LANDED keeps
+                    // the unconditional gate (the measured
+                    // landed refusals char-fill, L2-032's cell),
+                    // HOME never reads the gate.
+                    let movable = word_start <= start_byte
+                        || opportunities.iter().any(|opportunity| {
+                            !opportunity.hyphen
+                                && !opportunity.punct
+                                && opportunity.pos == word_start
+                        });
+                    if (word_start > start_byte || landed)
+                        && movable
+                        && self.text[word_start..opportunity.pos].chars().count()
+                            < K_PUNCT_PREFIX_CHARS
+                    {
                         continue;
                     }
-                    chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation));
+                    chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation, false));
                     break;
                 } else {
                     // A space break is always eligible when it fits
-                    // (R-03 par. 4.2) - but never an empty line.
-                    if carrier <= start {
-                        continue;
+                    // (R-03 par. 4.2). L-SPACERUN-HANG (G3, the
+                    // L4-145 header cells): the whole run of spaces
+                    // ending at this opportunity HANGS - excluded
+                    // from the piece (the fit) and from the line
+                    // (text, width, positioning). For the single
+                    // breaking space the retreat below is the
+                    // identity: that space was already excluded by
+                    // construction (R-03, "the breaking space is
+                    // not counted"). A run that opens the line
+                    // (hang piece empty) is still a legal break -
+                    // the loop after the choice consumes it without
+                    // emitting a line (the measured leading-run
+                    // law).
+                    let mut hang_end = carrier;
+                    while hang_end > start && self.is_space_glyph(hang_end - 1) {
+                        hang_end -= 1;
                     }
-                    let piece = self.prefix[carrier] - self.prefix[start];
-                    // T28x-e: a justified piece may lean on the
-                    // compression budget of its own spaces.
-                    let budget = compression * self.space_advance_sum(start, carrier);
+                    let piece = self.prefix[hang_end] - self.prefix[start];
+                    // T28x-e + MODE-15 (the errata): a justified
+                    // piece may lean on the compression budget of
+                    // its own spaces - the quarter cap, halved
+                    // against the alternative stretch, zeroed past
+                    // the ellipsis cliff.
+                    let budget = self.space_budget(
+                        &opportunities,
+                        index,
+                        start,
+                        start_byte,
+                        hang_end,
+                        width_pt,
+                        compression,
+                    );
                     if piece > width_pt + budget {
                         continue;
                     }
                     let next = self.first_glyph_at_or_after(opportunity.pos);
-                    chosen = Some((carrier, next, BreakKind::Space));
+                    chosen = Some((hang_end, next, BreakKind::Space, piece > width_pt));
                     break;
                 }
             }
 
             // R-03 par. 4.4: no eligible opportunity - cut at the last
             // glyph that fits, one glyph minimum.
-            let (end, next, mut kind) = match chosen {
+            let (end, next, mut kind, overfull) = match chosen {
                 Some(found) => found,
                 None => {
                     let mut end = start + 1;
                     while end < total && self.prefix[end + 1] - self.prefix[start] <= width_pt {
                         end += 1;
                     }
-                    (end, end, BreakKind::EmergencyCut)
+                    (end, end, BreakKind::EmergencyCut, false)
                 }
             };
-            // The line that exhausts the paragraph closes it.
-            if end >= total {
-                kind = BreakKind::ParagraphEnd;
+            // L-SPACERUN-HANG: a run that opens the line is consumed
+            // whole - no empty line is emitted, the paragraph starts
+            // at the first word (the measured lead20/lead30 law; the
+            // sonda3 single-space case included).
+            if end == start {
+                start = next;
+                continue;
             }
-            lines.push(self.line(start, end, kind));
+            // The line that exhausts the range closes it.
+            if end >= total {
+                kind = close_kind;
+            }
+            // L-EMERGCUT-SLASH: only a SPACE close moves a whole
+            // word to the next line (every other close lands
+            // mid-word). A range's final close carries `close_kind`
+            // and ends the loop, so the flag never leaks out.
+            landed = kind == BreakKind::Space;
+            lines.push(self.line(start, end, kind, overfull));
             start = next;
         }
 
         lines
+    }
+
+    /// Whether the glyph at `index` is an NBSP (U+00A0): the
+    /// coverage rule of `is_space_glyph` over the NBSP's UTF-8
+    /// bytes (L-NBSPGLUE; a combining mark fused into the cluster
+    /// spans other bytes and is not an NBSP).
+    fn is_nbsp_glyph(&self, index: usize) -> bool {
+        let glyph = &self.glyphs[index];
+        let bytes = &self.text.as_bytes()[glyph.byte_start..glyph.byte_end];
+        glyph.byte_start < glyph.byte_end
+            && bytes.len().is_multiple_of(2)
+            && bytes.chunks(2).all(|pair| pair == [0xC2, 0xA0])
+    }
+
+    /// Whether the glyph at `index` is tail whitespace of either
+    /// kind (L-NBSPGLUE): a plain space or an NBSP.
+    fn is_tail_whitespace(&self, index: usize) -> bool {
+        self.is_space_glyph(index) || self.is_nbsp_glyph(index)
+    }
+
+    /// The paragraph-end NBSP glue tail (L-NBSPGLUE): the trailing
+    /// whitespace suffix, segmented into maximal per-kind runs,
+    /// TRIGGERS when it ends with a space run and carries an NBSP
+    /// run before it (the alternation of maximal runs makes the run
+    /// before the final space an NBSP run). A suffix that closes
+    /// with NBSP, a single space run and an all-whitespace paragraph
+    /// stay benign (the trailing face of SPACERUN-HANG is a separate
+    /// deferred family; the all-whitespace shape is a declared
+    /// lacuna of this law).
+    fn nbsp_glue_tail(&self) -> Option<GlueTail> {
+        let total = self.glyphs.len();
+        let mut word_end = total;
+        while word_end > 0 && self.is_tail_whitespace(word_end - 1) {
+            word_end -= 1;
+        }
+        if word_end == total || word_end == 0 {
+            return None;
+        }
+        // Maximal per-kind runs of the tail, left to right.
+        let mut runs: Vec<(bool, usize, usize)> = Vec::new();
+        let mut index = word_end;
+        while index < total {
+            let nbsp = self.is_nbsp_glyph(index);
+            let run_start = index;
+            while index < total && self.is_nbsp_glyph(index) == nbsp {
+                index += 1;
+            }
+            runs.push((nbsp, run_start, index));
+        }
+        let last = runs.last()?;
+        if runs.len() < 2 || last.0 {
+            // No NBSP before the final space run, or the tail closes
+            // with NBSP: all inline.
+            return None;
+        }
+        let sp_run = (last.1, last.2);
+        let nbsp_run = (runs[runs.len() - 2].1, runs[runs.len() - 2].2);
+        if runs.len() == 2 {
+            // The NBSP run is the tail's FIRST run, glued to the last
+            // word: the structural-break shape - the NBSP rides the
+            // forced line, the final space run is the only ghost.
+            Some(GlueTail {
+                text_end: sp_run.0,
+                structural: true,
+                ghosts: vec![sp_run],
+            })
+        } else {
+            // The NBSP run is preceded by more tail: everything
+            // before it stays INLINE, it and the final space run
+            // ghost on a line each - no break.
+            Some(GlueTail {
+                text_end: nbsp_run.0,
+                structural: false,
+                ghosts: vec![nbsp_run, sp_run],
+            })
+        }
+    }
+
+    /// The L-NBSPGLUE machine: the text portion breaks under the
+    /// ordinary laws (minus the T30d end budget - the line before a
+    /// ghost behaves as the paragraph's last line, the mw-just
+    /// probe), the structural break of the two-run shape forces the
+    /// chunk from the last opportunity onto its own line
+    /// unconditionally, and the ghost runs render as real closing
+    /// lines with their own run's metrics (R-02, probe2 B2) - the
+    /// reference emits their glyphs at the pen with null ink.
+    ///
+    /// The `BreakOnly` regime (a JUSTIFIED paragraph, the
+    /// re-diagnosis gates): the structural break still fires but the
+    /// tail renders INLINE on the forced line - no ghost, the text
+    /// portion runs to the paragraph's whole remainder (the mw-ust
+    /// raw dump: 'fox.' + NBSP + SP on one line).
+    fn break_glued(
+        &self,
+        start: usize,
+        glue: &GlueTail,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+        regime: TailGlue,
+    ) -> Vec<Line> {
+        // BreakOnly keeps the whole tail inline: the text portion is
+        // the full remainder, the ghost runs never open.
+        let text_end = if regime == TailGlue::BreakOnly {
+            self.glyphs.len()
+        } else {
+            glue.text_end
+        };
+        let mut lines = Vec::new();
+        if start < text_end {
+            let forced_next = if glue.structural {
+                self.forced_break_next(start, text_end)
+            } else {
+                None
+            };
+            match forced_next {
+                Some(next) => {
+                    // The run ending at the forced break hangs (the
+                    // SPACERUN-HANG retreat): the pre-break span
+                    // excludes it, exactly like an ordinary space
+                    // break. A run that opens the span is consumed
+                    // whole (no empty line).
+                    let mut hang_end = next;
+                    while hang_end > start && self.is_space_glyph(hang_end - 1) {
+                        hang_end -= 1;
+                    }
+                    if hang_end > start {
+                        lines = self.break_span(
+                            start,
+                            hang_end,
+                            first_width_pt,
+                            rest_width_pt,
+                            compression,
+                            BreakKind::Space,
+                            false,
+                            false,
+                        );
+                    }
+                    // The forced line: the last word with its glued
+                    // NBSP run, closing like a last line.
+                    lines.push(self.line(next, text_end, BreakKind::ParagraphEnd, false));
+                }
+                None => {
+                    lines = self.break_span(
+                        start,
+                        text_end,
+                        first_width_pt,
+                        rest_width_pt,
+                        compression,
+                        BreakKind::ParagraphEnd,
+                        false,
+                        false,
+                    );
+                }
+            }
+        }
+        // The ghost runs: real lines at the pen, null ink, the metrics
+        // of their own run (R-02) - the paragraph's closing lines.
+        // BreakOnly never reaches them (the text portion runs to the
+        // whole remainder, the tail rides the forced line).
+        if regime == TailGlue::Full {
+            for &(ghost_start, ghost_end) in &glue.ghosts {
+                let clamped = ghost_start.max(start);
+                if clamped < ghost_end {
+                    lines.push(self.line(clamped, ghost_end, BreakKind::ParagraphEnd, false));
+                }
+            }
+        }
+        lines
+    }
+
+    /// The glyph index the forced line of the two-run glue shape
+    /// starts at: one past the RIGHTMOST break opportunity that
+    /// lands strictly inside the text portion after `start`. The
+    /// break is unconditional (E3: it fires with room to spare) and
+    /// a no-op when the chunk already sits at a line start (the
+    /// L4-103 portator - the construction below starts the line
+    /// exactly there, so the natural and forced results coincide).
+    fn forced_break_next(&self, start: usize, text_end: usize) -> Option<usize> {
+        let start_byte = self.glyphs[start].byte_start;
+        let text_end_byte = if text_end < self.glyphs.len() {
+            self.glyphs[text_end].byte_start
+        } else {
+            self.text.len()
+        };
+        for opportunity in self.opportunities().iter().rev() {
+            if opportunity.pos <= start_byte || opportunity.pos >= text_end_byte {
+                continue;
+            }
+            let next = self.first_glyph_at_or_after(opportunity.pos);
+            if next > start && next < text_end {
+                return Some(next);
+            }
+        }
+        None
+    }
+
+    /// Whether the glyph at `index` is a plain U+0020 space (the
+    /// L-SPACERUN-HANG retreat; the NBSP and every other whitespace
+    /// are not plain spaces and never hang). L1-007 errata: the
+    /// classification reads the glyph's COVERING byte range - a
+    /// non-empty range that is all U+0020, the same predicate as
+    /// the T28t tracking fold in `shape.rs`. A combining mark fused
+    /// into a space's cluster (rustybuzz cluster level 1) inherits
+    /// the space's byte_start but its coverage spans the mark's
+    /// bytes too: it is not a space and never hangs, so its ink
+    /// survives the retreat (the reference closes the line after
+    /// the mark and hangs only the spaces that follow it). The
+    /// space of the merged cluster carries an empty range (the
+    /// mark's glyph closes it) - unreachable in practice, the
+    /// retreat always stops at the mark first.
+    fn is_space_glyph(&self, index: usize) -> bool {
+        let glyph = &self.glyphs[index];
+        glyph.byte_start < glyph.byte_end
+            && self.text.as_bytes()[glyph.byte_start..glyph.byte_end]
+                .iter()
+                .all(|&b| b == b' ')
+    }
+
+    /// The end of `[start, total)` without its trailing space glyphs
+    /// (R-03 amendment): the spaces that close a line hang and never
+    /// count in the fit check.
+    fn text_end(&self, start: usize, total: usize) -> usize {
+        let mut end = total;
+        while end > start && self.is_space_glyph(end - 1) {
+            end -= 1;
+        }
+        end
     }
 
     /// The natural advance of every space glyph in `[start, end)`
@@ -275,6 +784,92 @@ impl ShapedText {
             }
         }
         sum
+    }
+
+    /// The justified-compression budget of a MID-PARAGRAPH space
+    /// break (MODE-15, errata T28x-e, the verbale of
+    /// `TMP\g3\mode15`, section 2.2): the piece `[start, carrier)`
+    /// may exceed the thread by
+    /// `min(compression x space_advance_sum, K_JUSTIFY_MID_STRETCH x
+    /// stretch)` where the stretch is the filo minus the natural
+    /// width of the piece WITHOUT its last word - the alternative
+    /// line the wrap would produce, computable from the prefix sums
+    /// (the previous space opportunity inside the line closes that
+    /// alternative piece). The ellipsis cliff zeroes the budget
+    /// (section 2.3). A piece without an inner space carries no
+    /// budget (its space sum is zero).
+    // The budget reads the whole break context (the opportunity
+    /// table, the line's bounds and the thread) straight from the
+    // break loop - the same justification as the paginator's
+    // per-line laws.
+    #[allow(clippy::too_many_arguments)]
+    fn space_budget(
+        &self,
+        opportunities: &[Opportunity],
+        index: usize,
+        start: usize,
+        start_byte: usize,
+        carrier: usize,
+        width_pt: f64,
+        compression: f64,
+    ) -> f64 {
+        if compression <= 0.0 {
+            return 0.0;
+        }
+        let spaces = self.space_advance_sum(start, carrier);
+        if spaces <= 0.0 {
+            return 0.0;
+        }
+        if self.ellipsis_cliff(start, carrier) {
+            return 0.0;
+        }
+        let mut budget = compression * spaces;
+        for prev in opportunities[..index].iter().rev() {
+            if prev.pos <= start_byte {
+                // Everything further left belongs to closed lines.
+                break;
+            }
+            if prev.hyphen || prev.punct {
+                continue;
+            }
+            let at = self.first_glyph_at_or_after(prev.pos);
+            if at == 0 {
+                continue;
+            }
+            let prev_carrier = at - 1;
+            if prev_carrier <= start {
+                continue;
+            }
+            let stretch = width_pt - (self.prefix[prev_carrier] - self.prefix[start]);
+            budget = budget.min(K_JUSTIFY_MID_STRETCH * stretch);
+            break;
+        }
+        budget
+    }
+
+    /// The ellipsis cliff (MODE-15, errata T28x-e, verbale
+    /// `TMP\g3\mode15\verbale.md` section 2.3): `true` when the
+    /// `...` advance of `[start, end)` dominates the piece's spaces
+    /// past [`K_JUSTIFY_ELLIPSIS_CLIFF`] - LibreOffice compresses
+    /// no space of such a piece (the dotted module of L1-001 wraps
+    /// even at a 0.1 pt deficit, while the same shape one dot
+    /// lighter compresses). A piece without spaces never cliffs
+    /// (its budget is zero anyway).
+    fn ellipsis_cliff(&self, start: usize, end: usize) -> bool {
+        let spaces = self.space_advance_sum(start, end);
+        if spaces <= 0.0 {
+            return false;
+        }
+        let mut ellipsis = 0.0;
+        for index in start..end {
+            let glyph = &self.glyphs[index];
+            if self.text.is_char_boundary(glyph.byte_start)
+                && self.text[glyph.byte_start..].starts_with('\u{2026}')
+            {
+                ellipsis += self.prefix[index + 1] - self.prefix[index];
+            }
+        }
+        ellipsis / spaces >= K_JUSTIFY_ELLIPSIS_CLIFF
     }
 
     /// The R-03 par. 4.3 threshold: a hyphen division whose piece fits
@@ -323,11 +918,84 @@ impl ShapedText {
                     pos,
                     hyphen: false,
                     punct: false,
+                    structural: false,
                 }),
-                Some('-') => out.push(Opportunity {
+                Some('-') => {
+                    // G3 (lotto 19, law L-NOBREAKHYPHEN): the
+                    // element's hyphen is glue - a flagged run never
+                    // offers the division (probe S2: the reference
+                    // moves the whole token where the literal
+                    // hyphen divides). The owner lookup mirrors
+                    // `hyphen_eligible`'s (the glyph ending at the
+                    // break position).
+                    let carrier = self.first_glyph_at_or_after(pos);
+                    if carrier == 0 {
+                        // No glyph ends at the break position: not a
+                        // division we can attribute (defensive - the
+                        // classifier guarantees a carrier).
+                        continue;
+                    }
+                    let owner = self.glyphs[carrier - 1].run;
+                    if self.runs[owner].no_break_hyphen {
+                        continue;
+                    }
+                    out.push(Opportunity {
+                        pos,
+                        hyphen: true,
+                        punct: false,
+                        // L-HYPHEN-CELL: the letter-following hyphen
+                        // of a numeric token ('17/23-xi…') skips the
+                        // threshold too.
+                        structural: self.numeric_context_before(pos),
+                    })
+                }
+                // L-EN-DASH (G3 lotto 26): the EN DASH U+2013 is class
+                // BA, not HY - UAX#14 offers the post-dash position in
+                // every context (no LB25 `HY × NU` glue covers it), and
+                // the reference takes it structurally: ungated at any
+                // slack (probe3b divides 'a–mmm…' at ~473 pt of slack),
+                // no numeric context needed ('ab–cd', 'aaa–01' divide
+                // where the ASCII twins glue or gate), token-opening
+                // included ('zzz –' | '01…' beats the space break).
+                // Never a break BEFORE it (BA, not B2 - the dash rides
+                // the line down, 'mmmmmm–nnn' → '–nnn'); the EM DASH
+                // U+2014 (B2, breaks both sides) is a declared lacuna.
+                // The element's flagged hyphen never renders U+2013
+                // (L-NOBREAKHYPHEN emits U+002D), so no guard mirrors
+                // the ASCII branch here.
+                Some('\u{2013}') => out.push(Opportunity {
                     pos,
                     hyphen: true,
                     punct: false,
+                    structural: true,
+                }),
+                // L-HYPHEN2010 (G3 lotto 27, the handed-over
+                // measurement `TMP\g3\hdranchor-bis\REPORT.md`
+                // par. 1.1, probe `probe2010.txt`): the HYPHEN
+                // U+2010 inverts the ASCII law - the AFTER position
+                // is class BA so the classifier offers it, but the
+                // reference REFUSES it even when its piece would fit
+                // (the probe's 6200 row: 'deep' + U+2010 ends at
+                // 498.4 inside the 523.4 thread, the reference still
+                // closes at 'deep'). The explicit arm pins the
+                // refusal; the BEFORE position comes from the direct
+                // scan below.
+                Some('\u{2010}') => {}
+                // L-EM-DASH (G3 lotto 28, the declared lacuna of the
+                // L-EN-DASH twin): the EM DASH U+2014 is class B2 -
+                // the AFTER position is offered in every context
+                // (like the EN DASH twin) and the reference takes it
+                // structurally: ungated at any slack (probe m6huge
+                // divides 'a—mmm…' at ~466 pt), no numeric context
+                // needed, token-opening included ('zzz —' | '01…'
+                // beats the space break). The needed-guard stands
+                // (probe m7guard: '20—29 ' stays whole). The BEFORE
+                // position comes from the fallthrough arm below.
+                Some('\u{2014}') => out.push(Opportunity {
+                    pos,
+                    hyphen: true,
+                    punct: false,
+                    structural: true,
                 }),
                 // T31t (the 07725 garbage-box law): LibreOffice
                 // breaks mid-token after the exclam/question mark,
@@ -343,9 +1011,93 @@ impl ShapedText {
                     pos,
                     hyphen: false,
                     punct: true,
+                    structural: false,
+                }),
+                // L-EM-DASH (G3 lotto 28, probes
+                // `TMP\g3\emdash-impl\probe1/probe2`): the BEFORE
+                // position - the half the EN DASH twin refuses. UAX#14
+                // offers it directly (class B2 breaks both sides), and
+                // the reference takes it when the after-piece does not
+                // fit but the before-piece does: the line closes
+                // BEFORE the dash, which rides the next line ALONE
+                // (probe m4before: 'aaaa' | U+2014 | 'bbbb'; the
+                // token-ending 'mmmm' | U+2014 + ' nnn', m11endspace)
+                // and divides after itself there. The break is
+                // structural with the needed-guard reading the WHOLE
+                // word (probe m8bguard: 'aaaa—bb ' stays whole), the
+                // L-EN-DASH mirror. The fallthrough arm only: a dash
+                // whose left neighbour is a space (the space break at
+                // the same byte position already governs, probe m1ctx
+                // row 4 'zzz —' rides), an ASCII hyphen or another
+                // dash of this family never duplicates those arms'
+                // opportunities.
+                _ if pos > 0 && self.text[pos..].starts_with('\u{2014}') => out.push(Opportunity {
+                    pos,
+                    hyphen: true,
+                    punct: false,
+                    structural: true,
                 }),
                 _ => {}
             }
+        }
+        // L-HYPHEN-CELL (law A, G3 lotto 20): UAX#14 LB25 glues every
+        // `HY × NU` pair, but the reference divides after a hyphen
+        // that follows a numeric context and precedes a digit
+        // ('a1.1-01…', '23/-01…' - the L3-070 portator 'A1.1-01M').
+        // The classifier never offers those positions, so the scan
+        // synthesizes them; the flagged-run guard mirrors the branch
+        // above (the element's own hyphen stays glue).
+        let bytes = self.text.as_bytes();
+        for (index, &byte) in bytes.iter().enumerate() {
+            if byte != b'-' {
+                continue;
+            }
+            let pos = index + 1;
+            if pos >= bytes.len() || !bytes[pos].is_ascii_digit() {
+                continue;
+            }
+            if !self.numeric_context_before(pos) {
+                continue;
+            }
+            let carrier = self.first_glyph_at_or_after(pos);
+            if carrier == 0 {
+                continue;
+            }
+            let owner = self.glyphs[carrier - 1].run;
+            if self.runs[owner].no_break_hyphen {
+                continue;
+            }
+            out.push(Opportunity {
+                pos,
+                hyphen: true,
+                punct: false,
+                structural: true,
+            });
+        }
+        // L-HYPHEN2010 (G3 lotto 27, probe `probe2010.txt`): the
+        // reference breaks BEFORE the U+2010 - the hyphen rides the
+        // next line ('AAAAAAAAAA deep' | U+2010 + 'water...'), the
+        // measured mirror of the ASCII hyphen's after-division.
+        // UAX#14 LB21 (`x BA`) never offers the before-position, so
+        // the scan synthesizes it (the L-HYPHEN-CELL pattern); the
+        // break is structural with the needed-guard, the L-EN-DASH
+        // mirror - the par. 4.3 threshold corner is unmeasured
+        // (declared lacuna). A U+2010 that opens its token (preceded
+        // by a space) never synthesizes: the space break at the same
+        // byte position already governs and must keep its hang piece
+        // (unmeasured corner, declared lacuna). The NON-BREAKING
+        // HYPHEN U+2011 is class GL and never divides - nothing to
+        // synthesize.
+        for (index, character) in self.text.char_indices() {
+            if character != '\u{2010}' || index == 0 || self.text[..index].ends_with(' ') {
+                continue;
+            }
+            out.push(Opportunity {
+                pos: index,
+                hyphen: true,
+                punct: false,
+                structural: true,
+            });
         }
         // N2-7a: the `:`/`;` twins are ABROGATED - LibreOffice never
         // breaks mid-token after them (it prefers the emergency cut;
@@ -358,15 +1110,81 @@ impl ShapedText {
         out
     }
 
+    /// L-HYPHEN-CELL: whether the hyphen ending at `pos` is preceded
+    /// by a contiguous numeric context - the maximal run of ASCII
+    /// digits and numeric separators (`.` `/` `,` `;` `)`) ending at
+    /// the hyphen, holding at least one digit. Measured separators
+    /// (probe `TMP\g3\hyphcell-impl\probe3.py`): '.' '/' ',' ';' ')'
+    /// continue the run, '(' does not, a letter anywhere in it breaks
+    /// the context, and a bare separator run without a digit glues
+    /// ('ab;-01…'). All set members are ASCII, so the byte walk is
+    /// char-boundary safe; any non-ASCII byte stops it.
+    fn numeric_context_before(&self, pos: usize) -> bool {
+        let bytes = self.text.as_bytes();
+        // `pos` sits one past the hyphen; walk strictly left of the
+        // hyphen's own byte.
+        let mut index = pos - 1;
+        let mut digit = false;
+        while index > 0 {
+            let byte = bytes[index - 1];
+            if byte.is_ascii_digit() {
+                digit = true;
+            } else if !matches!(byte, b'.' | b'/' | b',' | b';' | b')') {
+                break;
+            }
+            index -= 1;
+        }
+        digit
+    }
+
+    /// L-HYPHEN-CELL: the glyph index where the word that starts at
+    /// `pos` (one past a hyphen) ends - the next plain space or the
+    /// end of the text, whichever comes first. The structural break's
+    /// needed-guard reads it: the break fires only when the text from
+    /// the line start to this point overflows the thread, so a
+    /// paragraph whose only overflow is the trailing space keeps its
+    /// token whole. Byte scan over non-space bytes only: a multi-byte
+    /// character's bytes are never U+0020, so no boundary can be
+    /// missed. Tabs never reach the shaper's text (the tab flow splits
+    /// them upstream, T30e); a tab inside the scan is a declared
+    /// lacuna.
+    fn word_end_from(&self, pos: usize) -> usize {
+        let bytes = self.text.as_bytes();
+        let mut end = pos;
+        while end < bytes.len() && bytes[end] != b' ' {
+            end += 1;
+        }
+        self.first_glyph_at_or_after(end)
+    }
+
     /// First glyph index whose text starts at or after `pos`.
     fn first_glyph_at_or_after(&self, pos: usize) -> usize {
-        self.glyphs.partition_point(|glyph| glyph.byte_start < pos)
+        // C2 (G3, stability): the binary search relies on the
+        // ascending byte order the LTR runs guarantee; the visual
+        // order of an RTL run breaks it. The linear scan is well
+        // defined whatever the order (the proper bidi mapping is
+        // the C2 assembly law, a separate measure).
+        if self.byte_monotonic {
+            self.glyphs.partition_point(|glyph| glyph.byte_start < pos)
+        } else {
+            self.glyphs
+                .iter()
+                .position(|glyph| glyph.byte_start >= pos)
+                .unwrap_or(self.glyphs.len())
+        }
     }
 
     /// First glyph index whose text starts strictly after `pos`
     /// (i.e. one past the glyph covering `pos`).
     fn first_glyph_strictly_after(&self, pos: usize) -> usize {
-        self.glyphs.partition_point(|glyph| glyph.byte_start <= pos)
+        if self.byte_monotonic {
+            self.glyphs.partition_point(|glyph| glyph.byte_start <= pos)
+        } else {
+            self.glyphs
+                .iter()
+                .position(|glyph| glyph.byte_start > pos)
+                .unwrap_or(self.glyphs.len())
+        }
     }
 
     /// Builds the line `[start, end)`: text from the raw byte range
@@ -376,12 +1194,44 @@ impl ShapedText {
     /// par. 4.2/4.4). T30c: a whitespace-only run rides the box -
     /// the max reads the runs with text; a line of exempt runs only
     /// falls back to them (never the negative-infinity seeds).
-    fn line(&self, start: usize, end: usize, kind: BreakKind) -> Line {
-        let first = self.glyphs[start].byte_start;
-        let last = self.glyphs[end - 1].byte_end;
+    /// L-SPACETAB-ROOM (G3, lotto 17, falsified 11 Dec 2026): the
+    /// fallback is a KNOWN divergence from the golden master - a
+    /// tab post of ONLY big spaces takes the spaces' own box here,
+    /// while LibreOffice keeps the plain body box (probe matrix 7,
+    /// `TMP\g3\spacetab\`: LO 13.5 pt vs MC 16.2 pt on a sz-44
+    /// tab+space coda). Zero carriers in the whole park (census
+    /// `census_fallback.py`, cert/laundered/G3 all 0) and the
+    /// faithful fix needs the body font here, which the shaper
+    /// does not know - declared lacuna, pinned by the guard test.
+    /// The law itself (a big tab+space run raising the box) only
+    /// fires in LibreOffice when the neighbouring runs sit inside
+    /// `w:sdt` content controls (the wrapper blocks the blank
+    /// merge) - see the verbale for the L-SDT-ROOM successor.
+    /// MODE-15: `compressed` marks the overfull admission through
+    /// the justified-compression budget.
+    fn line(&self, start: usize, end: usize, kind: BreakKind, compressed: bool) -> Line {
+        // C2 (G3, stability): the line's text is the COVERING
+        // byte range of its glyphs - the glyph order is the
+        // VISUAL order, and an RTL run's byte ranges descend
+        // (a mixed line interleaves). For LTR lines the covering
+        // range is exactly the old [first, last] pair (the byte
+        // order is the array order).
+        let first = self.glyphs[start..end]
+            .iter()
+            .map(|glyph| glyph.byte_start)
+            .min()
+            .expect("a line has at least one glyph");
+        let last = self.glyphs[start..end]
+            .iter()
+            .map(|glyph| glyph.byte_end)
+            .max()
+            .expect("a line has at least one glyph");
         let mut ascent = f64::NEG_INFINITY;
         let mut descent = f64::NEG_INFINITY;
         let mut single = i32::MIN;
+        let mut ambient = f64::NEG_INFINITY;
+        let mut nominal_ascent = f64::NEG_INFINITY;
+        let mut nominal_descent = f64::NEG_INFINITY;
         let mut contributed = false;
         for glyph in &self.glyphs[start..end] {
             let info = &self.runs[glyph.run];
@@ -389,9 +1239,15 @@ impl ShapedText {
                 continue;
             }
             contributed = true;
-            ascent = ascent.max(info.ascent_pt);
-            descent = descent.max(info.descent_pt);
+            if info.box_nominal {
+                nominal_ascent = nominal_ascent.max(info.ascent_pt);
+                nominal_descent = nominal_descent.max(info.descent_pt);
+            } else {
+                ascent = ascent.max(info.ascent_pt);
+                descent = descent.max(info.descent_pt);
+            }
             single = single.max(info.single_tw);
+            ambient = ambient.max(info.ambient_ascent_pt);
         }
         if !contributed {
             for glyph in &self.glyphs[start..end] {
@@ -399,16 +1255,24 @@ impl ShapedText {
                 ascent = ascent.max(info.ascent_pt);
                 descent = descent.max(info.descent_pt);
                 single = single.max(info.single_tw);
+                ambient = ambient.max(info.ambient_ascent_pt);
             }
+        }
+        if !ascent.is_finite() {
+            ascent = nominal_ascent;
+            descent = nominal_descent;
         }
         Line {
             glyph_start: start,
             glyph_end: end,
             text: self.text[first..last].to_string(),
             width_pt: self.prefix[end] - self.prefix[start],
+            centre_pt: self.prefix[self.text_end(start, end)] - self.prefix[start],
             break_kind: kind,
+            compressed,
             metrics: LineMetrics {
                 ascent_pt: ascent,
+                ambient_ascent_pt: if ambient.is_finite() { ambient } else { ascent },
                 descent_pt: descent,
                 single_tw: single,
             },

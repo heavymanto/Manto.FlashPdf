@@ -19,7 +19,7 @@
 //! properties, broken lines, tables as flow blocks (T17d) - and
 //! `paginate`, the pure function that turns it into pages.
 
-use docx_model::{BorderBottom, BorderStyle, HeightRule, VAlign};
+use docx_model::{BorderBottom, BorderStyle, HeightRule, TrHeight, VAlign};
 use shaping::LineMetrics;
 
 use crate::error::LayoutError;
@@ -28,7 +28,7 @@ use crate::table::{CellBlock, FlowBlock, TableCellFlow, TableFlow};
 
 /// The geometry of one section (I-06, R-12 D1): the text area and
 /// its column grid, in twips.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SectionFrame {
     /// Top of the text area (below the top margin and the
     /// header).
@@ -47,6 +47,13 @@ pub struct SectionFrame {
     pub column_count: u32,
     /// The gap between adjacent columns (T22a, law L1: `w:space`).
     pub column_gap_tw: i32,
+    /// L-COLW (I-06 amendment): the explicit column widths of an
+    /// unequal `w:cols` grid, one per column. Empty for the equal
+    /// grid, where every column is `column_width_tw` wide.
+    pub column_widths_tw: Vec<i32>,
+    /// L-COLWIDTH: the gap AFTER each explicit column (the `w:space`
+    /// of its `w:col`). Empty keeps the uniform `column_gap_tw`.
+    pub column_gaps_tw: Vec<i32>,
     /// The content bottom of the default header, when the
     /// section carries one (T20a, law L5): the text area of a
     /// page with a header starts at `max(text_top, this)`.
@@ -81,6 +88,10 @@ pub struct SectionFrame {
     /// L-WT6) is the pre-N2-4 behavior. Section 0's value is inert
     /// (nothing precedes it).
     pub break_kind: docx_model::SectionBreakKind,
+    /// L-GRIDLAW (I-06 amendment): the document-grid line pitch in
+    /// twips of an active `lines` grid; `None` leaves the lines
+    /// unsnapped. The pitch belongs to the section.
+    pub grid_line_pitch_tw: Option<i32>,
 }
 
 /// The per-page-variant header/footer clamps of one section (T28d,
@@ -111,7 +122,31 @@ impl SectionFrame {
     /// `text_left + k * (col_width + gap)` - pinned on both the
     /// portrait and the landscape campaign references.
     pub fn column_left_tw(&self, column: u32) -> i32 {
-        self.text_left_tw + column as i32 * (self.column_width_tw + self.column_gap_tw)
+        if self.column_widths_tw.is_empty() {
+            return self.text_left_tw + column as i32 * (self.column_width_tw + self.column_gap_tw);
+        }
+        let before: i32 = (0..column as usize)
+            .map(|j| self.column_widths_tw[j] + self.column_gap_after_tw(j))
+            .sum();
+        self.text_left_tw + before
+    }
+
+    /// The gap after explicit column `j` (L-COLWIDTH): its own
+    /// `w:space` when declared, else the uniform gap.
+    fn column_gap_after_tw(&self, j: usize) -> i32 {
+        self.column_gaps_tw
+            .get(j)
+            .copied()
+            .unwrap_or(self.column_gap_tw)
+    }
+
+    /// The width of column `column` (L-COLW): the explicit width of an
+    /// unequal grid, else the equal-grid `column_width_tw`.
+    pub fn column_width_of_tw(&self, column: u32) -> i32 {
+        self.column_widths_tw
+            .get(column as usize)
+            .copied()
+            .unwrap_or(self.column_width_tw)
     }
 }
 
@@ -182,6 +217,7 @@ struct NoteState {
     deferred: Vec<usize>,
     carry: Vec<usize>,
     joined: Vec<Vec<usize>>,
+    printed: Vec<usize>,
 }
 
 /// The effective text area of one page of the section (T20a, law
@@ -243,28 +279,101 @@ pub struct ParagraphFlow {
     /// `w:keepLines` (R-12 D7).
     pub keep_lines: bool,
     /// `w:contextualSpacing` resolved (R-04 section 4.1 errata,
-    /// T16a): the flag of THIS paragraph - it suppresses its own
-    /// `spacing_after` before a same-style successor and its own
-    /// `spacing_before` after a same-style predecessor.
+    /// T16a + L-CTX-BEFORE): the flag of THIS paragraph - it
+    /// suppresses its own `spacing_after` before a same-style
+    /// successor (own-flag) and joins the predecessor's flag to
+    /// suppress its own `spacing_before` after one (AND of both
+    /// sides for the before term).
     pub contextual_spacing: bool,
     /// Interning key of the paragraph style (T16a): paragraphs of
     /// the same style share the key; `None` is the default style
     /// and equals only itself. The style identity contextual
     /// suppression is tested against.
     pub style_key: Option<u32>,
+    /// G3 (law L-LISTSPACING, `TMP\g3\diag-c2\verbale.md` law 2):
+    /// the effective list numId of the paragraph - direct or from
+    /// the style chain, non-zero and defined in
+    /// `word/numbering.xml` (the T16c marker discriminator, fed by
+    /// the engine through `Styles::effective_num_id`). Two adjacent
+    /// paragraphs that share it belong to the same list; with the
+    /// ERRATA of batch 10 (`TMP\g3\lsp-errata\verbale-passo0.md`)
+    /// the shared id alone no longer drops the spacing terms - each
+    /// term drops only when its owning paragraph carries an
+    /// effective autospacing attribute (the flags below).
+    /// `None` or `Some(0)` never match.
+    pub num_id: Option<u32>,
+    /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
+    /// verbale-passo0.md`) + L-AUTOSPACE (batch DOCX-NEW,
+    /// `TMP\g3\autospace\verbale-passo0.md`): this paragraph's
+    /// effective `w:afterAutospacing` - `None` without the attribute,
+    /// `Some(value)` with it (direct declaration or style cascade,
+    /// direct wins). PRESENCE alone (any value, "0" counts - the
+    /// intra matrix auto0-both == auto1-both) zeroes the after term
+    /// at a boundary toward a same-numId successor and keeps the
+    /// declared value everywhere else (the exit measurement:
+    /// auto0-after exit delta 23.4 == ctrl). The ACTIVE value
+    /// `Some(true)` additionally REPLACES the declared term with the
+    /// HTML constant at every non-same-list boundary (280 tw, 100 tw
+    /// under `doNotUseHTMLParagraphAutoSpacing`) and zeroes the
+    /// before at the document start - the L-AUTOSPACE law. Without
+    /// the attribute the declared terms apply normally even between
+    /// same-numId paragraphs (L4-096: LO ctrl 259.8 vs after=0
+    /// mutant 251.8, and the old engine sat exactly at the mutant
+    /// position).
+    pub after_autospacing: Option<bool>,
+    /// The `w:beforeAutospacing` twin of
+    /// [`ParagraphFlow::after_autospacing`]: the before term is zero
+    /// at a boundary after a same-numId predecessor (the auto0-before
+    /// matrix cell: max(160, auto 0) = 160), keeps its declared value
+    /// elsewhere under `Some(false)`, and takes the HTML constant
+    /// under `Some(true)` (L-AUTOSPACE).
+    pub before_autospacing: Option<bool>,
     /// `w:widowControl` resolved: on unless explicitly turned
     /// off (R-12 D5 default on).
     pub widow_control: bool,
     /// The paragraph bottom border (R-04 section 4.1 errata):
     /// `None` and `Nil` contribute nothing.
     pub border_bottom: Option<BorderBottom>,
+    /// The paragraph top border (L-SSIM-136-P41, law L-BORDERTOP):
+    /// the arriving-side term of the boundary, same contract.
+    pub border_top: Option<BorderBottom>,
+    /// Out-of-flow frame (L-DIAG-210, I-06 additive): a paragraph
+    /// whose frame is `notBeside` with PAGE anchors is taken out of
+    /// the flow - it reserves no height and its lines sit at the
+    /// absolute frame position. `false` for every other paragraph,
+    /// so the certified corpus is unchanged.
+    pub out_of_flow: bool,
+    /// The absolute position of the out-of-flow frame (L-DIAG-210,
+    /// I-06 additive): `None` unless `out_of_flow`.
+    pub frame_at: Option<FramePosition>,
+    /// I-06 additive (L-DIAG-173, errata R-12 D4): the hard page break
+    /// is the paragraph's FIRST run (lowered to `page_break_before`).
+    /// Its before survives the fresh page top; `false` keeps the
+    /// break-in-own-paragraph law (the before is dropped there).
+    pub begins_with_page_break: bool,
     /// The change-bar flag (DOCX-NEW causa 19, law L-CHANGE-BAR):
     /// this paragraph carries a tracked change - the assembly
     /// draws one 0.1 pt vertical bar per changed paragraph.
     pub mark_revision: bool,
+    /// `w:pageBreakBefore` resolved (G3, law L-PBB): the paragraph
+    /// opens a fresh page - direct or inherited through the style
+    /// chain. Inert on a paragraph that starts a fresh page anyway
+    /// (the document start, a page opened by a previous break).
+    pub page_break_before: bool,
     /// The broken lines, in order. Never empty: the composition
     /// synthesizes one line for an empty paragraph (R-04 D3).
     pub lines: Vec<LineFlow>,
+}
+
+/// The absolute position of an out-of-flow frame (L-DIAG-210, I-06
+/// additive): the frame's left edge and its top, both from the page
+/// origin, in twips. The frame's lines stack down from `y_tw`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FramePosition {
+    /// Left edge of the frame box from the page left, twips.
+    pub x_tw: i32,
+    /// Top edge of the frame box from the page top, twips.
+    pub y_tw: i32,
 }
 
 /// One broken line ready for pagination (I-06): vertical metrics,
@@ -281,6 +390,13 @@ pub struct LineFlow {
     /// The line closes the page after it (`w:br type=page`,
     /// R-12 D8).
     pub page_break_after: bool,
+    /// L-COLW stage c (I-06 amendment): an explicit `w:br type="column"`
+    /// ends the column - the next line opens the next column at its top.
+    pub column_break_after: bool,
+    /// L-RIGHE-242 (I-06 amendment): the height of the inline image
+    /// this line carries, `None` for a text line. An image line
+    /// clears the page-anchored float reserve as a whole box.
+    pub image_height_tw: Option<i32>,
 }
 
 /// An anchored (floating) image with its position data (T22d):
@@ -350,6 +466,72 @@ pub struct Textbox {
     pub lines: Vec<LineFlow>,
 }
 
+/// A `v:line` stroke-box barrier (G3, law L-VLINE-WRAP, lotto 25,
+/// verbale `TMP\g3\wt-vline-anchor\verbale.md`): the `v:line` half
+/// of the topAndBottom wrap, the L-WPS3 textbox's twin in the
+/// N2-1/L-W5 barrier machine. The region is the STROKE BOX
+/// `[host_top + y - w/2, host_top + y + w/2]` (the from-y, the
+/// strokeweight, the wrap distances 0 on every censused instance);
+/// the engine collects one entry per wrapped, paragraph-relative
+/// line and the layout arms it on the anchor paragraph's flow. The
+/// stroke itself never renders (the wt-txbxfp lacuna 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmlLineBarrier {
+    /// The anchor paragraph's index into `Document::paragraphs`.
+    pub paragraph_index: usize,
+    /// The stroke box top, twips from the anchor paragraph's
+    /// line-box top: the from-y minus half the strokeweight.
+    pub region_top_tw: i32,
+    /// The stroke box height, twips: the strokeweight.
+    pub region_height_tw: i32,
+}
+
+/// A painted VML freeform with resolved position (G3, lotto 30, law
+/// L-VMFREEFORM): the anchored polygon the engine normalized - the
+/// box is ANCHOR-relative (the L-VMLRECT chain), the subpaths are
+/// box-relative integer twip offsets, and the paginator places them
+/// page-absolute exactly like the textboxes (the same
+/// `resolve_horizontal`/`resolve_vertical` law). Pure output: a
+/// freeform never concurs to the fit (zero flow consumption, the
+/// measured law).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Freeform {
+    /// The anchor-relative box (the relatives, the offsets and the
+    /// size, already through the group transform when a member).
+    pub position: docx_model::TextboxPosition,
+    /// The anchor paragraph's index into `Document::paragraphs`.
+    pub paragraph_index: usize,
+    /// The section index (for the page geometry).
+    pub section_index: usize,
+    /// The subpaths, points as (x, y) offsets from the box top-left
+    /// in twips, in path order.
+    pub subpaths: Vec<Vec<(i32, i32)>>,
+    /// Whether each subpath closed with `x`.
+    pub subpaths_closed: Vec<bool>,
+    /// The fill color; `None` when the fill dropped or the shape is
+    /// unfilled.
+    pub fill: Option<docx_model::Color>,
+    /// The stroke color; `None` when unstroked.
+    pub stroke: Option<docx_model::Color>,
+    /// The stroke width in twips (the quantized strokeweight).
+    pub stroke_width_tw: i32,
+    /// Resolved absolute X coordinate (from page left, in twips).
+    /// Set by `assign_freeforms` during pagination.
+    pub x_tw: i32,
+    /// The HOST paragraph's resolved left indent (G3 law L-VML-M28):
+    /// a Text-relative freeform rides the host's pen - the indent
+    /// joins the horizontal origin. Filled by the engine walk; `0`
+    /// for the freeforms the walk does not own.
+    pub host_indent_tw: i32,
+    /// Resolved absolute Y coordinate (top-down from page top, in
+    /// twips). Set by `assign_freeforms` during pagination.
+    pub y_tw: i32,
+    /// The box width in twips.
+    pub width_tw: i32,
+    /// The box height in twips.
+    pub height_tw: i32,
+}
+
 /// The layout input (I-06): sections, paragraphs and tables,
 /// already composed from I-02/I-03/I-05.
 #[derive(Debug, Clone)]
@@ -376,6 +558,41 @@ pub struct Document {
     /// VML textboxes from `w:pict` (T22e): collected by engine,
     /// positioned by paginate.
     pub textboxes: Vec<Textbox>,
+    /// The `v:line` stroke-box barriers (G3, law L-VLINE-WRAP):
+    /// collected by the engine from the wrapped, paragraph-relative
+    /// `v:line` shapes, armed by the paginator's N2-1 barrier
+    /// machine (the L-WPS3 textbox's twin). Empty keeps the
+    /// pre-law behavior.
+    pub vml_lines: Vec<VmlLineBarrier>,
+    /// The painted VML freeforms (G3, lotto 30, law L-VMFREEFORM):
+    /// collected by the engine (the anchor-relative boxes and the
+    /// box-relative polygons, z-sorted stably), placed by the
+    /// paginator exactly like the textboxes. Pure output: they
+    /// never concur to the fit.
+    pub freeforms: Vec<Freeform>,
+    /// The paragraphs that anchor BELOW a preceding top-level
+    /// float's footprint (C3c, G3, law L-TFPUSH): the engine marks
+    /// the FIRST paragraph with content after a floating table -
+    /// its first line anchors at the float's exit boundary instead
+    /// of the pre-table confine. The EMPTY paragraphs after the
+    /// float keep the natural position (the 013749590 pin: they
+    /// flow under the overlay).
+    pub float_push: Vec<usize>,
+    /// G3 (law L-SECTMARK-COALESCE, I-06 amendment): the MARK-ONLY
+    /// paragraph indices - every placed line empty of content (the
+    /// R-04 D3 pilcrow) and no anchored shape collected. When such a
+    /// paragraph hosts an inline `w:sectPr` and its single line does
+    /// not fit the last column of a page with content, the section
+    /// break absorbs the mark: the next section starts directly on
+    /// the following page and the mark never opens a page of its own
+    /// (`TMP\g3\sectmark\step0_probes_v2.txt`, the w-coalesce probe).
+    /// Fed by the engine; empty keeps the pre-law behavior.
+    pub mark_only: Vec<usize>,
+    /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
+    /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
+    /// boundary sums `after + before` instead of the max. Fed by
+    /// the engine from the model's settings flag.
+    pub spacing_sum: bool,
 }
 
 /// The note vocabulary of the layout input (I-06 amendment,
@@ -487,7 +704,12 @@ struct Barrier {
     /// The index into `Document::textboxes` when the barrier
     /// renders a WPS shape (N2-5).
     textbox_index: Option<usize>,
-    /// The posV offset (twips from the anchor paragraph's top).
+    /// The vertical origin of `offset_tw` (L-IMGWRAP, G3: the
+    /// margin and page axes join the paragraph-relative law - the
+    /// L5-202/203/208 golden carriers; the region is page-absolute
+    /// there, the anchor paragraph's top never enters it).
+    v_origin: BarrierOrigin,
+    /// The posV offset (twips from the vertical origin).
     offset_tw: i32,
     /// The image height (twips).
     height_tw: i32,
@@ -496,15 +718,40 @@ struct Barrier {
     dist_b_tw: i32,
 }
 
+/// The vertical origin of a barrier region (L-IMGWRAP).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BarrierOrigin {
+    /// The anchor paragraph's first line top (N2-1, the measured
+    /// law).
+    Paragraph,
+    /// The text area top of the anchor's section.
+    Margin,
+    /// The page top edge.
+    Page,
+}
+
+/// The barrier origin of a vertical axis, `None` when the axis is
+/// outside the law (the column axis is unmeasured).
+fn barrier_origin(relative: docx_model::RelativeFrom) -> Option<BarrierOrigin> {
+    match relative {
+        docx_model::RelativeFrom::Paragraph => Some(BarrierOrigin::Paragraph),
+        docx_model::RelativeFrom::Margin => Some(BarrierOrigin::Margin),
+        docx_model::RelativeFrom::Page => Some(BarrierOrigin::Page),
+        docx_model::RelativeFrom::Column => None,
+    }
+}
+
 /// The result of placing one row's lines (I-06 amendment, T17d):
 /// the placed fragment, its running content bottom, the nested
-/// fragments the row's cell blocks placed (T22b) and the remaining
-/// cursor (`None` when the row completed).
+/// fragments the row's cell blocks placed (T22b) and the per-cell
+/// remaining cursors (L-ROWSPLIT-CUT: one `(cell, block, line)`
+/// entry per cell whose stack crossed the cut, in cell order;
+/// empty when the row completed).
 struct RowPlacement {
     lines: Vec<PageCellLine>,
     nested: Vec<NestedRow>,
     content_bottom: i32,
-    remaining: Option<(usize, usize, usize)>,
+    remaining: Vec<(usize, usize, usize)>,
     /// LARGE (law L-SPLIT-CONT, verbale-large par. 23): the row's
     /// lines all placed but its full box (the lines plus the cell's
     /// trailing `w:spacing w:after`) does not fit the page - the
@@ -528,10 +775,15 @@ struct NestedRow {
 /// The anchor of the next cell block within one cell (T22b): the
 /// last placed line's cell-paragraph coordinates and baseline, or
 /// the nested table's footprint end. `None` re-anchors at the
-/// fragment's content top (the fresh-fragment law).
+/// fragment's content top (the fresh-fragment law). `FloatTop` is
+/// the T28q Q1 refinement: the tail after a floating table that
+/// does not push re-anchors at the content top BARE - the
+/// continuation's before law (L-ROWSPLIT-CUT 2) does not reach a
+/// same-fragment float reset (the measured DDS1 flip pins it).
 enum CellAnchor {
     Line((usize, usize, i32)),
     TableFootprint(i32),
+    FloatTop,
 }
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
@@ -561,6 +813,18 @@ fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
     }
 }
 
+/// The top-border term of the arriving paragraph (L-SSIM-136-P41,
+/// law L-BORDERTOP; L-EXIT-TOPBORDER for the double style): single
+/// is `space + width/8`, double is `space + 3*width/8` above the line.
+fn border_top_tw(border: Option<&BorderBottom>) -> i32 {
+    match border {
+        Some(border) if border.style == BorderStyle::Double => {
+            round_twips(border.space_pt as f64 + 3.0 * border.width_eighths as f64 / 8.0)
+        }
+        _ => border_bottom_tw(border),
+    }
+}
+
 /// The effective vertical metrics of a line (R-02 section 4.7
 /// errata, task T12a): under `exact { twips: N }` the line box is
 /// N tall with the baseline at 80% - `a = round(0.8 * N)` and
@@ -587,6 +851,7 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
             let ascent_tw = (twips as f64 * 0.8).round() as i32;
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
@@ -595,6 +860,7 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
             let (ascent_tw, descent_tw) = shaping::auto_box_tw(line.metrics.single_tw, n);
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
+                ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
@@ -603,22 +869,140 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
     }
 }
 
+/// G3 (law L-ATLEAST-ANCHOR, `TMP\g3\diag-c10\verbale.md` section 1,
+/// probes `TMP\g3\wt-atleast\step0_leggi.py`): under
+/// `atLeast { twips: N }` with N beyond the line's NATURAL box
+/// (A + D), LibreOffice puts the extra ABOVE the ink - the line
+/// lives in the stride box
+/// `[baseline - A - shift, baseline + D + extra - shift]` (height
+/// A + D + extra, the unchanged advance) with the ink at the
+/// BOTTOM, so the anchor baseline is `anchor + A + shift` with
+/// `shift = max(0, N - natural)`. We used to anchor the ink at the
+/// TOP of the stride (every atLeast block sat `shift` too high -
+/// the L1-009 constant dy). `auto` never moves the anchor (probe
+/// step6h) and `exact` keeps its own 80% box (T12a). The boundary
+/// composition keeps the downstream invariant: the departing box
+/// ends `extra - shift` below the ink and the arriving line's box
+/// TOP anchors at the boundary - see `departing_extra` and the
+/// three `boundary_advance_tw` seats.
+fn at_least_shift_tw(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
+    if let shaping::LineRule::AtLeast { twips } = *rule {
+        (twips - ascent_tw(metrics) - descent_tw(metrics)).max(0)
+    } else {
+        0
+    }
+}
+
 /// The rule extra a departing line carries into a block boundary
 /// (R-04 section 4.1 errata; the table incoming law of the I-06
 /// amendment reads it without the arriving ascent). Declared
 /// duplication of the extra law inside `shaping::
 /// boundary_advance_tw` - the crates pin it independently.
-fn departing_extra(rule: &shaping::LineRule, single_tw: i32) -> i32 {
+/// G3 (law L-ATLEAST-ANCHOR): under `atLeast` the departing
+/// contribution is `extra - shift` - the shift moved the ink to
+/// the box bottom, so the box ends only `extra - shift` below the
+/// ink (probe P1: the exit gap stays at the bare natural step for
+/// every N when single == natural). Below the natural box the
+/// shift is zero and the pre-law extra survives untouched (the
+/// probe5b corpus regime).
+fn departing_extra(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
     match *rule {
         // T28s-bis: the percent box carries the rule - an
         // auto-below-single departing line contributes no extra
         // (the font law's negative extra was the measured defect).
         shaping::LineRule::Auto { line } if line < 240 => 0,
         shaping::LineRule::Auto { line } => {
-            (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+            (((line - 240) as f64 / 240.0) * metrics.single_tw as f64).trunc() as i32
         }
-        shaping::LineRule::AtLeast { twips } => (twips - single_tw).max(0),
+        shaping::LineRule::AtLeast { twips } => {
+            let box_tw = if metrics.single_tw == 0 {
+                ascent_tw(metrics) + descent_tw(metrics)
+            } else {
+                metrics.single_tw
+            };
+            (twips - box_tw).max(0) - at_least_shift_tw(rule, metrics)
+        }
         shaping::LineRule::Exact { .. } => 0,
+    }
+}
+
+/// G3 (law L-CELL-EXIT-LEAD, errata L-EXIT-bis, `TMP\g3\exitbis\
+/// \verbale-passo0.md`): the trailing lead below the ink of a
+/// table row - an `auto N > 240` cell paragraph contributes
+/// `trunc((N - 240)/240 * S)` where S is the PARAGRAPH'S OWN
+/// style-chain single (`CellParagraphFlow::lead_single_tw`, the
+/// L-TBLROW-STACK-bis refinement - the standard-metrics single at
+/// the paragraph's pStyle-chain size, the L-DEF-11 fallback when
+/// no `w:sz` survives), NOT the full font-proportional extra
+/// (that is the INTERIOR pitch law, L-LINEXIT-CELL) and NOT a
+/// flat twip count. The probe matrix: the lead is font-free
+/// (Arial 10/11/22, TNR 12 and Calibri cells all measure the
+/// same S at one chain size) and scales only with the chain's
+/// size (12.60 pt at 11 pt, 25.25 at 22 pt - the
+/// standard-metrics reading 2355/2048 em, LO's own value 1 tw
+/// below its mm100 quantization). The original flat
+/// `(N - 240)/20` calibration was an artifact of the L2-047
+/// bisection (the trHeight-288-lifted mutant baseline; the
+/// golden's real F: row measures a 12.60 pt lead). Every other
+/// rule keeps the `departing_extra` reading (declared lacuna:
+/// `atLeast`, `exact` and the percent box are unmeasured in this
+/// seat; a multi-line cell carries the same trailing ONCE below
+/// its last line).
+fn exit_lead_tw(rule: &shaping::LineRule, metrics: &LineMetrics, exit_single_tw: i32) -> i32 {
+    match *rule {
+        shaping::LineRule::Auto { line } if line > 240 => {
+            (((line - 240) as f64 / 240.0) * exit_single_tw as f64).trunc() as i32
+        }
+        _ => departing_extra(rule, metrics),
+    }
+}
+
+/// G3 (law L-AUTOSPACE, `TMP\g3\autospace\verbale-passo0.md`): the
+/// HTML auto-spacing constant LibreOffice renders for an ACTIVE
+/// `w:beforeAutospacing`/`w:afterAutospacing` (="1") in place of the
+/// declared term - 14 pt measured flat on the parametric matrix
+/// (X = 0/160/400 all render 14.0: a REPLACEMENT, not a max with the
+/// declared value; font-size independent at 10/12/20 pt; both term
+/// sides; every boundary that is not same-numId, the non-list exit
+/// measurement x-auto1-after 291.4 -> 297.4 included).
+const AUTOSPACING_HTML_TW: i32 = 280;
+/// The same constant under `w:doNotUseHTMLParagraphAutoSpacing`
+/// (L-SPACINGSUM, `Document::spacing_sum`): 5 pt measured flat
+/// (`compat2.txt`, X- and size-independent). The boundary composition
+/// rule is untouched by both laws - the constant takes the term slot
+/// and the ordinary max (sum under the flag) composes it
+/// (`compose.txt`: max(280, D) without, 100 + D with the flag).
+const AUTOSPACING_FLAG_TW: i32 = 100;
+
+/// The effective value of one spacing term under L-AUTOSPACE: an
+/// ACTIVE autospacing attribute replaces the declared term with the
+/// HTML constant (flag-scaled); the inactive value ="0" and the
+/// absent attribute keep the declared value (the errata's exit pin).
+fn autospacing_term_tw(doc: &Document, attr: Option<bool>, declared: i32) -> i32 {
+    if attr == Some(true) {
+        if doc.spacing_sum {
+            AUTOSPACING_FLAG_TW
+        } else {
+            AUTOSPACING_HTML_TW
+        }
+    } else {
+        declared
+    }
+}
+
+/// The font-metric part of a paragraph boundary: the R-04 errata step
+/// when the section has no line pitch, the docGrid quantized step
+/// (L-GRIDLAW, `ceil(natural / pitch) * pitch`) when it does.
+fn boundary_font_step(
+    doc: &Document,
+    prev_section: usize,
+    line_rule: &shaping::LineRule,
+    prev_eff: &LineMetrics,
+    next_eff: &LineMetrics,
+) -> i32 {
+    match doc.sections[prev_section].grid_line_pitch_tw {
+        Some(pitch) => shaping::grid_line_advance_tw(prev_eff, next_eff, pitch),
+        None => shaping::boundary_advance_tw(prev_eff, next_eff, line_rule),
     }
 }
 
@@ -634,27 +1018,89 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
     let prev_eff = effective_metrics(&prev_para.line_rule, prev_line);
     let next_eff = effective_metrics(&next_para.line_rule, next_line);
     if prev.0 == next.0 {
-        shaping::line_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
+        match doc.sections[prev_para.section].grid_line_pitch_tw {
+            Some(pitch) => shaping::grid_line_advance_tw(&prev_eff, &next_eff, pitch),
+            None => shaping::line_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule),
+        }
     } else {
-        // R-04 section 4.1 errata (T16a): `w:contextualSpacing`
-        // suppresses the spacing terms the flagged paragraph owns,
-        // but only between two paragraphs of the same style
-        // (golden probes C/D/F/G', contextual2-report.txt). The
-        // extra, the border and the max-vs-sum rule are untouched.
+        // R-04 section 4.1 errata (T16a) + G3 (law L-CTX-BEFORE,
+        // batch 16, `TMP\g3\consentement\verbale.md` sections 3-5):
+        // `w:contextualSpacing` suppresses the spacing terms at a
+        // same-style boundary - the `after` of A when A carries the
+        // flag (own-flag, probes C/D confirmed by mutC), the
+        // `before` of B only when BOTH A and B carry it (AND
+        // semantics: the real L5-178 form applies the before=465 of
+        // its empty [90]/[92] paragraphs because their predecessors
+        // carry the explicit w:val="0"; mutC pins the symmetric
+        // side). The original T16a probe F sampled the before term
+        // only with both flags on. The extra, the border and the
+        // max-vs-sum rule are untouched.
         let same_style = prev_para.style_key == next_para.style_key;
-        let after = if same_style && prev_para.contextual_spacing {
+        // G3 (law L-LISTSPACING, ERRATA of batch 10,
+        // `TMP\g3\lsp-errata\verbale-passo0.md`): two adjacent
+        // paragraphs of the same EFFECTIVE list drop a spacing term
+        // only when the term's OWNING paragraph carries an effective
+        // autospacing attribute - the implicit list-continuity
+        // contextualSpacing exists only in the auto mode, and it is
+        // per-term (the b160 matrix cell: afterAutospacing with a
+        // declared before=160 keeps max(0, 160) = 160). The value of
+        // the attribute is inert: LibreOffice ignores it, "0"
+        // activates the mode too (auto0-both == auto1-both intra);
+        // toward a NON-list neighbour the declared value survives
+        // (the exit measurement). Without the attribute the terms
+        // apply normally even between same-numId paragraphs (L4-096:
+        // LO applies after=160, our old engine sat at the after=0
+        // position). A separate predicate from T16a's same_style on
+        // purpose: the list law is relation-owned (both terms die
+        // regardless of flags and styles only in the auto mode), the
+        // T16a flag owns only its own term; the two suppressions OR
+        // together.
+        let same_list = matches!(
+            (prev_para.num_id, next_para.num_id),
+            (Some(id), Some(other)) if id == other && id != 0
+        );
+        let after = if (same_list && prev_para.after_autospacing.is_some())
+            || (same_style && prev_para.contextual_spacing)
+        {
             0
         } else {
-            prev_para.spacing_after_tw
+            autospacing_term_tw(doc, prev_para.after_autospacing, prev_para.spacing_after_tw)
         };
-        let before = if same_style && next_para.contextual_spacing {
+        let before = if (same_list && next_para.before_autospacing.is_some())
+            || (same_style && prev_para.contextual_spacing && next_para.contextual_spacing)
+        {
             0
         } else {
-            next_para.spacing_before_tw
+            autospacing_term_tw(
+                doc,
+                next_para.before_autospacing,
+                next_para.spacing_before_tw,
+            )
         };
-        shaping::boundary_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
-            + after.max(before)
+        // G3 (law L-ATLEAST-ANCHOR): the boundary composition reads
+        // the stride boxes - the departing box ends `extra - shift`
+        // below the ink (the shift moved the ink to its box bottom)
+        // and the arriving line's box TOP anchors at the boundary,
+        // its ink sitting `shift` lower. The correction keeps every
+        // downstream position invariant: only the atLeast block's
+        // own ink moves. The shaping mirror keeps the pre-law
+        // reading (declared duplication drift, the I-05 mirror
+        // realigns at the next shaping window - the two crates pin
+        // the boundary independently, T11a precedent).
+        boundary_font_step(doc, prev_para.section, &prev_para.line_rule, &prev_eff, &next_eff)
+            + at_least_shift_tw(&next_para.line_rule, &next_line.metrics)
+            - at_least_shift_tw(&prev_para.line_rule, &prev_line.metrics)
+            // G3 (law L-SPACINGSUM): `w:doNotUseHTMLParagraphAutoSpacing`
+            // sums the two spacing terms instead of taking the max
+            // (R-04 D1 without the flag; the L4-160 pitch probes:
+            // after=284 + before=120 = 404 tw with it, 284 without).
+            + if doc.spacing_sum {
+                after + before
+            } else {
+                after.max(before)
+            }
             + border_bottom_tw(prev_para.border_bottom.as_ref())
+            + border_top_tw(next_para.border_top.as_ref())
     }
 }
 
@@ -677,8 +1123,29 @@ fn cell_step(
         shaping::line_advance_tw(&prev_eff, next_eff, &prev_para.line_rule)
     } else {
         let next_para = &cell.paragraphs[next.0];
+        // G3 (law L-ATLEAST-ANCHOR): the same box-bottom departing
+        // and box-top arriving correction of `step_between` - the
+        // cell twin of the boundary.
+        // L-CELL-CONTEXT: the body's same-style contextualSpacing
+        // AND gate, mirrored from `cell_boundary_spacing_tw`.
+        let same_style = prev_para.style_id == next_para.style_id;
+        let after = if same_style && prev_para.contextual_spacing {
+            0
+        } else {
+            prev_para.spacing_after_tw.max(0)
+        };
+        let before = if same_style && prev_para.contextual_spacing && next_para.contextual_spacing {
+            0
+        } else {
+            next_para.spacing_before_tw.max(0)
+        };
         shaping::boundary_advance_tw(&prev_eff, next_eff, &prev_para.line_rule)
-            + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
+            + at_least_shift_tw(
+                &next_para.line_rule,
+                &cell.paragraphs[next.0].lines[next.1].metrics,
+            )
+            - at_least_shift_tw(&prev_para.line_rule, &prev_line.metrics)
+            + after.max(before)
             + border_bottom_tw(prev_para.border_bottom.as_ref())
     }
 }
@@ -750,6 +1217,111 @@ fn page_footnotes(doc: &Document, pairs: &[(usize, usize)]) -> Vec<usize> {
         }
     }
     flows
+}
+
+/// L-NOTECARRY (G3, the L4-162 lost notes): the left membership
+/// bound of one column - column 0 owns everything to its left
+/// (nothing stands there), any other column tolerates one gap of
+/// negative indent on the left. The note machinery decides which
+/// column a placed line belongs to from this bound plus the
+/// column's right edge: a paragraph with a negative effective
+/// indent (the real shape: `w:ind w:left="-5"`, and a `hanging`
+/// larger than the resolved `left`) places its lines a few twips
+/// LEFT of the column edge, and the former half-open left-edge
+/// test (`x0 >= col_lo`) assigned them to NO column - the
+/// footnote reference never entered any page's flows, the
+/// superscript number rendered while the note vanished from every
+/// page (bodies 1, 2 and 9 of the L4-162 walk). The left EDGE
+/// stays the anchor (a line wider than its column still lands in
+/// its own column - its left edge never moves right with the
+/// width); a negative indent deeper than the gap in a non-first
+/// column is a declared gap (zero instances - the Word quirk is
+/// -5 tw).
+/// L-RIGHE-242: the bottom of the page-anchored table fragments already
+/// placed in the current column - the reserve an image line must clear
+/// as a whole box (the float's footprint, read from the placed rows).
+fn float_reserve_bottom(current: &[Placed], column_start: usize) -> i32 {
+    current[column_start..]
+        .iter()
+        .filter_map(|item| match item {
+            Placed::Table(table) => Some(table),
+            _ => None,
+        })
+        .flat_map(|table| table.rows.iter())
+        .map(|row| row.top_tw + row.height_tw)
+        .fold(i32::MIN, i32::max)
+}
+
+fn column_left_bound(frame: &SectionFrame, column: u32) -> i32 {
+    if column == 0 {
+        i32::MIN
+    } else {
+        frame.column_left_tw(column) - frame.column_gap_after_tw((column - 1) as usize)
+    }
+}
+
+/// L-NOTECARRY: the membership test itself - the line's left edge
+/// against the column's [left bound, right edge).
+fn line_in_column(x0_tw: i32, left_bound: i32, col_hi: i32) -> bool {
+    x0_tw < col_hi && x0_tw >= left_bound
+}
+
+/// L-NOTETBL (G3, family D5 of `TMP\g3\diag-d2\verbale.md`): the
+/// footnote flows the placed table cell lines carry - the cell twin
+/// of the `Placed::Line` pairs the body sites read. One lookup per
+/// placed cell line (the engine recorded the flows per line,
+/// index-aligned), deduplicated, column-filtered like the body
+/// lines.
+fn placed_cell_note_flows<'a>(
+    doc: &Document,
+    tables: impl Iterator<Item = &'a PageTable>,
+    left_bound: i32,
+    col_hi: i32,
+) -> Vec<usize> {
+    let mut flows = Vec::new();
+    for table in tables {
+        let Some(model) = doc.tables.get(table.table) else {
+            continue;
+        };
+        for row in &table.rows {
+            let Some(cells) = model.rows.get(row.row) else {
+                continue;
+            };
+            for line in &row.lines {
+                if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
+                    continue;
+                }
+                let Some(line_flows) = cells
+                    .cells
+                    .get(line.cell)
+                    .and_then(|cell| cell.paragraphs.get(line.paragraph))
+                    .and_then(|paragraph| paragraph.note_flows.get(line.line))
+                else {
+                    continue;
+                };
+                for &flow in line_flows {
+                    if !flows.contains(&flow) {
+                        flows.push(flow);
+                    }
+                }
+            }
+        }
+    }
+    flows
+}
+
+/// L-NOTETBL: the placed cell lines' flows join the body ones in
+/// WALK ORDER - the flow index IS the sequence (the numbers count
+/// the references in document order), so the ascending sort
+/// interleaves the two sources exactly and is a no-op on a body-only
+/// list (already ascending).
+fn merge_cell_flows(flows: &mut Vec<usize>, cell_flows: Vec<usize>) {
+    for flow in cell_flows {
+        if !flows.contains(&flow) {
+            flows.push(flow);
+        }
+    }
+    flows.sort_unstable();
 }
 
 /// The (paragraph, line) pairs of a set of footnote flows (T21b):
@@ -945,7 +1517,12 @@ fn block_fits_fresh_page(
 
     let first = &doc.paragraphs[run[0].0].lines[run[0].1];
     let first_eff = effective_metrics(&doc.paragraphs[run[0].0].line_rule, first);
-    let mut baseline = top + ascent_tw(&first_eff);
+    // G3 (law L-ATLEAST-ANCHOR): the fresh-page prediction mirrors
+    // the walk's anchor - the atLeast line's box tops at the area
+    // top, its ink `shift` lower.
+    let mut baseline = top
+        + ascent_tw(&first_eff)
+        + at_least_shift_tw(&doc.paragraphs[run[0].0].line_rule, &first.metrics);
     for (&prev, &next) in run.iter().zip(run.iter().skip(1)) {
         baseline += step_between(doc, prev, next);
     }
@@ -1048,25 +1625,30 @@ fn retract_table_rows(current: &mut Vec<Placed>, table: usize) {
 /// endnote lines placed in flow route to their own output and the
 /// footnote area (with its separator) lays bottom-anchored on the
 /// page of the surviving references.
-// N2-4: the page_section pair (who opened the page, who is live
+// N2-4: the page_section state (who opened the page, who is live
 // now) is one law (L-WT5), not two parameters of design.
+// L-SECTFIRST (G3): page_section is the section whose PAGE STYLE an
+// EXPLICIT boundary established (the document start, a nextPage
+// section break, a hard page break, a pageBreakBefore) - a natural
+// boundary NEVER changes it and a continuous section never claims
+// it. The explicit callers update the state after their close; the
+// natural fit-failure closes leave it alone (the next page inherits
+// the closing page's style).
 #[allow(clippy::too_many_arguments)]
 fn close_page(
     pages: &mut Vec<Page>,
     current: &mut Vec<Placed>,
     page_section: &mut usize,
-    live_section: usize,
     doc: &Document,
     first_page_of_section: &mut bool,
     column: &mut ColumnCursor,
     notes: &mut NoteState,
 ) {
     // N2-4 (law L-WT5): the page being closed belongs to the
-    // section that OPENED it (`page_section`) - a mid-page
-    // continuous section never claims it - and the page that opens
-    // next belongs to the live section.
+    // section whose page style is live (`page_section`) - a
+    // mid-page continuous section never claims it - and L-SECTFIRST
+    // extends the same reading to every natural boundary.
     let section = *page_section;
-    *page_section = live_section;
     if current.is_empty() {
         return;
     }
@@ -1109,12 +1691,45 @@ fn close_page(
     for col in 0..frame.column_count {
         let column_left = frame.column_left_tw(col);
         let column_right = column_left + frame.column_width_tw;
+        let left_bound = column_left_bound(frame, col);
         let pairs: Vec<(usize, usize)> = lines
             .iter()
-            .filter(|line| line.box_tw.x0_tw >= column_left && line.box_tw.x0_tw < column_right)
+            .filter(|line| line_in_column(line.box_tw.x0_tw, left_bound, column_right))
             .map(|line| (line.paragraph, line.line))
             .collect();
         let mut flows = page_footnotes(doc, &pairs);
+        // L-NOTETBL: the placed cell lines' notes join the column's
+        // stack, in walk order (the flow index is the sequence).
+        let cell_notes: Vec<usize> =
+            placed_cell_note_flows(doc, tables.iter(), left_bound, column_right)
+                .into_iter()
+                .filter(|flow| !notes.printed.contains(flow))
+                .collect();
+        // L-NOTEFOLLOW (ratifica differita): a placed cell note the
+        // note area cannot hold follows to the next page's area; the
+        // reference stays on its line. Only cell flows defer here -
+        // body notes keep the T31l/T31m path untouched.
+        let mut admitted = flows.clone();
+        let mut carried_cell = Vec::new();
+        for flow in cell_notes {
+            let mut probe = admitted.clone();
+            probe.push(flow);
+            let body_bottom = lines
+                .iter()
+                .filter(|line| line_in_column(line.box_tw.x0_tw, left_bound, column_right))
+                .map(|line| line.baseline_tw)
+                .max()
+                .unwrap_or(i32::MIN);
+            let fits =
+                note_floor_flows(doc, &probe, area_bottom).is_none_or(|floor| floor >= body_bottom);
+            if fits {
+                admitted.push(flow);
+            } else {
+                carried_cell.push(flow);
+            }
+        }
+        flows = admitted;
+        notes.deferred.extend(carried_cell);
         flows.retain(|flow| !notes.deferred.contains(flow));
         if col == 0 && !notes.carry.is_empty() {
             let mut with_carry = notes.carry.clone();
@@ -1131,6 +1746,9 @@ fn close_page(
         footnote_area(doc, &flows_per_column, area_bottom, frame);
     // The deferrals of THIS page become the next page's carry, and
     // the next page's column 0 seeds its joined stack with them.
+    notes
+        .printed
+        .extend(flows_per_column.iter().flatten().copied());
     notes.carry = std::mem::take(&mut notes.deferred);
     notes.joined = vec![notes.carry.clone()];
     // The endnote separator (laws L3/L4): only the page where the
@@ -1164,6 +1782,7 @@ fn close_page(
         endnote_separator,
         anchored_images: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
     });
     *first_page_of_section = false;
     // T22a: the next page opens at column 1.
@@ -1180,6 +1799,12 @@ fn departing_line<'a>(
     lines: &'a [PageCellLine],
 ) -> Option<&'a PageCellLine> {
     lines.iter().max_by_key(|placed| {
+        // C3c (L-VMERGE-HEIGHT): a host cell's lines ride the
+        // region - they never depart the row (the next row anchors
+        // at the plain cells' bottom).
+        if table.rows[row].cells[placed.cell].vmerge_host {
+            return i32::MIN;
+        }
         let para = &table.rows[row].cells[placed.cell].paragraphs[placed.paragraph];
         let line = &para.lines[placed.line];
         let eff = effective_metrics(&para.line_rule, line);
@@ -1187,26 +1812,33 @@ fn departing_line<'a>(
     })
 }
 
-/// The exit border pile (T22i law LN6, T28s-bis stadio 2b): the
-/// outgoing table->paragraph step stacks the border of the
-/// departing table plus every ancestor's, up to the top-level
-/// table - LibreOffice draws each level's bottom border below the
-/// departing line (the leg-10 p6 measurement: natural 258 + nested
-/// 10 + host 10 vs the former single 10, the post-table body 11 tw
-/// high). A flat departing table degenerates to the T17d single
-/// border. T28s-bis: the DEPARTING table contributes its row's
-/// effective bottom band (`TableRowFlow.border_bottom_tw` - the
-/// max of the table side and the cells' direct bottoms; the REN3
-/// outer shape measured -9.7 tw short on the table-level reading)
-/// plus the last-row bands of the IN-FLOW nested tables its
-/// departing row hosts; the ancestors keep their table-level bands
-/// (declared, zero measured instances). A FLOATING hosted table
-/// never joins the pile (T28h law L3b: its geometry escapes the
-/// row's flow - the blanket reading regressed DDS1 p1 by 0.058
-/// while gaining REN3/ATT2, the T28s-bis probes). `host_of` is the
-/// parenthood map derived from the cell blocks (see `paginate`).
+/// The exit border pile (T22i law LN6, T28s-bis stadio 2b, G3 law
+/// L-EXIT-CELLS): the outgoing table->paragraph step stacks the
+/// border of the departing table plus every ancestor's, up to the
+/// top-level table - LibreOffice draws each level's bottom border
+/// below the departing line (the leg-10 p6 measurement: natural 258
+/// plus nested 10 and host 10 vs the former single 10, the
+/// post-table body 11 tw high). A flat departing table degenerates
+/// to the T17d single border. T28s-bis: the DEPARTING table
+/// contributes its row's effective bottom band. L-EXIT-CELLS: that
+/// seed reads the departing row's CELLS' effective bottom sides
+/// (`TableRowFlow.cells_bottom_tw` - the per-column max of the
+/// resolved cell bottoms: a declared side verbatim with `nil`
+/// suppressing and a weaker `single` REPLACING the table side, an
+/// absent side inheriting the boundary the row faces; the E-matrix
+/// `TMP\g3\wt-l5rhythm27\probe_exit_band.txt`, the L5-200 carrier
+/// where every last-row cell nils under a table-side sz 8 and LO
+/// reserves 0) plus the last-row bands of the IN-FLOW nested tables
+/// its departing row hosts (the T28s-bis aggregate reading, declared
+/// lacuna: the E-matrix measured only the departing row's own band);
+/// the ancestors keep their table-level bands (declared, zero
+/// measured instances). A FLOATING hosted table never joins the pile
+/// (T28h law L3b: its geometry escapes the row's flow - the blanket
+/// reading regressed DDS1 p1 by 0.058 while gaining REN3/ATT2, the
+/// T28s-bis probes). `host_of` is the parenthood map derived from
+/// the cell blocks (see `paginate`).
 fn exit_border_pile_tw(doc: &Document, host_of: &[Option<usize>], table: usize, row: usize) -> i32 {
-    let mut pile = doc.tables[table].rows[row].border_bottom_tw;
+    let mut pile = doc.tables[table].rows[row].cells_bottom_tw;
     for cell in &doc.tables[table].rows[row].cells {
         for block in &cell.blocks {
             if let CellBlock::Table(nested) = block
@@ -1306,21 +1938,23 @@ fn header_run_len(table: &TableFlow) -> usize {
     if run == table.rows.len() { 0 } else { run }
 }
 
-/// The inflated box height of a declared row (T28c laws L1-L4):
-/// `bt + max(stack, H)` under atLeast (law L1; below the stack the
-/// box degenerates to the natural one, law L2), exactly `H` under
-/// exact (law L3). `None` without a declaration and under `auto`
-/// (the value is ignored, ECMA-376 - verbale lacuna 1). The
-/// atLeast stack comes from a dry run of the placement at an
-/// unlimited bottom, from the same cursor start and content top
-/// the real placement uses.
+/// The inflated box height of a declared row (T28c laws L1-L4 +
+/// L-EMPTYROW-H): `own + m_top + max(stack, H) + m_bot` under
+/// atLeast (law L1; the OWN top filetto, without the shared-edge
+/// conflict with the row above - a `nil` own top is 0, the L3-066
+/// pitch law; below the stack the box degenerates to the natural
+/// one, law L2), exactly `H` under exact (law L3). `None` without a
+/// declaration and under `auto` (the value is ignored, ECMA-376 -
+/// verbale lacuna 1). The atLeast stack comes from a dry run of the
+/// placement at an unlimited bottom, from the same cursor start and
+/// content top the real placement uses.
 fn declared_box_tw(
     tables: &[TableFlow],
     ti: usize,
     ri: usize,
     left_tw: i32,
     content_top: i32,
-    bt: i32,
+    own_bt: i32,
 ) -> Option<i32> {
     let tr = tables[ti].rows[ri].tr_height?;
     match tr.rule {
@@ -1331,22 +1965,15 @@ fn declared_box_tw(
         HeightRule::Exact => Some(tr.val.get()),
         HeightRule::AtLeast => {
             let h = tr.val.get();
-            let dry = place_row_lines(
-                tables,
-                ti,
-                ri,
-                left_tw,
-                content_top,
-                i32::MAX,
-                true,
-                (0, 0, 0),
-            );
+            let dry = place_row_lines(tables, ti, ri, left_tw, content_top, i32::MAX, true, &[]);
             // T28k law L6: the margins wrap the content box - the
             // top below the filetto, the bottom below the stack
             // (per row now, the aggregate of the cells).
+            let footprint = tables[ti].rows[ri].anchor_footprint_tw.unwrap_or(0);
             Some(
-                bt + tables[ti].rows[ri].margin_top_tw
-                    + (dry.content_bottom - content_top).max(h)
+                own_bt
+                    + tables[ti].rows[ri].margin_top_tw
+                    + (dry.content_bottom - content_top).max(h).max(footprint)
                     + tables[ti].rows[ri].margin_bottom_tw,
             )
         }
@@ -1364,9 +1991,15 @@ fn declared_box_tw(
 /// page that is completely empty - `page_empty` AND an empty
 /// fragment: mid-fragment the empty page buffer alone is not the
 /// progress condition, or a row taller than a page would never
-/// split. A nested table that does not fit defers whole (atomic
-/// for the row split): the placed fragments before it survive in
-/// the split fragment, the failing table's rows are discarded.
+/// split. G3 (law L-ROWSPLIT-CUT): the split is ONE horizontal
+/// cut (a cell whose line overflows records its residual cursor
+/// and the LATER cells keep walking, so every cell keeps the
+/// lines that fit; the continuation re-anchors each residual cell
+/// at the fragment's content top, see the `remaining` per-cell
+/// cursors).
+/// A nested table that does not fit defers whole (atomic for the
+/// row split): the placed fragments before it survive in the split
+/// fragment, the failing table's rows are discarded.
 #[allow(clippy::too_many_arguments)]
 // T22b: the slice+index pair
 // replaces the borrowed table so the nested recursion can reach
@@ -1380,21 +2013,34 @@ fn place_row_lines(
     content_top: i32,
     bottom: i32,
     page_empty: bool,
-    cursor: (usize, usize, usize),
+    cursor: &[(usize, usize, usize)],
 ) -> RowPlacement {
     let table = &tables[ti];
     let row = &table.rows[ri];
+    // G3 (law L-ROWSPLIT-CUT): the cursor is per-cell - a row split
+    // cuts every cell at its own depth, so the continuation holds
+    // one resume point per cell with a residual. An EMPTY slice is a
+    // fresh row (every cell walks from its first block); a slice
+    // whose first entry carries `usize::MAX` is the LARGE
+    // empty-slot continuation (below).
+    // G3 (law L-TBLROW-STACK): EVERY row carries the reduced
+    // S-formula trailing lead in its content bottom - the
+    // supplementary-tables cluster's measured shape (the L2-047 F:
+    // row) extended to the interior rows by the L4-121 matrix (the
+    // pre-law "interior keeps the full departing extra" reading of
+    // L-LINEXIT-CELL was an S~single artifact of its founding
+    // documents; see the lead seat below).
     // LARGE (law L-SPLIT-CONT): the `usize::MAX` cursor is the
     // EMPTY-SLOT continuation - the pass that re-anchors a row
     // whose lines all placed on the previous page while its
     // trailing `w:after` did not. The slot walk recomputes the
-    // row's natural stack (the baselines chain, the before
-    // dropped - L-BEFORE 5, the resumed-fragment bare anchor)
-    // but places nothing: no fit tests, no nested tables (a
-    // declared lacuna - zero instances), the lines are virtual
+    // row's natural stack (the baselines chain, L-ROWSPLIT-CUT law 2
+    // anchoring) but places nothing: no fit tests, no nested tables
+    // (a declared lacuna - zero instances), the lines are virtual
     // (only the departing unit reads them).
-    let slot = cursor.0 == usize::MAX;
-    let (mut ci, mut cb, mut cl) = if slot { (0, 0, 0) } else { cursor };
+    let slot = cursor.first().is_some_and(|c| c.0 == usize::MAX);
+    let (mut ci, mut cb, mut cl) = (0, 0, 0);
+    let mut remaining: Vec<(usize, usize, usize)> = Vec::new();
     let mut lines = Vec::new();
     let mut nested: Vec<NestedRow> = Vec::new();
     // The running content bottom starts at the row boundary.
@@ -1410,6 +2056,24 @@ fn place_row_lines(
     // progress rule, exempt from the trailing split.
     let mut bypassed = false;
     while ci < row.cells.len() {
+        // G3 (law L-ROWSPLIT-CUT law 2): on a continuation only the
+        // cells with a recorded residual walk, each from its own
+        // cursor - the cells that completed on the previous page
+        // contribute nothing to the fragment (no duplication). A
+        // fresh row (empty cursor) and the slot pass walk every
+        // cell from its first block.
+        if !slot && !cursor.is_empty() {
+            match cursor.iter().find(|c| c.0 == ci) {
+                Some(&(_, rcb, rcl)) => {
+                    cb = rcb;
+                    cl = rcl;
+                }
+                None => {
+                    ci += 1;
+                    continue;
+                }
+            }
+        }
         let cell = &row.cells[ci];
         // The cell's effective block list (T22b): the declared
         // blocks, or the paragraphs in vector order - the
@@ -1427,7 +2091,7 @@ fn place_row_lines(
         // at the content top - the per-cell re-anchor of the split
         // law).
         let mut prev: Option<CellAnchor> = None;
-        while cb < block_list.len() {
+        'blocks: while cb < block_list.len() {
             match block_list[cb] {
                 CellBlock::Paragraph(pp) => {
                     let para = &cell.paragraphs[pp];
@@ -1444,24 +2108,39 @@ fn place_row_lines(
                             // every trHeight rule and both vAlign
                             // readings; the real DDS1 p1 attributes
                             // -32 tw of its -40 tw table-top
-                            // deficit to the dropped before). The
-                            // before joins the anchor only when the
-                            // line is the cell's own first one
-                            // placed for the first time - a resumed
-                            // fragment re-anchors bare (L-BEFORE 5,
-                            // the conservative reading of the
-                            // per-cell re-anchor, declared lacuna).
+                            // deficit to the dropped before). G3
+                            // (law L-ROWSPLIT-CUT law 2, errata of
+                            // the L-BEFORE 5 conservative reading -
+                            // probes p1_gap/p5_mpara): the anchor
+                            // of a cell's first placed line in a
+                            // fragment carries its paragraph's
+                            // before on a resumed fragment too, a
+                            // mid-paragraph resume included - the
+                            // continuation re-anchors the remaining
+                            // stack (the before re-applies: LO puts
+                            // the residual line at fragment top +
+                            // exactly its before), it does not
+                            // continue the consumed spacing. The
+                            // LARGE empty-slot pass keeps the bare
+                            // anchor (the before-in-slot case is
+                            // unmeasured, declared lacuna - the
+                            // pinned L-SPLIT-CONT geometry).
                             None => {
-                                let leads = cb == 0
-                                    && cl == 0
-                                    && (ci > cursor.0
-                                        || (ci == cursor.0 && cursor.1 == 0 && cursor.2 == 0));
-                                let before = if leads {
-                                    para.spacing_before_tw.max(0)
-                                } else {
+                                let before = if slot {
                                     0
+                                } else {
+                                    para.spacing_before_tw.max(0)
                                 };
-                                content_top + before + ascent_tw(&eff)
+                                // G3 (law L-ATLEAST-ANCHOR): the cell
+                                // content top anchors the line's BOX -
+                                // the ink sits `shift` lower (probe
+                                // P2: the vAlign stacks are box-based
+                                // and stay invariant, only the ink
+                                // moves).
+                                content_top
+                                    + before
+                                    + ascent_tw(&eff)
+                                    + at_least_shift_tw(&para.line_rule, &line.metrics)
                             }
                             Some(CellAnchor::Line((pp2, pl2, pb))) => {
                                 pb + cell_step(cell, (pp2, pl2), (pp, cl), &eff)
@@ -1476,7 +2155,20 @@ fn place_row_lines(
                             // formula was measured on before-less
                             // fixtures).
                             Some(CellAnchor::TableFootprint(fp)) => {
-                                fp + para.spacing_before_tw.max(0) + ascent_tw(&eff)
+                                fp + para.spacing_before_tw.max(0)
+                                    + ascent_tw(&eff)
+                                    + at_least_shift_tw(&para.line_rule, &line.metrics)
+                            }
+                            // T28q law Q1: the tail after a
+                            // non-pushing float re-anchors at the
+                            // content top BARE - the before belongs
+                            // to the continuation law
+                            // (L-ROWSPLIT-CUT 2), not to the
+                            // same-fragment float reset.
+                            Some(CellAnchor::FloatTop) => {
+                                content_top
+                                    + ascent_tw(&eff)
+                                    + at_least_shift_tw(&para.line_rule, &line.metrics)
                             }
                         };
                         // LARGE (errata of L-SPLIT-THRESHOLD, law
@@ -1495,6 +2187,12 @@ fn place_row_lines(
                         // 4.3's DDR5 row). The corpus cells carry
                         // after=0 by style - both readings coincide,
                         // byte-immune.
+                        let host_line = cell.vmerge_host
+                            && cb + 1 == block_list.len()
+                            && cl + 1 == para.lines.len();
+                        // C3c (L-VMERGE-HEIGHT): the host's lines
+                        // ride the region - they never gate the
+                        // row's fit nor grow its content bottom.
                         let fit_bottom_line = baseline
                             + descent_tw(&eff)
                             + if row.has_empty_cell && cl + 1 == para.lines.len() {
@@ -1502,14 +2200,74 @@ fn place_row_lines(
                             } else {
                                 0
                             };
-                        if !slot && fit_bottom_line > bottom && !(page_empty && lines.is_empty()) {
-                            return RowPlacement {
-                                lines,
-                                nested,
-                                content_bottom,
-                                remaining: Some((ci, cb, cl)),
-                                trailing_split: false,
-                            };
+                        if !slot
+                            && !host_line
+                            && fit_bottom_line > bottom
+                            && !(page_empty && lines.is_empty())
+                        {
+                            // G3 (law L-ROWSPLIT-CUT law 1): the
+                            // row split is ONE horizontal cut at the
+                            // fit bottom - this cell's residual is
+                            // recorded and the LATER cells keep
+                            // walking (their own fitting lines stay
+                            // on the page; the probes p3_ctl/p4_mid
+                            // and the real L7-243 Shkoder row). The
+                            // break skips this cell's trailing
+                            // after: an incomplete cell's exit terms
+                            // belong to the continuation.
+                            //
+                            // LARGE (law L-SPLIT-CONT, the
+                            // empty-cell exception - the measured
+                            // A/B bisect on the real 4.3/4.5): a row
+                            // with a text-less cell whose failure is
+                            // AFTER-DRIVEN (the line fits bare, only
+                            // the trailing after overflows) never
+                            // splits - the placement ends whole and
+                            // the later cells resume FRESH on the
+                            // continuation (the old single-cursor
+                            // semantics, restored scoped). A
+                            // GEOMETRIC failure (the line's own
+                            // bottom overflows) cuts horizontally
+                            // like any row - the real L7-244
+                            // Federacija row: LibreOffice keeps the
+                            // later cells' first lines at the cut
+                            // (cell5 '-' and cell6 '0+0' at the page
+                            // bottom) while its empty cell3 rides
+                            // along.
+                            // L-ROWSPLIT-WHOLE (probe rowsplit, real
+                            // L4-085 row 9): when the FIRST line of
+                            // the row's first content, carrying its
+                            // `w:before`, overflows before any line
+                            // placed, the whole row moves - the
+                            // per-cell cut would keep the later
+                            // cells' lines on the page, LibreOffice
+                            // does not.
+                            if lines.is_empty() && cb == 0 && cl == 0 && para.spacing_before_tw > 0
+                            {
+                                return RowPlacement {
+                                    lines: Vec::new(),
+                                    nested: Vec::new(),
+                                    content_bottom,
+                                    remaining: vec![(ci, cb, cl)],
+                                    trailing_split: false,
+                                };
+                            }
+                            remaining.push((ci, cb, cl));
+                            let after_driven =
+                                row.has_empty_cell && baseline + descent_tw(&eff) <= bottom;
+                            if after_driven {
+                                for ci2 in ci + 1..row.cells.len() {
+                                    remaining.push((ci2, 0, 0));
+                                }
+                                return RowPlacement {
+                                    lines,
+                                    nested,
+                                    content_bottom,
+                                    remaining,
+                                    trailing_split: false,
+                                };
+                            }
+                            break 'blocks;
                         }
                         // LARGE (law L-SPLIT-CONT): a line the
                         // progress rule placed DESPITE the overflow
@@ -1530,8 +2288,13 @@ fn place_row_lines(
                                 height_tw: ascent_tw(&eff) + descent_tw(&eff),
                             },
                         });
-                        content_bottom = content_bottom.max(baseline + descent_tw(&eff));
-                        line_bottom = line_bottom.max(baseline + descent_tw(&eff));
+                        // C3c (L-VMERGE-HEIGHT): a host cell's lines
+                        // never grow the row's bottoms (the region
+                        // absorbs the stack).
+                        if !cell.vmerge_host {
+                            content_bottom = content_bottom.max(baseline + descent_tw(&eff));
+                            line_bottom = line_bottom.max(baseline + descent_tw(&eff));
+                        }
                         prev = Some(CellAnchor::Line((pp, cl, baseline)));
                         cl += 1;
                     }
@@ -1582,6 +2345,11 @@ fn place_row_lines(
                         }
                         // Adjacent tables share one stroke.
                         (None, Some(CellAnchor::TableFootprint(fp))) => fp,
+                        // T28q Q1: a table following a non-pushing
+                        // float opens at the content top (the bare
+                        // tail anchor, the pre-FloatTop `None`
+                        // reading).
+                        (None, Some(CellAnchor::FloatTop)) => content_top,
                     };
                     let (rows, deepest, footprint_end) =
                         place_nested_rows(tables, t, nested_left, boundary);
@@ -1589,14 +2357,15 @@ fn place_row_lines(
                         // The atomic deferral: the nested table
                         // moves whole with the rest of the row;
                         // its own fragments are discarded, the
-                        // fragments placed before it survive.
-                        return RowPlacement {
-                            lines,
-                            nested,
-                            content_bottom,
-                            remaining: Some((ci, cb, 0)),
-                            trailing_split: false,
-                        };
+                        // fragments placed before it survive. G3
+                        // (law L-ROWSPLIT-CUT law 1): the residual
+                        // is recorded and the later cells keep
+                        // walking, like the line-granular cut (the
+                        // nested interaction is a declared lacuna -
+                        // unmeasured, the `nested` suite pins the
+                        // observable behavior).
+                        remaining.push((ci, cb, 0));
+                        break 'blocks;
                     }
                     // LARGE (law L-SPLIT-CONT): a nested table the
                     // progress rule placed despite the overflow
@@ -1624,7 +2393,7 @@ fn place_row_lines(
                     }) {
                         Some(CellAnchor::TableFootprint(footprint_end))
                     } else if floating_y.is_some() {
-                        None
+                        Some(CellAnchor::FloatTop)
                     } else {
                         Some(CellAnchor::TableFootprint(footprint_end))
                     };
@@ -1642,12 +2411,53 @@ fn place_row_lines(
             // footprint). Measured on the real 2608.30231v1
             // transition table (the Compact style, before/after
             // 36: LibreOffice's 18.1 pt pitch against our 15.6).
-            if let Some(CellAnchor::Line((pp, _pl, pb))) = prev {
+            //
+            // C3c (G3, law L-LINEXIT-CELL): the LAST paragraph's
+            // line-rule extra rides the same seat - a single-line
+            // `auto 480` cell paragraph grows the row to double
+            // the natural pitch (the hermetic 2x2 probe and the
+            // real L2-035: LibreOffice's 27.6 pt rows, our 13.8 -
+            // eleven rows lost to page 2). The term is the
+            // departing extra the table-exit boundary already
+            // reserves; the percent box and exact rules carry
+            // their law in the box and add nothing here.
+            // C3c (L-VMERGE-HEIGHT): the host's trailing after/extra
+            // rides the region too - it never grows the row.
+            // G3 (law L-CELL-EXIT-LEAD): the table's LAST row
+            // carries the REDUCED trailing lead instead - the
+            // `(N - 240)/20` pt formula, not the full extra (the
+            // L2-047 bisection: the F: row grows +12.0 pt at
+            // `auto 480`, not +single; the exit below adds zero,
+            // see the outgoing boundary).
+            // G3 (law L-TBLROW-STACK, `TMP\g3\wt-tblrow\` - the
+            // diag-c10 law 5): EVERY row carries the reduced lead,
+            // interior and last alike - the S formula
+            // `trunc((N - 240)/240 * exit_single_tw)`, never the
+            // cell-single extra. The L4-121 matrix: TNR@10 cells
+            // at `auto 360` pitch 357 tw in LibreOffice against
+            // our 346 (the +11 tw per row, the +5.65 pt drift on
+            // p1); the N sweep 240..480 fits the S reading within
+            // LO's own +-2 tw quantization at every point and is
+            // font-free (the lead moves only with the paragraph
+            // STYLE chain's size - the passo0g/i/j/k falsification
+            // battery; the vmergefix adjudication had already
+            // measured `single + S` on every text row and declared
+            // this seat out of its scope). The interior-full-extra
+            // reading of L-LINEXIT-CELL was an S~single artifact
+            // of its founding documents; the intra-paragraph and
+            // paragraph-to-paragraph steps inside the cell KEEP
+            // the cell-single extra (the v15/r1 probes), and a
+            // mark-only cell keeps the EMPTYCELL-BOX law (r2b).
+            if !cell.vmerge_host
+                && let Some(CellAnchor::Line((pp, _pl, pb))) = prev
+            {
                 let para = &cell.paragraphs[pp];
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
-                content_bottom =
-                    content_bottom.max(pb + descent_tw(&eff) + para.spacing_after_tw.max(0));
+                let lead_tw = exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw);
+
+                content_bottom = content_bottom
+                    .max(pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0));
             }
         }
         ci += 1;
@@ -1666,8 +2476,12 @@ fn place_row_lines(
     // the next page). The EMPTY-CELL exception: a row carrying a
     // cell with no text never splits - it moves whole (the
     // measured A/B bisect, the real 4.3's DDR5 row).
-    let trailing_split =
-        !slot && !lines.is_empty() && !bypassed && !row.has_empty_cell && content_bottom > bottom;
+    let trailing_split = !slot
+        && !lines.is_empty()
+        && !bypassed
+        && !row.has_empty_cell
+        && remaining.is_empty()
+        && content_bottom > bottom;
     RowPlacement {
         lines,
         nested,
@@ -1676,7 +2490,7 @@ fn place_row_lines(
         } else {
             content_bottom
         },
-        remaining: None,
+        remaining,
         trailing_split,
     }
 }
@@ -1690,6 +2504,13 @@ fn place_row_lines(
 /// box keeps its natural anchors (the T28c exact-overflow law).
 /// Split fragments never shift (VF4, lacuna 1 - the pinned
 /// convention).
+/// G3 (law L-VALIGN-SPLITFRAG): `residual_cells` carries the
+/// cells whose content continues on the next page (the split
+/// fragment's `remaining` cursors) - a residual cell anchors
+/// naturally (the measured L4-145 Minke row: the 2-line cells
+/// cell4/cell6 keep their first line at the content top while
+/// the completing 1-line cells center at +5.5 pt). The completed
+/// rows pass an empty slice.
 fn apply_valign(
     tables: &[TableFlow],
     ti: usize,
@@ -1697,10 +2518,25 @@ fn apply_valign(
     content_top: i32,
     box_tw: i32,
     lines: &mut [PageCellLine],
+    residual_cells: &[usize],
 ) {
     let row = &tables[ti].rows[ri];
     for (ci, cell) in row.cells.iter().enumerate() {
         if cell.v_align == VAlign::Top {
+            continue;
+        }
+        // L-VALIGN-SPLITFRAG: a cell whose content continues on
+        // the next page anchors naturally - its stack is not
+        // complete, the next fragment owns its tail (the Minke
+        // cell4/cell6 measurement).
+        if residual_cells.contains(&ci) {
+            continue;
+        }
+        // C3c (G3, law L-VMERGE-VALIGN): a restart cell whose
+        // region continues below never shifts here - the assembly
+        // centers it on the WHOLE region (the L2-054 measured
+        // geometry: the label lands on the middle row).
+        if cell.vmerge_host {
             continue;
         }
         // VF3: the host cell of a nested table keeps its natural
@@ -1714,16 +2550,70 @@ fn apply_valign(
         }
         // The cell's stack: its deepest placed line bottom.
         let mut stack_bottom: Option<i32> = None;
+        let mut trailing = 0i32;
         for line in lines.iter().filter(|line| line.cell == ci) {
             let para = &cell.paragraphs[line.paragraph];
             let l = &para.lines[line.line];
             let eff = effective_metrics(&para.line_rule, l);
             stack_bottom = stack_bottom.max(Some(line.baseline_tw + descent_tw(&eff)));
+            // G3 (laws L-EXIT-bis + L-VALIGN-AUTOBOX, adjudicated
+            // `TMP\g3\vmergefix\`): the CENTERING stack carries the
+            // cell's trailing terms - the last placed paragraph's
+            // rule lead plus its `after` - the same floor the row's
+            // content bottom reads. The LEAD is the S-formula
+            // `trunc((N-240)/240 * S)` on EVERY row (interior and
+            // last alike): the sonda7 P1/P2 probes measured a
+            // text-bearing line's vAlign stack at `single + S` in
+            // both the minimal and the real environment (TNR 24pt
+            // cells over an 11pt default: the declared-box P1 offset
+            // 1598tw = (4000-552-253)/2, the full-line reading 1448
+            // refuted; the P2 region cat==sb with 814tw text rows =
+            // single+S). The pre-merge vmerge law read the FULL box
+            // (the line's single) - an S~single artifact of the
+            // valigma matrix; the pre-merge exitbis branch read the
+            // full extra on interior rows - an artifact of the real
+            // docs' EMPTY cells (a mark-only paragraph carries the
+            // full proportional N/240 box in LibreOffice, so the
+            // empty-cell rows measured `full` - sonda6h; declared
+            // finding for the row-height seat, out of this law's
+            // scope). The ink-only stack pushed every vAlign-centered
+            // line DOWN by half the trailing (the real L2-047 F:
+            // row: +120/+126 tw - the atLeast box rides the content
+            // bottom WITH the lead while the stack read the bare
+            // ink), a latent T28f defect the pre-law exit's slack
+            // used to mask.
+            if line.paragraph + 1 == cell.paragraphs.len() {
+                trailing = trailing.max(
+                    exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw)
+                        + para.spacing_after_tw.max(0),
+                );
+            }
         }
         let Some(bottom) = stack_bottom else {
             continue;
         };
-        let stack = bottom - content_top;
+        // G3 (laws L-EXIT-bis + L-VALIGN-AUTOBOX, adjudicated): the
+        // vAlign stack carries the trailing ONCE - the S-lead above.
+        // The merged-tree double addition of the same term (this
+        // seat's `trailing` PLUS the vmerge `autoline_stack_extra`)
+        // was the merge defect this fix removes; the vmerge term
+        // itself was the S~single artifact (see the trailing
+        // comment) - subsumed by the S-lead, no separate full-box
+        // term survives.
+        let stack = bottom + trailing - content_top;
+        // C3c (G3, law L-INKSTACK): the vertAlign runs' raised ink
+        // grows the cell's box UPWARD - the dagger of L3-072 pokes
+        // above the line box top (the probe: exceed 2.66 pt, the
+        // centered text 1.6 pt LOWER, the plain sibling still).
+        // Centering the grown box [top - exceed, bottom] lands the
+        // baseline at (box - stack + exceed) / 2 - the plain
+        // offset plus HALF the exceed (BOTTOM keeps its reading:
+        // the exceed grows upward only, the bottom edge stays).
+        let mut exceed_tw = 0;
+        for line in lines.iter().filter(|line| line.cell == ci) {
+            let para = &cell.paragraphs[line.paragraph];
+            exceed_tw = exceed_tw.max(para.ink_exceed_tw);
+        }
         // T28w errata of the T28s-bis L-BEFORE point 4: the
         // CENTERING stack INCLUDES the leading before - offset =
         // floor((box - before - lines)/2), the stack-fills-box guard
@@ -1740,7 +2630,7 @@ fn apply_valign(
         let offset = if cell.v_align == VAlign::Bottom {
             box_tw - stack
         } else {
-            (box_tw - stack) / 2
+            (box_tw - stack + exceed_tw) / 2
         };
         for line in lines.iter_mut().filter(|line| line.cell == ci) {
             line.baseline_tw += offset;
@@ -1818,22 +2708,26 @@ fn place_nested_rows(
     for (ri, _) in table.rows.iter().enumerate() {
         // T28j law L2: the row's own top filetto; law L5: the
         // content anchor sits one top margin below it.
-        let bt = row_bt(table, ri);
+        // G3 (law L-ENTRY-BT): the nested table's OPENING row
+        // anchors on the cells' effective top max (the mirror of
+        // the top-level opening law; the T28k floaters' filets come
+        // from the cells, so the acts read entry == own there -
+        // the census).
+        // G3 (law L-ENTRY-BT-BIS): the INTERIOR advance consumes
+        // the CELLS' shared-edge conflict max - the seed-less twin
+        // of the boundary aggregate (the nested walk never reopens:
+        // an unlimited bottom keeps every interior row on one
+        // fragment).
+        let bt = match e_prev {
+            Some(_) => table.rows[ri].cells_top_tw,
+            None => table.entry_bt_tw,
+        };
         let b = match e_prev {
             Some(e) => e,
             None => boundary,
         };
         let content_top = b + bt + table.rows[ri].margin_top_tw;
-        let placement = place_row_lines(
-            tables,
-            ti,
-            ri,
-            left_tw,
-            content_top,
-            i32::MAX,
-            false,
-            (0, 0, 0),
-        );
+        let placement = place_row_lines(tables, ti, ri, left_tw, content_top, i32::MAX, false, &[]);
         // The unlimited bottom leaves nothing remaining.
         let RowPlacement {
             mut lines,
@@ -1846,7 +2740,7 @@ fn place_nested_rows(
         // not apply here - the T28c nested lacuna; the bottom
         // margin never enters, probe4).
         let centering_box = content_bottom - content_top;
-        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines);
+        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines, &[]);
         // T28j law L5: the row's content bottom includes its
         // bottom margin.
         let content_bottom = content_bottom + table.rows[ri].margin_bottom_tw;
@@ -1946,6 +2840,19 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
                         return Err(LayoutError::InvalidDocument(format!(
                             "table {i} has a cell paragraph with no lines"
                         )));
+                    }
+                    // L-NOTETBL: the cell lines' note flows point at
+                    // real footnotes (forward validation, the
+                    // LineNoteRef precedent).
+                    for line_flows in &para.note_flows {
+                        for &flow in line_flows {
+                            if flow >= doc.notes.footnotes.len() {
+                                return Err(LayoutError::InvalidDocument(format!(
+                                    "table {i} has a cell line referencing footnote flow \
+                                     {flow}, which does not exist"
+                                )));
+                            }
+                        }
                     }
                 }
                 // T22b: the cell's blocks - in range, each
@@ -2130,7 +3037,8 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
         if let Some(i) = seen
             .iter()
             .take(doc.notes.start)
-            .position(|referenced| !referenced)
+            .enumerate()
+            .position(|(i, referenced)| !referenced && !doc.paragraphs[i].out_of_flow)
         {
             return Err(LayoutError::InvalidDocument(format!(
                 "paragraph {i} is referenced by no block"
@@ -2149,25 +3057,7 @@ fn assign_anchored_images(
     barrier_tops: &std::collections::HashMap<usize, i32>,
 ) {
     // Build paragraph -> page index map
-    let mut para_to_page = std::collections::HashMap::new();
-    for page in pages.iter() {
-        for line in &page.lines {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for line in &page.footnotes {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for line in &page.endnotes {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for table in &page.tables {
-            for row in &table.rows {
-                for cell_line in &row.lines {
-                    para_to_page.insert(cell_line.paragraph, page.index);
-                }
-            }
-        }
-    }
+    let para_to_page = paragraph_start_pages(pages);
 
     // Group anchored images by target page
     let mut images_by_page: std::collections::HashMap<usize, Vec<(usize, AnchoredImage)>> =
@@ -2281,6 +3171,31 @@ fn find_paragraph_box_top_on_page(
     frame.text_top_tw
 }
 
+/// The page each body-space paragraph STARTS on (G3, law
+/// L-ANCHOR-TXBX): the FIRST page carrying one of its lines - an
+/// anchor run rides the paragraph's first portion (the L5-186 cover
+/// anchors sit BEFORE a mid-paragraph page break and stay on page 1).
+/// Table CELL lines never enter the map: `PageCellLine.paragraph` is
+/// a PER-CELL index (the cell walk's own counter), a different space
+/// from the body walk indices every collected textbox or anchored
+/// image carries - reading them let the last table on a later page
+/// capture the family's boxes (the L5-186 cover jumped to p15).
+fn paragraph_start_pages(pages: &[Page]) -> std::collections::HashMap<usize, usize> {
+    let mut map = std::collections::HashMap::new();
+    for page in pages.iter() {
+        for line in &page.lines {
+            map.entry(line.paragraph).or_insert(page.index);
+        }
+        for line in &page.footnotes {
+            map.entry(line.paragraph).or_insert(page.index);
+        }
+        for line in &page.endnotes {
+            map.entry(line.paragraph).or_insert(page.index);
+        }
+    }
+    map
+}
+
 /// Assign VML textboxes to their pages (T22e).
 /// For each textbox, find the page containing its paragraph
 /// and calculate its absolute position on that page.
@@ -2290,25 +3205,7 @@ fn assign_textboxes(
     textbox_tops: &std::collections::HashMap<usize, i32>,
 ) {
     // Build paragraph -> page index map (reuse the same logic as anchored images)
-    let mut para_to_page = std::collections::HashMap::new();
-    for page in pages.iter() {
-        for line in &page.lines {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for line in &page.footnotes {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for line in &page.endnotes {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for table in &page.tables {
-            for row in &table.rows {
-                for cell_line in &row.lines {
-                    para_to_page.insert(cell_line.paragraph, page.index);
-                }
-            }
-        }
-    }
+    let para_to_page = paragraph_start_pages(pages);
 
     // Group textboxes by target page (N2-5: the textbox index
     // rides along - the barrier natural-top map keys on it).
@@ -2352,9 +3249,22 @@ fn assign_textboxes(
             };
             tb.x_tw = resolve_horizontal(&h_axis, frame, tb.section_index, tb.width_tw);
 
-            // Resolve vertical position - find baseline of paragraph on this page
-            let baseline_tw =
-                find_paragraph_baseline_on_page(&pages[page_idx], doc, tb.paragraph_index, frame);
+            // Resolve vertical position. G3 (law L-ANCHOR-TXBX): a
+            // Text-relative (paragraph) vertical origin is the host
+            // paragraph's first line BOX TOP - the L-ANCH-V law of
+            // the anchored images, not the first line's baseline
+            // (L5-186: the host's first line is the 63.75 pt cover
+            // image and the golden rect sits at text_top + posV).
+            // The margin/page axes never read the paragraph position
+            // (`resolve_vertical` reads the frame for them).
+            let origin_tw = if matches!(
+                tb.position.v_relative,
+                docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
+            ) {
+                find_paragraph_box_top_on_page(&pages[page_idx], tb.paragraph_index, frame)
+            } else {
+                find_paragraph_baseline_on_page(&pages[page_idx], doc, tb.paragraph_index, frame)
+            };
             let v_axis = docx_model::AnchorAxis {
                 relative_from: match tb.position.v_relative {
                     docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
@@ -2367,7 +3277,7 @@ fn assign_textboxes(
                     None => docx_model::PosOrAlign::Offset(tb.position.top_tw),
                 },
             };
-            tb.y_tw = resolve_vertical(&v_axis, baseline_tw, frame);
+            tb.y_tw = resolve_vertical(&v_axis, origin_tw, frame);
 
             // N2-5 stage B (law L-WPS3, the L-W5 mirror): a barrier
             // shape stays at its NATURAL anchor - the anchor
@@ -2379,6 +3289,119 @@ fn assign_textboxes(
             }
 
             pages[page_idx].textboxes.push(tb);
+        }
+    }
+}
+
+/// Place the out-of-flow frame paragraphs (L-DIAG-210, law of the
+/// `w:framePr`): each line sits at the frame's absolute x and stacks
+/// down from the frame's declared y. The paragraph reserves no height
+/// in the flow, so its lines go on the first page of its section.
+fn assign_frame_paragraphs(pages: &mut [Page], doc: &Document) {
+    for (pi, para) in doc.paragraphs.iter().enumerate() {
+        let Some(at) = para.frame_at else {
+            continue;
+        };
+        let Some(first) = para.lines.first() else {
+            continue;
+        };
+        let Some(page_idx) = pages.iter().position(|p| p.section == para.section) else {
+            continue;
+        };
+        let mut baseline = at.y_tw + ascent_tw(&first.metrics);
+        for (li, line) in para.lines.iter().enumerate() {
+            if li > 0 {
+                baseline += descent_tw(&para.lines[li - 1].metrics) + ascent_tw(&line.metrics);
+            }
+            pages[page_idx].lines.push(PageLine {
+                paragraph: pi,
+                line: li,
+                baseline_tw: baseline,
+                box_tw: Box {
+                    x0_tw: at.x_tw,
+                    y0_tw: baseline - ascent_tw(&line.metrics),
+                    width_tw: line.box_width_tw,
+                    height_tw: ascent_tw(&line.metrics) + descent_tw(&line.metrics),
+                },
+            });
+        }
+    }
+}
+
+/// Assign the painted VML freeforms to their pages (G3, lotto 30,
+/// law L-VMFREEFORM): the textbox twin - the box resolves through
+/// the same `resolve_horizontal`/`resolve_vertical` law, the
+/// Text-relative vertical origin reads the anchor paragraph's first
+/// line BOX TOP (L-ANCHOR-TXBX, the measured carrier shape).
+fn assign_freeforms(pages: &mut [Page], doc: &Document) {
+    let para_to_page = paragraph_start_pages(pages);
+    let mut by_page: std::collections::HashMap<usize, Vec<Freeform>> =
+        std::collections::HashMap::new();
+    for freeform in &doc.freeforms {
+        if let Some(&page_idx) = para_to_page.get(&freeform.paragraph_index) {
+            by_page.entry(page_idx).or_default().push(freeform.clone());
+        }
+        // A paragraph the walk never placed (a cell, a note) drops
+        // its freeform - the engine walk owns the honest reason
+        // there (the census: zero parseable instances in the park).
+    }
+    for (page_idx, freeforms) in by_page {
+        let page = &mut pages[page_idx];
+        let frame = &doc.sections[page.section];
+        for mut freeform in freeforms {
+            freeform.width_tw = freeform.position.width_tw;
+            freeform.height_tw = freeform.position.height_tw;
+            let h_axis = docx_model::AnchorAxis {
+                relative_from: match freeform.position.h_relative {
+                    docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
+                    docx_model::TextboxRelative::Margin => docx_model::RelativeFrom::Margin,
+                    docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
+                    docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
+                },
+                pos_or_align: match &freeform.position.h_align {
+                    Some(keyword) => docx_model::PosOrAlign::Align(keyword.clone()),
+                    None => docx_model::PosOrAlign::Offset(freeform.position.left_tw),
+                },
+            };
+            freeform.x_tw =
+                resolve_horizontal(&h_axis, frame, freeform.section_index, freeform.width_tw);
+            // G3 (law L-VML-M28): a Text-relative freeform rides the
+            // HOST paragraph's pen - the resolved left indent joins
+            // the origin (the inline groups of L5-227: 561 tw + the
+            // child offset = the golden's 28.35 pt rules).
+            if matches!(
+                freeform.position.h_relative,
+                docx_model::TextboxRelative::Text
+            ) {
+                freeform.x_tw += freeform.host_indent_tw;
+            }
+            let origin_tw = if matches!(
+                freeform.position.v_relative,
+                docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
+            ) {
+                find_paragraph_box_top_on_page(&pages[page_idx], freeform.paragraph_index, frame)
+            } else {
+                find_paragraph_baseline_on_page(
+                    &pages[page_idx],
+                    doc,
+                    freeform.paragraph_index,
+                    frame,
+                )
+            };
+            let v_axis = docx_model::AnchorAxis {
+                relative_from: match freeform.position.v_relative {
+                    docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
+                    docx_model::TextboxRelative::Margin => docx_model::RelativeFrom::Margin,
+                    docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
+                    docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
+                },
+                pos_or_align: match &freeform.position.v_align {
+                    Some(keyword) => docx_model::PosOrAlign::Align(keyword.clone()),
+                    None => docx_model::PosOrAlign::Offset(freeform.position.top_tw),
+                },
+            };
+            freeform.y_tw = resolve_vertical(&v_axis, origin_tw, frame);
+            pages[page_idx].freeforms.push(freeform);
         }
     }
 }
@@ -2429,6 +3452,9 @@ fn position_anchored_image(
             dist_bottom: img.position.dist_bottom,
             dist_left: img.position.dist_left,
             dist_right: img.position.dist_right,
+            // L-SRCRECT (G3, law 4): the crop rides the position
+            // data untouched - the layout NEVER widens (measured).
+            src_rect: img.position.src_rect,
         },
         paragraph_index: img.paragraph_index,
         section_index: img.section_index,
@@ -2475,7 +3501,15 @@ fn resolve_vertical(axis: &docx_model::AnchorAxis, baseline_tw: i32, frame: &Sec
     use docx_model::{PosOrAlign, RelativeFrom};
     let origin = match axis.relative_from {
         RelativeFrom::Column | RelativeFrom::Paragraph => baseline_tw,
-        RelativeFrom::Page => frame.text_top_tw,
+        // L-IMGWRAP (G3, the L5-210 golden): a page-relative V
+        // offset counts from the PAGE TOP EDGE - the golden places
+        // the V=page textbox pen at 210.4 (= posV 210.4), not at
+        // text_top + 210.4. The former T22d reading (text_top)
+        // shifted every page-anchored body image down by the whole
+        // top margin; the certified corpus carries none (census
+        // `TMP\g3\imgwrap\census_corpus.py`), so the law changes
+        // no frozen byte.
+        RelativeFrom::Page => 0,
         RelativeFrom::Margin => frame.text_top_tw,
     };
     match &axis.pos_or_align {
@@ -2525,6 +3559,37 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             par_block[*pi] = bi;
         }
     }
+    // G3 (law L-SECTMARK-COALESCE): the section of the block that
+    // FOLLOWS each block, by block index - `None` past the last one.
+    // A paragraph whose follower belongs to another section is the
+    // host of an inline `w:sectPr` (the sectPr lives in the pPr of
+    // the paragraph that ends its section); a paragraph with no
+    // follower never coalesces (the w-endbody parity: the page a
+    // trailing empty section opens belongs to the empty-section
+    // family, not to the mark).
+    let next_section: Vec<Option<usize>> = blocks
+        .iter()
+        .map(|block| match block {
+            FlowBlock::Paragraph(pi) => doc.paragraphs[*pi].section,
+            FlowBlock::Table(ti) => doc.tables[*ti].section,
+        })
+        .skip(1)
+        .map(Some)
+        .chain(std::iter::once(None))
+        .collect();
+    // G3 (law L-FINALSECT-EMPTY, `TMP\g3\finalsect\probes.txt`): the
+    // FINAL section - the one the body-level `w:sectPr` defines -
+    // can hold no block at all: the last body block is then the
+    // inline host that ends the previous section. LibreOffice still
+    // gives that empty final section a page of its own (the
+    // r-endbody-fit probe: LO 2 pages where the pre-law engine gave
+    // 1). Only the final section can be block-less - every other
+    // section ends at its own host, which is a block.
+    let last_section = doc.sections.len() - 1;
+    let final_empty = !blocks.iter().any(|block| match block {
+        FlowBlock::Paragraph(pi) => doc.paragraphs[*pi].section == last_section,
+        FlowBlock::Table(ti) => doc.tables[*ti].section == last_section,
+    });
     // T22i (law LN6): the parenthood map of the nested tables - a
     // table reached only through a host cell's walk parents to the
     // table whose cell blocks reference it. Validation (T22b)
@@ -2557,10 +3622,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // mid-page continuous section change.
     let mut page_section = 0usize;
     let mut last: Option<LastUnit> = None;
+    // G3 (law L-FINALSECT-EMPTY): the trailing mark-only host that
+    // stays on a page WITH content counts as the final section's
+    // continuation - a continuous final section never opens a page
+    // behind it (the B1 probe).
+    let mut trailing_mark_continued = false;
     // R-04 D5: `before` applies exactly once, at the document
     // start - never again, not even when a paragraph restarts
     // from the top of a fresh page.
     let mut at_document_start = true;
+    // L-SSIM-229-TER: the page a section break opened applies the
+    // first paragraph's before (LibreOffice honours it there; a
+    // natural or explicit break suppresses it, R-12 D4).
+    let mut section_page_top = false;
     // T20a, law L5: the page under construction is the first
     // page of `current_section` - the clamp lifts there under
     // `title_page` (law L2). True at the start (section 0's
@@ -2593,7 +3667,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     let mut barriers: std::collections::HashMap<usize, Barrier> = std::collections::HashMap::new();
     for (image_index, img) in doc.anchored_images.iter().enumerate() {
         if img.position.wrap == docx_model::AnchorWrap::TopAndBottom
-            && img.position.vertical.relative_from == docx_model::RelativeFrom::Paragraph
+            && let Some(v_origin) = barrier_origin(img.position.vertical.relative_from)
             && let docx_model::PosOrAlign::Offset(offset) = img.position.vertical.pos_or_align
             && !barriers.contains_key(&img.paragraph_index)
         {
@@ -2602,6 +3676,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 Barrier {
                     image_index: Some(image_index),
                     textbox_index: None,
+                    v_origin,
                     offset_tw: offset,
                     height_tw: (img.position.extent_cy / 635) as i32,
                     dist_t_tw: (img.position.dist_top.get() / 635) as i32,
@@ -2611,8 +3686,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         }
     }
     for (textbox_index, tb) in doc.textboxes.iter().enumerate() {
+        // L-IMGWRAP: the margin and page vertical axes join the
+        // barrier law (the image twin); a vertical ALIGN on the new
+        // axes stays outside (the region reads top_tw).
+        let v_origin = match tb.position.v_relative {
+            docx_model::TextboxRelative::Text => Some(BarrierOrigin::Paragraph),
+            docx_model::TextboxRelative::Margin => Some(BarrierOrigin::Margin),
+            docx_model::TextboxRelative::Page => Some(BarrierOrigin::Page),
+            docx_model::TextboxRelative::Line => None,
+        };
         if tb.position.wrap == docx_model::AnchorWrap::TopAndBottom
-            && tb.position.v_relative == docx_model::TextboxRelative::Text
+            && let Some(v_origin) = v_origin
+            && (tb.position.v_relative == docx_model::TextboxRelative::Text
+                || tb.position.v_align.is_none())
             && !barriers.contains_key(&tb.paragraph_index)
         {
             barriers.insert(
@@ -2620,6 +3706,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 Barrier {
                     image_index: None,
                     textbox_index: Some(textbox_index),
+                    v_origin,
                     offset_tw: tb.position.top_tw,
                     height_tw: tb.position.height_tw,
                     dist_t_tw: (tb.position.dist_top.get() / 635) as i32,
@@ -2627,6 +3714,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 },
             );
         }
+    }
+    // G3 (law L-VLINE-WRAP, lotto 25): the `v:line` half of the
+    // topAndBottom barrier - the L-WPS3 textbox's twin. The region
+    // is the STROKE BOX `[host_top + y - w/2, host_top + y + w/2]`
+    // (the wrap distances 0 on every censused instance), the
+    // vertical origin always the anchor paragraph (the parse keeps
+    // every other axis outside the vocabulary); nothing of the line
+    // renders, so no natural-top map entry follows the push.
+    for line_barrier in &doc.vml_lines {
+        // The first wrapped line of a paragraph wins (the image and
+        // textbox loops' `!contains_key` guard, the entry form -
+        // clippy::map_entry).
+        barriers
+            .entry(line_barrier.paragraph_index)
+            .or_insert_with(|| Barrier {
+                image_index: None,
+                textbox_index: None,
+                v_origin: BarrierOrigin::Paragraph,
+                offset_tw: line_barrier.region_top_tw,
+                height_tw: line_barrier.region_height_tw,
+                dist_t_tw: 0,
+                dist_b_tw: 0,
+            });
     }
     let mut active_barrier: Option<(i32, i32)> = None;
     let mut barrier_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
@@ -2636,6 +3746,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // The line a re-entered paragraph block resumes from (the
     // keepNext retreat); 0 for a fresh block.
     let mut resume_line = 0usize;
+    // C3c (G3, law L-TFPUSH): the departing unit of a top-level
+    // float - the barrier the first CONTENT paragraph after the
+    // float anchors below (L2-035); the empty paragraphs keep the
+    // pre-table confine (the 013749590 pin).
+    let mut float_dep: Option<LastUnit> = None;
+    // C3c (G3, law L-TFFLOW-TBL): the float's right edge - the
+    // side lane of the following in-flow table (L4-120).
+    let mut float_right_tw: Option<i32> = None;
     while bi < blocks.len() {
         // The page-count backstop (the 6 dic 2026 incident: the
         // page-taller row loop grew a conversion to 72,7 GB of
@@ -2654,6 +3772,28 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             FlowBlock::Paragraph(pi) => {
                 let mut li = resume_line;
                 resume_line = 0;
+                // G3 (law L-FINALSECT-EMPTY): per-entry state for the
+                // final-section claim and the hard-break adjacency
+                // (fresh on every entry, retreat re-entries included).
+                let mut section_boundary_here = false;
+                let mut hard_break_here = false;
+                let trailing_mark_host = bi + 1 == blocks.len()
+                    && final_empty
+                    && doc.paragraphs[pi].lines.len() == 1
+                    && doc.mark_only.contains(&pi);
+                // C3c (G3, law L-TFPUSH): the first content
+                // paragraph after a top-level float anchors below
+                // the float's exit - the barrier replaces the
+                // natural confine when it sits deeper (L2-035).
+                // The empty paragraphs are never in `float_push`:
+                // they keep the pre-table confine (013749590).
+                if li == 0
+                    && doc.float_push.contains(&pi)
+                    && let Some(dep) = float_dep.take()
+                    && content_bottom_tw(&Some(dep), doc) > content_bottom_tw(&last, doc)
+                {
+                    last = Some(dep);
+                }
                 let mut moved: Option<(usize, usize)> = None;
                 while li < doc.paragraphs[pi].lines.len() {
                     let para = &doc.paragraphs[pi];
@@ -2661,22 +3801,28 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     // Section change (R-12 D9: nextPage default).
                     if li == 0 && current_section != para.section {
-                        // N2-4 (laws L-WT1..L-WT5): a section whose
-                        // own break kind is `continuous` keeps the
-                        // flow on the page the previous section
-                        // opened. The columns restart from the
-                        // current content bottom (L-WT2: the column
-                        // cursor resets with the bottom as its top
-                        // override - the first line anchors there
-                        // through the natural R-04 boundary, the two
-                        // readings coincide); the page is NOT its
-                        // first page (L-WT5: the opening section
-                        // keeps the header/footer - the page_section
-                        // variable below); the natural boundary with
-                        // the previous unit stays. A mid-page
-                        // `continuous` on an EMPTY page falls
-                        // through to the next-page branch (nothing
-                        // to continue: the fresh page top).
+                        section_boundary_here = true;
+                        // N2-4 (laws L-WT1..L-WT5) + L-SECTFIRST: a
+                        // section whose own break kind is
+                        // `continuous` keeps the flow on the page the
+                        // previous section opened AND never claims
+                        // the page style (not at its start, not at
+                        // the natural boundaries that follow - only
+                        // an explicit break switches it). The columns
+                        // restart from the current content bottom
+                        // (L-WT2: the column cursor resets with the
+                        // bottom as its top override - the first line
+                        // anchors there through the natural R-04
+                        // boundary, the two readings coincide); the
+                        // page is NOT its first page (L-WT5: the
+                        // opening section keeps the header/footer -
+                        // the page_section state); the natural
+                        // boundary with the previous unit stays. A
+                        // mid-page `continuous` on an EMPTY page
+                        // falls through to the next-page branch
+                        // (nothing to continue: the fresh page top;
+                        // the page style stays the previous one's -
+                        // L-SECTFIRST, the sonda v2).
                         let continuous_bottom = if doc.sections[para.section].break_kind
                             == docx_model::SectionBreakKind::Continuous
                             && !current.is_empty()
@@ -2699,14 +3845,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &mut pages,
                                 &mut current,
                                 &mut page_section,
-                                current_section,
                                 doc,
                                 &mut first_page_of_section,
                                 &mut column,
                                 &mut notes,
                             );
+                            // L-SECTFIRST: the nextPage break is an
+                            // EXPLICIT boundary - the next page
+                            // carries the new section's style.
+                            page_section = current_section;
                             first_page_of_section = true;
                             last = None;
+                            section_page_top = true;
                         }
                     }
 
@@ -2714,17 +3864,131 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // the page; the next one restarts at the text
                     // top, with no step and no `before`.
                     if last_closes_page(last, doc) {
+                        hard_break_here = true;
                         close_page(
                             &mut pages,
                             &mut current,
                             &mut page_section,
-                            current_section,
                             doc,
                             &mut first_page_of_section,
                             &mut column,
                             &mut notes,
                         );
+                        // L-SECTFIRST: the hard break is an EXPLICIT
+                        // boundary - the next page carries the style
+                        // of the section live at the break.
+                        page_section = current_section;
                         last = None;
+                    }
+
+                    // G3 (law L-PBB): the paragraph's own
+                    // `w:pageBreakBefore` opens a fresh page -
+                    // direct or inherited through the style chain
+                    // (the resolved flag). Inert when the page is
+                    // already fresh: the document start, or a page
+                    // a break just closed - the flag must not open
+                    // an empty leading page.
+                    if li == 0 && para.page_break_before && last.is_some() {
+                        close_page(
+                            &mut pages,
+                            &mut current,
+                            &mut page_section,
+                            doc,
+                            &mut first_page_of_section,
+                            &mut column,
+                            &mut notes,
+                        );
+                        // L-SECTFIRST: the pageBreakBefore is an
+                        // EXPLICIT boundary.
+                        page_section = current_section;
+                        last = None;
+                    } else if li == 0
+                        && para.begins_with_page_break
+                        && last.is_none()
+                        && pages.is_empty()
+                        && current.is_empty()
+                    {
+                        // DIAG-204 (law L-DIAG-204): a leading hard break
+                        // in the first paragraph of the body closes the
+                        // page it opens - LibreOffice prints it blank and
+                        // the content follows on the next page.
+                        pages.push(Page {
+                            index: pages.len(),
+                            section: current_section,
+                            lines: Vec::new(),
+                            rules: Vec::new(),
+                            tables: Vec::new(),
+                            footnotes: Vec::new(),
+                            footnote_separators: Vec::new(),
+                            endnotes: Vec::new(),
+                            endnote_separator: None,
+                            anchored_images: Vec::new(),
+                            textboxes: Vec::new(),
+                            freeforms: Vec::new(),
+                        });
+                        page_section = current_section;
+                        first_page_of_section = false;
+                    }
+
+                    // G3 (law L-FINALSECT-EMPTY, rule C): a MARK-ONLY
+                    // host whose line would be the FIRST of the page
+                    // a HARD break just opened never claims the fresh
+                    // page top - LibreOffice absorbs it and the
+                    // follower lands at the page's first position
+                    // (the e2j/e2k probes: QQQ at the fresh top, not
+                    // below a ghost mark step). The trailing host is
+                    // exempt (`next_section` is None): its fresh page
+                    // belongs to the final-section claim below. A
+                    // mark-only paragraph that hosts nothing keeps
+                    // today's placement (the e2h probe).
+                    if hard_break_here
+                        && li == 0
+                        && para.lines.len() == 1
+                        && doc.mark_only.contains(&pi)
+                        && let Some(next) = next_section[bi]
+                        && next != para.section
+                    {
+                        break;
+                    }
+
+                    // G3 (law L-FINALSECT-EMPTY, the claim): when the
+                    // TRAILING mark-only host's line opens the fresh
+                    // page itself (its own retreat, or a hard break
+                    // that just closed the page), that page belongs
+                    // to the FINAL empty section - the break the host
+                    // carries is the section boundary (the A2/E2
+                    // probes: the page count keeps the w-endbody
+                    // parity, only the ownership moves). A section
+                    // boundary that already ran at this block (the
+                    // E3 shape) keeps the page for the intermediate
+                    // section: the final one opens its own behind it.
+                    if li == 0 && trailing_mark_host && current.is_empty() && !section_boundary_here
+                    {
+                        page_section = last_section;
+                        first_page_of_section = true;
+                    }
+
+                    // L-COLW stage c: the line after an explicit column break
+                    // opens the next column at its top, the same cursor move
+                    // as the fit retreat (a last column closes the page).
+                    if li > 0 && para.lines[li - 1].column_break_after {
+                        if column.current + 1 < frame.column_count {
+                            column.current += 1;
+                            column.start = current.len();
+                            last = None;
+                        } else {
+                            close_page(
+                                &mut pages,
+                                &mut current,
+                                &mut page_section,
+                                doc,
+                                &mut first_page_of_section,
+                                &mut column,
+                                &mut notes,
+                            );
+                            page_section = current_section;
+                            last = None;
+                        }
                     }
 
                     let line = &para.lines[li];
@@ -2752,9 +4016,49 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // section's column anchors at its content
                             // bottom instead of the area top.
                             let top = column.top_override.unwrap_or(area_top);
-                            let mut baseline = top + ascent_tw(&eff);
-                            if at_document_start {
-                                baseline += para.spacing_before_tw;
+                            // G3 (law L-ATLEAST-ANCHOR): the page or
+                            // column top anchors the line's BOX -
+                            // the ink sits at the box bottom, `shift`
+                            // below the natural anchor (probe P3: the
+                            // page-top and document-start anchors
+                            // grow linearly with N).
+                            let mut baseline = top
+                                + ascent_tw(&eff)
+                                + at_least_shift_tw(&para.line_rule, &line.metrics);
+                            // L-DIAG-201 (leading-break before) is REVERTED pending the
+                            // L5-186/L5-205 discriminant: LO keeps the before on a
+                            // leading page break that closes a non-empty page (L5-205,
+                            // +12pt) but suppresses it on L5-186 (-0.046 SSIM when we
+                            // keep it). The law patch is preserved in
+                            // TMP\diag-173\green-attempt-full.patch for the scoped
+                            // re-landing (hypothesis: the before survives only when the
+                            // break closes a page with content).
+                            if at_document_start
+                                || section_page_top
+                            {
+                                // G3 (law L-AUTOSPACE,
+                                // `TMP\g3\autospace\verbale-passo0.md`
+                                // seat B): the OPENING paragraph's
+                                // ACTIVE beforeAutospacing renders
+                                // ZERO at the document start (not the
+                                // constant, not the declared: the
+                                // matrix measures +0.0 with X=160 and
+                                // X=400, while the declared applies
+                                // under ="0" and without the
+                                // attribute - R-04 D); under the
+                                // compat flag the entry renders the
+                                // 100 tw flag constant instead
+                                // (`compat.txt`, +5.0 measured).
+                                baseline += match para.before_autospacing {
+                                    Some(true) => {
+                                        if doc.spacing_sum {
+                                            AUTOSPACING_FLAG_TW
+                                        } else {
+                                            0
+                                        }
+                                    }
+                                    _ => para.spacing_before_tw,
+                                };
                             }
                             baseline
                         }
@@ -2767,14 +4071,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 step_between(doc, (paragraph, prev_line), (pi, 0))
                             } else {
                                 let walked = &doc.paragraphs[paragraph].lines[prev_line];
-                                shaping::line_advance_tw(
-                                    &effective_metrics(
-                                        &doc.paragraphs[paragraph].line_rule,
-                                        walked,
-                                    ),
-                                    &eff,
-                                    &para.line_rule,
-                                )
+                                let walked_eff =
+                                    effective_metrics(&doc.paragraphs[paragraph].line_rule, walked);
+                                match doc.sections[para.section].grid_line_pitch_tw {
+                                    Some(pitch) => {
+                                        shaping::grid_line_advance_tw(&walked_eff, &eff, pitch)
+                                    }
+                                    None => {
+                                        shaping::line_advance_tw(&walked_eff, &eff, &para.line_rule)
+                                    }
+                                }
                             };
                             baseline_tw + step
                         }
@@ -2816,18 +4122,90 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // boundaries absorb it equivalently,
                             // T31i-c1; the corpus cells carry
                             // after=0 by style, byte-immune).
-                            let trailing_after = if prev_line + 1 == cell_para.lines.len() {
+                            // T31i-c-2 (law L-EXACT-AFTER, L4-082): in an
+                            // exact row the declared box already reserves
+                            // the whole row, so the trailing after does not
+                            // extend the exit (the row height keeps it).
+                            let row_exact = doc.tables[table].rows[row]
+                                .tr_height
+                                .is_some_and(|tr| tr.rule == HeightRule::Exact);
+                            // T31i-c-3 (law L-ATLEAST-AFTER, L4-107): an
+                            // atLeast row whose declared H dominates the
+                            // content already holds the trailing after
+                            // inside its box (the box is max(content, H)
+                            // and the after is part of that content) - the
+                            // exit must not add it again.
+                            let row_atleast_dominated = doc.tables[table].rows[row]
+                                .tr_height
+                                .is_some_and(|tr| tr.rule == HeightRule::AtLeast)
+                                && slack_tw > 0;
+                            let trailing_after = if prev_line + 1 == cell_para.lines.len()
+                                && !row_exact
+                                && !row_atleast_dominated
+                            {
                                 cell_para.spacing_after_tw.max(0)
                             } else {
                                 0
                             };
-                            let step =
+                            // G3 (law L-EXIT-bis, errata of
+                            // L-CELL-EXIT-LEAD's exit reading, the
+                            // L2-060 regression): the exit keeps
+                            // the departing row's TRAILING LEAD -
+                            // `trunc((N - 240)/240 * S_default)` -
+                            // instead of zero. The probe matrix
+                            // (`probe8_faith.py`, the faithful
+                            // replicas): LibreOffice anchors the
+                            // paragraph after the table one LEAD
+                            // below the natural boundary (the
+                            // no-trHeight exit measured LO 31.05 pt
+                            // vs our 29.15 pt = -38 tw at `auto
+                            // 276`, the real document's -1.95 pt /
+                            // 226 moved words); the zero-lead exit
+                            // was the L2-047 bisection's reading of
+                            // a trHeight context, where the T28p
+                            // box slack already carries the lead
+                            // (see the slack subtraction below -
+                            // the two seats must not double count).
+                            // The natural boundary term and every
+                            // other exit term (before, pile,
+                            // margins, slack, after) are untouched;
+                            // the other rules keep their
+                            // `boundary_advance_tw` reading
+                            // (declared lacuna: atLeast and the
+                            // percent box are unmeasured here).
+                            // G3 (law L-ATLEAST-ANCHOR): the
+                            // outgoing table boundary reads the
+                            // stride boxes like every other
+                            // boundary - the departing CELL line's
+                            // box ends `extra - shift` below its
+                            // ink and the arriving body line's box
+                            // TOP anchors at the exit (its ink sits
+                            // `shift` lower). The atLeast seat was
+                            // a declared lacuna of L-EXIT-bis; the
+                            // law now measures it (probe P1).
+                            let mut step =
                                 shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
-                                    + para.spacing_before_tw.max(0)
-                                    + exit_border_pile_tw(doc, &host_of, table, row)
-                                    + doc.tables[table].rows[row].margin_bottom_tw
-                                    + slack_tw
-                                    + trailing_after;
+                                    + at_least_shift_tw(&para.line_rule, &line.metrics)
+                                    - at_least_shift_tw(&cell_para.line_rule, &dep_line.metrics);
+                            if matches!(
+                                cell_para.line_rule,
+                                shaping::LineRule::Auto { line } if line > 240
+                            ) {
+                                let dbg_lead = exit_lead_tw(
+                                    &cell_para.line_rule,
+                                    &dep_eff,
+                                    cell_para.lead_single_tw,
+                                );
+
+                                step -= departing_extra(&cell_para.line_rule, &dep_eff) - dbg_lead;
+                            }
+                            let step = step
+                                + para.spacing_before_tw.max(0)
+                                + exit_border_pile_tw(doc, &host_of, table, row)
+                                + doc.tables[table].rows[row].margin_bottom_tw
+                                + slack_tw
+                                + trailing_after
+                                + border_top_tw(para.border_top.as_ref());
                             baseline_tw + step
                         }
                     };
@@ -2851,9 +4229,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && let Some(barrier) = barriers.get(&pi)
                     {
                         let para_top = baseline - ascent_tw(&eff);
-                        let region_top = para_top + barrier.offset_tw - barrier.dist_t_tw;
-                        let region_bottom =
-                            para_top + barrier.offset_tw + barrier.height_tw + barrier.dist_b_tw;
+                        // L-IMGWRAP: the region base reads the
+                        // barrier's vertical origin - the anchor
+                        // paragraph's top (N2-1), the text area top
+                        // (margin) or the page top edge (page), the
+                        // two page-absolute axes of the G3
+                        // carriers.
+                        let region_base = match barrier.v_origin {
+                            BarrierOrigin::Paragraph => para_top + barrier.offset_tw,
+                            BarrierOrigin::Margin => frame.text_top_tw + barrier.offset_tw,
+                            BarrierOrigin::Page => barrier.offset_tw,
+                        };
+                        let region_top = region_base - barrier.dist_t_tw;
+                        let region_bottom = region_base + barrier.height_tw + barrier.dist_b_tw;
                         // The retro-push: the trailing placed lines
                         // of the flow that intersect the region
                         // re-place below its bottom, in order, with
@@ -2903,11 +4291,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     + step_between(doc, (tail.paragraph, tail.line), (pi, 0));
                             }
                         }
-                        if let Some(image_index) = barrier.image_index {
-                            barrier_tops.insert(image_index, para_top);
-                        }
-                        if let Some(textbox_index) = barrier.textbox_index {
-                            textbox_tops.insert(textbox_index, para_top);
+                        // The natural-top map feeds the image/shape
+                        // re-anchoring - a PARAGRAPH-origin barrier
+                        // only: the margin/page axes place the
+                        // object page-absolutely, the pushed lines
+                        // never move it.
+                        if barrier.v_origin == BarrierOrigin::Paragraph {
+                            if let Some(image_index) = barrier.image_index {
+                                barrier_tops.insert(image_index, para_top);
+                            }
+                            if let Some(textbox_index) = barrier.textbox_index {
+                                textbox_tops.insert(textbox_index, para_top);
+                            }
                         }
                         active_barrier = Some((region_top, region_bottom));
                     }
@@ -2946,11 +4341,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
                         let col_lo = frame.column_left_tw(column.current);
                         let col_hi = col_lo + frame.column_width_tw;
+                        let left_bound = column_left_bound(frame, column.current);
                         // Refs from the lines already placed in THIS
                         // column of the page.
                         for placed in &current {
                             if let Placed::Line(line) = placed {
-                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
                                     continue;
                                 }
                                 for r in &doc.notes.refs {
@@ -3001,11 +4397,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // placed or rides the candidate - the
                         // single-column lookahead notes raise the
                         // floor, never the render).
-                        let flows_all = page_footnotes(doc, &pairs);
+                        let mut flows_all = page_footnotes(doc, &pairs);
+                        // L-NOTETBL: the notes the placed CELL lines
+                        // of this column carry join the aggregation -
+                        // the same stack the floor reads (they never
+                        // commit: a cell reference's note renders on
+                        // the page its line lands on, the join/defer
+                        // machinery is the body lines' own).
+                        merge_cell_flows(
+                            &mut flows_all,
+                            placed_cell_note_flows(
+                                doc,
+                                current.iter().filter_map(|item| match item {
+                                    Placed::Table(table) => Some(table),
+                                    _ => None,
+                                }),
+                                left_bound,
+                                col_hi,
+                            ),
+                        );
                         let mut pairs_own: Vec<(usize, usize)> = Vec::new();
                         for placed in &current {
                             if let Placed::Line(line) = placed {
-                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
                                     continue;
                                 }
                                 for r in &doc.notes.refs {
@@ -3034,8 +4448,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             .rev()
                             .find_map(|item| match item {
                                 Placed::Line(line)
-                                    if line.box_tw.x0_tw >= col_lo
-                                        && line.box_tw.x0_tw < col_hi =>
+                                    if line_in_column(line.box_tw.x0_tw, left_bound, col_hi) =>
                                 {
                                     Some(
                                         line.baseline_tw + line.box_tw.height_tw
@@ -3045,6 +4458,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 _ => None,
                             })
                             .unwrap_or(area_top);
+                        // L-NOTETBL: a placed table's fragments extend
+                        // the body extent the note area must not
+                        // collide with - a table carrying cell
+                        // references is often the last placed content
+                        // of the column (the line-only reading predates
+                        // cell references entirely).
+                        let body_bottom = current[column.start..]
+                            .iter()
+                            .filter_map(|item| match item {
+                                Placed::Table(table) => Some(table),
+                                _ => None,
+                            })
+                            .flat_map(|table| table.rows.iter())
+                            .map(|row| row.top_tw + row.height_tw)
+                            .fold(body_bottom, i32::max);
                         let mut blocked = false;
                         for flow in flows_all {
                             if stack.contains(&flow) {
@@ -3144,10 +4572,49 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // amplified by the widow rule into two moved
                     // lines). The raw area bottom keeps the R-12
                     // D2 bottom form.
-                    let fits_area = baseline + descent_tw(&eff) <= fit_bottom;
+                    // L-DIAG-143: the auto-multiple excess of an image
+                    // line is ink-free space below the picture and
+                    // does not enter the fit (the L3-073 probe: the
+                    // 13.8 pt excess pushed a fitting picture to p2).
+                    let fits_area = baseline
+                        + if line.image_height_tw.is_some() {
+                            0
+                        } else {
+                            descent_tw(&eff)
+                        }
+                        <= fit_bottom
+                        && line.image_height_tw.is_none_or(|_| {
+                            baseline - ascent_tw(&eff)
+                                >= float_reserve_bottom(&current, column.start)
+                        });
                     let fits_notes =
                         !note_blocked && note_floor_tw.is_none_or(|floor| baseline <= floor);
-                    if (fits_area && fits_notes) || current.len() == column.start {
+                    // L-FIX-195 follow-up: the unconditional
+                    // first-line anchor belongs to a REAL column top
+                    // (a fresh page or a column break, top_override
+                    // None). A mid-page continuous section's phantom
+                    // column (L-WT2, top_override = content bottom)
+                    // must respect the fit floor: before this guard
+                    // its first line placed PAST the text-area bottom
+                    // (probe: baseline 5100 with bottom 5000) once
+                    // L-FIX-195 absorbed the host mark.
+                    if li == 0
+                        && para.lines.len() == 1
+                        && doc.mark_only.contains(&pi)
+                        && let Some(next) = next_section[bi]
+                        && next != para.section
+                        && doc.sections[next].break_kind == docx_model::SectionBreakKind::Continuous
+                        && !current.is_empty()
+                    {
+                        // L-FIX-195: a continuous section break absorbs
+                        // the host mark - LibreOffice gives it no
+                        // height, the continuous flow starts where the
+                        // mark would have stood.
+                        break;
+                    }
+                    if (fits_area && fits_notes)
+                        || (current.len() == column.start && column.top_override.is_none())
+                    {
                         // T31w law 3 (the re-test, ratifica
                         // differita): the tentative joins commit
                         // only if they still fit under the body
@@ -3178,14 +4645,28 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         if !tentative_defers.is_empty() {
                             notes.deferred.extend(tentative_defers);
                         }
+                        // G3 (law L-FINALSECT-EMPTY): the trailing
+                        // mark that places on a page WITH content
+                        // counts as the final section's continuation
+                        // (the B1 probe: a continuous final section
+                        // never opens a page behind it).
+                        if trailing_mark_host && !current.is_empty() {
+                            trailing_mark_continued = true;
+                        }
                         current.push(Placed::Line(PageLine {
                             paragraph: pi,
                             line: li,
                             baseline_tw: baseline,
                             box_tw: Box {
                                 // T22a law L1: the line places in the
-                                // current column.
-                                x0_tw: frame.column_left_tw(column.current) + line.box_left_tw,
+                                // current column. L4-160 law: a single-
+                                // column line on a page opened by another
+                                // section keeps that section's frame.
+                                x0_tw: if frame.column_count == 1 {
+                                    doc.sections[page_section].column_left_tw(column.current)
+                                } else {
+                                    frame.column_left_tw(column.current)
+                                } + line.box_left_tw,
                                 y0_tw: baseline - ascent_tw(&eff),
                                 width_tw: line.box_width_tw,
                                 height_tw: ascent_tw(&eff) + descent_tw(&eff),
@@ -3197,8 +4678,73 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             baseline_tw: baseline,
                         });
                         at_document_start = false;
+                        section_page_top = false;
                         li += 1;
                         continue;
+                    }
+
+                    // G3 (law L-SECTMARK-COALESCE,
+                    // `TMP\g3\sectmark\step0_probes_v2.txt`): a
+                    // MARK-ONLY paragraph hosting an inline sectPr
+                    // whose single line does not fit the LAST column
+                    // of a page with content never opens a page of
+                    // its own - the section break absorbs the mark
+                    // and the next section starts directly on the
+                    // following page (LibreOffice renders the
+                    // w-coalesce probe at 2 pages with AFTER on the
+                    // next page's first line, no ghost step; the
+                    // host's own spacing does not save the mark - the
+                    // w-spacing probe; the real carriers L6-233 and
+                    // L4-161 lose a fully blank page each). The
+                    // boundaries the probes pin: a host carrying
+                    // content keeps its page (w-mutz), a mark that
+                    // FITS consumes its step mid-page (w-fit, the
+                    // certified corpus behavior), a trailing host
+                    // keeps today's page (w-endbody), and the law
+                    // only fires when a follower exists, that
+                    // follower opens another section, and that
+                    // section's break kind is the next-page family -
+                    // a `continuous` follower and the intermediate
+                    // columns of a multi-column section keep today's
+                    // behavior (declared lacunae, unmeasured: the
+                    // step14 import quirk promoted every continuous
+                    // probe to a page break).
+                    if li == 0
+                        && para.lines.len() == 1
+                        && doc.mark_only.contains(&pi)
+                        && let Some(next) = next_section[bi]
+                        && next != para.section
+                        && doc.sections[next].break_kind == docx_model::SectionBreakKind::Continuous
+                        && !current.is_empty()
+                    {
+                        // L-FIX-195: a continuous section break absorbs
+                        // the host mark - LibreOffice gives it no
+                        // height, the continuous flow starts where the
+                        // mark would have stood.
+                        break;
+                    }
+                    if li == 0
+                        && para.lines.len() == 1
+                        && doc.mark_only.contains(&pi)
+                        && let Some(next) = next_section[bi]
+                        && next != para.section
+                        && doc.sections[next].break_kind == docx_model::SectionBreakKind::NextPage
+                        && column.current + 1 >= frame.column_count
+                    {
+                        close_page(
+                            &mut pages,
+                            &mut current,
+                            &mut page_section,
+                            doc,
+                            &mut first_page_of_section,
+                            &mut column,
+                            &mut notes,
+                        );
+                        last = None;
+                        // The mark never places: `moved` stays None,
+                        // the walk advances past this block and the
+                        // section change owns the page break.
+                        break;
                     }
 
                     // The line does not fit: decide what moves
@@ -3375,7 +4921,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         &mut pages,
                         &mut current,
                         &mut page_section,
-                        current_section,
                         doc,
                         &mut first_page_of_section,
                         &mut column,
@@ -3402,9 +4947,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // N2-4: the table follows the section's own
                     // break kind - a continuous section keeps the
                     // flow on the open page (L-WT1/L-WT2), a
-                    // next-page one breaks (the assignment comes
-                    // first so the closing page hands over to the
-                    // live section, the page_section law L-WT5).
+                    // next-page one breaks (L-SECTFIRST: only the
+                    // explicit boundary hands the page style over,
+                    // after the close).
                     let continuous_bottom = if doc.sections[table.section].break_kind
                         == docx_model::SectionBreakKind::Continuous
                         && !current.is_empty()
@@ -3427,12 +4972,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             &mut pages,
                             &mut current,
                             &mut page_section,
-                            current_section,
                             doc,
                             &mut first_page_of_section,
                             &mut column,
                             &mut notes,
                         );
+                        // L-SECTFIRST: the nextPage break is an
+                        // EXPLICIT boundary.
+                        page_section = current_section;
                         first_page_of_section = true;
                         last = None;
                     }
@@ -3446,12 +4993,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         &mut pages,
                         &mut current,
                         &mut page_section,
-                        current_section,
                         doc,
                         &mut first_page_of_section,
                         &mut column,
                         &mut notes,
                     );
+                    // L-SECTFIRST: the hard break is an EXPLICIT
+                    // boundary.
+                    page_section = current_section;
                     last = None;
                 }
 
@@ -3463,6 +5012,30 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // anchor where they would anchor without the table
                 // (the pre-table boundary, or the page top when the
                 // float's own placement closed a page).
+                // C3c (G3, law L-TFFLOW-TBL, the L4-120 release
+                // note): an in-flow TABLE following the float
+                // anchors BELOW the float's exit when its right
+                // edge does not fit the side lane (the column
+                // right minus the float's right edge minus the
+                // 180-tw `fromText`); the narrow table and the
+                // paragraphs keep the beside flow (the sonda
+                // `TMP\g3\c3c\l4120-sonda1`: wide table under the
+                // footprint, narrow beside, paragraph beside).
+                if table.top_float.is_none()
+                    && let Some(dep) = float_dep
+                    && let Some(float_right) = float_right_tw
+                    && frame.column_left_tw(column.current)
+                        + table.left_offset_tw
+                        + table.grid.iter().sum::<i32>()
+                        > frame.column_left_tw(column.current) + frame.column_width_tw
+                            - float_right
+                            - 180
+                    && content_bottom_tw(&Some(dep), doc) > content_bottom_tw(&last, doc)
+                {
+                    last = Some(dep);
+                    float_dep = None;
+                    float_right_tw = None;
+                }
                 let top_float = table.top_float;
                 let pages_before = pages.len();
                 let last_before = last;
@@ -3491,9 +5064,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // (the `continuation` flag of a re-opened
                 // fragment).
                 let mut table_started = false;
-                // The remaining cursor of a split row: (cell,
-                // paragraph, line).
-                let mut resume: Option<(usize, usize, usize)> = None;
+                // The per-cell remaining cursors of a split row (G3,
+                // law L-ROWSPLIT-CUT): one `(cell, block, line)`
+                // entry per cell with a residual; the `usize::MAX`
+                // first entry is the LARGE empty-slot continuation.
+                let mut resume: Option<Vec<(usize, usize, usize)>> = None;
+                // L-ATSPLIT (probe m2bigH): the declared box left
+                // to the resumed fragment of a split declared row -
+                // the atLeast floor applies to the row's TOTAL
+                // height, distributed over the fragments (H=6000:
+                // fragments 580 + 5260). `None` on every fresh row
+                // and after the completion consumes it.
+                let mut resume_box: Option<i32> = None;
                 // C1 (G3, L4-081): the keep-move whole-move loop guard - the
                 // retract never fires TWICE for the same pending row. A second
                 // consecutive whole-move of the same row proves the retract
@@ -3529,6 +5111,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // plain split of the T28c allhdr probe and of the
                 // 14-row all-header RIEPILOGO).
                 let mut open_b: Option<i32> = None;
+                // L-ROWFIT-BOTTOM: the page-absolute anchor of the
+                // stint's GENUINE y_page open (None on continuations)
+                // - the translated-body limit below reads it.
+                let mut y_page_anchor: Option<i32> = None;
                 let mut header_queue: std::collections::VecDeque<usize> = Default::default();
                 // Whether everything placed on the open page
                 // belongs to the repeated header run: the pending
@@ -3541,10 +5127,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // cursor - the threading advances it mid-table,
                     // and every stint opens its own page entry.
                     // T28x-f law TF1: the float's border left adds
-                    // the declared `tblpX`.
-                    left_tw = frame.column_left_tw(column.current)
-                        + table.left_offset_tw
-                        + top_float.map_or(0, |(tblp_x, _)| tblp_x);
+                    // the declared `tblpX`. G3 L-PGFLOAT: a
+                    // page-anchored X drops the column base - the
+                    // offset reads the PAGE EDGE (the multi-column
+                    // page float is a declared approximation, the
+                    // park's floats never cross a column).
+                    left_tw = match top_float {
+                        Some(f) if f.x_page => f.x_tw + table.left_offset_tw,
+                        Some(f) => {
+                            frame.column_left_tw(column.current) + table.left_offset_tw + f.x_tw
+                        }
+                        None => frame.column_left_tw(column.current) + table.left_offset_tw,
+                    };
                     // T28c law L5: a continuation page of the table
                     // re-opens with the leading header run before
                     // the pending row; law L6 keeps every other
@@ -3568,15 +5162,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // geometry, never a fragment) or the walk
                     // cursor with its resume.
                     let (active, header_copy, cursor) = match header_queue.pop_front() {
-                        Some(h) => (h, true, (0, 0, 0)),
-                        None => (ri, false, resume.unwrap_or((0, 0, 0))),
+                        Some(h) => (h, true, &[][..]),
+                        None => (ri, false, resume.as_deref().unwrap_or(&[])),
                     };
                     // LARGE (law L-SPLIT-CONT): the `usize::MAX`
                     // cursor is the EMPTY-SLOT continuation pass -
                     // the row re-anchors, places no line and
                     // reserves its natural stack (see
                     // `place_row_lines`).
-                    let slot_pass = !header_copy && cursor.0 == usize::MAX;
+                    let slot_pass =
+                        !header_copy && cursor.first().is_some_and(|c| c.0 == usize::MAX);
                     // The continuation flag of the row this
                     // iteration places (I-06): a re-opened
                     // fragment follows the same table on a
@@ -3615,13 +5210,40 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     // `after` and its bottom border
                                     // (the table itself contributes
                                     // no spacing).
+                                    // G3 (law L-ENTRY-AFTER): the
+                                    // `after` term is the
+                                    // autospacing-RESOLVED effective
+                                    // value - the paragraph-to-
+                                    // paragraph boundary's own law
+                                    // (L-AUTOSPACE) carried to the
+                                    // table entry: an ACTIVE
+                                    // `w:afterAutospacing` REPLACES
+                                    // the declared value with the
+                                    // HTML constant (280 tw, 100 tw
+                                    // under the compat flag), flat
+                                    // and X-independent (the probe
+                                    // matrix B: LO 100.31 for X =
+                                    // 0/100/400; the raw declared
+                                    // read was the L2-049 +10 pt
+                                    // constant dy). Declared
+                                    // lacunae: the cell twin of the
+                                    // nested-table boundary (the
+                                    // cell mirror carries no
+                                    // autospacing field) and the
+                                    // textbox twin keep the raw
+                                    // reading.
                                     let para = &doc.paragraphs[paragraph];
                                     let dep_line = &para.lines[line];
                                     let dep_eff = effective_metrics(&para.line_rule, dep_line);
                                     baseline_tw
                                         + descent_tw(&dep_eff)
-                                        + departing_extra(&para.line_rule, dep_eff.single_tw)
-                                        + para.spacing_after_tw.max(0)
+                                        + departing_extra(&para.line_rule, &dep_eff)
+                                        + autospacing_term_tw(
+                                            doc,
+                                            para.after_autospacing,
+                                            para.spacing_after_tw,
+                                        )
+                                        .max(0)
                                         + border_bottom_tw(para.border_bottom.as_ref())
                                 }
                                 Some(LastUnit::Cell {
@@ -3691,28 +5313,285 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // anchor at the placed content as usual. The
                     // keep-move boundary above reads the pre-shift
                     // value (a float at the page top + tblpY is NOT
-                    // a below-top opening).
+                    // a below-top opening). G3 L-PGFLOAT
+                    // (`vertAnchor="page"`): the offset reads the
+                    // PAGE TOP - the opening boundary IS `tblpY`
+                    // (page absolute), not the in-flow boundary
+                    // plus the offset.
+                    // G3 (law L-TBLROW-CONT, `TMP\g3\wt-tblrow\` -
+                    // the diag-c10 law 5): the shift belongs to the
+                    // OPENING only - a CONTINUED fragment of a split
+                    // floating table anchors at the plain area top,
+                    // `tblpY` never re-applies on the resumed pages.
+                    // The L4-121 bisect: tbl1 carries
+                    // `w:tblpPr ... w:tblpY="76"` and every
+                    // continuation page sat exactly 76 tw (3.80 pt)
+                    // lower in our render; the same table with the
+                    // tblpPr removed matches to 0.00, the vMerge /
+                    // vAlign / trHeight mutations are inert.
+                    // G3 (law L-TBLROW-CONT y_page, the rowfit-bottom
+                    // follow-up 1, `TMP\g3\wt-ypage\`): the guard
+                    // covers EVERY anchor frame and EVERY resumed
+                    // stint - the fragment AND the repeated header
+                    // copy (`table_started` below; a copy always
+                    // leads a resumed stint). The passo 0 probes: a
+                    // page-anchored float's continuations anchor at
+                    // the TEXT AREA TOP (74.45, following the margin
+                    // at pgMar top 2000 -> 102.45, never the
+                    // physical page top), the same for `margin`, and
+                    // the header copy of a split float reads the same
+                    // area top for page and text anchors alike. The
+                    // pre-law comment claiming the L2-042 golden's
+                    // continuations keep the page-absolute re-anchor
+                    // was CONTRADICTED by the golden itself (its p2
+                    // rows sit at 72.18 while our render sat at
+                    // 171.23 = tblpY; `wt-tblrow\l2042_pitch.py`).
+                    // G3 (law L-FLOAT-Y-ENTRY, `TMP\g3\wt-floaty\` -
+                    // the ENTRY-BT lotto 22 unmasking on L4-169): a
+                    // fresh text-anchored open ALSO consumes the
+                    // departing row's CELLS-bottom band - the max of
+                    // the row's cells' effective bottom borders (a
+                    // declared side verbatim with `nil` suppressing,
+                    // an absent side inheriting the boundary the row
+                    // faces). The L4-169 falsification matrix: the
+                    // float's first row sat exactly the band above
+                    // the golden (10 tw on the document, linear on
+                    // the nil/sz8 mutations, the absent declaration
+                    // inheriting); the aggregate `border_bottom_tw`
+                    // is NOT the quantity - its table-side seed
+                    // reads 10 where LibreOffice reads 0 on the
+                    // nil+nil shape. A paragraph departure carries
+                    // its own bottom border in the exit already (the
+                    // R-04 errata term) - only a departing table row
+                    // brings the band. A resumed stint (fragment or
+                    // header copy, any anchor frame) never reads the
+                    // band - it anchors at the plain in-flow boundary
+                    // (L-TBLROW-CONT y_page).
+                    let entry_band_tw = match &last {
+                        Some(LastUnit::Cell { table, row, .. }) => {
+                            doc.tables[*table].rows[*row].cells_bottom_tw
+                        }
+                        _ => 0,
+                    };
                     let b = match (top_float, e_prev) {
-                        (Some((_, tblp_y)), None) => b + tblp_y,
+                        // L-TBLROW-CONT (incl. the y_page extension):
+                        // `table_started` marks every resumed stint -
+                        // a continued fragment or a repeated header
+                        // copy (the queue only fills once the table
+                        // has placed rows, so a copy never reaches
+                        // this arm on the genuine opening page). The
+                        // stint anchors at the plain in-flow boundary
+                        // `b` whatever the anchor frame - the
+                        // `tblpY` shift and its page frame belong to
+                        // the genuine opening alone.
+                        (Some(_), None) if table_started => b,
+                        (Some(f), None) if f.y_page => f.y_tw,
+                        (Some(f), None) => b + f.y_tw + entry_band_tw,
                         _ => b,
+                    };
+                    // G3 (law L-ROWFIT-BOTTOM): mark the stint that
+                    // opened at the page-absolute anchor - its rows
+                    // fit against the TRANSLATED body area (the fit
+                    // override below); a reopened continuation or a
+                    // repeated header copy never marks (the plain
+                    // area-top stint, L-TBLROW-CONT).
+                    if let Some(f) = top_float
+                        && f.y_page
+                        && e_prev.is_none()
+                        && !reopened
+                        && !header_copy
+                    {
+                        y_page_anchor = Some(f.y_tw);
+                    }
+                    // G3 (law L-TXBX-FOOTPRINT, lotto 18, verbale
+                    // `TMP\g3\wt-txbxfp\verbale-passo0.md`): a table
+                    // whose OPENING row would cross an active
+                    // topAndBottom barrier region moves WHOLE below
+                    // the region bottom - LibreOffice pushes the
+                    // entire table (the T2/T3 probes: a table
+                    // starting inside the region or crossing its top
+                    // lands below the bottom with its natural
+                    // leading, no row split, no row-by-row push).
+                    // The clamp reads the row's natural box from the
+                    // T28c dry run at an unlimited bottom; the
+                    // deeper mid-table crossing (the T4 probe, first
+                    // row above the region) is a declared lacuna -
+                    // zero standalone instances in the park. The
+                    // fresh-page and column-continuation openings
+                    // stay out (a stale barrier never crosses a page
+                    // break, the L-W5 lacuna; a floating table's
+                    // opening is the T28x-f territory, unmeasured
+                    // against a barrier).
+                    let b = if e_prev.is_none()
+                        && top_float.is_none()
+                        && !table_started
+                        && last.is_some()
+                        && let Some((region_top, region_bottom)) = active_barrier
+                        && b < region_bottom
+                        && {
+                            // G3 (law L-ENTRY-BT): the clamp probe
+                            // mirrors the opening anchor - the cells'
+                            // effective top max, not the boundary
+                            // aggregate (this branch only ever runs
+                            // on a genuine opening: `!table_started`
+                            // and `e_prev` none keep the fragments
+                            // and the header copies out).
+                            let probe_top =
+                                b + table.entry_bt_tw + table.rows[active].margin_top_tw;
+                            let dry = place_row_lines(
+                                &doc.tables,
+                                ti,
+                                active,
+                                left_tw,
+                                probe_top,
+                                i32::MAX,
+                                true,
+                                &[],
+                            );
+                            dry.content_bottom + table.rows[active].margin_bottom_tw > region_top
+                        } {
+                        region_bottom
+                    } else {
+                        b
                     };
                     // T28j law L2: the row's own top filetto (row 0
                     // reads the `top` border, a repeated header
                     // copy keeps its model row's value).
-                    let bt = row_bt(table, active);
+                    // G3 (law L-ENTRY-BT): the table's GENUINE
+                    // opening (row 0, fresh, no fragment, no header
+                    // copy) anchors on the CELLS' effective top max
+                    // instead - the table-side top border alone
+                    // never consumes vertical room in LibreOffice
+                    // (the p1/p6 probes: only the cells push, an
+                    // absent cell inheriting the side included).
+                    // The reopened fragments, the resumed row-0
+                    // splits and the repeated header copies keep the
+                    // boundary aggregate (declared lacunae -
+                    // unmeasured, zero instances in the census).
+                    // G3 (law L-ENTRY-BT-BIS): a genuine INTERIOR
+                    // advance (the previous row of this table
+                    // placed on this page, no header copy, no
+                    // resumed split) consumes the CELLS' shared-edge
+                    // conflict max instead - the seed-less twin of
+                    // the aggregate (the L4-169 float: declared sz2
+                    // cells under an insideH sz4, LibreOffice
+                    // consumes 5, the aggregate reads 10); the
+                    // reopened fragments, the resumed splits and
+                    // the header copies keep the aggregate (the
+                    // ENTRY-BT lacunae, pinned in entry_bt_bis.rs).
+                    let entry_open =
+                        active == 0 && !table_started && resume.is_none() && !header_copy;
+                    let interior_advance =
+                        !continuation && !header_copy && resume.is_none() && !entry_open;
+                    let bt = if entry_open {
+                        table.entry_bt_tw
+                    } else if interior_advance {
+                        table.rows[active].cells_top_tw
+                    } else {
+                        row_bt(table, active)
+                    };
                     let content_top = b + bt + table.rows[active].margin_top_tw;
 
                     let (_, area_bottom) =
                         effective_area(frame, first_page_of_section, page_number(&pages));
                     // T21b (lacuna 1): the notes the page's body
                     // lines bring pull the row fit bottom up to
-                    // the note-area separator (a table cell line
-                    // never carries a reference itself - refs in
-                    // tables are the engine's honest reason).
-                    // T21b fix: incremental floor from refs on this page.
+                    // the note-area separator. T21b fix: incremental
+                    // floor from refs on this page.
                     // `note_floor` answers None for an empty pair list.
+                    // L-NOTETBL (the declared T21b cell lacuna
+                    // closed): the cell references of the placed
+                    // fragments AND of the candidate row join the
+                    // floor's stack - the row's notes render on the
+                    // page its lines land on (a split row's deferred
+                    // lines own their own floor on the next page -
+                    // declared conservative, the bottom-form
+                    // table-site gap of T31l).
+                    let cell_flows = {
+                        let col_lo = frame.column_left_tw(column.current);
+                        let col_hi = col_lo + frame.column_width_tw;
+                        let left_bound = column_left_bound(frame, column.current);
+                        placed_cell_note_flows(
+                            doc,
+                            current.iter().filter_map(|item| match item {
+                                Placed::Table(table) => Some(table),
+                                _ => None,
+                            }),
+                            left_bound,
+                            col_hi,
+                        )
+                    };
                     let mut fit_bottom = area_bottom;
-                    if !doc.notes.refs.is_empty() {
+                    // G3 (law L-ROWFIT-BOTTOM, `TMP\g3\rowfit-bottom\`):
+                    // a PAGE-anchored top-level float opens at the
+                    // page-absolute `tblpY` and its rows fit against
+                    // the BODY AREA TRANSLATED to that anchor -
+                    // `clamp(tblpY + body, area_bottom, page_height)`
+                    // with the body read from the RAW section margins
+                    // (`text_bottom - text_top`). The L2-042 golden
+                    // keeps four species rows past the 770 pt text
+                    // bottom (last stroke 832.5, the caption chasing
+                    // them to page 2) while the ordinary cut closed
+                    // page 1 at 756; the tblpY sweep keeps a CONSTANT
+                    // row count (the limit translates with the
+                    // anchor); the capA/capB asymmetric-margin probes
+                    // cap the limit at the PHYSICAL page bottom (a
+                    // `text_top + text_bottom` reading falsified by
+                    // capA's 42 rows, a footer reading by the 832.5
+                    // stroke over the 806.6 footer line); a `tblpY`
+                    // ABOVE the text top keeps the ordinary bottom
+                    // (the P5 probe - the clamp's floor arm). The
+                    // extension scopes to the GENUINE `tblpY` opening
+                    // only: a continuation fragment anchors at the
+                    // plain area top (L-TBLROW-CONT, the step4 probe
+                    // A) and keeps the ordinary bottom, and so do the
+                    // `margin`/`text` anchors (the P4 probe, declared
+                    // box included). Header/footer clamps and the
+                    // note floor stay in force (the `min` below) -
+                    // their interaction with a below-margin float is
+                    // a declared lacuna (zero census instances).
+                    // G3 (law L-ROWFIT-BOTTOM, `TMP\g3\rowfit-bottom\`):
+                    // a PAGE-anchored top-level float's stint that
+                    // opened at the page-absolute `tblpY` carries a
+                    // TRANSLATED whole-row limit: `min(tblpY + body,
+                    // page_height) - own band - 1`, the body read
+                    // from the RAW section margins. The limit serves
+                    // ONLY the rows that would otherwise move WHOLE
+                    // (no line placed against the ordinary bottom -
+                    // the retry below): the L2-042 golden keeps four
+                    // single-line species rows past the 770 pt text
+                    // bottom (last stroke 832.5) while the L4-141
+                    // golden SPLITS its multi-line Greek row AT the
+                    // area bottom (522.0) even though the whole row
+                    // would fit the translated area - the split
+                    // machinery always reads the ordinary bottom, the
+                    // translated knife is a whole-row accommodation.
+                    // The knife itself (the pitch sweep,
+                    // `step7_strokes.txt`): the row's declared box
+                    // PLUS its own bottom band stays STRICTLY below
+                    // the translated limit (the probe row with
+                    // `box + band == tblpY + body` moves - the only
+                    // reachable knife grid: 320 + 310 x 44 = body +
+                    // 10), where the ordinary bottom compares the box
+                    // alone, inclusive (the rowfit_decl pin - two
+                    // measured knives, two compares). Below the area
+                    // bottom there is no extension (the P5 probe);
+                    // `margin`/`text` anchors and continuation
+                    // stints never read it (the P4 probe;
+                    // L-TBLROW-CONT).
+                    let rowfit_ext = match (top_float, y_page_anchor) {
+                        (Some(f), Some(anchor)) => {
+                            let body_tw = frame.text_bottom_tw - frame.text_top_tw;
+                            let capped = (anchor + body_tw).min(f.page_height_tw);
+                            if capped > area_bottom {
+                                Some(capped - doc.tables[ti].rows[active].border_bottom_tw - 1)
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    if !doc.notes.refs.is_empty() || !cell_flows.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
                         // T31j (law L-NOTECOL): only the current
                         // column's references raise this column's
@@ -3720,9 +5599,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // their own box_left_tw).
                         let col_lo = frame.column_left_tw(column.current);
                         let col_hi = col_lo + frame.column_width_tw;
+                        let left_bound = column_left_bound(frame, column.current);
                         for placed in &current {
                             if let Placed::Line(line) = placed {
-                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
                                     continue;
                                 }
                                 for r in &doc.notes.refs {
@@ -3738,6 +5618,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // flows, minus the deferred ones) - bottom
                         // form, the declared table-site gap.
                         let mut flows = page_footnotes(doc, &pairs);
+                        merge_cell_flows(&mut flows, cell_flows);
                         flows.retain(|flow| !notes.deferred.contains(flow));
                         if column.current == 0 && !notes.carry.is_empty() {
                             let mut with_carry = notes.carry.clone();
@@ -3752,22 +5633,178 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             fit_bottom = fit_bottom.min(floor);
                         }
                     }
-                    // T28c law L4: the fit test of a declared row
+                    // T28c law L4 (L-ATSPLIT errata, G3 verbale
+                    // section A): the fit test of a declared row
                     // height reads the inflated box - a row whose
-                    // box does not fit moves WHOLE to the next
-                    // page, no line-granular split (probes atlfit,
-                    // atl4split, exact4split). A resumed fragment
+                    // box does not fit moves WHOLE to the next page
+                    // under the FOUR atomicity conditions only:
+                    // (1) `w:cantSplit` (probe m4cantsp);
+                    // (2) `w:hRule="exact"` (probe m3exact);
+                    // (3) no line of the content fits the residual
+                    // space (probe m6b - the progress rule, handled
+                    // by the empty-fragment whole-move below);
+                    // (4) ALL the content fits but the inflated box
+                    // does not (probes atlfit, atl4split - the
+                    // T28c reading, which was measured only on
+                    // this floor case). Otherwise an atLeast row
+                    // whose content OVERFLOWS the residual space
+                    // splits line-granularly (probe m0ctrl/m6a:
+                    // every cell places its own lines while
+                    // `baseline + D <= bottom`, one line per cell
+                    // is enough, the first row of a table splits
+                    // too - probe m7tallfirst). A resumed fragment
                     // keeps the line-granular law (the split
                     // predates the declaration, verbale lacuna 3);
                     // a fresh page places the box regardless (the
-                    // progress rule).
+                    // progress rule). L-EMPTYROW-H: the box's top
+                    // term is the row's OWN filetto, not the
+                    // boundary `bt`. G3 (law L-ENTRY-BT): the
+                    // GENUINE opening's box reads the cells'
+                    // effective top max (the p3 probe: the LO box
+                    // bottom stayed fixed for top sz 0..32 under
+                    // atLeast 500) - coherent with the entry anchor,
+                    // so the vAlign centering subtraction below uses
+                    // the same term. G3 (law L-ENTRY-BT-BIS, second
+                    // seat): a genuine INTERIOR row's box reads the
+                    // CELLS' own effective top max - the seed-less
+                    // twin of the own aggregate (the L4-169 residual
+                    // below the first row: the seeded own inflated
+                    // every box by the side-minus-cells gap; the
+                    // synprobe atLeast matrix, pitch `own + H +
+                    // delta-bt`); the reopened fragments and the
+                    // header copies keep the aggregate (the
+                    // ENTRY-BT lacunae).
+                    let box_own_bt = if entry_open {
+                        table.entry_bt_tw
+                    } else if interior_advance {
+                        table.rows[active].cells_own_top_tw
+                    } else {
+                        table.rows[active].own_border_top_tw
+                    };
                     let declared_box = if resume.is_none() || header_copy {
-                        declared_box_tw(&doc.tables, ti, active, left_tw, content_top, bt)
+                        declared_box_tw(&doc.tables, ti, active, left_tw, content_top, box_own_bt)
                     } else {
                         None
                     };
-                    if let Some(box_h) = declared_box
-                        && b + box_h > fit_bottom
+                    // LARGE (laws L-SPLIT-BAND, measured with a
+                    // 2-tw sweep on the LO golden): EVERY row's
+                    // fit includes its own bottom band - the
+                    // filetto the cells draw below the row must
+                    // fit on the page too (the real p9 split is a
+                    // MIDDLE row: its band is the conditional
+                    // `bottom sz8` of the band rows; the last row
+                    // carries the table's bottom). The corpus
+                    // tables carry sz-4 bands (10 tw): the gates
+                    // will tell.
+                    let row_fit_bottom = if header_copy {
+                        fit_bottom
+                    } else {
+                        fit_bottom - doc.tables[ti].rows[active].border_bottom_tw
+                    };
+                    // The placement runs BEFORE the whole-move
+                    // decision: its outcome decides the L-ATSPLIT
+                    // conditions (all-placed vs overflowing), and
+                    // `place_row_lines` is pure - a whole-moved
+                    // row simply discards it.
+                    let mut placement = place_row_lines(
+                        &doc.tables,
+                        ti,
+                        active,
+                        left_tw,
+                        content_top,
+                        // A repeated header copy places at an
+                        // unlimited bottom: identical internal
+                        // geometry, never a fragment (law L5).
+                        if header_copy {
+                            i32::MAX
+                        } else {
+                            row_fit_bottom
+                        },
+                        current.len() == column.start || page_only_header,
+                        cursor,
+                    );
+                    // G3 (law L-ROWFIT-BOTTOM): the whole-row
+                    // RETRY against the translated limit, covering
+                    // BOTH whole-move shapes. A row that placed NO
+                    // line against the ordinary bottom (condition 3)
+                    // re-places against `rowfit_ext` (the L2-042
+                    // species rows, their ink below the text area);
+                    // a row whose lines all placed but whose
+                    // declared box overflows the ordinary bottom
+                    // (condition 4) only re-reads the box test
+                    // against `ext` (the tblpY sweep's last kept
+                    // rows, sw1900/sw2100). In both shapes the row
+                    // STAYS when every line and the box fit inside
+                    // `ext`. A row that placed some line and still
+                    // overflows never retries - its split reads the
+                    // ordinary bottom (the L4-141 Greek row, split
+                    // at the area even though it would fit whole
+                    // below it).
+                    if !header_copy
+                        && !slot_pass
+                        && let Some(ext) = rowfit_ext
+                        && ext > row_fit_bottom
+                    {
+                        let box_fits = declared_box.is_none_or(|box_h| b + box_h <= ext);
+                        if placement.lines.is_empty() {
+                            let retry = place_row_lines(
+                                &doc.tables,
+                                ti,
+                                active,
+                                left_tw,
+                                content_top,
+                                ext,
+                                current.len() == column.start || page_only_header,
+                                cursor,
+                            );
+                            if box_fits
+                                && retry.remaining.is_empty()
+                                && !retry.trailing_split
+                                && !retry.lines.is_empty()
+                            {
+                                placement = retry;
+                            }
+                        } else if box_fits
+                            && placement.remaining.is_empty()
+                            && !placement.trailing_split
+                            && declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
+                        {
+                            // The condition-4 shape: the placement is
+                            // already complete - only the box test
+                            // moves to the translated limit.
+                        }
+                        if box_fits
+                            && placement.remaining.is_empty()
+                            && !placement.trailing_split
+                            && !placement.lines.is_empty()
+                        {
+                            // The downstream L-ATSPLIT condition 4
+                            // must not undo the retry: the box fits
+                            // `ext` by the test above, so the
+                            // extended `fit_bottom` (ext + band +
+                            // 1) keeps the whole-move closed.
+                            fit_bottom = fit_bottom
+                                .max(ext + doc.tables[ti].rows[active].border_bottom_tw + 1);
+                        }
+                    }
+                    // L-ATSPLIT: the row is atomic under cantSplit
+                    // or exact; an atLeast row whole-moves only
+                    // when everything placed (condition 4) - the
+                    // placement's own empty outcome is condition 3
+                    // (the empty-fragment whole-move below). A
+                    // cantSplit row that would split moves whole
+                    // even without a declaration (the natural-box
+                    // reading of the m4cantsp law).
+                    let cant_split_row = table.rows[active].cant_split;
+                    let exact_row = table.rows[active]
+                        .tr_height
+                        .is_some_and(|tr| tr.rule == HeightRule::Exact);
+                    let would_split = !placement.remaining.is_empty() || placement.trailing_split;
+                    if ((declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
+                        && (cant_split_row
+                            || exact_row
+                            || (placement.remaining.is_empty() && !placement.trailing_split)))
+                        || (cant_split_row && would_split))
                         && current.len() > column.start
                         && !page_only_header
                     {
@@ -3802,7 +5839,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &mut pages,
                                 &mut current,
                                 &mut page_section,
-                                current_section,
                                 doc,
                                 &mut first_page_of_section,
                                 &mut column,
@@ -3812,7 +5848,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         last = None;
                         e_prev = None;
                         resume = None;
+                        resume_box = None;
                         open_b = None;
+                        y_page_anchor = None;
                         if keep_move {
                             ri = 0;
                             table_started = false;
@@ -3824,398 +5862,626 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         }
                         continue;
                     }
-                    // LARGE (laws L-SPLIT-BAND, measured with a
-                    // 2-tw sweep on the LO golden): EVERY row's
-                    // fit includes its own bottom band - the
-                    // filetto the cells draw below the row must
-                    // fit on the page too (the real p9 split is a
-                    // MIDDLE row: its band is the conditional
-                    // `bottom sz8` of the band rows; the last row
-                    // carries the table's bottom). The corpus
-                    // tables carry sz-4 bands (10 tw): the gates
-                    // will tell.
-                    let row_fit_bottom = if header_copy {
-                        fit_bottom
-                    } else {
-                        fit_bottom - doc.tables[ti].rows[active].border_bottom_tw
-                    };
-                    let mut placement = place_row_lines(
-                        &doc.tables,
-                        ti,
-                        active,
-                        left_tw,
-                        content_top,
-                        // A repeated header copy places at an
-                        // unlimited bottom: identical internal
-                        // geometry, never a fragment (law L5).
-                        if header_copy {
-                            i32::MAX
-                        } else {
-                            row_fit_bottom
-                        },
-                        current.len() == column.start || page_only_header,
-                        cursor,
-                    );
 
-                    match placement.remaining {
-                        None => {
-                            // LARGE (law L-SPLIT-CONT): the row's
-                            // lines all placed but its full box
-                            // (with the cells' trailing after) did
-                            // not fit - the row SPLITS. The placed
-                            // lines stay as a split fragment (the
-                            // geometry ends at the deepest line -
-                            // the measured p10 filetto), the
-                            // continuation re-opens the next page
-                            // as an EMPTY slot (the `usize::MAX`
-                            // resume cursor), and the row does not
-                            // advance: the slot pass completes it.
-                            if placement.trailing_split {
-                                let height = placement.content_bottom - b;
+                    if placement.remaining.is_empty() {
+                        // LARGE (law L-SPLIT-CONT): the row's
+                        // lines all placed but its full box
+                        // (with the cells' trailing after) did
+                        // not fit - the row SPLITS. The placed
+                        // lines stay as a split fragment (the
+                        // geometry ends at the deepest line -
+                        // the measured p10 filetto), the
+                        // continuation re-opens the next page
+                        // as an EMPTY slot (the `usize::MAX`
+                        // resume cursor), and the row does not
+                        // advance: the slot pass completes it.
+                        if placement.trailing_split {
+                            let height = placement.content_bottom - b;
+                            // L-ATSPLIT (probe m2bigH): the
+                            // declared box left rides the slot
+                            // continuation - a first split
+                            // inherits the whole box minus this
+                            // fragment, a later one consumes
+                            // what it placed.
+                            resume_box = match resume_box {
+                                Some(left) => Some(left - height),
+                                None => declared_box.map(|box_h| box_h - height),
+                            };
+                            push_row(
+                                &mut current,
+                                ti,
+                                left_tw,
+                                None,
+                                PageTableRow {
+                                    row: active,
+                                    top_tw: b,
+                                    height_tw: height,
+                                    lines: placement.lines,
+                                    split: true,
+                                    continuation,
+                                },
+                            );
+                            for fragment in placement.nested {
                                 push_row(
                                     &mut current,
-                                    ti,
-                                    left_tw,
-                                    None,
-                                    PageTableRow {
-                                        row: active,
-                                        top_tw: b,
-                                        height_tw: height,
-                                        lines: placement.lines,
-                                        split: true,
-                                        continuation,
-                                    },
+                                    fragment.table,
+                                    fragment.left_tw,
+                                    Some(fragment.clip_right_tw),
+                                    fragment.row,
                                 );
-                                for fragment in placement.nested {
-                                    push_row(
-                                        &mut current,
-                                        fragment.table,
-                                        fragment.left_tw,
-                                        Some(fragment.clip_right_tw),
-                                        fragment.row,
-                                    );
-                                }
-                                table_started = true;
-                                page_only_header = false;
-                                // ADV1: the column threads before the
-                                // page closes.
-                                if column.current + 1 < frame.column_count {
-                                    column.current += 1;
-                                    column.start = current.len();
+                            }
+                            table_started = true;
+                            page_only_header = false;
+                            // ADV1: the column threads before the
+                            // page closes.
+                            if column.current + 1 < frame.column_count {
+                                column.current += 1;
+                                column.start = current.len();
+                            } else {
+                                close_page(
+                                    &mut pages,
+                                    &mut current,
+                                    &mut page_section,
+                                    doc,
+                                    &mut first_page_of_section,
+                                    &mut column,
+                                    &mut notes,
+                                );
+                            }
+                            last = None;
+                            e_prev = None;
+                            open_b = None;
+                            y_page_anchor = None;
+                            resume = Some(vec![(usize::MAX, 0, 0)]);
+                            continue;
+                        }
+                        // T28c laws L1/L3: a declared height
+                        // inflates the completed row's box -
+                        // the content bottom the next row
+                        // anchors below (`b + own +
+                        // m_top + max(stack, H) + m_bot` under
+                        // atLeast (L-EMPTYROW-H: the OWN top),
+                        // `b + H` under exact); the placed
+                        // lines keep their natural anchors
+                        // (top-anchored, law L1; overflow
+                        // painted, law L3).
+                        let mut floor_extended = false;
+                        let content_bottom = match declared_box {
+                            Some(box_h) => b + box_h,
+                            // T28j law L5: the completed row's
+                            // content bottom includes its bottom
+                            // margin (a split fragment does not -
+                            // the margin belongs to the row's
+                            // end).
+                            None => {
+                                let natural =
+                                    placement.content_bottom + table.rows[active].margin_bottom_tw;
+                                // L-ATSPLIT (probe m2bigH): a
+                                // resumed fragment inherits the
+                                // declared floor - its
+                                // completion extends to the box
+                                // left when that exceeds the
+                                // natural stack (the floor is
+                                // empty space, never re-tested
+                                // against the fit - the probe's
+                                // second fragment carried
+                                // 5260 tw of it). A repeated
+                                // header copy NEVER consumes
+                                // the pending row's box (the
+                                // floor belongs to the row the
+                                // walk is resuming, not to the
+                                // header that repeats above
+                                // it).
+                                if header_copy {
+                                    natural
                                 } else {
-                                    close_page(
-                                        &mut pages,
-                                        &mut current,
-                                        &mut page_section,
-                                        current_section,
-                                        doc,
-                                        &mut first_page_of_section,
-                                        &mut column,
-                                        &mut notes,
-                                    );
+                                    match resume_box {
+                                        Some(left) => {
+                                            resume_box = None;
+                                            floor_extended = true;
+                                            natural.max(b + left)
+                                        }
+                                        None => natural,
+                                    }
                                 }
-                                last = None;
-                                e_prev = None;
-                                open_b = None;
-                                resume = Some((usize::MAX, 0, 0));
-                                continue;
                             }
-                            // T28c laws L1/L3: a declared height
-                            // inflates the completed row's box -
-                            // the content bottom the next row
-                            // anchors below (`b + bt + max(stack,
-                            // H)` under atLeast, `b + H` under
-                            // exact); the placed lines keep their
-                            // natural anchors (top-anchored, law
-                            // L1; overflow painted, law L3).
-                            let content_bottom = match declared_box {
-                                Some(box_h) => b + box_h,
-                                // T28j law L5: the completed row's
-                                // content bottom includes its bottom
-                                // margin (a split fragment does not -
-                                // the margin belongs to the row's
-                                // end).
-                                None => {
-                                    placement.content_bottom + table.rows[active].margin_bottom_tw
-                                }
-                            };
-                            // T28f laws VF1/VF2: the vAlign shift
-                            // reads the completed row's CONTENT box -
-                            // the declared area without the filetto
-                            // and the margins, the natural stack
-                            // height without the bottom margin (the
-                            // margins never enter the centering
-                            // arithmetic, probe4).
-                            let centering_box = match declared_box {
-                                Some(box_h) => {
-                                    box_h
-                                        - bt
-                                        - table.rows[active].margin_top_tw
-                                        - table.rows[active].margin_bottom_tw
-                                }
-                                None => placement.content_bottom - content_top,
-                            };
-                            // LARGE (law L-SPLIT-CONT): the slot's
-                            // virtual lines never shift - they are
-                            // not rendered (the slot draws its band
-                            // and nothing else).
-                            if !slot_pass {
-                                apply_valign(
-                                    &doc.tables,
-                                    ti,
-                                    active,
-                                    content_top,
-                                    centering_box,
-                                    &mut placement.lines,
-                                );
+                        };
+                        // T28f laws VF1/VF2: the vAlign shift
+                        // reads the completed row's CONTENT box -
+                        // the declared area without the filetto
+                        // and the margins, the natural stack
+                        // height without the bottom margin (the
+                        // margins never enter the centering
+                        // arithmetic, probe4). L-EMPTYROW-H: the
+                        // filetto subtracted is the OWN top (the
+                        // arithmetic coherence with the box; the
+                        // nil-top vAlign variant sits at the
+                        // sonda's noise floor, declared lacuna).
+                        // G3 (law L-ENTRY-BT): the subtraction uses
+                        // the box's own top term (`box_own_bt`) -
+                        // the entry at a genuine opening (the p4
+                        // probe: the LO centered row stayed fixed
+                        // for top sz 8 vs nil).
+                        let centering_box = match declared_box {
+                            Some(box_h) => {
+                                box_h
+                                    - box_own_bt
+                                    - table.rows[active].margin_top_tw
+                                    - table.rows[active].margin_bottom_tw
                             }
-                            // The row (fragment) is complete. LN5:
-                            // the departing unit is the deepest
-                            // line, nested fragments included.
-                            let dep = departing_unit(
+                            None => placement.content_bottom - content_top,
+                        };
+                        // LARGE (law L-SPLIT-CONT): the slot's
+                        // virtual lines never shift - they are
+                        // not rendered (the slot draws its band
+                        // and nothing else).
+                        if !slot_pass {
+                            apply_valign(
                                 &doc.tables,
                                 ti,
                                 active,
-                                &placement.lines,
-                                &placement.nested,
-                                0,
+                                content_top,
+                                centering_box,
+                                &mut placement.lines,
+                                &[],
                             );
-                            // T28p: the declared-row box's slack
-                            // rides along - how far the row's box
-                            // bottom sits below the departing line's
-                            // bottom beyond the row's bottom margin
-                            // (the atLeast floor, the exact box).
-                            // Zero without a declaration (the
-                            // content bottom is the line bottom).
-                            let row_slack = if declared_box.is_some() {
-                                (content_bottom
-                                    - table.rows[active].margin_bottom_tw
-                                    - dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
-                                .max(0)
-                            } else {
-                                0
-                            };
-                            let dep = dep.map(|(bottom, mut unit)| {
-                                if let LastUnit::Cell { slack_tw, .. } = &mut unit {
-                                    *slack_tw = row_slack;
+                        }
+                        // The row (fragment) is complete. LN5:
+                        // the departing unit is the deepest
+                        // line, nested fragments included.
+                        let dep = departing_unit(
+                            &doc.tables,
+                            ti,
+                            active,
+                            &placement.lines,
+                            &placement.nested,
+                            0,
+                        );
+                        // T28p: the declared-row box's slack
+                        // rides along - how far the row's box
+                        // bottom sits below the departing line's
+                        // bottom beyond the row's bottom margin
+                        // (the atLeast floor, the exact box).
+                        // Zero without a declaration (the
+                        // content bottom is the line bottom);
+                        // L-ATSPLIT: an extended resumed
+                        // fragment reads the same law (the
+                        // floor left is box slack too).
+                        // G3 (law L-EXIT-bis): the departing
+                        // row's TRAILING LEAD is not box slack -
+                        // the exit step carries it once now, so
+                        // the slack subtracts it (the trHeight
+                        // context's double count: the faithful
+                        // L2-047 replica `f047h480` must keep
+                        // its pre-law exit, -13 tw, not gain the
+                        // lead twice). Only the table's LAST
+                        // row carries the lead in its content
+                        // bottom (the interior rows keep the
+                        // full extra there).
+                        let dep_lead_tw = dep
+                            .as_ref()
+                            .and_then(|(_, unit)| match unit {
+                                LastUnit::Cell {
+                                    table: dep_table,
+                                    row: dep_row,
+                                    cell: dep_cell,
+                                    paragraph: dep_para,
+                                    ..
+                                } => {
+                                    let t = &doc.tables[*dep_table];
+                                    if *dep_row + 1 != t.rows.len() {
+                                        return None;
+                                    }
+                                    let para =
+                                        &t.rows[*dep_row].cells[*dep_cell].paragraphs[*dep_para];
+                                    Some(para)
                                 }
-                                (bottom, unit)
+                                _ => None,
+                            })
+                            .map_or(0, |para| {
+                                para.lines.last().map_or(0, |l| {
+                                    exit_lead_tw(&para.line_rule, &l.metrics, para.lead_single_tw)
+                                })
                             });
-                            let RowPlacement { lines, nested, .. } = placement;
-                            let height = content_bottom - b;
-                            // LARGE (law L-SPLIT-CONT): the slot
-                            // pass places no line but ALWAYS
-                            // materializes - the empty continuation
-                            // band renders (the measured shaded
-                            // slot); its lines are the virtual
-                            // chain, dropped here.
-                            let lines = if slot_pass { Vec::new() } else { lines };
-                            // An all-continue row places no line and
-                            // never materializes a page: it is
-                            // recorded only when the page already
-                            // carries content (L5: the merged region
-                            // belongs to its restart row). T22b: a
-                            // row that placed a nested table
-                            // materializes even without its own
-                            // line.
-                            if !lines.is_empty()
-                                || !nested.is_empty()
-                                || !current.is_empty()
-                                || slot_pass
-                            {
+                        let row_slack = if declared_box.is_some() || floor_extended {
+                            (content_bottom
+                                .wrapping_sub(table.rows[active].margin_bottom_tw)
+                                .wrapping_sub(dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
+                                .wrapping_sub(dep_lead_tw))
+                            .max(0)
+                        } else {
+                            // G3 (law L-EXIT-AUTOBOX,
+                            // `TMP\g3\exitautobox\`): a NATURAL
+                            // row's exit anchors at the row's
+                            // content bottom too - the same floor
+                            // the declared-box rows read (T28p).
+                            // The sonda falsification (LO headless,
+                            // dedicated profile): LibreOffice
+                            // keeps the marker at the row-box
+                            // bottom when the departing line is a
+                            // vAlign-CENTERED small cell (T3, the
+                            // shift +6.30 pt below our reading) or
+                            // a tie-winning zero-lead cell (T2,
+                            // the missing lead +12.60 pt); the
+                            // controls (single cell, same-rule
+                            // bottom - the healed vmerge section
+                            // 10 portatore) agree with both
+                            // readings. The slack subtracts
+                            // exactly the terms the exit step
+                            // re-adds - the host row's bottom
+                            // margin, the departing line's PLACED
+                            // bottom, its rule lead and its
+                            // L-TBLEXIT after - so every
+                            // no-defect row (the departing cell
+                            // guiding, the vAlign shifts zero)
+                            // keeps slack 0 and the measured
+                            // exitbis/T17d/T28p exits stay put.
+                            // Only the HOST winner carries the
+                            // law: a nested departing table keeps
+                            // the departing arithmetic (the host
+                            // margins lacuna, T22i - zero
+                            // measured instances; the census
+                            // found no certified exposure).
+                            dep.as_ref().map_or(0, |(bottom, unit)| match unit {
+                                LastUnit::Cell {
+                                    table: dep_table,
+                                    row: dep_row,
+                                    cell: dep_cell,
+                                    paragraph: dep_para,
+                                    line: dep_line,
+                                    ..
+                                } if *dep_table == ti => {
+                                    let t = &doc.tables[*dep_table];
+                                    let para =
+                                        &t.rows[*dep_row].cells[*dep_cell].paragraphs[*dep_para];
+                                    let l = &para.lines[*dep_line];
+                                    let eff = effective_metrics(&para.line_rule, l);
+                                    let lead =
+                                        exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw);
+                                    let after = if *dep_line + 1 == para.lines.len() {
+                                        para.spacing_after_tw.max(0)
+                                    } else {
+                                        0
+                                    };
+                                    (content_bottom
+                                        - table.rows[active].margin_bottom_tw
+                                        - *bottom
+                                        - lead
+                                        - after)
+                                        .max(0)
+                                }
+                                _ => 0,
+                            })
+                        };
+                        let dep = dep.map(|(bottom, mut unit)| {
+                            if let LastUnit::Cell { slack_tw, .. } = &mut unit {
+                                *slack_tw = row_slack;
+                            }
+                            (bottom, unit)
+                        });
+                        let RowPlacement { lines, nested, .. } = placement;
+                        let height = content_bottom - b;
+                        // LARGE (law L-SPLIT-CONT): the slot
+                        // pass places no line but ALWAYS
+                        // materializes - the empty continuation
+                        // band renders (the measured shaded
+                        // slot); its lines are the virtual
+                        // chain, dropped here.
+                        let lines = if slot_pass { Vec::new() } else { lines };
+                        // An all-continue row places no line and
+                        // never materializes a page: it is
+                        // recorded only when the page already
+                        // carries content (L5: the merged region
+                        // belongs to its restart row). T22b: a
+                        // row that placed a nested table
+                        // materializes even without its own
+                        // line.
+                        if !lines.is_empty()
+                            || !nested.is_empty()
+                            || !current.is_empty()
+                            || slot_pass
+                        {
+                            push_row(
+                                &mut current,
+                                ti,
+                                left_tw,
+                                None,
+                                PageTableRow {
+                                    row: active,
+                                    top_tw: b,
+                                    height_tw: height,
+                                    lines,
+                                    split: false,
+                                    continuation,
+                                },
+                            );
+                            // T22b: the host row first, then the
+                            // nested fragments in placement
+                            // order - the page tables order
+                            // [host, nested].
+                            for fragment in nested {
                                 push_row(
                                     &mut current,
-                                    ti,
-                                    left_tw,
-                                    None,
-                                    PageTableRow {
-                                        row: active,
-                                        top_tw: b,
-                                        height_tw: height,
-                                        lines,
-                                        split: false,
-                                        continuation,
-                                    },
+                                    fragment.table,
+                                    fragment.left_tw,
+                                    Some(fragment.clip_right_tw),
+                                    fragment.row,
                                 );
-                                // T22b: the host row first, then the
-                                // nested fragments in placement
-                                // order - the page tables order
-                                // [host, nested].
-                                for fragment in nested {
-                                    push_row(
-                                        &mut current,
-                                        fragment.table,
-                                        fragment.left_tw,
-                                        Some(fragment.clip_right_tw),
-                                        fragment.row,
-                                    );
-                                }
-                            }
-                            if let Some((_, unit)) = dep {
-                                last = Some(unit);
-                                table_started = true;
-                                at_document_start = false;
-                            }
-                            e_prev = Some(content_bottom);
-                            // C1 (G3, L4-081): a HEADER COPY never
-                            // clears the pending row's resume - the
-                            // continuation cursor of the row the walk
-                            // is waiting for (the split's `remaining`)
-                            // belongs to IT, not to the repeated
-                            // header. Clearing it here restarted a
-                            // page-taller row from its top on every
-                            // continuation page: the infinite
-                            // header+split cycle (the measure: 2100+
-                            // pages for a 7-page document, the 7.8 GB
-                            // allocation on the L4-101 twin).
-                            if !header_copy {
-                                resume = None;
-                                // C1: a placed row clears the
-                                // keep-move guard too.
-                                keep_move_row = None;
-                            }
-                            // T28c: a repeated header copy never
-                            // advances the walk cursor, and the
-                            // page stops being header-only once the
-                            // pending row places.
-                            if !header_copy {
-                                page_only_header = false;
-                                ri += 1;
                             }
                         }
-                        Some(remaining) => {
-                            if placement.lines.is_empty() {
-                                // Whole-row move (L4): no line of the
-                                // row placed and the page has content
-                                // (the progress rule would have
-                                // placed the first line otherwise);
-                                // the row re-opens on the next page.
-                                // T28u law L-B: the header-keep move
-                                // (see the declared-box branch).
-                                let area_top = effective_area(
-                                    frame,
-                                    first_page_of_section,
-                                    page_number(&pages),
-                                )
-                                .0;
-                                let keep_move = keep_run > 0
+                        if let Some((_, unit)) = dep {
+                            last = Some(unit);
+                            table_started = true;
+                            at_document_start = false;
+                            section_page_top = false;
+                        }
+                        e_prev = Some(content_bottom);
+                        // C1 (G3, L4-081): a HEADER COPY never
+                        // clears the pending row's resume - the
+                        // continuation cursor of the row the walk
+                        // is waiting for (the split's `remaining`)
+                        // belongs to IT, not to the repeated
+                        // header. Clearing it here restarted a
+                        // page-taller row from its top on every
+                        // continuation page: the infinite
+                        // header+split cycle (the measure: 2100+
+                        // pages for a 7-page document, the 7.8 GB
+                        // allocation on the L4-101 twin).
+                        if !header_copy {
+                            resume = None;
+                            // C1: a placed row clears the
+                            // keep-move guard too.
+                            keep_move_row = None;
+                        }
+                        // T28c: a repeated header copy never
+                        // advances the walk cursor, and the
+                        // page stops being header-only once the
+                        // pending row places.
+                        if !header_copy {
+                            page_only_header = false;
+                            ri += 1;
+                        }
+                    } else {
+                        if placement.lines.is_empty() {
+                            // Whole-row move (L4): no line of the
+                            // row placed and the page has content
+                            // (the progress rule would have
+                            // placed the first line otherwise);
+                            // the row re-opens on the next page.
+                            // T28u law L-B: the header-keep move
+                            // (see the declared-box branch).
+                            let area_top =
+                                effective_area(frame, first_page_of_section, page_number(&pages)).0;
+                            let keep_move = keep_run > 0
                                     && ri <= keep_run
                                     && open_b.is_some_and(|b0| b0 > area_top)
                                     // C1: the progress rule - never
                                     // twice for the same pending row.
                                     && keep_move_row != Some(ri);
-                                if keep_move {
-                                    retract_table_rows(&mut current, ti);
-                                }
-                                // ADV1: the column threads before the
-                                // page closes.
-                                if column.current + 1 < frame.column_count {
-                                    column.current += 1;
-                                    column.start = current.len();
-                                } else {
-                                    close_page(
-                                        &mut pages,
-                                        &mut current,
-                                        &mut page_section,
-                                        current_section,
-                                        doc,
-                                        &mut first_page_of_section,
-                                        &mut column,
-                                        &mut notes,
-                                    );
-                                }
-                                last = None;
-                                e_prev = None;
-                                resume = None;
-                                open_b = None;
-                                if keep_move {
-                                    ri = 0;
-                                    table_started = false;
-                                    header_queue.clear();
-                                    page_only_header = false;
-                                    // C1: the guard state - this row
-                                    // has now been whole-moved WITH a
-                                    // retract; a second consecutive
-                                    // whole-move of the same row will
-                                    // not retract again.
-                                    keep_move_row = Some(active);
-                                }
-                                // `ri` unchanged (no keep move): the
-                                // row restarts from its top at the
-                                // page-top anchor.
+                            if keep_move {
+                                retract_table_rows(&mut current, ti);
+                            }
+                            // ADV1: the column threads before the
+                            // page closes.
+                            if column.current + 1 < frame.column_count {
+                                column.current += 1;
+                                column.start = current.len();
                             } else {
-                                // Line-granular split (L4): the
-                                // placed lines stay as a split
-                                // fragment, the rest re-anchors on
-                                // the next page as a continuation.
-                                // T22b: the nested fragments placed
-                                // before the deferral survive into
-                                // the split fragment (the failing
-                                // table's rows were discarded
-                                // inside `place_row_lines`).
-                                let height = placement.content_bottom - b;
+                                close_page(
+                                    &mut pages,
+                                    &mut current,
+                                    &mut page_section,
+                                    doc,
+                                    &mut first_page_of_section,
+                                    &mut column,
+                                    &mut notes,
+                                );
+                            }
+                            last = None;
+                            e_prev = None;
+                            resume = None;
+                            resume_box = None;
+                            open_b = None;
+                            y_page_anchor = None;
+                            if keep_move {
+                                ri = 0;
+                                table_started = false;
+                                header_queue.clear();
+                                page_only_header = false;
+                                // C1: the guard state - this row
+                                // has now been whole-moved WITH a
+                                // retract; a second consecutive
+                                // whole-move of the same row will
+                                // not retract again.
+                                keep_move_row = Some(active);
+                            }
+                            // `ri` unchanged (no keep move): the
+                            // row restarts from its top at the
+                            // page-top anchor.
+                        } else {
+                            // Line-granular split (L4): the
+                            // placed lines stay as a split
+                            // fragment, the rest re-anchors on
+                            // the next page as a continuation.
+                            // T22b: the nested fragments placed
+                            // before the deferral survive into
+                            // the split fragment (the failing
+                            // table's rows were discarded
+                            // inside `place_row_lines`).
+                            // L-ATSPLIT: this is the declared
+                            // row's law too - an atLeast row
+                            // whose content overflows the
+                            // residual space splits here
+                            // (probes m0ctrl/m6a), the box
+                            // left riding the continuation.
+                            // G3 (law L-VALIGN-SPLITFRAG,
+                            // `TMP\g3\hdranchor-bis\`): the
+                            // fragment's vAlign cells whose
+                            // stack COMPLETES here shift against
+                            // the fragment's own content box -
+                            // the placed stack, EXTENDED to the
+                            // raw atLeast value clamped at the
+                            // fit bottom (the step20-22 LO
+                            // sweep: the real L4-145 Minke row
+                            // measures the max() floor - trHeight
+                            // 301 under a 440-tw fragment keeps
+                            // the fragment box; atl20000/30000
+                            // clamp at the page bottom;
+                            // 13900/13920/13950 land at exactly
+                            // min(H, room)); the cells with
+                            // residuals anchor naturally (their
+                            // content continues - the Minke
+                            // cell4/cell6). The whole-row-box
+                            // reading is refuted (+11 vs the
+                            // measured +5.5); the old VF4
+                            // "never shift" convention was the
+                            // never-measured lacuna this law
+                            // re-pins. The raw `val` (not the
+                            // dry-stack max of `declared_box`)
+                            // is the measured term; `exact`
+                            // keeps the natural fragment (the
+                            // unmeasured corner, declared
+                            // lacuna); the continuation already
+                            // centers through the completion
+                            // branch (cont65, both engines).
+                            let frag_box = placement.content_bottom - content_top;
+                            let frag_box = match table.rows[active].tr_height {
+                                Some(TrHeight {
+                                    val,
+                                    rule: HeightRule::AtLeast,
+                                }) => {
+                                    let room = row_fit_bottom - content_top;
+                                    frag_box.max(val.get().min(room))
+                                }
+                                _ => frag_box,
+                            };
+                            let residual: Vec<usize> =
+                                placement.remaining.iter().map(|(ci, _, _)| *ci).collect();
+                            apply_valign(
+                                &doc.tables,
+                                ti,
+                                active,
+                                content_top,
+                                frag_box,
+                                &mut placement.lines,
+                                &residual,
+                            );
+                            let height = placement.content_bottom - b;
+                            resume_box = match resume_box {
+                                Some(left) => Some(left - height),
+                                None => declared_box.map(|box_h| box_h - height),
+                            };
+                            push_row(
+                                &mut current,
+                                ti,
+                                left_tw,
+                                None,
+                                PageTableRow {
+                                    row: active,
+                                    top_tw: b,
+                                    height_tw: height,
+                                    lines: placement.lines,
+                                    split: true,
+                                    continuation,
+                                },
+                            );
+                            for fragment in placement.nested {
                                 push_row(
                                     &mut current,
-                                    ti,
-                                    left_tw,
-                                    None,
-                                    PageTableRow {
-                                        row: active,
-                                        top_tw: b,
-                                        height_tw: height,
-                                        lines: placement.lines,
-                                        split: true,
-                                        continuation,
-                                    },
+                                    fragment.table,
+                                    fragment.left_tw,
+                                    Some(fragment.clip_right_tw),
+                                    fragment.row,
                                 );
-                                for fragment in placement.nested {
-                                    push_row(
-                                        &mut current,
-                                        fragment.table,
-                                        fragment.left_tw,
-                                        Some(fragment.clip_right_tw),
-                                        fragment.row,
-                                    );
-                                }
-                                table_started = true;
-                                page_only_header = false;
-                                // ADV1: the column threads before the
-                                // page closes.
-                                if column.current + 1 < frame.column_count {
-                                    column.current += 1;
-                                    column.start = current.len();
-                                } else {
-                                    close_page(
-                                        &mut pages,
-                                        &mut current,
-                                        &mut page_section,
-                                        current_section,
-                                        doc,
-                                        &mut first_page_of_section,
-                                        &mut column,
-                                        &mut notes,
-                                    );
-                                }
-                                last = None;
-                                e_prev = None;
-                                open_b = None;
-                                resume = Some(remaining);
                             }
+                            table_started = true;
+                            page_only_header = false;
+                            // ADV1: the column threads before the
+                            // page closes.
+                            if column.current + 1 < frame.column_count {
+                                column.current += 1;
+                                column.start = current.len();
+                            } else {
+                                close_page(
+                                    &mut pages,
+                                    &mut current,
+                                    &mut page_section,
+                                    doc,
+                                    &mut first_page_of_section,
+                                    &mut column,
+                                    &mut notes,
+                                );
+                            }
+                            last = None;
+                            e_prev = None;
+                            open_b = None;
+                            y_page_anchor = None;
+                            resume = Some(placement.remaining);
                         }
                     }
-                    // T28x-f law TF3: the float reserves no flow
-                    // space - the flow after it continues where it
-                    // would continue WITHOUT the table: the
-                    // pre-table boundary when the float never closed
-                    // a page, the page top when it did (the letter:
-                    // the five empty marks flow from the fresh
-                    // page's top, under the float's overlay).
+                    // T28x-f law TF3 + C3c (G3, law L-TFPUSH): the
+                    // float reserves no flow space for the EMPTY
+                    // paragraphs - they continue at the pre-table
+                    // boundary (the letter: the five empty marks
+                    // flow under the overlay). The FIRST paragraph
+                    // WITH CONTENT anchors BELOW the float's exit
+                    // instead (L2-035: the legend never climbs over
+                    // the table) - the walker keeps the float's
+                    // departing unit as the barrier.
+                    // G3 (law L-TFPUSH spill, the m64 diagnosis,
+                    // `TMP\g3\m64-diag\verbale.md` - the L2-042
+                    // measure-64 regression): when the float SPILLS
+                    // onto the next page, the resumed stint owns the
+                    // top of that page - the flow after the table
+                    // resumes BELOW the stint's footprint, the EMPTY
+                    // paragraphs included (the markempty probe: the
+                    // empty mark renders at 115.2, the caption chains
+                    // at 136.3 = last_row_box_bottom + 44.4 pt,
+                    // linear on the del1row/addrow/trh400 mutations).
+                    // The pre-law spill arm cleared BOTH `float_dep`
+                    // and `last`, so the trailing flow kept the
+                    // page-top anchor and overlapped the rows the
+                    // L-TBLROW-CONT y_page law had moved to the area
+                    // top (the L2-042 "missing V" - a pure
+                    // text-channel artifact of the overlap). The
+                    // departing barrier survives the spill: the walk
+                    // always ends with the table's last row on the
+                    // current page (close_page fires on a row's fit
+                    // failure only), so `last` is the resumed
+                    // stint's own departing unit. The "page top when
+                    // the float closed a page" reading of the letter
+                    // is the NON-spill arm's alone (the 013749590
+                    // overlay flow, pinned in tfpush_spill.rs).
                     if top_float.is_some() {
+                        // L-PAGINE-DRIFT: a page-anchored float that
+                        // does not spill does not own the flow after
+                        // it (golden L6-242) - no departing barrier.
+                        let page_anchored_no_spill = top_float
+                            .is_some_and(|f| f.y_page && !f.x_page)
+                            && pages.len() == pages_before;
+                        if !page_anchored_no_spill {
+                            float_dep = last;
+                        }
                         last = if pages.len() > pages_before {
-                            None
+                            last
                         } else {
                             last_before
                         };
+                        // C3c (L-TFFLOW-TBL): the float's right edge
+                        // feeds the side lane of the next in-flow
+                        // table (the opening column's geometry -
+                        // declared approximation, the floats of the
+                        // park never cross a column; G3 L-PGFLOAT:
+                        // a page-anchored X reads the page edge
+                        // here too).
+                        float_right_tw = top_float.map(|f| {
+                            let left = if f.x_page {
+                                f.x_tw + table.left_offset_tw
+                            } else {
+                                frame.column_left_tw(column.current) + table.left_offset_tw + f.x_tw
+                            };
+                            left + table.grid.iter().sum::<i32>()
+                        });
                     }
                 }
                 bi += 1;
@@ -4261,12 +6527,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 &mut pages,
                 &mut current,
                 &mut page_section,
-                current_section,
                 doc,
                 &mut first_page_of_section,
                 &mut column,
                 &mut notes,
             );
+            // L-SECTFIRST: the hard break is an EXPLICIT boundary -
+            // the endnote walk closes it with the live section.
+            page_section = current_section;
             last = None;
         }
 
@@ -4353,7 +6621,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 &mut pages,
                 &mut current,
                 &mut page_section,
-                current_section,
                 doc,
                 &mut first_page_of_section,
                 &mut column,
@@ -4362,19 +6629,139 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             last = None;
         }
     }
+    // G3 (law L-FINALSECT-EMPTY, rule B): capture the room state of
+    // the page under construction BEFORE the final close - a
+    // continuous final section opens a page only when the flow left
+    // it no room (the E6/E6b probes).
+    let cont_bottom = content_bottom_tw(&last, doc);
+    let cont_phantom = match &last {
+        Some(LastUnit::Para {
+            paragraph, line, ..
+        }) => {
+            let para = &doc.paragraphs[*paragraph];
+            let eff = effective_metrics(&para.line_rule, &para.lines[*line]);
+            ascent_tw(&eff) + descent_tw(&eff)
+        }
+        Some(LastUnit::Cell {
+            table,
+            row,
+            cell,
+            paragraph,
+            line,
+            ..
+        }) => {
+            let cell_para = &doc.tables[*table].rows[*row].cells[*cell].paragraphs[*paragraph];
+            let eff = effective_metrics(&cell_para.line_rule, &cell_para.lines[*line]);
+            ascent_tw(&eff) + descent_tw(&eff)
+        }
+        None => 0,
+    };
+    let cont_area_bottom = if current.is_empty() {
+        None
+    } else {
+        Some(
+            effective_area(
+                &doc.sections[page_section],
+                first_page_of_section,
+                page_number(&pages),
+            )
+            .1,
+        )
+    };
     close_page(
         &mut pages,
         &mut current,
         &mut page_section,
-        current_section,
         doc,
         &mut first_page_of_section,
         &mut column,
         &mut notes,
     );
+    // L-NOTEFOLLOW (ratifica differita): a cell note deferred past the
+    // last placed page must still print. One trailing page carries the
+    // pending notes in its note area, printed in full - no further
+    // deferral, so the loop cannot repeat (the guard against empty
+    // page chains).
+    if !notes.deferred.is_empty() || !notes.carry.is_empty() {
+        let mut carried = std::mem::take(&mut notes.carry);
+        carried.append(&mut notes.deferred);
+        let section = page_section;
+        let frame = &doc.sections[section];
+        let (_, area_bottom) = effective_area(frame, first_page_of_section, page_number(&pages));
+        let flows_per_column: Vec<Vec<usize>> = vec![carried];
+        let (footnotes, footnote_separators) =
+            footnote_area(doc, &flows_per_column, area_bottom, frame);
+        pages.push(Page {
+            index: pages.len(),
+            section,
+            lines: Vec::new(),
+            rules: Vec::new(),
+            tables: Vec::new(),
+            footnotes,
+            footnote_separators,
+            endnotes: Vec::new(),
+            endnote_separator: None,
+            anchored_images: Vec::new(),
+            textboxes: Vec::new(),
+            freeforms: Vec::new(),
+        });
+    }
+    // G3 (law L-FINALSECT-EMPTY, rule B): every next-page section
+    // owns a page, even when nothing of it ever placed -
+    // LibreOffice materializes the page the section's break opens:
+    // the empty final section behind a trailing host (A1/D2/E1/E3:
+    // LO opens one more page than the flow needs), and the empty
+    // document's single blank page (F2: the pre-law engine emitted a
+    // zero-page PDF). A continuous final section opens one only when
+    // the flow left it no room (E6: the page exactly full opens one,
+    // E6b: a line of room keeps the section on the page) and the
+    // trailing mark that stayed on the page counts as the
+    // continuation (B1).
+    for s in 0..doc.sections.len() {
+        let opens = if s == 0 {
+            pages.is_empty()
+        } else if doc.sections[s].break_kind == docx_model::SectionBreakKind::NextPage {
+            !pages.iter().any(|p| p.section == s)
+        } else {
+            s == last_section
+                && final_empty
+                && !pages.iter().any(|p| p.section == s)
+                && !trailing_mark_continued
+                && match (cont_bottom, cont_area_bottom) {
+                    // A fresh page under construction (or no placed
+                    // unit): the section continues on it.
+                    (_, None) | (None, _) => false,
+                    (Some(bottom_now), Some(area_bottom)) => {
+                        bottom_now + cont_phantom > area_bottom
+                    }
+                }
+        };
+        if opens {
+            pages.push(Page {
+                index: pages.len(),
+                section: s,
+                lines: Vec::new(),
+                rules: Vec::new(),
+                tables: Vec::new(),
+                footnotes: Vec::new(),
+                footnote_separators: Vec::new(),
+                endnotes: Vec::new(),
+                endnote_separator: None,
+                anchored_images: Vec::new(),
+                textboxes: Vec::new(),
+                freeforms: Vec::new(),
+            });
+        }
+    }
     // T22d: assign anchored images to their pages
     assign_anchored_images(&mut pages, doc, &barrier_tops);
     // T22e: assign VML textboxes to their pages
     assign_textboxes(&mut pages, doc, &textbox_tops);
+    // L-DIAG-210 (iii): the out-of-flow frame paragraphs sit at their
+    // absolute frame position.
+    assign_frame_paragraphs(&mut pages, doc);
+    // G3 (lotto 30, law L-VMFREEFORM): place the painted freeforms
+    // on their anchor paragraphs' pages - the textbox twin law.
+    assign_freeforms(&mut pages, doc);
     Ok(pages)
 }

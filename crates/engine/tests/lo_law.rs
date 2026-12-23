@@ -88,6 +88,8 @@ fn run(font: usize) -> LineRun {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
+        scale_percent: 100,
+        zero_ink: false,
     }
 }
 
@@ -150,8 +152,11 @@ fn line(
     width_pt: f64,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
         alignment,
         last_line,
+        // L-COMPR-LAST flip: the helper's lines are never compressed.
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs,
@@ -160,6 +165,7 @@ fn line(
         uses: Vec::new(),
         images: Vec::new(),
         math: Vec::new(),
+        checkboxes: Vec::new(),
         width_pt,
     }
 }
@@ -506,6 +512,7 @@ fn the_numbering_marker_keeps_natural_advances() {
         // T28v field feeds the composition merge, not the pen).
         marker_metrics: shaping::LineMetrics {
             ascent_pt: 0.0,
+            ambient_ascent_pt: 0.0,
             descent_pt: 0.0,
             single_tw: 0,
         },

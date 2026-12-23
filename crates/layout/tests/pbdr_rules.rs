@@ -44,12 +44,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -60,6 +63,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -71,6 +75,8 @@ fn line(metrics: LineMetrics) -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -80,6 +86,8 @@ fn lines(metrics: LineMetrics, count: usize) -> Vec<LineFlow> {
 
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -87,17 +95,28 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),
@@ -135,7 +154,12 @@ fn rule_follows_the_ratified_law() {
     // 1200 + D(100) + space(4pt = 80) = 1380, thickness =
     // sz/8 = 1pt = 20 twips, extents = the column (1000..7000).
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         border_bottom: Some(title_border(accent())),
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         ..para(lines(body(), 1))
     }]));
@@ -158,7 +182,12 @@ fn rule_sits_under_the_last_line_only() {
     // rule - anchored at the second baseline:
     // 1500 + 100 + 80 = 1680.
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         border_bottom: Some(title_border(accent())),
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         ..para(lines(body(), 2))
     }]));
@@ -171,6 +200,8 @@ fn rule_sits_under_the_last_line_only() {
 fn nil_border_emits_no_rule() {
     // R-01 par. 4.5: `Nil` is the explicit no-border - no rule.
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         border_bottom: Some(BorderBottom {
             style: BorderStyle::Nil,
             width_eighths: 8,
@@ -192,7 +223,12 @@ fn rule_lands_on_the_page_where_the_paragraph_ends() {
     let pages = run(&document(vec![
         para(lines(body(), 13)),
         ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             border_bottom: Some(title_border(accent())),
+            border_top: None,
+            out_of_flow: false,
+            frame_at: None,
             mark_revision: false,
             ..para(lines(body(), 1))
         },
@@ -210,8 +246,13 @@ fn exact_rule_uses_the_box_descent() {
     // with the baseline at 80% - A_eff = 320, D_eff = 80. First
     // baseline 1000 + 320 = 1320; rule top = 1320 + 80 + 80 = 1480.
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         line_rule: LineRule::Exact { twips: 400 },
         border_bottom: Some(title_border(accent())),
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         ..para(lines(body(), 1))
     }]));
@@ -225,7 +266,12 @@ fn rule_without_color_carries_none() {
     // A borderless color means the Word default (black): the rule
     // carries `None`, the drawing side decides the fallback.
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         border_bottom: Some(title_border(None)),
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         ..para(lines(body(), 1))
     }]));
@@ -240,7 +286,12 @@ fn rules_are_pure_output_for_a_single_paragraph() {
     // paginates exactly like the same paragraph without a border.
     let plain = run(&document(vec![para(lines(body(), 3))]));
     let bordered = run(&document(vec![ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         border_bottom: Some(title_border(accent())),
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         ..para(lines(body(), 3))
     }]));

@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3
+// only.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU
+// Affero General Public License along with this program. If not,
+// see <https://www.gnu.org/licenses/>.
+
+//! The script itemization of one run's text (G3 series
+//! SCRIPT-COMPLESSI, laws L-SIZCS + L-SCRIPTSLOT, verbale
+//! `TMP\g3\wt-scriptcomp\verbale.md` §3 + the implementation probes
+//! `lo-ctl`/`lo-ctl3`): a run splits into maximal same-class
+//! segments, each shaping with its own slot of the run properties -
+//! the CTL segment at `w:szCs`/`w:bCs`/`w:iCs` and the `w:cs` font
+//! slot, the CJK segment at the `w:eastAsia` slot, everything else
+//! at the plain properties and the ascii slot.
+//!
+//! The class law (the `lo-ctl3` per-glyph probe, 'شكوى (IAA)
+//! اختبار' at sz=36/szCs=28: the Arabic and its spaces at 14 pt,
+//! '(IAA) ' at 18 pt): the characters of a CTL Unicode block are
+//! Ctl, the characters of a CJK block are EastAsia, the WHITESPACE
+//! is neutral and attaches to the preceding strong segment (the
+//! leading neutrals take the first strong class), and every other
+//! character - Latin letters, digits, ASCII punctuation - is Latin
+//! (strong). `w:hint="eastAsia"` forces the whitespace onto the
+//! EastAsia class (the `lo-ctl3` case 08: the two spaces of a Latin
+//! text render from the eastAsia face).
+
+use docx_model::FontHint;
+
+/// The default CTL family (L-SCRIPTSLOT, the `lo-ctl2` chain and the
+/// L5-179 title): with no cs slot resolving anywhere, the reference
+/// renders the CTL text from Arial Unicode MS - its default
+/// complex-script face on this bench - never from the ascii face.
+pub const CTL_DEFAULT_FAMILY: &str = "Arial Unicode MS";
+
+/// The coverage-fallback ladder of the CTL segments
+/// (L-SCRIPTSLOT): when the resolved face cannot map the segment's
+/// characters (the bench's Arial Italic carries no Arabic), the
+/// segment retries these families in order - the measured reference
+/// behaviour of L5-174 (`w:iCs` runs render from Tahoma) with the
+/// two families the other goldens show (SegoeUI-Bold on L5-180,
+/// ArialUnicodeMS on L5-176/L5-179). The ladder is CTL-only: a
+/// Latin or CJK segment keeps its resolved face whatever it maps.
+pub const CTL_FALLBACK_LADDER: [&str; 3] = ["Tahoma", "Segoe UI", CTL_DEFAULT_FAMILY];
+
+/// Whether `face` maps every non-whitespace character of `text`
+/// through its cmap (the coverage test of the ladder).
+pub fn covered(face: &fonts::FontFace, text: &str) -> bool {
+    text.chars()
+        .filter(|character| !character.is_whitespace())
+        .all(|character| face.glyph_ink(character).is_some())
+}
+
+/// The script class of one segment (the slot it resolves through).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptClass {
+    /// Arabic, Hebrew, Thai, Devanagari...: the complex scripts -
+    /// `w:szCs`/`w:bCs`/`w:iCs` and the `w:cs` font slot.
+    Ctl,
+    /// The CJK blocks: the `w:eastAsia` font slot.
+    EastAsia,
+    /// Latin letters, digits, punctuation: the plain properties and
+    /// the ascii slot.
+    Latin,
+}
+
+/// Whether `character` belongs to a complex-script Unicode block
+/// (the blocks Word treats as CTL - the fixed tables of the writing
+/// systems whose shaping needs the complex-script slots).
+fn is_ctl(character: char) -> bool {
+    matches!(u32::from(character),
+        // Hebrew.
+        0x0590..=0x05FF
+        // Arabic, Syriac, the Arabic supplements and extensions.
+        | 0x0600..=0x08FF
+        // The Indic blocks (Devanagari through Sinhala).
+        | 0x0900..=0x0DFF
+        // Thai, Lao, Tibetan, Myanmar.
+        | 0x0E00..=0x109F
+        // Mongolian.
+        | 0x1800..=0x18AF
+        // The Arabic presentation forms.
+        | 0xFB50..=0xFDFF
+        | 0xFE70..=0xFEFF)
+}
+
+/// Whether `character` belongs to a CJK Unicode block.
+fn is_east_asia(character: char) -> bool {
+    matches!(u32::from(character),
+        // CJK punctuation and kana.
+        0x3000..=0x30FF
+        // The CJK extensions and the unified ideographs.
+        | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF
+        // Hangul syllables.
+        | 0xAC00..=0xD7AF
+        // The CJK compatibility forms and the fullwidth forms.
+        | 0xF900..=0xFAFF
+        | 0xFF00..=0xFFEF)
+}
+
+/// The strong class of `character` (`None` on whitespace).
+fn strong_class(character: char) -> Option<ScriptClass> {
+    if is_ctl(character) {
+        Some(ScriptClass::Ctl)
+    } else if is_east_asia(character) {
+        Some(ScriptClass::EastAsia)
+    } else if character.is_whitespace() {
+        None
+    } else {
+        Some(ScriptClass::Latin)
+    }
+}
+
+/// Appends `text` to the last segment when it carries `class`,
+/// pushes a new segment otherwise.
+fn push_or_extend(result: &mut Vec<(ScriptClass, String)>, class: ScriptClass, text: String) {
+    match result.last_mut() {
+        Some((last, segment)) if *last == class => segment.push_str(&text),
+        _ => result.push((class, text)),
+    }
+}
+
+/// The maximal same-class segments of `text` (L-SIZCS +
+/// L-SCRIPTSLOT): the neutrals (whitespace) attach to the preceding
+/// strong segment, the leading ones to the first strong class, and a
+/// neutral-only text is Latin (the `w:hint="eastAsia"` text takes
+/// EastAsia). The empty text yields no segment.
+pub fn segments(text: &str, hint: Option<FontHint>) -> Vec<(ScriptClass, String)> {
+    let hint_east_asia = matches!(hint, Some(FontHint::EastAsia));
+    let mut result: Vec<(ScriptClass, String)> = Vec::new();
+    let mut pending = String::new();
+    for character in text.chars() {
+        match strong_class(character) {
+            Some(class) => {
+                // The neutrals accumulated so far attach to the
+                // preceding strong segment; before the first strong
+                // character they join the class now starting.
+                if !pending.is_empty() {
+                    let target = result.last().map_or(class, |(class, _)| *class);
+                    let neutrals = std::mem::take(&mut pending);
+                    push_or_extend(&mut result, target, neutrals);
+                }
+                push_or_extend(&mut result, class, character.to_string());
+            }
+            // The hint forces the whitespace onto the EastAsia class
+            // (the measured case 08); without it the neutrals wait
+            // for the next strong character.
+            None if hint_east_asia => {
+                let neutrals = std::mem::take(&mut pending);
+                let joined = format!("{neutrals}{character}");
+                push_or_extend(&mut result, ScriptClass::EastAsia, joined);
+            }
+            None => pending.push(character),
+        }
+    }
+    if !pending.is_empty() {
+        let target = result.last().map_or(
+            if hint_east_asia {
+                ScriptClass::EastAsia
+            } else {
+                ScriptClass::Latin
+            },
+            |(class, _)| *class,
+        );
+        push_or_extend(&mut result, target, pending);
+    }
+    result.retain(|(_, segment)| !segment.is_empty());
+    result
+}

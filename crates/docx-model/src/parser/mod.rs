@@ -34,6 +34,7 @@
 //!   only for broken XML, broken encoding or hostile nesting.
 
 mod body;
+mod fonttable;
 mod math;
 mod notes;
 mod paragraph;
@@ -131,7 +132,6 @@ const ALLOWLISTED_ELEMENTS: &[&str] = &[
 /// `Feature::Other`.
 const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     "w:keepLines",
-    "w:framePr",
     "w:suppressLineNumbers",
     // `w:pBdr` left this list in T11a (I-02 amendment, 11 Nov
     // 2026): its bottom side is parsed; the other sides are
@@ -164,24 +164,20 @@ const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
 /// both are parsed into `RunProps`. Anything else inside `w:rPr`
 /// is unknown and becomes `Feature::Other`.
 const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
-    // Complex-script variants (R-01 D6).
-    "w:bCs",
-    "w:iCs",
-    "w:szCs",
-    // Language (R-01 D9).
+    // Language (R-01 D9). The complex-script twins `w:bCs`/`w:iCs`/
+    // `w:szCs` left this list for `RunProps` (G3 law L-SIZCS).
     "w:lang",
     // Common formatting the vocabulary does not carry (yet).
     "w:strike",
     "w:dstrike",
     "w:position",
-    "w:w",
+    // G3 (law L-WSCALE): `w:w` is the text scale, parsed above.
     "w:em",
     "w:fitText",
     "w:shd",
     // Benign editing/compat state.
     "w:noProof",
     "w:snapToGrid",
-    "w:vanish",
     "w:webHidden",
     "w:specVanish",
     "w:rtl",
@@ -316,11 +312,17 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     // public vocabulary: direct callers build the default).
     document.even_and_odd_headers = settings::even_and_odd_headers(package);
     document.compatibility_mode = settings::compatibility_mode(package);
+    document.do_not_use_html_paragraph_auto_spacing =
+        settings::do_not_use_html_paragraph_auto_spacing(package);
     // DOCX-NEW causa 13 (law L-NUMTAB): the default tab grid step.
     document.default_tab_stop = settings::default_tab_stop(package);
     // DOCX-NEW causa 19 (L-PALETTE): the tracked-change author
     // registry, body first then the parts' new authors.
     document.revision_authors = context.revision_authors;
+    // G3 L-FONTTABLE (b): the font voices of the fontTable part
+    // (the settings shape - an absent or malformed part reads as
+    // empty).
+    document.font_table = fonttable::parse(package);
     Ok(document)
 }
 
@@ -359,6 +361,10 @@ pub(crate) struct ParseContext {
     /// instruction starts with TOC sees its separate; the field ¶
     /// itself stays clean).
     after_toc_field: bool,
+    /// A TOC field is open across paragraph boundaries (law
+    /// L-TOCLINK): the TOC result spans many paragraphs, so its state
+    /// lives on the context, not in the per-paragraph `FieldState`.
+    toc_open: bool,
 }
 
 impl ParseContext {
@@ -374,6 +380,7 @@ impl ParseContext {
             revision_stack: Vec::new(),
             revision_mark_in_rpr: false,
             after_toc_field: false,
+            toc_open: false,
         }
     }
 
@@ -390,6 +397,7 @@ impl ParseContext {
             revision_stack: Vec::new(),
             revision_mark_in_rpr: false,
             after_toc_field: false,
+            toc_open: false,
         }
     }
 
@@ -697,6 +705,22 @@ pub(crate) fn on_off(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<
         Some("false") | Some("0") | Some("off")
     );
     Ok(!off)
+}
+
+/// An ST_OnOff ATTRIBUTE (ERRATA L-LISTSPACING): absent -> `None`
+/// (inherit), present -> `Some(value)` with the same true/false
+/// mapping as [`on_off`]. The presence is the payload the boundary
+/// law reads - the value is inert in LibreOffice (matrix
+/// `TMP\g3\lsp-errata`, auto0-both == auto1-both).
+pub(crate) fn on_off_attribute(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    key: &str,
+) -> Result<Option<bool>, ModelError> {
+    match scanner.attribute(element, key)? {
+        None => Ok(None),
+        Some(value) => Ok(Some(!matches!(value.as_str(), "false" | "0" | "off"))),
+    }
 }
 
 /// The `Feature::Other` payload for an unknown element name.

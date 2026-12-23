@@ -126,11 +126,14 @@ fn underlined_document(underline: bool) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
+                rotated: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
@@ -162,6 +165,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
                     spans: Vec::new(),
                     revision: None,
                 }],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

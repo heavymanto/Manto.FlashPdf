@@ -22,7 +22,9 @@
 
 use docx_model::Alignment;
 use mantoconvert_units::Twips;
-use pdf_out::{ActualTextSpan, PlacedGlyph, PlacedRun, RenderImage, RenderMath};
+use pdf_out::{
+    ActualTextSpan, ImageCrop, PlacedGlyph, PlacedRun, RenderCheckBox, RenderImage, RenderMath,
+};
 use shaping::LineMetrics;
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
@@ -30,6 +32,50 @@ use shaping::LineMetrics;
 /// crates pin the rule independently (T11a precedent).
 fn round_twips(points: f64) -> i32 {
     (points * 20.0).round() as i32
+}
+
+/// The frame extensions of one `a:srcRect` crop (L-SRCRECT, G3 law
+/// 4 of `TMP\g3\diag-c2\verbale.md`; measured black-box on the
+/// L2-038 carrier, exact to a tenth on the verbale's four
+/// variants): the DECLARED extent is the visible region, the full
+/// frame is `extent / (1 - crop%)` per axis and every extension is
+/// the cropped fraction of the full size - the visible region sits
+/// exactly on the extent box, the cropped bands extend beyond it
+/// (the renderer clips them away). The LAST side absorbs the twip
+/// rounding; a zero crop and a degenerate one (a side pair covering
+/// the whole axis, the frame would be infinite) return `None` - the
+/// plain T19 law, an honest render of the whole source.
+pub(crate) fn crop_extents(
+    src: docx_model::SrcRect,
+    width_tw: i32,
+    height_tw: i32,
+) -> Option<ImageCrop> {
+    if (src.left == 0 && src.right == 0 && src.top == 0 && src.bottom == 0)
+        || width_tw <= 0
+        || height_tw <= 0
+    {
+        return None;
+    }
+    let x = f64::from(src.left + src.right) / 100_000.0;
+    let y = f64::from(src.top + src.bottom) / 100_000.0;
+    if x >= 1.0 || y >= 1.0 {
+        return None;
+    }
+    let full_w = f64::from(width_tw) / (1.0 - x);
+    let full_h = f64::from(height_tw) / (1.0 - y);
+    if full_w.abs() > 2_000_000_000.0 || full_h.abs() > 2_000_000_000.0 {
+        return None;
+    }
+    let full_w = full_w.round() as i32;
+    let full_h = full_h.round() as i32;
+    let left = (f64::from(full_w) * f64::from(src.left) / 100_000.0).round() as i32;
+    let top = (f64::from(full_h) * f64::from(src.top) / 100_000.0).round() as i32;
+    Some(ImageCrop {
+        left_tw: Twips::new(left),
+        top_tw: Twips::new(top),
+        right_tw: Twips::new(full_w - width_tw - left),
+        bottom_tw: Twips::new(full_h - height_tw - top),
+    })
 }
 
 /// A run of the line being placed: everything `PlacedRun` carries
@@ -67,6 +113,22 @@ pub struct LineRun {
     /// the fill color of the run is the same. `None` on ordinary
     /// runs.
     pub revision: Option<pdf_out::RevisionMark>,
+    /// The `w:w` text scale percent (G3, law L-WSCALE): LibreOffice
+    /// quantizes the NATURAL advance with the emission law and
+    /// scales the result (the Tm matrix sx) - the factor multiplies
+    /// the placed advances and the pen of this run, never the law's
+    /// inputs. 100 = no scale.
+    pub scale_percent: u32,
+    /// L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
+    /// run's entire text is ASCII spaces - it draws no ink. The run
+    /// still shapes and advances the pen (the breaks and the
+    /// following run origins read its spaces) but its glyphs never
+    /// join a placed run, never note the font maps and never enter
+    /// the label race: LibreOffice emits no text op for them and
+    /// keeps their face out of the page resources when nothing else
+    /// uses it. `false` on every synthesized run (markers, tab
+    /// leaders, line numbers).
+    pub zero_ink: bool,
 }
 
 /// One glyph of the line being placed.
@@ -169,6 +231,13 @@ pub struct LineImage {
     /// attributes were explicit (the plain T19 law).
     pub dist_left_tw: i32,
     pub dist_right_tw: i32,
+    /// L-SRCRECT (G3, law 4): the frame extensions of the blip's
+    /// `a:srcRect` crop, computed by [`crop_extents`] on the
+    /// extent; `None` is the plain T19 image. The crop never
+    /// touches the line metrics or the placement (the extent is the
+    /// layout box, measured); the placement copies it onto the
+    /// render image.
+    pub crop: Option<ImageCrop>,
 }
 
 /// One ActualText span of a composed line (T22g, ratifica
@@ -218,6 +287,17 @@ pub struct ComposedLine {
     /// the justify exemption. A line closed by a space, a hyphen
     /// division or an emergency cut is still stretched.
     pub last_line: bool,
+    /// L-COMPR-LAST (G3 math laws, verbale
+    /// `TMP\g3\diag-math\verbale.md` legge 1) + MODE-15 (errata
+    /// T28x-e): the line only fits through the justified-compression
+    /// budget - the break accepted it overfull within the budget of
+    /// its own spaces (a T30d `ParagraphEndCompressed` close, a
+    /// graft merge accepted through the merged budget, or a
+    /// mid-paragraph space admission). The placement squeezes such a
+    /// line by the NEGATIVE e-rule instead of exempting it: the
+    /// golden master compresses the spaces to the filo (the L6-240
+    /// title probes), never lets the ink pend past the margin.
+    pub compressed: bool,
     /// The numbering marker of the paragraph's first line (T16c):
     /// `None` on every other line and on every paragraph whose
     /// level does not count in decimal.
@@ -250,9 +330,41 @@ pub struct ComposedLine {
     /// every line without a zone (a zone always sits alone, like an
     /// image).
     pub math: Vec<RenderMath>,
+    /// The checkbox squares of the line (G3, law L-FORMCHECK): one
+    /// mark per checkbox atom that flowed into the line, carrying
+    /// the square geometry relative to the atom's pen and the line
+    /// baseline. Empty on every line without a legacy form checkbox.
+    pub checkboxes: Vec<CheckBoxMark>,
     /// Effective line width in pt: internal spaces included,
     /// breaking space excluded (I-05 `Line::width_pt`).
     pub width_pt: f64,
+    /// Centring width (G3 L-CENTRE): the line without its trailing
+    /// space glyphs. `None` = centre on `width_pt`.
+    pub centre_pt: Option<f64>,
+}
+
+/// One checkbox square of a composed line (G3, law L-FORMCHECK,
+/// `TMP\g3\formcheck\verbale.md`): the square of a legacy `w:checkBox`
+/// atom, in line coordinates - the horizontal measured from the
+/// ATOM'S PEN (the placement adds the line origin), the vertical from
+/// the line baseline. The law: the atom advances the control font's
+/// lineHeight W (hhea asc+gap+desc at the run size, whole twips), the
+/// square is W minus 50 tw per side, inset 25 tw from the atom's pen
+/// and from the box top `round(ascent x 20) - 25` above the baseline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CheckBoxMark {
+    /// The line-glyph index of the checkbox atom (its synthetic NBSP).
+    pub glyph_index: usize,
+    /// The square's left edge from the atom's pen, in twips (the
+    /// 25-tw inset).
+    pub dx_tw: i32,
+    /// The square's top above the line baseline, in twips (positive
+    /// up).
+    pub top_tw: i32,
+    /// The square side in twips.
+    pub side_tw: i32,
+    /// Whether the checked X rides the square.
+    pub checked: bool,
 }
 
 /// Places one line in its box (the T22g law, ratifica differita):
@@ -305,6 +417,25 @@ pub fn place_line_reanchors(
     box_width_tw: i32,
     extra: &[usize],
 ) -> Vec<PlacedRun> {
+    // G3 SCRIPT-COMPLESSI (law L-BIDI): the RTL-base line lays its
+    // blocks right-to-left with the Latin segments going left and
+    // the parens of the bordered Latin blocks mirroring. The
+    // all-Latin lines (the whole certificate) take the fast path
+    // and place untouched.
+    let reordered;
+    let remapped;
+    let (line, extra): (&ComposedLine, &[usize]) = match crate::bidi::visual(line) {
+        Some(visual) => {
+            let extra_mapped: Vec<usize> = extra
+                .iter()
+                .map(|index| visual.index.get(*index).copied().unwrap_or(*index))
+                .collect();
+            remapped = extra_mapped;
+            reordered = visual.line;
+            (&reordered, remapped.as_slice())
+        }
+        None => (line, extra),
+    };
     if !line.anchors.is_empty() {
         return place_line_legacy(line, box_left_tw, box_width_tw);
     }
@@ -324,7 +455,8 @@ fn is_mark(glyph: &LineGlyph) -> bool {
 /// after the group's last mark, the legacy law splits at run
 /// boundaries only.
 fn local_spans(line: &ComposedLine, first: usize, end: usize) -> Vec<ActualTextSpan> {
-    line.actual
+    let mut spans: Vec<ActualTextSpan> = line
+        .actual
         .iter()
         .filter(|span| span.start >= first && span.end <= end)
         .map(|span| ActualTextSpan {
@@ -332,7 +464,43 @@ fn local_spans(line: &ComposedLine, first: usize, end: usize) -> Vec<ActualTextS
             end: span.end - first,
             text: span.text.clone(),
         })
-        .collect()
+        .collect();
+    // L-HYPHEN2010 (G3 lotto 27): a NAKED U+2010 use extracts
+    // VERBATIM through its own single-glyph ActualText span. The
+    // golden master's mechanism is not a CMap entry - its ToUnicode
+    // maps the shared hyphen gid to U+002D exactly like the
+    // first-write-wins note here does, and the reference wraps the
+    // glyph's show op in `/Span<</ActualText<FEFF2010>>> BDC ... Tj
+    // EMC` (all four L4-145 channel sites, probe
+    // `TMP\g3\hyph2010\step0b_actualtext.py`). The per-use cluster
+    // text lives in `ComposedLine::uses` (T22g fix4), so the span is
+    // synthesized at this translation point - the only place where
+    // the use index and the placed run's local range meet. A use
+    // covered by a decomposition group never duplicates it: the
+    // group owns the extraction. The gid's ToUnicode note stays
+    // untouched (the golden's own CMap keeps '-'); a document whose
+    // first hyphen-family note is the U+2010 cluster is a declared
+    // lacuna (zero instances in the park, census
+    // `TMP\g3\hdranchor-bis\census2010.txt`).
+    for u in &line.uses {
+        if u.text != "\u{2010}" || u.index < first || u.index + 1 > end {
+            continue;
+        }
+        if line
+            .actual
+            .iter()
+            .any(|span| span.start <= u.index && u.index < span.end)
+        {
+            continue;
+        }
+        spans.push(ActualTextSpan {
+            start: u.index - first,
+            end: u.index + 1 - first,
+            text: u.text.clone(),
+        });
+    }
+    spans.sort_by_key(|span| span.start);
+    spans
 }
 
 /// `t = round-half-away(S * 10)` on the EXACT value of the size
@@ -369,6 +537,17 @@ fn t_multiplier(size_pt: f64) -> i64 {
         q + i128::from(2 * r >= d)
     };
     sign * i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+/// The natural advance of a line's stretchable spaces, in pt
+/// (L-COMPR-LAST): the budget base of the graft merge - the merged
+/// line may exceed its box by `K_JUSTIFY_COMPRESSION` of this sum.
+pub fn stretchable_advance_sum_pt(line: &ComposedLine) -> f64 {
+    line.glyphs
+        .iter()
+        .filter(|glyph| glyph.stretchable)
+        .map(|glyph| glyph.advance_pt)
+        .sum()
 }
 
 /// The per-mille advance law (T22g fix3, unified on all the
@@ -417,7 +596,14 @@ fn glyph_tracking(glyph: &LineGlyph, tracking_tw: i32) -> i32 {
 fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     let glyphs = &line.glyphs;
     let mut stretch = vec![0i32; glyphs.len()];
-    if line.alignment != Alignment::Justify || line.last_line || glyphs.is_empty() {
+    // L-COMPR-LAST: the compressed line bypasses the last-line
+    // exemption - it renders SQUEEZED (the negative e-rule below),
+    // never natural (the old engine let the T30d close pend past
+    // the margin, the p7a probe: 552.63 against a 549 filo).
+    if line.alignment != Alignment::Justify
+        || (line.last_line && !line.compressed)
+        || glyphs.is_empty()
+    {
         return stretch;
     }
 
@@ -429,7 +615,43 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         .iter()
         .filter_map(|zone| zone.graft.as_ref().map(|graft| graft.width_tw))
         .sum();
-    let box_width_tw = box_width_tw - zone_width_tw;
+    // L-JTAB (G3, the esr06 author blocks): the tab anchors
+    // partition the line into segments and each anchor's TAB JUMP
+    // leaves the budget too - the anchored post stretches against
+    // its own room ([anchor, box right]). The jump is the anchor
+    // offset minus the natural pen at the anchor; the anchors sit
+    // at run boundaries (T18c), so the pen is the sum of the
+    // completed runs' floored natural widths.
+    let jumps_tw: i32 = if line.anchors.is_empty() {
+        0
+    } else {
+        let mut jumps = 0i32;
+        let mut pen_total: i64 = 0;
+        let mut cur_run: Option<usize> = None;
+        let mut pen_num: i64 = 0;
+        let mut pen_den: i64 = 1;
+        for (i, glyph) in line.glyphs.iter().enumerate() {
+            if cur_run != Some(glyph.run) {
+                if cur_run.is_some() {
+                    pen_total += pen_num.div_euclid(pen_den);
+                }
+                cur_run = Some(glyph.run);
+                pen_den = i64::from(line.runs[glyph.run].units_per_em);
+                pen_num = 0;
+            }
+            for anchor in &line.anchors {
+                if anchor.glyph_index == i {
+                    jumps += anchor.x_offset_tw - pen_total as i32;
+                }
+            }
+            let run = &line.runs[glyph.run];
+            let t = t_multiplier(run.size_pt);
+            pen_num += i64::from(glyph.advance_units) * 2 * t
+                + i64::from(glyph_tracking(glyph, run.tracking_tw)) * pen_den;
+        }
+        jumps
+    };
+    let box_width_tw = box_width_tw - zone_width_tw - jumps_tw;
 
     // The content range: everything but a trailing stretchable
     // glyph (its stretch could not move any ink).
@@ -482,9 +704,31 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         .map(|(num, den)| num.div_euclid(*den))
         .sum();
     let ng = gaps.len() as i64;
-    let e = (i64::from(box_width_tw) + 1 - n_total)
-        .div_euclid(ng)
-        .max(0);
+    // L-COMPR-LAST + MODE-15: the compressed line's e goes NEGATIVE -
+    // the squeeze to the need (the floor budget already gated the
+    // break, so the arithmetic cannot cross it); every other
+    // justified line keeps the T22g clamp (the ragged exemption
+    // below).
+    let e = if line.compressed {
+        (i64::from(box_width_tw) + 1 - n_total).div_euclid(ng)
+    } else {
+        (i64::from(box_width_tw) + 1 - n_total)
+            .div_euclid(ng)
+            .max(0)
+    };
+    // MODE-15 (errata T28x-e, the P-H probe `p_glyphsqueeze.py`): a
+    // SQUEEZED line never compresses the `...` glyphs - their
+    // adjustment sum measures 0.000 while the spaces, letters and
+    // periods compress. A gap whose letter is an ellipsis keeps it
+    // natural: the whole e rides on the gap's space. The stretch
+    // side (e >= 0) is untouched - the T22g law the corpus pins.
+    let ellipsis_gap = |li: usize| {
+        e < 0
+            && line
+                .uses
+                .iter()
+                .any(|used| used.index == li && used.text.contains('\u{2026}'))
+    };
 
     // The phi after every glyph (the run-continued pen; marks add
     // nothing), kept as numerators over the run's upem.
@@ -509,9 +753,15 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
 
     for &(li, si) in &gaps {
         // e_l = floor(e/2 + phi) with phi = phi_num/upem:
-        // floor((e*upem + 2*phi_num) / (2*upem)).
+        // floor((e*upem + 2*phi_num) / (2*upem)). The ellipsis
+        // letter of a squeezed gap takes 0 (MODE-15): the space
+        // carries the whole e.
         let upem = i64::from(line.runs[glyphs[li].run].units_per_em);
-        let e_l = (e * upem + 2 * phi_after[li]).div_euclid(2 * upem);
+        let e_l = if ellipsis_gap(li) {
+            0
+        } else {
+            (e * upem + 2 * phi_after[li]).div_euclid(2 * upem)
+        };
         stretch[li] = e_l as i32;
         stretch[si] = (e - e_l) as i32;
     }
@@ -554,11 +804,20 @@ fn place_line_law(
     extra: &[usize],
 ) -> Vec<PlacedRun> {
     let mut placed = Vec::new();
+    let box_width_pt = f64::from(box_width_tw) / 20.0;
+    let slack_pt = box_width_pt - line.width_pt;
+    let centre_slack_pt = box_width_pt - line.centre_pt.unwrap_or(line.width_pt);
+    let shift_pt = match line.alignment {
+        Alignment::Center => centre_slack_pt / 2.0,
+        Alignment::Right => slack_pt,
+        _ => 0.0,
+    };
     // The numbering marker (T16c): a fixed prefix of the first line
-    // - never stretched, never shifted by `w:jc`, sitting in the
-    // hanging zone before the box at the biased origin. It renders
-    // even when the line carries no glyph of its own (an empty
-    // numbered paragraph: the marker is real text, declared
+    // - never stretched, sitting in the hanging zone before the text
+    // origin. It follows the `w:jc` shift of the text (L-MARKERALIGN:
+    // marker = text origin - hanging for center and right too), and
+    // it renders even when the line carries no glyph of its own (an
+    // empty numbered paragraph: the marker is real text, declared
     // decision).
     if let Some(marker) = &line.marker
         && !marker.glyphs.is_empty()
@@ -586,7 +845,7 @@ fn place_line_law(
         placed.push(PlacedRun {
             font: marker.run.font,
             size_pt: marker.run.size_pt,
-            x_tw: Twips::new(box_left_tw + 2 + marker.x_offset_tw),
+            x_tw: Twips::new(box_left_tw + 2 + round_twips(shift_pt) + marker.x_offset_tw),
             color: marker.run.color,
             underline: marker.run.underline,
             highlight: marker.run.highlight,
@@ -600,13 +859,6 @@ fn place_line_law(
         return placed;
     }
 
-    let box_width_pt = f64::from(box_width_tw) / 20.0;
-    let slack_pt = box_width_pt - line.width_pt;
-    let shift_pt = match line.alignment {
-        Alignment::Center => slack_pt / 2.0,
-        Alignment::Right => slack_pt,
-        _ => 0.0,
-    };
     // The biased origin: the measured +2 twips calibration.
     let line_origin = box_left_tw + 2 + round_twips(shift_pt);
 
@@ -651,6 +903,19 @@ fn place_line_law(
 
         while i < glyphs.len() && glyphs[i].run == run_index {
             let glyph = &glyphs[i];
+            if run.zero_ink {
+                // L-ZEROINK (G3): the spaces-only run advances the
+                // pen - its law contribution and its justify stretch
+                // included, the following run's origin telescopes
+                // over them - but never emits: no span opens, no
+                // glyph joins a placed run (the reference draws no
+                // text op for the lone spaces).
+                let tracking = i64::from(glyph_tracking(glyph, run.tracking_tw));
+                pen_num += i64::from(glyph.advance_units) * 2 * t + tracking * upem;
+                stretch_run += i64::from(stretch[i]);
+                i += 1;
+                continue;
+            }
             let followed_by_mark = glyphs
                 .get(i + 1)
                 .is_some_and(|next| next.run == run_index && is_mark(next));
@@ -715,6 +980,14 @@ fn place_line_law(
             } else {
                 d as f64 * size / 1000.0
             };
+            // G3 (law L-WSCALE): the `w:w` text scale - LibreOffice
+            // multiplies the law-quantized natural advance (the Tm
+            // matrix sx), the law's inputs stay natural.
+            let advance_pt = if run.scale_percent != 100 {
+                advance_pt * f64::from(run.scale_percent) / 100.0
+            } else {
+                advance_pt
+            };
             span_glyphs.push(PlacedGlyph {
                 id: glyph.id,
                 advance_pt,
@@ -746,20 +1019,32 @@ fn place_line_law(
             let first = i - span_glyphs.len();
             push_span(&mut placed, line, run, origin, first, i, &mut span_glyphs);
         }
-        origin_cursor = run_origin + pen_num.div_euclid(upem) as i32 + stretch_run as i32;
+        // G3 (law L-WSCALE): the run's pen scales with the same
+        // factor as its placed advances (the matrix moves the whole
+        // run uniformly) - the next run's origin follows.
+        let pen_tw = pen_num.div_euclid(upem) as i32 + stretch_run as i32;
+        origin_cursor = run_origin
+            + if run.scale_percent != 100 {
+                (f64::from(pen_tw) * f64::from(run.scale_percent) / 100.0).round() as i32
+            } else {
+                pen_tw
+            };
     }
     placed
 }
 
 /// The T12/T18c law, kept verbatim for anchored lines (exempt from
-/// the T22g law, ENG-12): left lines start at the box left,
-/// centered lines split the slack, right lines take it all,
-/// justified lines stretch every space glyph equally - unless the
-/// line closes the paragraph (exemption) or carries no space. The
-/// T18c tab anchors override the origin of their spans (the leader
-/// at the pen, the post at the stop). The numbering marker keeps
-/// its pre-T22g origin (the marker+anchor combination never occurs
-/// in the corpus; declared decision).
+/// the T22g placement walk, ENG-12): left lines start at the box left,
+/// centered lines split the slack, right lines take it all, justified
+/// lines stretch every space glyph - unless the line closes the
+/// paragraph (exemption) or carries no space. The T18c tab anchors
+/// override the origin of their spans (the leader at the pen, the
+/// post at the stop); L-JTAB (G3): the justify stretch is the T22g
+/// integer e-rule vector with the tab jumps subtracted from its
+/// budget (the anchored post stretches to the margin, the esr06
+/// author lines). The numbering marker keeps its pre-T22g origin (the
+/// marker+anchor combination never occurs in the corpus; declared
+/// decision).
 fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<PlacedRun> {
     let mut placed = Vec::new();
     if let Some(marker) = &line.marker
@@ -802,18 +1087,12 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
     let box_width_pt = f64::from(box_width_tw) / 20.0;
     let slack_pt = box_width_pt - line.width_pt;
 
-    // The justify stretch: only when there is room, the paragraph
-    // is not closing on this line, and a space can carry the extra.
-    let stretch_count = line.glyphs.iter().filter(|glyph| glyph.stretchable).count();
-    let justified = line.alignment == Alignment::Justify
-        && !line.last_line
-        && slack_pt > 0.0
-        && stretch_count > 0;
-    let extra_pt = if justified {
-        slack_pt / stretch_count as f64
-    } else {
-        0.0
-    };
+    // L-JTAB (G3): the anchored line participates in the T22g
+    // integer e-rule - the per-glyph stretch vector (with the tab
+    // jumps subtracted from its budget inside `justify_stretch`)
+    // replaces the legacy float split. Non-justified and last lines
+    // keep the all-zero vector: byte-identical placement.
+    let stretch = justify_stretch(line, box_width_tw);
 
     // The origin shift of the whole line (justify acts from the
     // left, like the reference).
@@ -829,12 +1108,13 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
     while index < line.glyphs.len() {
         // One contiguous span of one run.
         let run_index = line.glyphs[index].run;
+        let run = &line.runs[run_index];
         // T18c: a span starting at an anchor jumps the cursor to
         // the box-relative offset - the leader at the pen, the post
         // at the stop. The anchored span sits at the offset without
-        // the `w:jc` shift and never stretches (the MarkerRun
-        // precedent); the cursor resumes after it so a later span
-        // flows on from the anchored ink.
+        // the `w:jc` shift (its stretch rides the e-rule vector
+        // below, the L-JTAB law); the cursor resumes after it so a
+        // later span flows on from the anchored ink.
         let anchor = line
             .anchors
             .iter()
@@ -842,32 +1122,49 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
         if let Some(anchor) = anchor {
             cursor_pt = f64::from(anchor.x_offset_tw) / 20.0;
         }
-        let anchored = anchor.is_some();
+        // G3 (law L-HFTAB, the jc clause): an anchored span reads
+        // the SHIFTED line origin too - a `w:jc` center/right line
+        // moves its tab posts with the whole line (sonda4
+        // v01/v03/v06, the L4-076 footer). `line_x_tw` equals
+        // `box_left_tw` whenever the shift is zero (left and
+        // justified lines - the frozen T18c shape, byte-identical),
+        // and the post's later runs stay contiguous: they flow from
+        // the cursor the anchor set.
         let span_x_tw = if let Some(anchor) = anchor {
-            box_left_tw + anchor.x_offset_tw
+            line_x_tw + anchor.x_offset_tw
         } else {
             line_x_tw + round_twips(cursor_pt)
         };
         let mut glyphs = Vec::new();
         while index < line.glyphs.len() && line.glyphs[index].run == run_index {
             let glyph = &line.glyphs[index];
-            let advance_pt = if glyph.stretchable && !anchored {
-                glyph.advance_pt + extra_pt
-            } else {
-                glyph.advance_pt
-            };
-            glyphs.push(PlacedGlyph {
-                id: glyph.id,
-                advance_pt,
-                // T22g: a decomposition mark of a tab line keeps its
-                // GPOS offset here too (the legacy law predates the
-                // marks; with `ccmp` on, tab lines can carry them).
-                x_offset_pt: glyph.x_offset_pt,
-            });
+            // L-JTAB: the e-rule vector stretches every glyph of the
+            // line - the anchored post included, letters and spaces
+            // (the gap split gives the letter before a space its own
+            // half; the esr06 law: the justified tab line reaches
+            // the margin).
+            let advance_pt = glyph.advance_pt + f64::from(stretch[index]) / 20.0;
+            // L-ZEROINK (G3): the spaces-only run advances the
+            // cursor but its glyphs never join a placed run.
+            if !run.zero_ink {
+                glyphs.push(PlacedGlyph {
+                    id: glyph.id,
+                    advance_pt,
+                    // T22g: a decomposition mark of a tab line keeps its
+                    // GPOS offset here too (the legacy law predates the
+                    // marks; with `ccmp` on, tab lines can carry them).
+                    x_offset_pt: glyph.x_offset_pt,
+                });
+            }
             cursor_pt += advance_pt;
             index += 1;
         }
-        let run = &line.runs[run_index];
+        // L-ZEROINK: a run whose every glyph stayed out of the
+        // placement (the spaces-only run of an anchored line) emits
+        // nothing - the cursor already moved past its spaces.
+        if glyphs.is_empty() {
+            continue;
+        }
         let first = index - glyphs.len();
         placed.push(PlacedRun {
             font: run.font,
@@ -936,6 +1233,60 @@ pub fn place_math(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
         .collect()
 }
 
+/// Places the checkbox squares of one line in its box (G3, law
+/// L-FORMCHECK): the square's x rides the same line origin the glyph
+/// placement computes (the +2-twips bias and the `w:jc` shift on
+/// anchor-free lines, the plain shift on the anchored legacy path)
+/// plus the float pen at the atom's glyph and the justify stretch
+/// before it - the graft pattern of the inline math zones (T29c).
+/// The vertical geometry is baseline-relative and passes through
+/// unchanged. Empty on every line without a checkbox.
+pub fn place_checkboxes(
+    line: &ComposedLine,
+    box_left_tw: i32,
+    box_width_tw: i32,
+) -> Vec<RenderCheckBox> {
+    if line.checkboxes.is_empty() {
+        return Vec::new();
+    }
+    let box_width_pt = f64::from(box_width_tw) / 20.0;
+    let slack_pt = box_width_pt - line.width_pt;
+    let shift_pt = match line.alignment {
+        Alignment::Center => slack_pt / 2.0,
+        Alignment::Right => slack_pt,
+        _ => 0.0,
+    };
+    // The +2-twips text-origin bias of the T22g law; an anchored
+    // (tab) line keeps the legacy origin.
+    let line_origin = if line.anchors.is_empty() {
+        box_left_tw + 2 + round_twips(shift_pt)
+    } else {
+        box_left_tw + round_twips(shift_pt)
+    };
+    let stretch = justify_stretch(line, box_width_tw);
+    line.checkboxes
+        .iter()
+        .map(|mark| {
+            // The float pen at the atom: the advances of the glyphs
+            // before it (the override made the atom's own advance W).
+            let pen_pt: f64 = line
+                .glyphs
+                .iter()
+                .take(mark.glyph_index)
+                .map(|glyph| glyph.advance_pt)
+                .sum();
+            let stretch_before: i32 = stretch.iter().take(mark.glyph_index).sum();
+            let x_tw = line_origin + round_twips(pen_pt) + stretch_before + mark.dx_tw;
+            RenderCheckBox {
+                x_tw: Twips::new(x_tw),
+                side_tw: Twips::new(mark.side_tw),
+                top_tw: Twips::new(mark.top_tw),
+                checked: mark.checked,
+            }
+        })
+        .collect()
+}
+
 /// Places the image spans of one line in its box (T19, the `w:jc`
 /// law of the glyphs applied to the image box): left lines start at
 /// the box left, centered lines split the slack (rounded to the
@@ -964,7 +1315,11 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                         Alignment::Right => slack_tw,
                         _ => 0,
                     };
-                    box_left_tw + shift_tw + image.dist_left_tw
+                    let dist_tw = match line.alignment {
+                        Alignment::Left | Alignment::Justify => 0,
+                        _ => image.dist_left_tw,
+                    };
+                    box_left_tw + shift_tw + dist_tw
                 }
             };
             RenderImage {
@@ -975,6 +1330,9 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                 height_tw: Twips::new(image.height_tw),
                 floating: false,
                 behind_doc: false,
+                // L-SRCRECT: the crop rides the placed image; the
+                // padded-object law above reads the extent only.
+                crop: image.crop,
             }
         })
         .collect()

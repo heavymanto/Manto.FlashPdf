@@ -49,6 +49,8 @@ fn black_run() -> LineRun {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
+        scale_percent: 100,
+        zero_ink: false,
     }
 }
 
@@ -141,8 +143,11 @@ fn postscript_names_join_family_and_subfamily() {
 /// placement law.
 fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     let first = ComposedLine {
+        centre_pt: None,
+        checkboxes: Vec::new(),
         alignment: Alignment::Justify,
         last_line: false,
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs: vec![black_run()],
@@ -179,8 +184,11 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         width_pt: 13.75,
     };
     let last = ComposedLine {
+        centre_pt: None,
+        checkboxes: Vec::new(),
         alignment: Alignment::Justify,
         last_line: true,
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs: vec![black_run()],
@@ -199,8 +207,11 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         width_pt: 5.5,
     };
     let pilcrow = ComposedLine {
+        centre_pt: None,
+        checkboxes: Vec::new(),
         alignment: Alignment::Left,
         last_line: true,
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs: Vec::new(),
@@ -214,6 +225,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     let paragraphs = vec![vec![first, last], vec![pilcrow]];
     let page = Page {
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         index: 0,
         section: 0,
@@ -266,6 +278,11 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
 /// 19: the change bars read its paragraphs and sections).
 fn layout_document() -> LayoutDocument {
     LayoutDocument {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
+        freeforms: Vec::new(),
         sections: vec![SectionFrame {
             text_top_tw: 1440,
             text_bottom_tw: 15398,
@@ -273,6 +290,8 @@ fn layout_document() -> LayoutDocument {
             column_width_tw: 9026,
             column_count: 1,
             column_gap_tw: 0,
+            column_widths_tw: Vec::new(),
+            column_gaps_tw: Vec::new(),
             header_extent_bottom_tw: None,
             footer_extent_top_tw: None,
             title_page: false,
@@ -284,6 +303,7 @@ fn layout_document() -> LayoutDocument {
                 even_active: false,
             },
             break_kind: docx_model::SectionBreakKind::NextPage,
+            grid_line_pitch_tw: None,
         }],
         paragraphs: Vec::new(),
         tables: Vec::new(),
@@ -311,13 +331,19 @@ fn the_assembly_places_lines_by_page_and_section() {
             ..Metadata::default()
         },
         &[],
+        // G3 (lotto 32, law INLINE-WPS): no inline shapes in this
+        // probe.
+        &[],
         &layout_document(),
         // C3a: the no-numbering context (no section declares, no
         // shaper needed).
         &cli::compose::LineNumberCtx {
             shaper: None,
             sections: Vec::new(),
+            default_font: None,
         },
+        // L-PGBORDERS: no page frames in this probe.
+        &[],
     )
     .expect("the assembly succeeds");
 
@@ -358,6 +384,7 @@ fn every_page_takes_the_size_of_its_section() {
     let (paragraphs, _page) = two_paragraph_page();
     let empty = Page {
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         index: 1,
         section: 1,
@@ -380,12 +407,18 @@ fn every_page_takes_the_size_of_its_section() {
         Vec::new(),
         Metadata::default(),
         &[],
+        // G3 (lotto 32, law INLINE-WPS): no inline shapes in this
+        // probe.
+        &[],
         &layout_document(),
         // C3a: the no-numbering context.
         &cli::compose::LineNumberCtx {
             shaper: None,
             sections: Vec::new(),
+            default_font: None,
         },
+        // L-PGBORDERS: no page frames in this probe.
+        &[],
     )
     .expect("the assembly succeeds");
     assert_eq!(document.pages[0].width_tw, Twips::new(10000));

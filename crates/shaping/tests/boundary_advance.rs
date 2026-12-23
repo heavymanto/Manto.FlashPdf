@@ -36,6 +36,7 @@ use shaping::{LineMetrics, LineRule, boundary_advance_tw};
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -49,6 +50,7 @@ fn natural_term_is_departing_descent_plus_arriving_ascent() {
     let prev = body();
     let next = LineMetrics {
         ascent_pt: 20.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 6.0,
         single_tw: 400,
     };
@@ -67,11 +69,13 @@ fn auto_extra_is_the_departing_single_not_the_arriving_one() {
     // single is 480 (which would give 72 and is rejected).
     let prev = LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 240,
     };
     let next = LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 480,
     };

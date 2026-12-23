@@ -155,7 +155,7 @@ fn page_fldsimple_inside_a_part_table_becomes_the_placeholder() {
 }
 
 #[test]
-fn tblppr_without_horzanchor_keeps_the_body_table_in_flow() {
+fn tblppr_without_horzanchor_floats_the_body_table() {
     // Law L-TBLPPR-NOHORZ (the BODY half - probe v14: the in-flow
     // border renders at the filo): a body `w:tblpPr` without
     // `w:horzAnchor` leaves the table IN FLOW - no honest
@@ -181,8 +181,30 @@ fn tblppr_without_horzanchor_keeps_the_body_table_in_flow() {
     let docx_model::Block::Table(table) = &document.sections[0].body[0] else {
         panic!("the first body block is the table");
     };
+    // Errata L-FIX-173-C (scoped): a body `vertAnchor="text"` table
+    // with no `horzAnchor` floats at the margin only when `tblpY` is
+    // negative (L5-173 title bar). `tblpY >= 0` stays in flow.
     assert!(
         table.props.floating.is_none(),
-        "no horzAnchor means the in-flow placement in the body"
+        "a body text-anchored tblpPr with tblpY >= 0 and no horzAnchor stays in flow"
+    );
+}
+
+#[test]
+fn tblppr_without_horzanchor_and_negative_tbl_py_floats_the_body_table() {
+    let package = Package::from_bytes(&docx_bytes(&wrap_body(concat!(
+        r#"<w:tbl><w:tblPr>"#,
+        r#"<w:tblpPr w:leftFromText="187" w:rightFromText="187" w:vertAnchor="text" w:tblpY="-449"/>"#,
+        r#"</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
+        r#"<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
+    ))))
+    .expect("package opens");
+    let document = parse(&package).expect("parse succeeds");
+    let docx_model::Block::Table(table) = &document.sections[0].body[0] else {
+        panic!("the first body block is the table");
+    };
+    assert!(
+        table.props.floating.is_some(),
+        "a body text-anchored tblpPr with negative tblpY and no horzAnchor floats at the margin"
     );
 }

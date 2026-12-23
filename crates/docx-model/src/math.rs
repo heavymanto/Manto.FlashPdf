@@ -57,6 +57,17 @@ pub enum MathNode {
     /// Unicode-clean UTF-8, no normalization (I-02 principle 5).
     /// The R-16 L1 font map applies downstream (T27b), never here.
     TextRun(String),
+    /// One text run whose `m:rPr` declares the double-struck script
+    /// (`m:scr m:val="double-struck"`, L-SCR-DOUBLESTRUCK, G3 math
+    /// laws verbale `TMP\g3\diag-math\verbale.md` legge 4): the
+    /// literal text kept VERBATIM - the engine owns the
+    /// character-level mapping onto the Mathematical Alphanumeric
+    /// codepoints (the U+1D400 block with the Unicode holes, 'Z' ->
+    /// U+2124) with the availability check (a codepoint no cascade
+    /// face carries stays the base letter, the measured LO inertia;
+    /// every other `m:scr` value maps nothing - the plain
+    /// [`MathNode::TextRun`]).
+    DoubleStruckRun(String),
     /// One fraction (`m:f`): numerator and denominator.
     Fraction {
         num: Vec<MathNode>,
@@ -81,14 +92,27 @@ pub enum MathNode {
         sub: Vec<MathNode>,
         sup: Vec<MathNode>,
     },
-    /// One delimiter pair (`m:d`, T29): the base with its `begChr`
-    /// and `endChr` (the ASCII parentheses by default; an empty
-    /// value suppresses the side, ECMA-376). The census counts 226
-    /// instances on the scientific papers.
+    /// One delimiter pair (`m:d`, T29): the elements with its
+    /// `begChr` and `endChr` (the ASCII parentheses by default; an
+    /// empty value suppresses the side, ECMA-376). The census counts
+    /// 226 instances on the scientific papers.
+    ///
+    /// L-DMULTIE (G3 math laws, verbale `TMP\g3\diag-math\verbale.md`
+    /// legge 2): an `m:d` may carry N `m:e` siblings - the pandoc
+    /// conditional-probability shapes ("Pr(0|0, s)", 39 zones on
+    /// L6-239, the only carrier of the park) - rendered in order
+    /// with the `sepChr` between consecutive elements. A single
+    /// `m:e` (every document of the old perimeter) keeps the T29
+    /// shape: `elems` holds exactly one list.
     Delim {
-        base: Vec<MathNode>,
+        /// The `m:e` element contents, in document order.
+        elems: Vec<Vec<MathNode>>,
         beg: String,
         end: String,
+        /// The `m:sepChr` (L-DMULTIE): `|` by default (ECMA-376 -
+        /// also without any declaration in `m:dPr`), honored when
+        /// explicit; an empty value suppresses the separator.
+        sep: String,
     },
     /// One n-ary operator (`m:nary`, T29): the `m:chr` glyph (the
     /// integral by default), the `m:sub`/`m:sup` limits and the

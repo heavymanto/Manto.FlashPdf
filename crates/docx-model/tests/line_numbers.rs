@@ -51,7 +51,9 @@ fn count_by_and_continuous_parse() {
         Some(LineNumbering {
             count_by: 1,
             restart: LineNumberRestart::Continuous,
-            distance_tw: Twips::new(280),
+            // LNNUM-DRIFT errata of L-LN4: the absent `w:distance`
+            // defaults to 283tw (0.5cm quantized), not 280.
+            distance_tw: Twips::new(283),
         })
     );
 }
@@ -75,8 +77,13 @@ fn distance_and_new_page_parse() {
 #[test]
 fn a_bare_element_turns_numbering_on_with_defaults() {
     // The presence of the element is the switch: a bare
-    // `<w:lnNumType/>` numbers every line at the default 280tw
-    // gap (Word semantics - the element is never inert).
+    // `<w:lnNumType/>` numbers every line at the default gap. The
+    // default is 283tw (LNNUM-DRIFT errata of L-LN4, 0.5cm
+    // quantized: measured exactly on both real carriers - the golden
+    // right edge 57.95 against the 72.10 text left - and confirmed
+    // by the LO matrix at distance 0/360/720, all exact; the old
+    // 280tw was a quantized reading, `TMP\g3\lnnumdrift\
+    // verbale-passo0.md` section 2).
     let document = parse_body(
         r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:lnNumType/></w:sectPr>"#,
     );
@@ -85,7 +92,7 @@ fn a_bare_element_turns_numbering_on_with_defaults() {
         Some(LineNumbering {
             count_by: 1,
             restart: LineNumberRestart::Continuous,
-            distance_tw: Twips::new(280),
+            distance_tw: Twips::new(283),
         })
     );
 }

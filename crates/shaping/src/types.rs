@@ -25,16 +25,63 @@ use fonts::FontFace;
 /// Changing it is a calibration event (ADR), not a refactor.
 pub const K_HYPHEN_DIVISION: f64 = 1.85;
 
-/// The justified-compression budget (T28x-e, ratified as a declared
-/// approximation): under `w:compatSetting compatibilityMode >= 15` a
-/// JUSTIFIED line may exceed the wrap width by this fraction of the
-/// natural advance of every space in its piece - LibreOffice
-/// compresses the spaces rather than breaking (the letters' critical
-/// line measures 91.3% of the natural space; the synthetic probes
-/// bracket the floor between 77% and 83%). Zero disables it: ragged
-/// lines and the pre-15 compatibility modes break at the natural
-/// width.
-pub const K_JUSTIFY_COMPRESSION: f64 = 0.15;
+/// The PREFIX-regime character gate of the mid-token punctuation
+/// break (L-EMERGCUT-SLASH, G3 batch 15, verbale
+/// `TMP\g3\emergcut\verbale.md`): a `/`, `!` or `?` division of a
+/// word that overflows a line which already carries content before
+/// it is eligible only when the word-piece - from the word's first
+/// character through the separator - counts at least this many
+/// CHARACTERS. Measured black-box on LibreOffice 26.2.6.3: the
+/// 65/66 razor with identical markers; the count is in characters,
+/// not width (a 43-char piece of wide glyphs is refused, a
+/// 71-char piece of narrow ones is taken). Below the gate the word
+/// moves whole to the next line and is ATOMIC there (char-fill
+/// only); a word opening its line divides freely (no gate). The
+/// full regime machine lives in `lines.rs`.
+pub const K_PUNCT_PREFIX_CHARS: usize = 66;
+
+/// The justified-compression budget scale (T28x-e, MODE-15 errata,
+/// verbale `TMP\g3\mode15\verbale.md`): under
+/// `w:compatSetting compatibilityMode >= 15` a JUSTIFIED line may
+/// exceed the wrap width by this fraction of the natural advance of
+/// every space in its piece - LibreOffice compresses the spaces
+/// rather than breaking. The MODE-15 flip curves measure the
+/// PARAGRAPH-END regime at exactly 1/4 of the space advance sum
+/// (V-words 8.25 pt over 33 pt of spaces; P-A 0.244-0.246; the
+/// letter 013749590's 13% razor and the L6-240 graft title's 22.5%
+/// stay inside), so the old flat 0.22 (itself the second taratura
+/// of the original 0.15 bracket) rises to the measured 0.25. The
+/// MID-PARAGRAPH regime caps the same quarter against half the
+/// alternative stretch ([`K_JUSTIFY_MID_STRETCH`]) and the ellipsis
+/// cliff ([`K_JUSTIFY_ELLIPSIS_CLIFF`]) can zero the whole budget.
+/// The corpus generator writes mode 14, so the certified gates
+/// never fire it. Zero disables it: ragged lines and the pre-15
+/// compatibility modes break at the natural width.
+pub const K_JUSTIFY_COMPRESSION: f64 = 0.25;
+
+/// The mid-paragraph regime of the justified-compression budget
+/// (MODE-15, verbale `TMP\g3\mode15\verbale.md` section 2.2): a
+/// space break followed by more text may lean on the budget only
+/// within HALF the stretch of the alternative wrap - the filo minus
+/// the natural width of the piece WITHOUT its last word. Measured
+/// on the flip curves (the letter 014036635: squeeze 10.15 against
+/// stretch 20.39, r = 0.498; the L1-001 body cases B/C: squeeze
+/// beyond half of a ~2.5/4.5 pt stretch, LibreOffice wraps); the
+/// ratio's measured range is 0.481-0.50, the law reads the round
+/// half.
+pub const K_JUSTIFY_MID_STRETCH: f64 = 0.5;
+
+/// The ellipsis cliff of the justified-compression budget (MODE-15,
+/// verbale `TMP\g3\mode15\verbale.md` section 2.3): when the `...`
+/// advance of the piece dominates its spaces - `ellipsis_ink /
+/// space_advance_sum` past this threshold - the budget is ZERO and
+/// the line breaks at the natural width. Measured bracket: the P-H
+/// probe compresses at 13.1 (23 dots over 7 spaces), the dotted
+/// module of L1-001 wraps at 13.7 (24 dots over 7 spaces, even at a
+/// 0.1 pt deficit); the exact cut inside (13.1, 13.7] is not
+/// bisected (declared lacuna - the midpoint reads; every real
+/// carrier of the G3 census sits far above, the letter far below).
+pub const K_JUSTIFY_ELLIPSIS_CLIFF: f64 = 13.4;
 
 /// A run ready for shaping (I-05): already resolved by the style and
 /// font layers - text, chosen face, body size.
@@ -57,6 +104,38 @@ pub struct ShapeRun {
     /// glyph advance, spaces included (T1/T2), so the R-03 breaks
     /// see the tracked widths (T4).
     pub tracking_pt: f64,
+    /// The `w:w` text scale (G3, law L-WSCALE): an integer percent
+    /// that multiplies every HORIZONTAL advance of the run by
+    /// N/100 - spaces included, the kern and the tracking riding on
+    /// the scaled advances - while the vertical metrics (R-02) stay
+    /// at the face's natural values (the verbale's W1/W2/W3 probes:
+    /// the line pitch never moves, LibreOffice squashes only the
+    /// horizontal). 100 = no scale, the default every caller keeps.
+    pub scale_percent: u32,
+    /// G3 (law L-FORMCHECK, `TMP\g3\formcheck\verbale.md`): the
+    /// fixed horizontal advance of every glyph of the run, in twips;
+    /// the checkbox atom is one synthetic NBSP whose advance is
+    /// the control font's lineHeight (hhea asc+gap+desc), so the
+    /// breaks, the line width and the placement pen all read the
+    /// atom's box, never the NBSP's natural width. The override also
+    /// rewrites `advance_units` (to the twip-exact unit count), so
+    /// the T22g integer-pen law telescopes over the atom at the same
+    /// width. `None` on every ordinary run.
+    pub advance_tw: Option<i32>,
+    /// Nominal body size of the line box in pt (T12d-lone-bis, I-05
+    /// amendment additive, ratifica differita). `None` - every
+    /// ordinary run - reads `size_pt`. A vertAlign run sets `Some` of
+    /// its unreduced body: the line box (ascent, descent, single)
+    /// keeps the nominal size while the glyphs, the advances and the
+    /// superscript exceed keep the reduced `size_pt` (law T12d-lone).
+    pub box_size_pt: Option<f64>,
+    /// L-SSIM-037-QUATER (I-05 amendment additive, ratifica
+    /// differita): the advance of every space glyph of the run, in em
+    /// of the body, replacing the face's natural space advance. `None`
+    /// on every ordinary run; `Some(0.5)` on a `w:hint="eastAsia"`
+    /// run whose eastAsia slot is absent (the bench fallback of the
+    /// golden's NSimSun). Letters keep their natural advance.
+    pub space_advance_em: Option<f64>,
 }
 
 /// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,
@@ -72,6 +151,12 @@ pub struct ShapedText {
     pub(crate) glyphs: Vec<Glyph>,
     /// `prefix[i]` = advance of `glyphs[..i]` in pt; `prefix[0] = 0`.
     pub(crate) prefix: Vec<f64>,
+    /// C2 (G3, stability): whether every glyph's `byte_start` is
+    /// `>=` the previous one's - the LTR invariant the break
+    /// machinery's binary searches rely on. The visual order of
+    /// an RTL run breaks it; the finders fall back to a linear
+    /// scan (the proper bidi mapping is the C2 assembly law).
+    pub(crate) byte_monotonic: bool,
 }
 
 impl ShapedText {
@@ -155,6 +240,13 @@ pub(crate) struct RunInfo {
     pub(crate) size_pt: f64,
     /// R-02 par. 4.1: hhea ascent with the gap folded in.
     pub(crate) ascent_pt: f64,
+    /// Ascent at the run's own size (T12d-lone-bis, I-05 amendment
+    /// additive, ratifica differita): the ambient line the vertAlign
+    /// exceed is measured against, unaffected by `box_size_pt`.
+    pub(crate) ambient_ascent_pt: f64,
+    /// True on a vertAlign run carrying the nominal box (T12d-lone-bis):
+    /// its box ascent joins the line only when no ambient run does.
+    pub(crate) box_nominal: bool,
     /// R-02 par. 4.1: hhea descent, positive.
     pub(crate) descent_pt: f64,
     /// R-02 par. 4.4: `round((asc + gap - desc) / upem * size * 20)`.
@@ -166,6 +258,14 @@ pub(crate) struct RunInfo {
     /// line box (contributes no metrics to the max of R-02 par.
     /// 4.2/4.4).
     pub(crate) metrics_exempt: bool,
+    /// G3 (lotto 19, law L-NOBREAKHYPHEN): the run carries the
+    /// non-breaking hyphen - a '-' (U+002D) that is never a division
+    /// point of R-03 par. 4.1. The flag travels parallel to the
+    /// shaper input (the `Walk::runs` chunk flag, pattern
+    /// `blank_blocked`); `opportunities` skips every hyphen break
+    /// whose owning glyph belongs to a flagged run (a flagged run is
+    /// the element's own chunk, its text exactly "-").
+    pub(crate) no_break_hyphen: bool,
 }
 
 /// One shaped glyph (internal): the byte range of the text it covers
@@ -205,11 +305,43 @@ pub struct Line {
     /// Effective line width in pt: internal spaces included, breaking
     /// space excluded.
     pub width_pt: f64,
+    /// Width the centring law reads: the line without its trailing
+    /// space glyphs (LibreOffice centres on the ink, the hanging space
+    /// does not count). `width_pt` keeps the fit law.
+    pub centre_pt: f64,
     /// How the line closes (R-03 par. 4.1-4.4).
     pub break_kind: BreakKind,
+    /// MODE-15 (errata T28x-e): the line was admitted overfull
+    /// through the justified-compression budget - a T30d
+    /// `ParagraphEndCompressed` close, or a mid-paragraph space
+    /// break whose piece leaned on the budget. The render squeezes
+    /// such a line to the filo (the negative e-rule) instead of
+    /// letting the ink pend past the margin.
+    pub compressed: bool,
     /// Vertical metrics of the line (R-02 par. 4.2/4.4: max per metric
     /// over the runs present).
     pub metrics: LineMetrics,
+}
+
+/// The paragraph-end NBSP glue treatment (L-NBSPGLUE, G3 batch 12
+/// re-diagnosis, evidence `TMP\g3\nbsp-glue-impl\discr2\`): the
+/// machine has three measured regimes. `Full` is the law - the
+/// structural break plus the ghost lines. `BreakOnly` is a JUSTIFIED
+/// paragraph: the structural break still fires but the tail renders
+/// INLINE on the forced line, never a ghost (the mw-ust probe's raw
+/// dump - the verbale had over-read its own measurement). `Off` is
+/// the machine disabled: a legacy `compatibilityMode` < 15 document
+/// (the L4-121 mode-14 A/B), or flow content following the tail (a
+/// math zone, an image - the tail is not the paragraph's end and the
+/// convergent mid-paragraph law owns it, the L6-236 census artifact).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TailGlue {
+    /// The full law: structural break + ghost lines.
+    Full,
+    /// Justified: the break fires, the tail renders inline, no ghost.
+    BreakOnly,
+    /// The machine is off: plain pre-law breaking, the tail inline.
+    Off,
 }
 
 /// How a line closes (R-03 par. 4.1-4.4).
@@ -248,6 +380,11 @@ pub enum BreakKind {
 pub struct LineMetrics {
     /// Max of the run ascents (hhea, gap included).
     pub ascent_pt: f64,
+    /// Max of the run ascents at their own size, ignoring the
+    /// nominal line box (T12d-lone-bis, I-05 amendment additive,
+    /// ratifica differita): the ambient reference of the vertAlign
+    /// exceed (law L-INKSTACK).
+    pub ambient_ascent_pt: f64,
     /// Max of the run descents (hhea, positive).
     pub descent_pt: f64,
     /// Max of the run singles, in twips.

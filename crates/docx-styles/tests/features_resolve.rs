@@ -78,7 +78,7 @@ fn f01_title_resolves_the_full_cascade() {
     let props = styles.resolve_paragraph(paragraph(&document, 0));
     assert_eq!(props.spacing_after, Some(Twips::new(300)));
     assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.0)));
-    assert!(props.contextual_spacing);
+    assert_eq!(props.contextual_spacing, Some(true));
     assert!(!props.keep_with_next);
     assert_eq!(props.numbering, None);
     assert!(props.tabs.is_empty());
@@ -108,7 +108,7 @@ fn f01_body_resolves_doc_defaults() {
         let props = styles.resolve_paragraph(paragraph(&document, index));
         assert_eq!(props.spacing_after, Some(Twips::new(200)));
         assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.15)));
-        assert!(!props.contextual_spacing);
+        assert_eq!(props.contextual_spacing, None);
         let run = styles.resolve_run(
             paragraph(&document, index),
             &paragraph(&document, index).runs[0],
@@ -131,12 +131,21 @@ fn f01_report_notes_and_dropped() {
     assert!(report.notes.contains(&StyleNote::ThemeFontUnresolved {
         slot: ThemeSlot::EastAsia
     }));
-    assert!(report.notes.contains(&StyleNote::ThemeFontUnresolved {
+    // G3 (law L-EMPTYFONT) re-pin: a DECLARED-EMPTY cs slot is a
+    // NAME now (the empty family), not an unresolved slot - the
+    // note fires only for a MISSING cs element (f-01 declares it
+    // empty, the corpus template's shape).
+    assert!(!report.notes.contains(&StyleNote::ThemeFontUnresolved {
         slot: ThemeSlot::Cs
     }));
+    // G3 (lotto 33, law L-SIZCS) re-pin: the ComplexScriptVariant
+    // declarations (w:szCs/bCs/iCs) are PARSED vocabulary now - the
+    // run splits into script segments and composes at the cs sizes;
+    // nothing drops as ComplexScriptVariant anymore (was Some(2)
+    // when the property was unrepresented).
     assert_eq!(
         dropped_count(&styles, &Property::ComplexScriptVariant),
-        Some(2)
+        None
     );
     assert_eq!(dropped_count(&styles, &Property::Language), Some(1));
     // The Title pBdr is parsed since T11a (I-02 amendment): only
@@ -376,9 +385,13 @@ fn f07_dropped_counts() {
     // formatting declaration the vocabulary does not carry is
     // counted once (R-01 D6/D9, I-03 extension 9 Nov 2026).
     let (document, styles) = open_feature("f-07");
+    // G3 (lotto 33, law L-SIZCS) re-pin: ComplexScriptVariant is
+    // parsed vocabulary now (the script-segment split composes at
+    // szCs) - the drop note no longer fires (was Some(11) when the
+    // property was unrepresented).
     assert_eq!(
         dropped_count(&styles, &Property::ComplexScriptVariant),
-        Some(11)
+        None
     );
     assert_eq!(dropped_count(&styles, &Property::Language), Some(1));
     // Title pBdr parsed since T11a: no ParagraphBorder drop. Since

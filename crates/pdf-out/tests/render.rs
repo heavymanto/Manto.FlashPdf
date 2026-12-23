@@ -47,11 +47,14 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
+                rotated: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
@@ -79,6 +82,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
                     spans: Vec::new(),
                     revision: None,
                 }],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),
@@ -244,8 +248,10 @@ fn no_emitted_number_exceeds_four_decimals() {
     );
     let bytes = render(&doc).expect("render must succeed");
     let emitted = support::Emitted::new(bytes);
-    let skip = emitted.binary_stream_ranges();
-    let seen = count_decimals_and_check_law(&emitted.bytes, &skip);
+    // C3c (the content compression): the scan reads the inflated
+    // payloads - the raw file carries them deflated.
+    let readable = emitted.readable_bytes();
+    let seen = count_decimals_and_check_law(&readable, &[]);
     assert!(
         seen >= 5,
         "the scan must have seen real decimals, saw {seen} (vacuous pass?)"

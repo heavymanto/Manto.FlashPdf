@@ -177,6 +177,59 @@ fn parts_docx_with(
     zip_bytes(&entries)
 }
 
+/// Like [`styled_docx_with`] with an optional `word/settings.xml`
+/// (G3 law L-MAJORBIDI: the theme-font-lang binding the bidi theme
+/// references resolve through). The part sits at Word's canonical
+/// location, so no relationship is needed.
+pub fn settings_docx_with(
+    document_xml: &str,
+    styles: Option<&str>,
+    theme: Option<&str>,
+    settings: Option<&str>,
+) -> Vec<u8> {
+    let mut rels = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+    )
+    .to_owned();
+    // The content types: the three optional parts plus the settings
+    // override when the fixture carries one.
+    let mut types = content_types(styles.is_some(), theme.is_some(), false);
+    if settings.is_some() {
+        types.insert_str(
+            types.len() - "</Types>".len(),
+            concat!(
+                r#"<Override PartName="/word/settings.xml""#,
+                r#" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>"#,
+            ),
+        );
+    }
+    let types = types; // immutable from here
+    let mut entries: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", PACKAGE_RELS.as_bytes()),
+    ];
+    if let Some(styles) = styles {
+        rels.push_str(&format!(
+            r#"<Relationship Id="rId1" Type="{STYLES_REL}" Target="styles.xml"/>"#
+        ));
+        entries.push(("word/styles.xml", styles.as_bytes()));
+    }
+    if let Some(theme) = theme {
+        rels.push_str(&format!(
+            r#"<Relationship Id="rId2" Type="{THEME_REL}" Target="theme/theme1.xml"/>"#
+        ));
+        entries.push(("word/theme/theme1.xml", theme.as_bytes()));
+    }
+    rels.push_str("</Relationships>");
+    entries.push(("word/_rels/document.xml.rels", rels.as_bytes()));
+    if let Some(settings) = settings {
+        entries.push(("word/settings.xml", settings.as_bytes()));
+    }
+    entries.push(("word/document.xml", document_xml.as_bytes()));
+    zip_bytes(&entries)
+}
+
 /// The docx of the missing-parts paths: no styles, no theme.
 pub fn bare_docx(document_xml: &str) -> Vec<u8> {
     styled_docx_with(document_xml, None, None)

@@ -21,13 +21,13 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::document::{
     ColumnLayout, FootnoteNumRestart, HeadersFooters, LineNumberRestart, LineNumbering, Margins,
-    Orientation, PageNumFmt, PageSetup, SectionBreakKind,
+    Orientation, PageBorderSide, PageBorders, PageNumFmt, PageSetup, SectionBreakKind,
 };
 use crate::error::ModelError;
-use crate::unsupported::Feature;
 use mantoconvert_units::Twips;
 
-use super::{ParseContext, Scanner, feature_other, is_allowlisted, on_off};
+use super::run::rgb;
+use super::{ParseContext, Scanner, feature_other, is_allowlisted, on_off, on_off_attribute};
 
 /// The section-level properties carried by one `w:sectPr`.
 /// `Default` is what a document without `sectPr` gets (I-02: the
@@ -62,6 +62,16 @@ pub(crate) struct SectionProps {
     /// merge keeps the earlier value when a later sectPr carries
     /// none).
     pub(crate) line_numbering: Option<LineNumbering>,
+    /// h24 (law L-PGBORDERS): `w:pgBorders`, `None` until
+    /// declared (the merge follows the last-carrier-wins law).
+    pub(crate) page_borders: Option<PageBorders>,
+    /// L-COLW: the per-column widths of the first `w:cols` (empty
+    /// for the equal grid); they travel with `columns`.
+    pub(crate) column_widths: Vec<Twips>,
+    pub(crate) column_spaces: Vec<Twips>,
+    /// L-GRIDLAW: `w:docGrid/@w:linePitch` of an active `lines` grid,
+    /// in twips; `None` for every other section.
+    pub(crate) grid_line_pitch: Option<u32>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -97,6 +107,10 @@ impl Default for SectionProps {
             page_num_fmt: None,
             break_kind: None,
             line_numbering: None,
+            page_borders: None,
+            column_widths: Vec::new(),
+            column_spaces: Vec::new(),
+            grid_line_pitch: None,
         }
     }
 }
@@ -145,6 +159,10 @@ impl SectionProps {
             self.seen_cols = true;
         }
         self.title_page |= later.title_page;
+        if !later.column_widths.is_empty() {
+            self.column_widths = later.column_widths.clone();
+            self.column_spaces = later.column_spaces.clone();
+        }
         if later.footnote_num_restart.is_some() {
             self.footnote_num_restart = later.footnote_num_restart;
         }
@@ -160,10 +178,18 @@ impl SectionProps {
         if later.break_kind.is_some() {
             self.break_kind = later.break_kind;
         }
+        // L-GRIDLAW: the grid pitch follows the same law.
+        if later.grid_line_pitch.is_some() {
+            self.grid_line_pitch = later.grid_line_pitch;
+        }
         // C3a: the line numbering follows the same
         // last-carrier-wins law.
         if later.line_numbering.is_some() {
             self.line_numbering = later.line_numbering;
+        }
+        // h24: the page borders follow the same law.
+        if later.page_borders.is_some() {
+            self.page_borders = later.page_borders;
         }
     }
 
@@ -235,6 +261,9 @@ fn handle_section_element(
             // to 1440 twips (measured on the LO golden master; the
             // header/footer/gutter defaults are unmeasured and
             // stay at zero - declared lacuna).
+            let gutter = scanner
+                .attribute_twips(element, "w:gutter")?
+                .unwrap_or_default();
             props.page.margins = Margins {
                 top: scanner
                     .attribute_twips(element, "w:top")?
@@ -245,18 +274,20 @@ fn handle_section_element(
                 bottom: scanner
                     .attribute_twips(element, "w:bottom")?
                     .unwrap_or(DEFAULT_MARGIN),
-                left: scanner
-                    .attribute_twips(element, "w:left")?
-                    .unwrap_or(DEFAULT_MARGIN),
+                left: Twips::new(
+                    scanner
+                        .attribute_twips(element, "w:left")?
+                        .unwrap_or(DEFAULT_MARGIN)
+                        .get()
+                        + gutter.get(),
+                ),
                 header: scanner
                     .attribute_twips(element, "w:header")?
                     .unwrap_or_default(),
                 footer: scanner
                     .attribute_twips(element, "w:footer")?
                     .unwrap_or_default(),
-                gutter: scanner
-                    .attribute_twips(element, "w:gutter")?
-                    .unwrap_or_default(),
+                gutter,
             };
             props.has_pgmar = true;
             scanner.skip_content(empty)?;
@@ -286,6 +317,8 @@ fn handle_section_element(
             // survives so the engine can decide the fallback. The
             // equal grid is benign - no reason stands.
             let mut explicit_cols = false;
+            let mut widths: Vec<Twips> = Vec::new();
+            let mut spaces: Vec<Twips> = Vec::new();
             if !empty {
                 let depth = scanner.depth;
                 loop {
@@ -293,6 +326,14 @@ fn handle_section_element(
                         Event::Start(child) | Event::Empty(child) => {
                             if child.name().as_ref() == "w:col" {
                                 explicit_cols = true;
+                                if let Some(width) = scanner.attribute_twips(&child, "w:w")? {
+                                    widths.push(width);
+                                }
+                                spaces.push(
+                                    scanner
+                                        .attribute_twips(&child, "w:space")?
+                                        .unwrap_or(space_tw),
+                                );
                             }
                         }
                         Event::End(_) if scanner.depth < depth => break,
@@ -304,7 +345,8 @@ fn handle_section_element(
             if count > 1 {
                 props.columns = ColumnLayout::Multiple { count, space_tw };
                 if explicit_cols {
-                    context.note_unsupported(Feature::MultiColumn);
+                    props.column_widths = widths;
+                    props.column_spaces = spaces;
                 }
             } else {
                 props.columns = ColumnLayout::Single;
@@ -352,12 +394,34 @@ fn handle_section_element(
             // (`lines`, `linesAndChars`, `snapToChars`) changes the
             // layout and stays unsupported. The first allowlist
             // entry conditioned on attributes.
+            // L-GRIDLAW (T-GRID, `TMP\gridlaw\verbale.md`): a
+            // `lines` grid snaps every body line to whole cells of
+            // `linePitch` twips - the pitch enters the section; the
+            // character-snapping forms keep the honest reason.
             let kind = scanner.attribute(element, "w:type")?;
             let inert = kind.as_deref().is_none_or(|value| value == "default");
             if inert {
                 context.note_skipped("w:docGrid");
+            } else if kind.as_deref() == Some("lines") {
+                props.grid_line_pitch = scanner
+                    .attribute_u32(element, "w:linePitch")?
+                    .filter(|&p| p > 0);
+                context.note_skipped("w:docGrid");
             } else {
                 context.note_unsupported(feature_other("w:docGrid"));
+            }
+            scanner.skip_content(empty)?;
+        }
+        "w:formProt" => {
+            // L-DIAG-203: the inert form `w:val="0"` (or with no
+            // value) is no form protection - the corpus carries
+            // nothing else, and the A/B on L4-114 renders the PDF
+            // byte-identical with and without it. A live protection
+            // changes the page and keeps the honest reason.
+            if on_off(scanner, element)? {
+                context.note_unsupported(feature_other("w:formProt"));
+            } else {
+                context.note_skipped("w:formProt");
             }
             scanner.skip_content(empty)?;
         }
@@ -433,9 +497,14 @@ fn handle_section_element(
             // unmeasured restart (`newSection`) keeps the honest
             // reason and the section stays unnumbered.
             let count_by = scanner.attribute_u32(element, "w:countBy")?.unwrap_or(1);
+            // LNNUM-DRIFT errata of L-LN4: the default distance is
+            // 283tw (0.5cm quantized to the twip), measured exactly
+            // on both real carriers and confirmed by the LO distance
+            // matrix (0/360/720 all exact) - see
+            // `TMP\g3\lnnumdrift\verbale-passo0.md` section 2.
             let distance_tw = scanner
                 .attribute_twips(element, "w:distance")?
-                .unwrap_or(Twips::new(280));
+                .unwrap_or(Twips::new(283));
             let restart = match scanner.attribute(element, "w:restart")?.as_deref() {
                 None | Some("continuous") => Some(LineNumberRestart::Continuous),
                 Some("newPage") => Some(LineNumberRestart::NewPage),
@@ -455,6 +524,13 @@ fn handle_section_element(
             }
             scanner.skip_content(empty)?;
         }
+        "w:pgBorders" => {
+            // h24 (law L-PGBORDERS): the decorative page frame.
+            // The measured vocabulary is the four `single` sides
+            // with their thickness, offset, color and shadow; any
+            // other non-nil style keeps the honest reason.
+            props.page_borders = parse_pg_borders(scanner, context, element, empty)?;
+        }
         name if is_allowlisted(name) => {
             context.note_skipped(name);
             scanner.skip_content(empty)?;
@@ -465,6 +541,151 @@ fn handle_section_element(
         }
     }
     Ok(())
+}
+
+/// Parse one `w:pgBorders` (h24, law L-PGBORDERS): the offset
+/// base (`w:offsetFrom`, ECMA default `text`) and the four
+/// sides. A side without `w:val` is counted, never silent (the
+/// pBdr law D9); `nil`/`none` is an absent side; only `single`
+/// is modeled - any other style keeps the WHOLE element out of
+/// the vocabulary with the honest `Feature::Other` reason. An
+/// element with no live side declares no frame (no reason).
+fn parse_pg_borders(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    element: &BytesStart<'_>,
+    empty: bool,
+) -> Result<Option<PageBorders>, ModelError> {
+    let from_text = scanner.attribute(element, "w:offsetFrom")?.as_deref() != Some("page");
+    let mut top = None;
+    let mut left = None;
+    let mut bottom = None;
+    let mut right = None;
+    let mut honest = false;
+    if !empty {
+        let depth = scanner.depth;
+        loop {
+            let event = scanner.next()?;
+            let child_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    context.count_rsid_attributes(&child);
+                    let slot = match child.name().as_ref() {
+                        "w:top" => &mut top,
+                        "w:left" => &mut left,
+                        "w:bottom" => &mut bottom,
+                        "w:right" => &mut right,
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(child_empty)?;
+                            continue;
+                        }
+                        _ => {
+                            context.note_unsupported(feature_other(child.name().as_ref()));
+                            scanner.skip_content(child_empty)?;
+                            continue;
+                        }
+                    };
+                    match parse_pg_side(scanner, &child, context)? {
+                        PgSide::Absent => {}
+                        PgSide::Nil => *slot = None,
+                        PgSide::Single(side) => *slot = Some(side),
+                        PgSide::UnmeasuredStyle => honest = true,
+                    }
+                    scanner.skip_content(child_empty)?;
+                }
+                Event::End(_) if scanner.depth < depth => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    if honest {
+        context.note_unsupported(feature_other("w:pgBorders"));
+        return Ok(None);
+    }
+    if top.is_none() && left.is_none() && bottom.is_none() && right.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(PageBorders {
+        from_text,
+        top,
+        left,
+        bottom,
+        right,
+    }))
+}
+
+/// The parse outcome of one `w:pgBorders` side.
+enum PgSide {
+    /// No `w:val`: nothing to model, counted never silent.
+    Absent,
+    /// `nil`/`none`: the explicit no-border.
+    Nil,
+    /// `single`: the modeled stroke.
+    Single(PageBorderSide),
+    /// Any other style: only `single` is measured.
+    UnmeasuredStyle,
+}
+
+/// Parse one side element of `w:pgBorders`: the `single` stroke
+/// with `w:sz` (eighths of a point), `w:space` (points), the
+/// color under the run-color law D7 (mirrored from the pBdr
+/// `w:bottom`) and the `w:shadow` flag.
+fn parse_pg_side(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    context: &mut ParseContext,
+) -> Result<PgSide, ModelError> {
+    let Some(value) = scanner.attribute(element, "w:val")? else {
+        let name = element.name();
+        let name = name.as_ref();
+        context.note_skipped(&format!("w:pgBorders/{name}"));
+        return Ok(PgSide::Absent);
+    };
+    match value.as_str() {
+        "nil" | "none" => return Ok(PgSide::Nil),
+        "single" => {}
+        _ => return Ok(PgSide::UnmeasuredStyle),
+    }
+    let width_eighths = scanner
+        .attribute_u32(element, "w:sz")?
+        .map(|sz| sz.min(u8::MAX as u32) as u8)
+        .unwrap_or(0);
+    let space_pt = scanner
+        .attribute_u32(element, "w:space")?
+        .map(|space| space.min(u8::MAX as u32) as u8)
+        .unwrap_or(0);
+    // The run-color law D7 on the attribute form (the pBdr
+    // mirror): an explicit non-`auto` `w:color` wins, `auto` and
+    // an unparsable value leave it undeclared - counted, never
+    // silent.
+    let color = match scanner.attribute(element, "w:color")? {
+        Some(value) if value != "auto" => match rgb(&value) {
+            Some(color) => Some(color),
+            None => {
+                context.note_skipped("w:pgBorders/w:color");
+                None
+            }
+        },
+        Some(_) => {
+            context.note_skipped("w:pgBorders/w:color");
+            None
+        }
+        None => {
+            if scanner.attribute(element, "w:themeColor")?.is_some() {
+                context.note_skipped("w:pgBorders/w:color");
+            }
+            None
+        }
+    };
+    let shadow = on_off_attribute(scanner, element, "w:shadow")?.unwrap_or(false);
+    Ok(PgSide::Single(PageBorderSide {
+        width_eighths,
+        space_pt,
+        color,
+        shadow,
+    }))
 }
 
 /// Resolve one `w:headerReference` or `w:footerReference` to the

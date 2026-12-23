@@ -279,19 +279,31 @@ fn justified_line_before_br_is_not_stretched() {
 }
 
 #[test]
-fn column_break_stays_mirrored_as_space() {
-    // Control (declared lacuna): `w:br type="column"` is out of the
-    // vocabulary - it keeps the T10 space mirror, so the four words
-    // stay on ONE line (140.25 pt <= 178.0) with the mirrored space:
-    // 27 glyphs = 24 letters + 3 spaces.
+fn column_break_in_a_single_column_closes_the_page() {
+    // L-COLW, measured on LibreOffice 26.2 (`TMP\l-likert-final\probe`,
+    // sonda colbreak vs plain): in a single-column section
+    // `w:br type="column"` is a PAGE break - "AAA <br column> BBB"
+    // puts BBB on page 2, while the same text without the break keeps
+    // "AAA BBB" on one line. The break is structure, not text: no
+    // mirror space joins the halves, so the post words open the next
+    // page at its top.
     let dir = TempDir::new("br-column");
     let body = para_br(r#""#, r#"<w:br w:type="column"/>"#, &words(2), &words(2));
     let composed = compose(&dir, &body);
-    let lines = &composed.document.pages[0].lines;
-    assert_eq!(lines.len(), 1, "the column break does not close the line");
+    let pages = &composed.document.pages;
     assert_eq!(
-        glyph_count(&lines[0]),
-        27,
-        "4 words joined by the mirrored space = 24 letters + 3 spaces"
+        pages.len(),
+        2,
+        "the column break closes the single column's page"
+    );
+    assert_eq!(
+        glyph_count(&pages[0].lines[0]),
+        13,
+        "the pre-break words fill page 1 alone: 12 letters + 1 trailing space, no mirrored break space"
+    );
+    assert_eq!(
+        glyph_count(&pages[1].lines[0]),
+        13,
+        "the post-break words open page 2: 12 letters + 1 trailing space"
     );
 }

@@ -62,6 +62,7 @@ fn palette_document(underline: bool) -> RenderDocument {
         .iter()
         .enumerate()
         .map(|(index, &(r, g, b))| RenderLine {
+            rotated: false,
             math: Vec::new(),
             baseline_tw: Twips::new(2000 + 240 * index as i32),
             images: Vec::new(),
@@ -86,12 +87,15 @@ fn palette_document(underline: bool) -> RenderDocument {
                 spans: Vec::new(),
                 revision: None,
             }],
+            checkboxes: Vec::new(),
         })
         .collect();
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),

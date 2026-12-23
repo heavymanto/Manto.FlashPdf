@@ -75,6 +75,9 @@ fn run_text(run: &Run, text: &mut String) {
         match content {
             RunContent::Text(value) => text.push_str(value),
             RunContent::Tab | RunContent::Break(_) => text.push(' '),
+            // G3 (lotto 19, law L-NOBREAKHYPHEN): the channel reads
+            // the hyphen the reference renders (U+002D, probe S1).
+            RunContent::NoBreakHyphen => text.push('-'),
             // DOCX-NEW causa 3a: the positional tab mirrors as one
             // space, like the plain tab - the segments of the part
             // line stay separated words in the text channel.
@@ -88,7 +91,12 @@ fn run_text(run: &Run, text: &mut String) {
             | RunContent::FootnoteRef(_)
             | RunContent::EndnoteRef(_)
             | RunContent::Image(_)
-            | RunContent::Textbox(_) => {}
+            | RunContent::Textbox(_)
+            | RunContent::WpgLine(_) => {}
+            // G3 (law L-FORMCHECK): the checkbox is pure drawing - the
+            // reference emits no text op for the field (the square is
+            // `re S`), so the channel reads nothing.
+            RunContent::CheckBox(_) => {}
             // DOCX-NEW causa 8 (law L-SYM): the symbol character
             // flows in the channel as its codepoint - the golden's
             // pdftotext reads the private-use scalar (U+F0BC).
@@ -103,6 +111,20 @@ fn run_text(run: &Run, text: &mut String) {
             // extends (pattern T22c). The renderer draws the same
             // text through its ToUnicode voices.
             RunContent::Math(zone) => math_text(zone, text),
+            // G3 (law L-SDT-ROOM): the boundary marker carries no
+            // text - it only records the sdt edge in the run stream.
+            RunContent::SdtEdge { .. } => {}
+            // G3 (law L-VLINE-WRAP, lotto 25): the stroke is pure
+            // drawing (and never renders, the wt-txbxfp lacuna 5) -
+            // the channel reads nothing.
+            RunContent::VmlLine(_) => {}
+            RunContent::VmlStroke(_) => {}
+            // G3 (lotto 30, law L-VMFREEFORM): the painted shape is
+            // pure drawing (the `f*`/`S` statements carry no text op)
+            // - the channel reads nothing.
+            RunContent::VmlFreeform(_) => {}
+            // L-CONNECTOR-MAP2: a connector is pure drawing - no text.
+            RunContent::Connector(_) => {}
         }
     }
 }
@@ -116,6 +138,13 @@ fn math_text(zone: &MathZone, text: &mut String) {
         for node in nodes {
             match node {
                 MathNode::TextRun(value) => text.push_str(value),
+                // L-SCR-DOUBLESTRUCK: the model channel keeps the
+                // BASE letters verbatim (the literal `m:t` text -
+                // the R-13 mirror convention); the mapped atom's
+                // ToUnicode owns the PDF channel. The mirror errata
+                // for a scr-carrying corpus is declared in the law
+                // report.
+                MathNode::DoubleStruckRun(value) => text.push_str(value),
                 MathNode::Fraction { num, den } => {
                     node_text(num, text);
                     node_text(den, text);
@@ -133,9 +162,23 @@ fn math_text(zone: &MathZone, text: &mut String) {
                     node_text(sub, text);
                     node_text(sup, text);
                 }
-                MathNode::Delim { base, beg, end } => {
+                MathNode::Delim {
+                    elems,
+                    beg,
+                    end,
+                    sep,
+                } => {
                     text.push_str(beg);
-                    node_text(base, text);
+                    // L-DMULTIE: every element flows in order with
+                    // the separator between consecutive ones (the
+                    // golden's channel carries the '|' of the
+                    // conditionals - 64 missing tokens on L6-239).
+                    for (index, elem) in elems.iter().enumerate() {
+                        if index > 0 {
+                            text.push_str(sep);
+                        }
+                        node_text(elem, text);
+                    }
                     text.push_str(end);
                 }
                 MathNode::Nary { op, sub, sup, base } => {

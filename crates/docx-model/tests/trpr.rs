@@ -25,7 +25,9 @@
 //! - `w:tblHeader` is an ST_OnOff flag (R-01 par. 4.5 precedent);
 //! - a `w:trPr` carrying only the measured children raises NO
 //!   `Feature::Table` (pattern docGrid/VertAlign: the C-T1 verbale
-//!   cause); `cantSplit` and other unmodeled children keep it.
+//!   cause); `w:cantSplit` joined the measured vocabulary with
+//!   L-ATSPLIT (G3, the m4cantsp probe) - unmodeled children like
+//!   `w:hidden` keep the reason.
 //!
 //! RED stage: runtime - the `TableRow.tr_height`/`TableRow.tbl_header`
 //! vocabulary exists but the parser does not fill it yet.
@@ -183,12 +185,49 @@ fn measured_trpr_children_raise_no_table_reason() {
 
 #[test]
 fn unmodeled_trpr_children_keep_the_table_reason() {
-    // `cantSplit` changes the split behavior and stays out of the
-    // vocabulary: the honest reason remains.
+    // ERRATA (L-ATSPLIT, G3 verbale `TMP\g3\diag-tbl\verbale.md`
+    // section (A), probe m4cantsp): this pin used `w:cantSplit` as
+    // THE example of an unmodeled child. cantSplit entered the
+    // measured vocabulary as the law's atomicity co-requirement
+    // (LibreOffice keeps the carrying rows whole - without the
+    // parse, rendering the split more aggressive would REGRESS the
+    // 15 carrier documents); `w:hidden` takes its place here as
+    // the unmodeled example.
     let document = parse_body(&format!(
-        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:hidden/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(features(&document).contains(&&Feature::Table));
+    assert_eq!(first_table(&document).rows.len(), 1);
+}
+
+#[test]
+fn cantsplit_parses_to_the_row_flag() {
+    // L-ATSPLIT co-requirement (probe m4cantsp): `w:cantSplit` is
+    // an ST_OnOff flag (the tblHeader precedent) - the bare
+    // element means on, `w:val="0"` is an explicit off, an absent
+    // element means off.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:p/></w:tc></w:tr><w:tr><w:trPr><w:cantSplit w:val="0"/></w:trPr><w:tc><w:p/></w:tc></w:tr><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    let rows = &first_table(&document).rows;
+    assert!(rows[0].cant_split, "the bare element means on");
+    assert!(!rows[1].cant_split, "w:val=\"0\" is an explicit off");
+    assert!(!rows[2].cant_split, "absent element means off");
+}
+
+#[test]
+fn cantsplit_raises_no_table_reason() {
+    // Pattern docGrid/VertAlign (the T28c C-T1 precedent): a
+    // `w:trPr` carrying only measured children must not raise
+    // `Feature::Table` - cantSplit joined trHeight and tblHeader
+    // in the vocabulary.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:trHeight w:val="2239"/><w:cantSplit/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "the measured trPr children are not a fallback reason"
+    );
     assert_eq!(first_table(&document).rows.len(), 1);
 }
 

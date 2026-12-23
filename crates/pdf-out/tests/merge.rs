@@ -69,11 +69,14 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            freeforms: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(width_tw),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
+                rotated: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
@@ -94,6 +97,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
                     spans: Vec::new(),
                     revision: None,
                 }],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),
@@ -216,6 +220,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
         stroke: None,
         stroke_width_tw: Twips::new(0),
         lines: vec![RenderLine {
+            rotated: false,
             math: Vec::new(),
             baseline_tw: Twips::new(300),
             images: vec![pdf_out::RenderImage {
@@ -226,6 +231,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
                 height_tw: Twips::new(960),
                 floating: false,
                 behind_doc: false,
+                crop: None,
             }],
             runs: vec![PlacedRun {
                 font: 0,
@@ -243,6 +249,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
                 spans: Vec::new(),
                 revision: None,
             }],
+            checkboxes: Vec::new(),
         }],
     });
 

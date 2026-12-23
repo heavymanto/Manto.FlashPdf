@@ -152,6 +152,7 @@ fn vml_image_in_header_composes_on_its_own_line() {
             height_tw: Twips::new(1000),
             floating: false,
             behind_doc: false,
+            crop: None,
         }],
         "the centered figure, the dimensions from the VML style"
     );

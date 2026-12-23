@@ -21,11 +21,12 @@
 use quick_xml::events::{BytesStart, Event};
 
 use crate::error::ModelError;
-use crate::image::{Dimensions, ImageRef};
+use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
-    BreakKind, Color, FieldRef, FootnoteId, PositionalTab, PtabAlignment, PtabRelative, Run,
-    RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle,
-    VertAlign,
+    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, PositionalTab,
+    PtabAlignment, PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative,
+    ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine, VmlStroke,
+    WpgLine,
 };
 use crate::{
     AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, RelativeFrom, WrapKind,
@@ -34,6 +35,7 @@ use crate::{
 use mantoconvert_units::{Emu, HalfPoints};
 
 use super::paragraph::parse_paragraph;
+use super::table;
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepresented, on_off};
 
 /// The complex-field state shared by every run of one paragraph
@@ -62,6 +64,9 @@ pub(crate) struct FieldState {
     /// parser raises the document-level `after_toc_field` flag
     /// when the paragraph completes.
     toc_field: bool,
+    /// Law L-TOCLINK: a TOC field is open (across paragraphs, seeded
+    /// from the context).
+    toc_open: bool,
 }
 
 /// One open field (T22c, law C1): whether its `fldChar separate`
@@ -77,6 +82,15 @@ struct OpenField {
     /// engine's fresh value replaces it); a non-evaluable one flows
     /// the cache like the T22c body law.
     evaluable: bool,
+    /// G3 (law L-FORMCHECK): the field's begin carried a `w:ffData`
+    /// with a `w:checkBox` - the checked state, materialized as
+    /// `RunContent::CheckBox` on the run that closes the field (the
+    /// control-font owner, sonda 3). `None` on every ordinary field.
+    checkbox: Option<bool>,
+    /// Law L-TOCLINK: the instruction of this field starts with TOC.
+    /// Decided at the `separate`, from the instruction accumulated so
+    /// far, like `evaluable`.
+    toc: bool,
 }
 
 impl FieldState {
@@ -85,6 +99,7 @@ impl FieldState {
             open: Vec::new(),
             instruction: String::new(),
             toc_field: false,
+            toc_open: false,
         }
     }
 
@@ -103,7 +118,9 @@ impl FieldState {
                 .iter()
                 .all(|field| field.separated && !field.evaluable)
         } else {
-            self.open.iter().all(|field| field.separated)
+            self.open
+                .iter()
+                .all(|field| field.separated && !field.evaluable)
         }
     }
 
@@ -121,6 +138,20 @@ impl FieldState {
     pub(crate) fn saw_toc_field(&self) -> bool {
         self.toc_field
     }
+
+    /// Whether a TOC field is open right now (law L-TOCLINK): the
+    /// instruction of the open field stays in `instruction` from its
+    /// `begin` until it closes.
+    pub(crate) fn inside_toc(&self) -> bool {
+        self.toc_open || self.open.iter().any(|open| open.toc)
+    }
+
+    /// Seeds the state from the document-level TOC flag, so a TOC
+    /// result that spans paragraphs keeps its link marks (law
+    /// L-TOCLINK).
+    pub(crate) fn carry_toc(&mut self, toc_open: bool) {
+        self.toc_open = toc_open;
+    }
 }
 
 /// Whether a completed field instruction is evaluable in a part
@@ -129,8 +160,20 @@ impl FieldState {
 /// unclosed or instruction-less field keeps the honest reason).
 fn is_evaluable(instruction: &str) -> bool {
     instruction.split_whitespace().next().is_some_and(|token| {
-        token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages")
+        token.eq_ignore_ascii_case("page")
+            || token.eq_ignore_ascii_case("numpages")
+            || token.eq_ignore_ascii_case("filename")
     })
+}
+
+/// Whether a completed field instruction is the FILENAME field
+/// (LO law: the source file name, verbatim). Evaluated in parts and
+/// in the body alike.
+fn is_filename(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|token| token.eq_ignore_ascii_case("filename"))
 }
 
 /// Whether a completed field instruction is a TOC field carrying
@@ -142,6 +185,16 @@ fn is_evaluable(instruction: &str) -> bool {
 /// ` TOC \h \u `, a ` TOC \t ` without argument and every other
 /// switch (`\o \f \p \b \z \n`) leave the direct spacing in place
 /// (switch matrix on the golden, `c2bis_switch_matrix.py`).
+/// Whether the instruction's first token is `TOC` (law L-TOCLINK): any
+/// TOC field, whatever its switches - the style-mapping predicate
+/// [`is_toc`] is narrower and does not cover the link marks.
+fn starts_with_toc(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|token| token.eq_ignore_ascii_case("toc"))
+}
+
 fn is_toc(instruction: &str) -> bool {
     let tokens: Vec<&str> = instruction.split_whitespace().collect();
     if !tokens
@@ -223,6 +276,30 @@ pub(crate) fn parse_run(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // G3 (lotto 19, law L-NOBREAKHYPHEN): the element
+                    // renders a plain '-' - never a division point.
+                    // The break suppression is the walk's half of the
+                    // law (the chunk flag the shaper reads).
+                    "w:noBreakHyphen" => {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
+                            run.content.push(RunContent::NoBreakHyphen);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // G3 (law L-SDT-ROOM): the boundary marker the
+                    // sdt strip injects (see [`RunContent::SdtEdge`]).
+                    // Structural, never gated on the field state - a
+                    // marker inside a closed field still marks the
+                    // edge.
+                    "w:sdtEdge" => {
+                        let open = matches!(
+                            scanner.attribute(&element, "w:val")?.as_deref(),
+                            Some("start")
+                        );
+                        run.content.push(RunContent::SdtEdge { open });
+                        scanner.skip_content(empty)?;
+                    }
                     "w:br" => {
                         if content_flows(fields, context) {
                             fields.mark_produced();
@@ -264,15 +341,29 @@ pub(crate) fn parse_run(
                         scanner.skip_content(empty)?;
                     }
                     "w:fldChar" => {
+                        let mut consumed = false;
                         match scanner.attribute(&element, "w:fldCharType")?.as_deref() {
                             Some("begin") => {
                                 if fields.open.is_empty() {
                                     fields.instruction.clear();
                                 }
+                                // G3 (law L-FORMCHECK): the begin's
+                                // `w:ffData` subtree carries the form
+                                // field description - the walk consumes
+                                // it here (the generic skip below never
+                                // sees it).
+                                let checkbox = if empty {
+                                    None
+                                } else {
+                                    consumed = true;
+                                    parse_ff_data(scanner)?
+                                };
                                 fields.open.push(OpenField {
                                     separated: false,
                                     produced: false,
                                     evaluable: false,
+                                    checkbox,
+                                    toc: false,
                                 });
                             }
                             Some("end") => {
@@ -290,7 +381,20 @@ pub(crate) fn parse_run(
                                 // run, the one that carries the
                                 // closing `fldChar end`.
                                 if let Some(field) = fields.open.pop() {
-                                    if context.is_part() {
+                                    // G3 (law L-FORMCHECK): a checkbox
+                                    // field renders - the atom lands on
+                                    // THIS run (the one LibreOffice
+                                    // resolves the control font from,
+                                    // sonda 3) and the honest
+                                    // `Feature::Field` of an uncached
+                                    // field is discharged.
+                                    if let Some(checked) = field.checkbox {
+                                        if context.is_part() && fields.open.is_empty() {
+                                            fields.instruction.clear();
+                                        }
+                                        run.content
+                                            .push(RunContent::CheckBox(CheckBox { checked }));
+                                    } else if context.is_part() {
                                         if fields.open.is_empty() {
                                             let instruction = fields.instruction.trim().to_owned();
                                             if is_evaluable(&instruction) {
@@ -302,6 +406,11 @@ pub(crate) fn parse_run(
                                             }
                                             fields.instruction.clear();
                                         }
+                                    } else if field.evaluable && fields.open.is_empty() {
+                                        run.content.push(RunContent::Field(FieldRef {
+                                            instruction: fields.instruction.trim().to_owned(),
+                                        }));
+                                        fields.instruction.clear();
                                     } else if !field.separated || !field.produced {
                                         context.note_unsupported(Feature::Field);
                                     }
@@ -317,8 +426,11 @@ pub(crate) fn parse_run(
                             Some("separate") => {
                                 if let Some(field) = fields.open.last_mut() {
                                     field.separated = true;
+                                    field.toc = starts_with_toc(fields.instruction.trim());
                                     if context.is_part() {
                                         field.evaluable = is_evaluable(fields.instruction.trim());
+                                    } else {
+                                        field.evaluable = is_filename(fields.instruction.trim());
                                     }
                                     // Causa C2 (law L-C2): a TOC field's
                                     // separate flips the document-level
@@ -330,12 +442,17 @@ pub(crate) fn parse_run(
                                     if is_toc(fields.instruction.trim()) {
                                         fields.toc_field = true;
                                     }
+                                    fields.toc_open = field.toc || fields.toc_open;
                                 }
                             }
                             // Other markers are markers only.
                             _ => {}
                         }
-                        scanner.skip_content(empty)?;
+                        // L-FORMCHECK: the begin arm already consumed
+                        // its `w:ffData` subtree.
+                        if !consumed {
+                            scanner.skip_content(empty)?;
+                        }
                     }
                     "w:instrText" => {
                         // Field instruction: never visible in either
@@ -364,7 +481,16 @@ pub(crate) fn parse_run(
                     }
                     // T22e: VML textbox (w:pict with v:shape + v:textbox)
                     "w:pict" => {
-                        parse_pict(scanner, context, empty, &mut run)?;
+                        parse_pict(scanner, context, empty, &mut run, false, false)?;
+                    }
+                    // DOCX-NEW L-DIAG-163: an OLE object carries its
+                    // preview as a `v:shape` + `v:imagedata` (the
+                    // golden master draws the preview at the shape
+                    // size). The shape parses with the VML image law
+                    // of `w:pict`; the `o:OLEObject` and the shapetype
+                    // stay inert.
+                    "w:object" => {
+                        parse_pict(scanner, context, empty, &mut run, false, false)?;
                     }
                     // DOCX-NEW causa 3c (law L-HFTXBX): the wrapper
                     // offers the same shape twice - the DrawingML
@@ -449,6 +575,9 @@ pub(crate) fn parse_run(
             _ => {}
         }
     }
+    if run.hidden {
+        run.content.clear();
+    }
     Ok(run)
 }
 
@@ -462,6 +591,8 @@ struct InlineDrawing {
     /// the attribute is absent (the composition default is 9 pt).
     dist_left: Option<i64>,
     dist_right: Option<i64>,
+    /// L-SRCRECT (G3, law 4): the `a:srcRect` crop of the blip.
+    src_rect: Option<SrcRect>,
 }
 
 /// Parse one `w:drawing` (T19 law 5.1, I-02 amendment): an inline
@@ -490,6 +621,7 @@ fn parse_drawing(
         embed: None,
         dist_left: None,
         dist_right: None,
+        src_rect: None,
     };
     let mut seen_inline = false;
     let mut anchor = AnchorDrawing {
@@ -504,6 +636,7 @@ fn parse_drawing(
         dist_bottom: None,
         dist_left: None,
         dist_right: None,
+        src_rect: None,
     };
     let mut seen_anchor = false;
     loop {
@@ -609,6 +742,9 @@ fn parse_drawing(
                 dist_bottom: Emu::new(anchor.dist_bottom.unwrap_or(0)),
                 dist_left: Emu::new(anchor.dist_left.unwrap_or(0)),
                 dist_right: Emu::new(anchor.dist_right.unwrap_or(0)),
+                // L-SRCRECT (G3, law 4): the crop rides the position
+                // data - the layout passes it through untouched.
+                src_rect: anchor.src_rect,
             };
             run.content.push(RunContent::Image(ImageRef {
                 part: relationship.target.clone(),
@@ -619,6 +755,7 @@ fn parse_drawing(
                 // carry the default.
                 dist_left: Emu::new(114_300),
                 dist_right: Emu::new(114_300),
+                src_rect: None,
             }));
             return Ok(());
         }
@@ -645,6 +782,9 @@ fn parse_drawing(
         // default - 114300 EMU (9 pt) per side.
         dist_left: Emu::new(inline.dist_left.unwrap_or(114_300)),
         dist_right: Emu::new(inline.dist_right.unwrap_or(114_300)),
+        // L-SRCRECT (G3, law 4): the inline channel carries the
+        // crop on the reference itself.
+        src_rect: inline.src_rect,
     }));
     Ok(())
 }
@@ -679,6 +819,14 @@ fn collect_inline(
                     "a:blip" => {
                         if inline.embed.is_none() {
                             inline.embed = scanner.attribute(&element, "r:embed")?;
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // L-SRCRECT (G3, law 4): the crop of the blip -
+                    // a sibling of `a:blip` inside `pic:blipFill`.
+                    "a:srcRect" => {
+                        if inline.src_rect.is_none() {
+                            inline.src_rect = Some(parse_src_rect(scanner, &element));
                         }
                         scanner.skip_content(empty)?;
                     }
@@ -717,6 +865,8 @@ struct AnchorDrawing {
     dist_bottom: Option<i64>,
     dist_left: Option<i64>,
     dist_right: Option<i64>,
+    /// L-SRCRECT (G3, law 4): the `a:srcRect` crop of the blip.
+    src_rect: Option<SrcRect>,
 }
 
 /// Walk one `wp:anchor` whose `Start` was just read: collects the
@@ -781,6 +931,14 @@ fn collect_anchor(
                     }
                     "wp:wrapThrough" => {
                         anchor.wrap = AnchorWrap::Other(name.to_string());
+                        scanner.skip_content(empty)?;
+                    }
+                    // L-SRCRECT (G3, law 4): the crop of the blip -
+                    // a sibling of `a:blip` inside `pic:blipFill`.
+                    "a:srcRect" => {
+                        if anchor.src_rect.is_none() {
+                            anchor.src_rect = Some(parse_src_rect(scanner, element));
+                        }
                         scanner.skip_content(empty)?;
                     }
                     name => {
@@ -1051,6 +1209,13 @@ pub(crate) fn parse_rpr(
                         run.props.bold = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
+                    // L-FIX-210 (law L-HIDDEN): a run whose own rPr
+                    // carries `w:vanish` is hidden text - LibreOffice
+                    // does not print it (golden L5-210 `Betreff:`).
+                    "w:vanish" => {
+                        run.hidden = on_off(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
                     "w:i" => {
                         run.props.italic = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
@@ -1091,11 +1256,36 @@ pub(crate) fn parse_rpr(
                             .map(HalfPoints::new);
                         scanner.skip_content(empty)?;
                     }
+                    // G3 SCRIPT-COMPLESSI (law L-SIZCS): the
+                    // complex-script size - the CTL segment of the
+                    // run shapes at this size when declared.
+                    "w:szCs" => {
+                        run.props.font_size_cs = scanner
+                            .attribute_u32(&element, "w:val")?
+                            .map(HalfPoints::new);
+                        scanner.skip_content(empty)?;
+                    }
+                    // G3 SCRIPT-COMPLESSI (law L-SIZCS): the
+                    // complex-script bold and italic - `w:b` alone
+                    // never bolds the CTL text (the `lo-ctl` matrix
+                    // case 04), `w:bCs`/`w:iCs` do.
+                    "w:bCs" => {
+                        run.props.bold_cs = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:iCs" => {
+                        run.props.italic_cs = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:rFonts" => {
                         // R-01 par. 4.4/D1/D5: the explicit ascii
                         // slot wins over the theme reference; the
                         // other slots are not carried by the
-                        // vocabulary (shaping, T10).
+                        // vocabulary (shaping, T10) - EXCEPT the
+                        // per-script slots of L-SCRIPTSLOT: `w:cs`
+                        // and `w:eastAsia` ride their own fields
+                        // (explicit names only), and `w:hint` decides
+                        // the whitespace's slot.
                         match scanner.attribute(&element, "w:ascii")? {
                             Some(font) => run.props.font_family = Some(font),
                             None => {
@@ -1105,6 +1295,25 @@ pub(crate) fn parse_rpr(
                                     .and_then(theme_font_kind)
                             }
                         }
+                        if let Some(cs) = scanner.attribute(&element, "w:cs")?
+                            && !cs.is_empty()
+                        {
+                            run.props.font_family_cs = Some(cs);
+                        }
+                        if let Some(east_asia) = scanner.attribute(&element, "w:eastAsia")?
+                            && !east_asia.is_empty()
+                        {
+                            run.props.font_family_east_asia = Some(east_asia);
+                        }
+                        run.props.font_hint = scanner
+                            .attribute(&element, "w:hint")?
+                            .as_deref()
+                            .and_then(|hint| match hint {
+                                "default" => Some(FontHint::Default),
+                                "eastAsia" => Some(FontHint::EastAsia),
+                                "cs" => Some(FontHint::Cs),
+                                _ => None,
+                            });
                         scanner.skip_content(empty)?;
                     }
                     "w:color" => {
@@ -1153,6 +1362,17 @@ pub(crate) fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // G3 (law L-WSCALE): the `w:w` text scale, an
+                    // integer percent (ST_TextScale) that scales the
+                    // horizontal advances only.
+                    "w:w" => {
+                        if let Some(raw) = scanner.attribute(&element, "w:val")?
+                            && let Ok(percent) = raw.trim().parse::<u32>()
+                        {
+                            run.props.text_scale = Some(percent);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     // T12e (I-02 amendment, 13 Nov 2026): pair
                     // kerning. The raw value survives so an explicit
                     // zero can override a style declaration; the
@@ -1174,6 +1394,19 @@ pub(crate) fn parse_rpr(
                     "w:del" | "w:ins" => {
                         context.note_revision_mark_in_rpr();
                         context.note_skipped(element.name().as_ref());
+                        scanner.skip_content(empty)?;
+                    }
+                    // L-DIAG-203: a run border whose style is `none`
+                    // or `nil` draws nothing - the A/B on L4-114 is
+                    // byte-identical with the element stripped. Any
+                    // drawn style keeps the honest reason.
+                    "w:bdr" => {
+                        let style = scanner.attribute(&element, "w:val")?;
+                        if matches!(style.as_deref(), Some("none") | Some("nil")) {
+                            context.note_skipped("w:bdr");
+                        } else {
+                            context.note_unsupported(feature_other("w:bdr"));
+                        }
                         scanner.skip_content(empty)?;
                     }
                     name if is_allowlisted(name) => {
@@ -1271,20 +1504,886 @@ fn break_kind(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<BreakKi
     })
 }
 
+/// The `w:ffData` subtree of a `w:fldChar begin` (G3, law
+/// L-FORMCHECK, `TMP\g3\formcheck\verbale.md`): the `w:checkBox`
+/// state feeds the field's checkbox; everything else the subtree
+/// carries (`w:name`, `w:enabled`, `w:calcOnExit`, `w:textInput`,
+/// `w:ddList`, the checkbox `w:size`) is inert exactly as the silent
+/// subtree skip always was - the non-checkbox form fields keep the
+/// honest `Feature::Field` of an uncached field at the `end`. Consumes
+/// up to the closing `</w:fldChar>` and returns the checked state when
+/// a `w:checkBox` was present.
+fn parse_ff_data(scanner: &mut Scanner<'_>) -> Result<Option<bool>, ModelError> {
+    let depth = scanner.depth;
+    let mut checkbox: Option<bool> = None;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                match element.name().as_ref() {
+                    "w:checkBox" => {
+                        checkbox = Some(parse_check_box(scanner, empty)?);
+                    }
+                    // The wrapper: its children are read by this loop
+                    // (the checkbox sits inside `w:ffData`).
+                    "w:ffData" => {}
+                    _ => scanner.skip_content(empty)?,
+                }
+            }
+            Event::End(_) if scanner.depth < depth => return Ok(checkbox),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// The `w:checkBox` of an `w:ffData` (G3, law L-FORMCHECK): the
+/// checked state reads `w:checked`, falling back to `w:default`
+/// (ST_OnOff both, the `on_off` law). The `w:size`/`w:sizeAuto`
+/// children are inert in the reference (sonda 2: the square never
+/// moves at val 14/28) and stay skipped.
+fn parse_check_box(scanner: &mut Scanner<'_>, empty: bool) -> Result<bool, ModelError> {
+    let mut checked: Option<bool> = None;
+    let mut default = false;
+    if !empty {
+        let depth = scanner.depth;
+        loop {
+            let event = scanner.next()?;
+            let child_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    match child.name().as_ref() {
+                        "w:default" => default = on_off(scanner, &child)?,
+                        "w:checked" => checked = Some(on_off(scanner, &child)?),
+                        _ => {}
+                    }
+                    scanner.skip_content(child_empty)?;
+                }
+                Event::End(_) if scanner.depth < depth => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(checked.unwrap_or(default))
+}
+
 /// Parse a `w:pict` (VML textbox) - T22e.
 /// Extracts the VML shape (position, size, fill, stroke) and the
 /// textbox content (`w:txbxContent` paragraphs).
+/// G3 (law L-VMLRECT, verbale `TMP/g3/diag-tbl/verbale.md` B1): the
+/// typed shapes `v:rect`/`v:roundrect` carry textboxes exactly like
+/// the `v:shape` of T22f (the L5-204 PRISMA diagram lost its whole
+/// text), and a `v:group` nests its members - each member textbox
+/// parses with its own geometry, transformed from the group
+/// coordinate space into the anchor space (the L5-187 carrier). The
+/// frame machine keeps one accumulator per open shape (the flat
+/// loop merged every textbox of a group into one degenerate box).
 fn parse_pict(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
     run: &mut Run,
+    suppress_images: bool,
+    // G3 (lotto 33, law L-AC-CHOICE-WRAP): the pict renders as the
+    // Fallback of an AlternateContent whose Choice carries an
+    // anchored wps shape - the Choice owns the wrap decision (the
+    // M1/M2 mutations of `TMP\g3\wt-wrap229232\verbale.md` §3), so
+    // the VML wrap vocabulary of this pict is DEAD MARKUP: the
+    // style keyword and the `w10:wrap` element may parse (the
+    // laws stay armed on the pure picts) but never arm the output.
+    dead_wrap: bool,
 ) -> Result<(), ModelError> {
     if empty {
         context.note_unsupported(feature_other("w:pict"));
         return Ok(());
     }
     let depth = scanner.depth;
+    let mut frames: Vec<VmlFrame> = Vec::new();
+    let mut emitted = false;
+    // The law's strip window: the run contents this pict pushes.
+    let content_start = run.content.len();
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    "v:shape" | "v:rect" | "v:roundrect" => {
+                        // G3 (lotto 30, law L-VMFREEFORM): a shape
+                        // carrying a `path` attribute is a PAINTED
+                        // freeform - polygon ink with no textbox and
+                        // no `v:imagedata` (zero coexistence in the
+                        // whole park, the census). The dedicated
+                        // branch parses the paint and consumes the
+                        // subtree; the textbox shapes keep their own
+                        // frame below.
+                        if let Some(raw_path) = scanner.attribute(element, "path")? {
+                            if let Some(freeform) = parse_painted_shape(
+                                scanner,
+                                context,
+                                element,
+                                &raw_path,
+                                &frames,
+                                element_empty,
+                            )? {
+                                run.content.push(RunContent::VmlFreeform(freeform));
+                                emitted = true;
+                            }
+                        } else if !element_empty {
+                            // The typed textbox shapes (T22f for
+                            // `v:shape`, L-VMLRECT for the rect family).
+                            // The subtree stays live: the textbox content
+                            // is inside.
+                            let shape = open_shape_frame(scanner, element, &frames)?;
+                            frames.push(VmlFrame::Shape(shape));
+                        } else {
+                            // L-PICT round 6 (law L-PICT-FRAME): a
+                            // self-closing typed frame is a bare
+                            // outline when it paints.
+                            // L-PICT round 8 (law L-PICT-CHOICE): inside
+                            // a fallback whose Choice owns the paint the
+                            // bare frame is the VML twin - dead markup.
+                            let top_level = frames.is_empty();
+                            let shape = open_shape_frame(scanner, element, &frames)?;
+                            if !dead_wrap {
+                                emitted |=
+                                    finish_shape(shape, run, context, suppress_images, top_level);
+                            }
+                        }
+                    }
+                    // G3 (law L-VMLRECT): the group nests its members
+                    // - the subtree stays live, the members open their
+                    // own frames inside the group's coordinate space.
+                    "v:group" => {
+                        if !element_empty {
+                            let group = open_group_frame(scanner, element, &frames)?;
+                            frames.push(VmlFrame::Group(group));
+                        }
+                    }
+                    // G3 (law L-VLINE-WRAP, lotto 25, verbale
+                    // `TMP\g3\wt-vline-anchor\verbale.md`): the
+                    // `v:line` half of the topAndBottom barrier -
+                    // the declared lacuna 1 of the L-TXBX-FOOTPRINT
+                    // delivery (lotto 18). The law: a HORIZONTAL,
+                    // paragraph-relative, stroked `v:line` carrying
+                    // `w10:wrap type="topAndBottom"` is a barrier
+                    // whose region is the STROKE BOX
+                    // `[host_top + y - w/2, host_top + y + w/2]`
+                    // (the wrap distances 0 on every censused
+                    // instance). The parse keeps the measured
+                    // perimeter honest: a diagonal line (from-y !=
+                    // to-y), a non-paragraph vertical origin, an
+                    // unstroked or weightless shape stays skipped
+                    // (the generic `w:pict` reason fires - the
+                    // emitted flag stays down); the stroke itself
+                    // never renders in either case (the wt-txbxfp
+                    // lacuna 5 - lot 28: the modeled line keeps the
+                    // census signal in the benign skipped channel,
+                    // the honest fallback reason is discharged).
+                    "v:line" => {
+                        let mut position = TextboxPosition::default();
+                        if let Some(style) = scanner.attribute(element, "style")? {
+                            parse_vml_style(&style, &mut position);
+                        }
+                        let from = scanner.attribute(element, "from")?;
+                        let to = scanner.attribute(element, "to")?;
+                        let stroked =
+                            vml_on_off(scanner.attribute(element, "stroked")?.as_deref(), true);
+                        let weight = scanner
+                            .attribute(element, "strokeweight")?
+                            .map(|ref w| parse_vml_measure(w))
+                            .unwrap_or(0);
+                        let measurable = stroked
+                            && weight > 0
+                            && position.v_relative == TextboxRelative::Text
+                            && vml_coord_y(from.as_deref())
+                                .zip(vml_coord_y(to.as_deref()))
+                                .is_some_and(|(y0, y1)| y0 == y1);
+                        let mut wrap = false;
+                        if !element_empty {
+                            // The subtree stays live: the `w10:wrap`
+                            // child arms the barrier (the element
+                            // WINS over the style keyword, the W1
+                            // probe of the textbox twin).
+                            let line_depth = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                match event {
+                                    Event::Start(ref child) | Event::Empty(ref child) => {
+                                        let child_empty = matches!(event, Event::Empty(_));
+                                        if child.name().as_ref() == "w10:wrap" {
+                                            let wrap_type = scanner.attribute(child, "type")?;
+                                            if wrap_type.as_deref() == Some("topAndBottom") {
+                                                wrap = true;
+                                            } else {
+                                                context.note_skipped("w10:wrap");
+                                            }
+                                        } else {
+                                            context.note_skipped(child.name().as_ref());
+                                        }
+                                        scanner.skip_content(child_empty)?;
+                                    }
+                                    Event::End(_) if scanner.depth < line_depth => {
+                                        break;
+                                    }
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
+                        if measurable {
+                            let y = vml_coord_y(from.as_deref())
+                                .zip(vml_coord_y(to.as_deref()))
+                                .expect("the measurable check read both")
+                                .0;
+                            run.content.push(RunContent::VmlLine(VmlLine {
+                                region_top_tw: y - weight / 2,
+                                region_height_tw: weight,
+                                wrap,
+                            }));
+                            emitted = true;
+                        }
+                        if stroked && !wrap && !dead_wrap {
+                            let stroke = scanner
+                                .attribute(element, "strokecolor")?
+                                .and_then(|c| parse_vml_color(&c));
+                            run.content.push(RunContent::VmlStroke(VmlStroke {
+                                stroke,
+                                weight_tw: weight,
+                                from_x_tw: vml_coord_x(from.as_deref()).unwrap_or(0),
+                                to_x_tw: vml_coord_x(to.as_deref()).unwrap_or(0),
+                                from_y_tw: vml_coord_y(from.as_deref()).unwrap_or(0),
+                                position: position.clone(),
+                            }));
+                            emitted = true;
+                        }
+                        // The stroke never renders (the wt-txbxfp
+                        // lacuna 5). Lot 28 (h24 brief): the
+                        // MODELED line discharges the honest
+                        // reason (L5-200 was class F at 100% rows
+                        // solely for this signal - the barrier owns
+                        // the flow, the census signal keeps the
+                        // unrendered stroke in the benign skipped
+                        // channel, modeled or not).
+                        context.note_skipped("v:line");
+                    }
+                    "v:textbox" => {
+                        // The text insets (T22f second cycle): the
+                        // wrap width and the line origins live
+                        // inside them.
+                        let inset = scanner.attribute(element, "inset")?;
+                        if let (Some(raw), Some(VmlFrame::Shape(shape))) =
+                            (inset, frames.last_mut())
+                        {
+                            parse_vml_inset(&raw, &mut shape.position);
+                        }
+                        // The subtree stays live (T22f): the
+                        // `w:txbxContent` is inside.
+                    }
+                    // DOCX-NEW causa 3d (law L-HFPICT): the image
+                    // data of an image shape - the r:id resolves at
+                    // the frame's close (the style carries the
+                    // dimensions).
+                    // L-VML-FILL: a text-path (the header watermark) is
+                    // not a box; its fill never paints (the frame is
+                    // marked and the subtree is consumed as before).
+                    "v:textpath" => {
+                        if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
+                            shape.text_path = true;
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
+                    "v:imagedata" => {
+                        if let Some(rid) = scanner.attribute(element, "r:id")?
+                            && let Some(VmlFrame::Shape(shape)) = frames.last_mut()
+                        {
+                            shape.image_rid = Some(rid);
+                        }
+                        // The element is empty or carries only
+                        // metadata: the subtree stays live.
+                    }
+                    "w:txbxContent" => {
+                        // The content blocks (T22f for the
+                        // paragraphs; G3 law L-TXBX-TBL for the
+                        // tables): the bespoke parser dropped every
+                        // direct prop (pPr/rPr), the tables never
+                        // parsed at all.
+                        parse_txbx_content(scanner, context, &mut frames)?;
+                    }
+                    // G3 (law L-TXBX-FOOTPRINT, lotto 18, verbale
+                    // `TMP\g3\wt-txbxfp\verbale-passo0.md`): the VML
+                    // wrap element. Only `topAndBottom` parses - the
+                    // element WINS over the style's `mso-wrap-style`
+                    // keyword (the W1 probe: a square style under a
+                    // topAndBottom element renders the barrier) and
+                    // feeds the N2-1 barrier machine through the
+                    // shape's position, the L-WPS3 twin (the VML
+                    // half was the missing leg - the L5-200 overlap).
+                    // Every other type stays skipped: the square
+                    // side-wrap is the IMGWRAP family's territory
+                    // (the declared boundary) and the VML wrap
+                    // distances are 0 on every censused instance
+                    // (the D1 law measured, parse deferred).
+                    "w10:wrap" => {
+                        let wrap_type = scanner.attribute(element, "type")?;
+                        if wrap_type.as_deref() == Some("topAndBottom")
+                            && let Some(VmlFrame::Shape(shape)) = frames.last_mut()
+                        {
+                            shape.position.wrap = AnchorWrap::TopAndBottom;
+                        } else {
+                            context.note_skipped("w10:wrap");
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(element_empty)?;
+                    }
+                }
+            }
+            Event::End(_) => {
+                // Close the frames the End escapes (an End closes at
+                // most one element, the loop is defensive); a closed
+                // shape frame emits its textbox or its image.
+                while let Some(frame) = frames.last() {
+                    let content_depth = match frame {
+                        VmlFrame::Group(group) => group.content_depth,
+                        VmlFrame::Shape(shape) => shape.content_depth,
+                    };
+                    if scanner.depth < content_depth {
+                        match frames.pop() {
+                            Some(VmlFrame::Shape(shape)) => {
+                                let top_level = frames.is_empty();
+                                emitted |=
+                                    finish_shape(shape, run, context, suppress_images, top_level);
+                            }
+                            // A closed group emits nothing of its own.
+                            Some(VmlFrame::Group(_)) => {}
+                            None => break,
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                if scanner.depth < depth {
+                    break;
+                }
+            }
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+
+    // The pict-level honest reason: nothing the vocabulary models
+    // emitted (a bare graphic, an unknown shape).
+    if !emitted {
+        context.note_unsupported(feature_other("w:pict"));
+    }
+    // G3 (lotto 33, law L-AC-CHOICE-WRAP): the dead-markup strip -
+    // a fallback pict rendering under a wps-anchored Choice never
+    // arms the wrap, whatever declared it (the style keyword, the
+    // typed element, the v:line barrier twin). The strip is a pure
+    // data pass over THIS pict's run contents: the pure picts never
+    // enter here (dead_wrap false), so the VML wrap laws of the
+    // WRAP-BOTHSIDES chain stay whole on their own carriers.
+    if dead_wrap {
+        for content in &mut run.content[content_start..] {
+            match content {
+                RunContent::Textbox(textbox) => textbox.position.wrap = AnchorWrap::None,
+                RunContent::VmlLine(line) => line.wrap = false,
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One open element of the `w:pict` frame machine (L-VMLRECT): a
+/// `v:group` (the member coordinate space) or a typed shape (the
+/// textbox accumulator).
+enum VmlFrame {
+    Group(GroupFrame),
+    Shape(ShapeFrame),
+}
+
+/// Parse one painted freeform shape (G3, lotto 30, law
+/// L-VMFREEFORM, verbale `TMP\g3\wt-checkbox-group\verbale.md` §2):
+/// the `path` grammar, the paint declarations and the coordinate
+/// window, with the group transform riding along for a member.
+/// Returns `None` when the shape stays outside the vocabulary - no
+/// drawable point, no ink at all (`filled="f"` and `stroked="f"`),
+/// or a declared color the parser cannot read (the L5-230 theme
+/// syntax: dropping just one channel of a shape the reference draws
+/// whole would be unfaithful) - the pict-level honest reason stays.
+/// The subtree (the benign `v:fill`/`v:stroke`/`v:path`/`w10:wrap`
+/// children, zero-ink in the census) is consumed here.
+fn parse_painted_shape(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    element: &BytesStart<'_>,
+    raw_path: &str,
+    frames: &[VmlFrame],
+    element_empty: bool,
+) -> Result<Option<VmlFreeform>, ModelError> {
+    let style = scanner.attribute(element, "style")?;
+    let mut position = TextboxPosition::default();
+    let mut group: Option<VmlGroupTransform> = None;
+    let (mut raw_left_pt, mut raw_top_pt, mut raw_anchor) = (0.0f64, 0.0f64, false);
+    match frames.last() {
+        None => {
+            if let Some(style) = &style {
+                parse_vml_style(style, &mut position);
+                if let (Some(left), Some(top)) = (
+                    vml_style_pt(style, "margin-left"),
+                    vml_style_pt(style, "margin-top"),
+                ) {
+                    raw_left_pt = left;
+                    raw_top_pt = top;
+                    raw_anchor = true;
+                }
+                // The measured `paragraph` keyword law: the text
+                // area top, not the line-box top (see
+                // `vml_painted_v_relative`).
+                if let Some(v_relative) = vml_painted_v_relative(style) {
+                    position.v_relative = v_relative;
+                }
+            }
+        }
+        Some(VmlFrame::Group(g)) => {
+            // The member keeps its RAW geometry (group-local units)
+            // and inherits the group's relative origins and z-index;
+            // the transform rides along for the engine walk.
+            if let Some(style) = &style {
+                parse_vml_member_style(style, &mut position);
+            }
+            position.h_relative = g.h_relative;
+            position.v_relative = g.v_relative;
+            position.z_index = g.z_index;
+            // The measured `paragraph` keyword law of the painted
+            // chain (the group's own style carries it).
+            if let Some(v_relative) = g.painted_v_relative {
+                position.v_relative = v_relative;
+            }
+            group = Some(VmlGroupTransform {
+                // The mm100-round-trip anchor of the measured golden
+                // (the banner twin: 479.381012 pt -> 9587 tw, the
+                // group at 28.346901 pt -> 567 tw); a style without
+                // readable pt offsets falls back to the plain twips.
+                left_tw: if g.raw_anchor {
+                    vml_anchor_tw(g.raw_left_pt)
+                } else {
+                    g.left_tw
+                },
+                top_tw: if g.raw_anchor {
+                    vml_anchor_tw(g.raw_top_pt)
+                } else {
+                    g.top_tw
+                },
+                origin_x: g.origin_x,
+                origin_y: g.origin_y,
+                scale_x: g.scale_x,
+                scale_y: g.scale_y,
+            });
+        }
+        // A painted shape nested inside another shape is outside the
+        // measured vocabulary: the honest pict reason stays.
+        Some(VmlFrame::Shape(_)) => return Ok(None),
+    }
+    // The mm100-round-trip anchor of a top-level shape (the same
+    // measured law as the member chain above).
+    if raw_anchor {
+        position.left_tw = vml_anchor_tw(raw_left_pt);
+        position.top_tw = vml_anchor_tw(raw_top_pt);
+    }
+    // The path grammar.
+    let (subpaths, subpaths_closed, has_e) = parse_vml_path(raw_path);
+    if subpaths.is_empty() {
+        return Ok(None);
+    }
+    // The coordinate window (the VML defaults 0,0 and 1000x1000).
+    let mut coord_origin = (0.0f64, 0.0f64);
+    let mut coord_size = (1000.0f64, 1000.0f64);
+    if let Some(raw) = scanner.attribute(element, "coordorigin")? {
+        let mut parts = raw.split(',');
+        if let (Some(x), Some(y)) = (parts.next(), parts.next())
+            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
+        {
+            coord_origin = (x, y);
+        }
+    }
+    if let Some(raw) = scanner.attribute(element, "coordsize")? {
+        let mut parts = raw.split(',');
+        if let (Some(x), Some(y)) = (parts.next(), parts.next())
+            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
+        {
+            if x > 0.0 {
+                coord_size.0 = x;
+            }
+            if y > 0.0 {
+                coord_size.1 = y;
+            }
+        }
+    }
+    // The paint: `filled`/`stroked` default TRUE (the 198 L5-227
+    // shapes rely on the stroke default, the census); the default
+    // fillcolor is WHITE (probe B) and the default strokecolor BLACK;
+    // a DECLARED color must parse or the shape stays out.
+    let filled = vml_on_off(scanner.attribute(element, "filled")?.as_deref(), true);
+    let stroked = vml_on_off(scanner.attribute(element, "stroked")?.as_deref(), true);
+    let raw_fillcolor = scanner.attribute(element, "fillcolor")?;
+    let raw_strokecolor = scanner.attribute(element, "strokecolor")?;
+    let fillcolor = raw_fillcolor.as_deref().and_then(parse_vml_paint_color);
+    let strokecolor = raw_strokecolor.as_deref().and_then(parse_vml_paint_color);
+    if raw_fillcolor.is_some() && fillcolor.is_none() {
+        return Ok(None);
+    }
+    if raw_strokecolor.is_some() && strokecolor.is_none() {
+        return Ok(None);
+    }
+    // The fill-drop predicate (the member-5 matrix): a FILLED shape
+    // with >=2 subpaths loses its fill when the LAST subpath is not
+    // closed with `x` or the trailing `e` is missing; the strokes
+    // always survive. A single-subpath fill closes implicitly.
+    let fill = if filled {
+        let mut fill: Option<Color> = Some(fillcolor.unwrap_or(Color {
+            r: 255,
+            g: 255,
+            b: 255,
+        }));
+        if subpaths.len() >= 2 && !(subpaths_closed.last() == Some(&true) && has_e) {
+            fill = None;
+        }
+        fill
+    } else {
+        None
+    };
+    let stroke = if stroked {
+        strokecolor.or(Some(Color { r: 0, g: 0, b: 0 }))
+    } else {
+        None
+    };
+    // A shape that declares no paint at all is outside the measured
+    // vocabulary (zero instances in the census) - the honest pict
+    // reason stays. A fill-DROPPED shape keeps emitting (its empty
+    // paint is the faithful rendering: the reference draws nothing
+    // there either, the strokes survive on their own).
+    if !filled && !stroked {
+        return Ok(None);
+    }
+    // The quantized strokeweight (probe A); the absent weight keeps
+    // the VML default 0.25 pt (zero instances in the census, a
+    // declared approximation).
+    let stroke_width_tw = scanner
+        .attribute(element, "strokeweight")?
+        .as_deref()
+        .map(quantize_vml_weight)
+        .unwrap_or(5);
+    // The subtree: the benign children (v:fill, v:stroke, v:path,
+    // w10:wrap - the anchorx/anchory variants of the census, a
+    // declared lacuna) skip whole.
+    if !element_empty {
+        let depth = scanner.depth;
+        loop {
+            let event = scanner.next()?;
+            let child_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(ref child) | Event::Empty(ref child) => {
+                    context.note_skipped(child.name().as_ref());
+                    scanner.skip_content(child_empty)?;
+                }
+                Event::End(_) if scanner.depth < depth => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(Some(VmlFreeform {
+        subpaths,
+        subpaths_closed,
+        fill,
+        stroke,
+        stroke_width_tw,
+        coord_origin,
+        coord_size,
+        position,
+        group,
+    }))
+}
+
+/// The parsed VML path (G3, lotto 30, law L-VMFREEFORM): the
+/// subpaths with their closed flags, and whether the trailing `e`
+/// ended the path (the fill-drop predicate reads it).
+type ParsedVmlPath = (Vec<Vec<(f64, f64)>>, Vec<bool>, bool);
+
+/// The VML path grammar (G3, lotto 30, law L-VMFREEFORM): `m`
+/// moveto (absolute, a pair per subpath start), `l` lineto
+/// (absolute, multiple pairs), `r` lineto RELATIVE (delta from the
+/// current point - the v-rline probe: m920,380 l944,380 r20,20
+/// lands on (964,400)), `x` close subpath, `e` end. An empty
+/// numeric component reads 0 (the v-empty probe: l944,,40,44 pairs
+/// as (944,0),(40,44)); commands after the trailing `e` are
+/// ignored.
+fn parse_vml_path(raw: &str) -> ParsedVmlPath {
+    let mut subpaths: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut closed: Vec<bool> = Vec::new();
+    let mut current: Option<usize> = None;
+    let mut current_closed = false;
+    let mut has_e = false;
+    let mut pos = (0.0f64, 0.0f64);
+    // The tokenizer: letters are commands, everything after a
+    // command until the next letter is its operand list (comma
+    // separated numbers, no whitespace in the wild).
+    let mut command = ' ';
+    let mut operands = String::new();
+    let numbers = |operands: &str| -> Vec<f64> {
+        operands
+            .split(',')
+            .map(|token| token.trim().parse::<f64>().unwrap_or(0.0))
+            .collect()
+    };
+    let apply = |command: char,
+                 operands: &str,
+                 subpaths: &mut Vec<Vec<(f64, f64)>>,
+                 closed: &mut Vec<bool>,
+                 current: &mut Option<usize>,
+                 current_closed: &mut bool,
+                 pos: &mut (f64, f64)| {
+        match command {
+            'm' => {
+                let values = numbers(operands);
+                for pair in values.chunks(2) {
+                    if pair.len() < 2 {
+                        break;
+                    }
+                    let point = (pair[0], pair[1]);
+                    subpaths.push(vec![point]);
+                    closed.push(false);
+                    *current = Some(subpaths.len() - 1);
+                    *current_closed = false;
+                    *pos = point;
+                }
+            }
+            'l' | 'r' => {
+                let values = numbers(operands);
+                for pair in values.chunks(2) {
+                    if pair.len() < 2 {
+                        break;
+                    }
+                    let point = if command == 'r' {
+                        (pos.0 + pair[0], pos.1 + pair[1])
+                    } else {
+                        (pair[0], pair[1])
+                    };
+                    // A drawing command after an `x` opens a fresh
+                    // subpath at the current point (unmeasured, zero
+                    // instances in the census - every subpath opens
+                    // with its own `m`).
+                    if *current_closed {
+                        subpaths.push(vec![point]);
+                        closed.push(false);
+                        *current = Some(subpaths.len() - 1);
+                        *current_closed = false;
+                    } else if let Some(index) = *current {
+                        subpaths[index].push(point);
+                    } else {
+                        subpaths.push(vec![point]);
+                        closed.push(false);
+                        *current = Some(subpaths.len() - 1);
+                    }
+                    *pos = point;
+                }
+            }
+            'x' => {
+                if let Some(index) = *current {
+                    closed[index] = true;
+                }
+                *current_closed = true;
+            }
+            'e' => {}
+            _ => {}
+        }
+    };
+    for ch in raw.chars() {
+        if ch.is_ascii_alphabetic() {
+            apply(
+                command,
+                &operands,
+                &mut subpaths,
+                &mut closed,
+                &mut current,
+                &mut current_closed,
+                &mut pos,
+            );
+            command = ch;
+            operands.clear();
+            // The trailing `e` ends the path: everything after it is
+            // ignored.
+            if ch == 'e' {
+                has_e = true;
+                break;
+            }
+        } else {
+            operands.push(ch);
+        }
+    }
+    if command != 'e' {
+        apply(
+            command,
+            &operands,
+            &mut subpaths,
+            &mut closed,
+            &mut current,
+            &mut current_closed,
+            &mut pos,
+        );
+    }
+    (subpaths, closed, has_e)
+}
+
+/// The strokeweight quantization (G3, lotto 30, probe A - seven
+/// points exact): the declared weight rounds to 1/100 mm, then to
+/// twips (.57pt -> 20 -> 11 tw = 0.55 pt; .673pt -> 24 -> 14 tw =
+/// 0.70 pt, the golden's `q 0.7 w`; 1.0947mm -> 109 -> 62 tw).
+/// A bare number reads as pt; an unparsable value is 0.
+fn quantize_vml_weight(raw: &str) -> i32 {
+    let trimmed = raw.trim();
+    let (value, pt) = if let Some(v) = trimmed.strip_suffix("pt") {
+        (v.trim().parse::<f64>().unwrap_or(0.0), true)
+    } else if let Some(v) = trimmed.strip_suffix("mm") {
+        (v.trim().parse::<f64>().unwrap_or(0.0), false)
+    } else {
+        (trimmed.parse::<f64>().unwrap_or(0.0), true)
+    };
+    let mm100 = if pt {
+        (value * 2540.0 / 72.0).round()
+    } else {
+        (value * 100.0).round()
+    };
+    (mm100 * 1440.0 / 2540.0).round() as i32
+}
+
+/// The anchor-offset quantization of the painted shapes (G3, lotto
+/// 30, measured on the L5-200 golden): the style's margin-left /
+/// margin-top pass through LibreOffice's 1/100 mm round-trip before
+/// the twip rounding - the banner at 479.381012 pt lands at 9587 tw
+/// (plain rounding would say 9588), the group at 28.346901 pt at
+/// 567 tw. Both verified to the twip.
+fn vml_anchor_tw(pt: f64) -> i32 {
+    let mm100 = (pt * 2540.0 / 72.0).round();
+    (mm100 * 72.0 / 2540.0 * 20.0).round() as i32
+}
+
+/// One raw pt value of a VML style (`margin-left:28.35pt`), `None`
+/// when the key is absent or carries no pt suffix.
+fn vml_style_pt(style: &str, key: &str) -> Option<f64> {
+    for part in style.split(';') {
+        let part = part.trim();
+        if let Some((k, value)) = part.split_once(':')
+            && k.trim() == key
+        {
+            return value.trim().strip_suffix("pt")?.trim().parse::<f64>().ok();
+        }
+    }
+    None
+}
+
+/// The VML on/off attributes (`filled`, `stroked`): absent is the
+/// VML default (true - the 198 stroke-only L5-227 shapes rely on
+/// it), `t`/`true`/`1` on, `f`/`false`/`0` off.
+fn vml_on_off(raw: Option<&str>, default: bool) -> bool {
+    match raw {
+        Some(value) => matches!(value.trim(), "t" | "true" | "1"),
+        None => default,
+    }
+}
+
+/// A paint color of the freeform vocabulary (G3, lotto 30): the
+/// `#RRGGBB` form plus the HTML keyword table the park carries
+/// (`white` x17, `black` x4 - the standard CSS mapping, a declared
+/// unmeasured extension); the theme syntax (`#0a121c [484]`) and
+/// every other shape stay unparseable (the caller keeps the shape
+/// out, honest).
+fn parse_vml_paint_color(s: &str) -> Option<Color> {
+    let s = s.trim();
+    if let Some(color) = parse_vml_color(s) {
+        return Some(color);
+    }
+    let keyword = s.split_once(' ').map_or(s, |(name, _)| name);
+    match keyword {
+        "black" => Some(Color { r: 0, g: 0, b: 0 }),
+        "white" => Some(Color {
+            r: 255,
+            g: 255,
+            b: 255,
+        }),
+        _ => None,
+    }
+}
+
+/// A `v:group` frame (G3, law L-VMLRECT): the group's absolute
+/// anchor box and the member coordinate transform - the group-local
+/// units (the `coordsize` space) scale into anchor twips. The
+/// members inherit the group's relative origins and z-index (they
+/// carry none of their own).
+struct GroupFrame {
+    content_depth: usize,
+    left_tw: i32,
+    top_tw: i32,
+    scale_x: f64,
+    scale_y: f64,
+    h_relative: TextboxRelative,
+    v_relative: TextboxRelative,
+    z_index: i32,
+    /// G3 (lotto 30, law L-VMFREEFORM): the group's `coordorigin` -
+    /// the painted members read it (the L5-200 group's window opens
+    /// at (567,68), the member boxes are expressed in THAT space).
+    origin_x: f64,
+    origin_y: f64,
+    /// The group's RAW anchor offsets in pt (the style strings) -
+    /// the painted-member chain quantizes them through the mm100
+    /// round-trip, unlike the plain twip rounding the textbox
+    /// members keep (both measured, see `vml_anchor_tw`).
+    raw_left_pt: f64,
+    raw_top_pt: f64,
+    /// Whether the raw offsets were read at all (a style without
+    /// `margin-left`/`margin-top` falls back to the plain values).
+    raw_anchor: bool,
+    /// G3 (lotto 30, law L-VMFREEFORM): the painted members'
+    /// vertical relative when the group's style carries the literal
+    /// `paragraph` keyword - LibreOffice anchors THAT at the text
+    /// area top (the L5-200 golden: 549 = text_top 480 + 69), not
+    /// at the host paragraph's line-box top (568 = 480 + before
+    /// 88). The textbox members keep the shared law untouched.
+    painted_v_relative: Option<TextboxRelative>,
+}
+
+/// One typed shape frame (`v:shape`, `v:rect`, `v:roundrect`): the
+/// textbox content and the shape's own paint accumulate here until
+/// the closing tag emits it.
+struct ShapeFrame {
+    content_depth: usize,
+    position: TextboxPosition,
+    fill: Option<Color>,
+    stroke: Option<Color>,
+    stroke_width_tw: i32,
+    blocks: Vec<crate::document::Block>,
+    paragraphs: Vec<Paragraph>,
+    image_rid: Option<String>,
+    text_path: bool,
+}
+
+/// Open one typed shape frame (L-VMLRECT): a top-level shape carries
+/// its own anchor style (the T22f law, verbatim); a group member
+/// reads the member keys (`left`/`top`, group-local units),
+/// transforms into the anchor space and inherits the group's
+/// relative origins.
+fn open_shape_frame(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    frames: &[VmlFrame],
+) -> Result<ShapeFrame, ModelError> {
     // The Word defaults for the text insets (0.1in left and right,
     // 0.05in top and bottom): the `v:textbox/@inset` overrides.
     let mut position = TextboxPosition {
@@ -1294,152 +2393,298 @@ fn parse_pict(
         inset_bottom_tw: 72,
         ..Default::default()
     };
+    let style = scanner.attribute(element, "style")?;
+    match frames.last() {
+        None => {
+            if let Some(style) = &style {
+                parse_vml_style(style, &mut position);
+            }
+        }
+        Some(VmlFrame::Group(group)) => {
+            if let Some(style) = &style {
+                parse_vml_member_style(style, &mut position);
+            }
+            position.h_relative = group.h_relative;
+            position.v_relative = group.v_relative;
+            position.z_index = group.z_index;
+            transform_member(&mut position, group);
+        }
+        // A shape nested inside another shape is outside the
+        // measured vocabulary: the frame stays transparent (the
+        // outer shape owns the anchor).
+        Some(VmlFrame::Shape(_)) => {}
+    }
     let mut fill: Option<Color> = None;
     let mut stroke: Option<Color> = None;
-    let mut stroke_width_tw: i32 = 0;
-    let mut textbox_paragraphs: Vec<Paragraph> = Vec::new();
-    // DOCX-NEW causa 3d (law L-HFPICT): the image shape - the
-    // `v:imagedata/@r:id`, resolved at the end against the shape
-    // style's dimensions.
-    let mut image_rid: Option<String> = None;
+    let mut stroke_width_tw = 0;
+    if let Some(c) = scanner
+        .attribute(element, "fillcolor")?
+        .and_then(|ref f| parse_vml_color(f))
+    {
+        fill = Some(c);
+    }
+    if scanner
+        .attribute(element, "stroked")?
+        .is_none_or(|s| s == "t" || s == "true")
+    {
+        if let Some(c) = scanner
+            .attribute(element, "strokecolor")?
+            .and_then(|ref s| parse_vml_paint_color(s))
+        {
+            stroke = Some(c);
+        }
+        if let Some(strokeweight) = scanner.attribute(element, "strokeweight")? {
+            stroke_width_tw = parse_vml_measure(&strokeweight);
+        }
+    }
+    Ok(ShapeFrame {
+        content_depth: scanner.depth,
+        position,
+        fill,
+        stroke,
+        stroke_width_tw,
+        blocks: Vec::new(),
+        paragraphs: Vec::new(),
+        image_rid: None,
+        text_path: false,
+    })
+}
 
+/// Open one `v:group` frame (L-VMLRECT): the group's own style is
+/// the anchor geometry (a top-level group) or a member geometry
+/// transformed by the enclosing group (a nested one); the
+/// `coordsize` fixes the member coordinate space (the VML default
+/// is 1000x1000).
+fn open_group_frame(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    frames: &[VmlFrame],
+) -> Result<GroupFrame, ModelError> {
+    let mut position = TextboxPosition::default();
+    let style = scanner.attribute(element, "style")?;
+    match frames.last() {
+        None => {
+            if let Some(style) = &style {
+                parse_vml_style(style, &mut position);
+            }
+        }
+        Some(VmlFrame::Group(parent)) => {
+            if let Some(style) = &style {
+                parse_vml_member_style(style, &mut position);
+            }
+            transform_member(&mut position, parent);
+        }
+        Some(VmlFrame::Shape(_)) => {}
+    }
+    let (mut coord_x, mut coord_y) = (1000.0f64, 1000.0f64);
+    if let Some(raw) = scanner.attribute(element, "coordsize")? {
+        let mut parts = raw.split(',');
+        if let (Some(x), Some(y)) = (parts.next(), parts.next())
+            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
+        {
+            if x > 0.0 {
+                coord_x = x;
+            }
+            if y > 0.0 {
+                coord_y = y;
+            }
+        }
+    }
+    // G3 (lotto 30, law L-VMFREEFORM): the group's coordinate window
+    // origin (the VML default 0,0) and the RAW anchor offsets - the
+    // painted members read both.
+    let (mut origin_x, mut origin_y) = (0.0f64, 0.0f64);
+    if let Some(raw) = scanner.attribute(element, "coordorigin")? {
+        let mut parts = raw.split(',');
+        if let (Some(x), Some(y)) = (parts.next(), parts.next())
+            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
+        {
+            origin_x = x;
+            origin_y = y;
+        }
+    }
+    let (raw_left_pt, raw_top_pt, raw_anchor) = match &style {
+        Some(style) => match (
+            vml_style_pt(style, "margin-left"),
+            vml_style_pt(style, "margin-top"),
+        ) {
+            (Some(left), Some(top)) => (left, top, true),
+            _ => (0.0, 0.0, false),
+        },
+        None => (0.0, 0.0, false),
+    };
+    Ok(GroupFrame {
+        content_depth: scanner.depth,
+        left_tw: position.left_tw,
+        top_tw: position.top_tw,
+        scale_x: position.width_tw as f64 / coord_x,
+        scale_y: position.height_tw as f64 / coord_y,
+        h_relative: position.h_relative,
+        v_relative: position.v_relative,
+        z_index: position.z_index,
+        origin_x,
+        origin_y,
+        raw_left_pt,
+        raw_top_pt,
+        raw_anchor,
+        painted_v_relative: style.as_deref().and_then(vml_painted_v_relative),
+    })
+}
+
+/// The painted shapes' vertical relative of one VML style (G3,
+/// lotto 30, law L-VMFREEFORM): the literal `paragraph` keyword of
+/// `mso-position-vertical-relative` - not a classic VML value, the
+/// Word of these carriers writes it - anchors at the TEXT AREA TOP
+/// in LibreOffice (the measured L5-200 golden: the banner at
+/// 549 = text_top 480 + offset 69, while the host paragraph's
+/// line-box top sits at 568 = 480 + before 88). Returns the margin
+/// relative for that keyword, `None` for everything else (the
+/// valid `text` keyword keeps the textbox twin's law - unmeasured
+/// on the freeform carriers, the L5-187 single shape is a
+/// degenerate two-point path).
+fn vml_painted_v_relative(style: &str) -> Option<TextboxRelative> {
+    for part in style.split(';') {
+        if let Some((key, value)) = part.trim().split_once(':')
+            && key.trim() == "mso-position-vertical-relative"
+            && value.trim() == "paragraph"
+        {
+            return Some(TextboxRelative::Margin);
+        }
+    }
+    None
+}
+
+/// The member geometry transform (L-VMLRECT): the group-local units
+/// scale into anchor twips - `abs = group_origin + local x scale`.
+/// A pt-suffixed member value (zero instances in the census) is a
+/// declared approximation: it converts to twips and scales like a
+/// local unit.
+fn transform_member(position: &mut TextboxPosition, group: &GroupFrame) {
+    position.left_tw = group.left_tw + (position.left_tw as f64 * group.scale_x).round() as i32;
+    position.top_tw = group.top_tw + (position.top_tw as f64 * group.scale_y).round() as i32;
+    position.width_tw = (position.width_tw as f64 * group.scale_x).round() as i32;
+    position.height_tw = (position.height_tw as f64 * group.scale_y).round() as i32;
+}
+
+/// The `w:txbxContent` of the innermost shape frame (T22f for the
+/// paragraphs; G3 law L-TXBX-TBL for the tables): the paragraphs
+/// parse exactly like the body ones, a `w:tbl` with the body's table
+/// walker into the `blocks` composition view (the
+/// `HeaderFooterPart` precedent).
+fn parse_txbx_content(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    frames: &mut [VmlFrame],
+) -> Result<(), ModelError> {
+    let content_depth = scanner.depth;
     loop {
         let event = scanner.next()?;
-        let empty = matches!(event, Event::Empty(_));
+        let element_empty = matches!(event, Event::Empty(_));
         match event {
-            Event::Start(ref element) | Event::Empty(ref element) => {
-                match element.name().as_ref() {
-                    "v:shape" => {
-                        if let Some(style) = scanner.attribute(element, "style")? {
-                            parse_vml_style(&style, &mut position);
-                        }
-                        if let Some(c) = scanner
-                            .attribute(element, "fillcolor")?
-                            .and_then(|ref f| parse_vml_color(f))
-                        {
-                            fill = Some(c);
-                        }
-                        if scanner
-                            .attribute(element, "stroked")?
-                            .is_some_and(|s| s == "t" || s == "true")
-                        {
-                            if let Some(c) = scanner
-                                .attribute(element, "strokecolor")?
-                                .and_then(|ref s| parse_vml_color(s))
-                            {
-                                stroke = Some(c);
-                            }
-                            if let Some(strokeweight) =
-                                scanner.attribute(element, "strokeweight")?
-                            {
-                                stroke_width_tw = parse_vml_measure(&strokeweight);
-                            }
-                        }
-                        // The subtree stays live (T22f): the
-                        // textbox content is inside.
-                    }
-                    "v:textbox" => {
-                        // The text insets (T22f second cycle): the
-                        // wrap width and the line origins live
-                        // inside them.
-                        if let Some(raw) = scanner.attribute(element, "inset")? {
-                            parse_vml_inset(&raw, &mut position);
-                        }
-                        // The subtree stays live (T22f): the
-                        // `w:txbxContent` is inside.
-                    }
-                    // DOCX-NEW causa 3d (law L-HFPICT): the image
-                    // data of an image shape - the r:id resolves at
-                    // the end (the style carries the dimensions).
-                    "v:imagedata" => {
-                        if let Some(rid) = scanner.attribute(element, "r:id")? {
-                            image_rid = Some(rid);
-                        }
-                        // The element is empty or carries only
-                        // metadata: the subtree stays live.
-                    }
-                    "w:txbxContent" => {
-                        // The content paragraphs parse exactly like
-                        // the body ones (T22f): the bespoke parser
-                        // dropped every direct prop (pPr/rPr).
-                        let content_depth = scanner.depth;
-                        loop {
-                            let event = scanner.next()?;
-                            match event {
-                                Event::Start(ref element) | Event::Empty(ref element)
-                                    if element.name().as_ref() == "w:p" =>
-                                {
-                                    let (paragraph, _) = parse_paragraph(
-                                        scanner,
-                                        context,
-                                        matches!(event, Event::Empty(_)),
-                                    )?;
-                                    textbox_paragraphs.push(paragraph);
-                                }
-                                Event::End(_) if scanner.depth < content_depth => break,
-                                Event::Start(ref element) => {
-                                    context.note_skipped(element.name().as_ref());
-                                    scanner.skip_content(false)?;
-                                }
-                                Event::Empty(ref element) => {
-                                    context.note_skipped(element.name().as_ref());
-                                }
-                                Event::Eof => return Err(scanner.xml_error()),
-                                _ => {}
-                            }
-                        }
-                    }
-                    name => {
-                        context.note_skipped(name);
-                        scanner.skip_content(empty)?;
-                    }
+            Event::Start(ref element) | Event::Empty(ref element)
+                if element.name().as_ref() == "w:p" =>
+            {
+                let (paragraph, _) = parse_paragraph(scanner, context, element_empty)?;
+                // The two views carry the same paragraph (the report
+                // view reads it, the composition view places it).
+                if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
+                    shape.paragraphs.push(paragraph.clone());
+                    shape
+                        .blocks
+                        .push(crate::document::Block::Paragraph(paragraph));
                 }
             }
-            Event::End(_) if scanner.depth < depth => break,
+            // G3 (law L-TXBX-TBL): the table walker of the body,
+            // reused verbatim - the honest `Feature::Table` reasons
+            // of the walker (missing grid, autofit) stay its own.
+            Event::Start(ref element) | Event::Empty(ref element)
+                if element.name().as_ref() == "w:tbl" =>
+            {
+                let table = table::parse_table(scanner, context, element_empty)?;
+                if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
+                    shape.blocks.push(crate::document::Block::Table(table));
+                }
+            }
+            Event::End(_) if scanner.depth < content_depth => break,
+            Event::Start(ref element) => {
+                context.note_skipped(element.name().as_ref());
+                scanner.skip_content(false)?;
+            }
+            Event::Empty(ref element) => {
+                context.note_skipped(element.name().as_ref());
+            }
             Event::Eof => return Err(scanner.xml_error()),
             _ => {}
         }
     }
+    Ok(())
+}
 
-    if !textbox_paragraphs.is_empty() {
-        let textbox = Textbox {
-            paragraphs: textbox_paragraphs,
-            position,
-            fill,
-            stroke,
-            stroke_width_tw,
-        };
-        run.content.push(RunContent::Textbox(textbox));
-        return Ok(());
+/// Emit one closed shape frame (L-VMLRECT): a shape with textbox
+/// content is a `RunContent::Textbox` (the T22f law, now for every
+/// typed shape and every group member); a shape without textbox
+/// content but with a resolvable `v:imagedata` and style dimensions
+/// is an inline image (the L-HFPICT law - the same law the inline
+/// `wp:drawing` follows, T19/T28d HF-L4). Returns whether anything
+/// emitted: the pict-level honest reason reads it. G3 (law
+/// L-GROUP-IMG): `suppress_images` darkens the image branch - the
+/// fallback of a group couple keeps serving its textboxes (the
+/// causa-3c twin geometry) while its `v:imagedata` members render
+/// nothing (LibreOffice renders only the Choice's pic).
+fn finish_shape(
+    shape: ShapeFrame,
+    run: &mut Run,
+    context: &ParseContext,
+    suppress_images: bool,
+    top_level: bool,
+) -> bool {
+    // L-PICT round 6 (law L-PICT-FRAME): a plain frame (no content,
+    // painted) is an outline - the golden draws it as a path. L-VML-FILL:
+    // a top-level filled frame paints its box even without a stroke (the
+    // barra gialla); a group member keeps its pinned silence.
+    if !shape.blocks.is_empty()
+        || !shape.paragraphs.is_empty()
+        || shape.stroke.is_some()
+        || (top_level && shape.fill.is_some() && !shape.text_path)
+    {
+        run.content.push(RunContent::Textbox(Textbox {
+            paragraphs: shape.paragraphs,
+            blocks: shape.blocks,
+            position: shape.position,
+            fill: shape.fill,
+            stroke: shape.stroke,
+            stroke_width_tw: shape.stroke_width_tw,
+            prst_geom: None,
+        }));
+        return true;
     }
-    // DOCX-NEW causa 3d (law L-HFPICT): an image shape (no textbox
-    // content, a `v:imagedata` with a resolvable relationship and
-    // the style's dimensions) is an INLINE image of the run flow -
-    // the same law the inline `wp:drawing` follows (T19/T28d
-    // HF-L4): the dimensions come from the `v:shape/@style`
-    // (twips to EMU), the part from the carrying part's
-    // relationship. Anything missing keeps the honest reason.
-    if let Some(rid) = image_rid
-        && position.width_tw > 0
-        && position.height_tw > 0
+    if suppress_images {
+        return false;
+    }
+    if let Some(rid) = shape.image_rid
+        && shape.position.width_tw > 0
+        && shape.position.height_tw > 0
         && let Some(relationship) = context.relationship(&rid)
     {
         run.content.push(RunContent::Image(ImageRef {
             part: relationship.target.clone(),
             dimensions: Dimensions {
-                width: Emu::new(i64::from(position.width_tw) * 635),
-                height: Emu::new(i64::from(position.height_tw) * 635),
+                width: Emu::new(i64::from(shape.position.width_tw) * 635),
+                height: Emu::new(i64::from(shape.position.height_tw) * 635),
             },
             wrap: WrapKind::Inline,
             // VML carries no wrap distances: the reference default
             // (114300 EMU = 9 pt per side, the T31q-A2 law).
             dist_left: Emu::new(114_300),
             dist_right: Emu::new(114_300),
+            // VML `v:imagedata` has no srcRect vocabulary (its own
+            // crop attribute stays out of perimeter, zero measured
+            // instances on the carriers).
+            src_rect: None,
         }));
-        return Ok(());
+        return true;
     }
-    context.note_unsupported(feature_other("w:pict"));
-    Ok(())
+    false
 }
 
 /// The DrawingML half of one `mc:AlternateContent` (N2-5, law
@@ -1454,6 +2699,44 @@ fn parse_pict(
 struct WpsChoice {
     position: TextboxPosition,
     paragraphs: Vec<Paragraph>,
+    /// The content blocks in document order (G3, law L-TXBX-TBL):
+    /// paragraphs and tables, the VML half's mirror.
+    blocks: Vec<crate::document::Block>,
+    /// The `wps:spPr` background fill (G3, lotto 32, law INLINE-WPS):
+    /// the `a:solidFill` color of the inline shape - `None` when
+    /// absent or `a:noFill`. Wired for the inline shapes only (the
+    /// anchored twin keeps its pre-law shape, the measured law's
+    /// scope).
+    fill: Option<Color>,
+    /// The `a:ln` stroke color of the inline shape (`None` without an
+    /// `a:ln` or without a readable color).
+    stroke: Option<Color>,
+    /// The `a:ln/@w` stroke width in twips (EMU / 635).
+    stroke_width_tw: i32,
+    /// The `a:prstGeom/@prst` preset (G3 lotto 33, law
+    /// L-ANCSHAPE-CELL): `None` when absent.
+    prst_geom: Option<String>,
+    /// The `a:gd name="adj"` of a roundRect preset (L-ROUNDRECT-INSET).
+    round_adj: Option<u32>,
+    /// The `a:ln/a:tailEnd` triangle head (L-CONNECTOR-MAP2).
+    head_triangle: bool,
+    /// Whether the `a:ln` colour was explicit (a parsed
+    /// `a:solidFill`) or the black Word default (G3 law
+    /// L-CONNECTOR-INK: under an lnRef the default defers to the
+    /// theme reference).
+    stroke_explicit: bool,
+    /// The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
+    /// L-CONNECTOR-INK): `None` without the style block or the
+    /// reference (the explicit `a:ln` paint keeps winning).
+    style_scheme: Option<String>,
+    /// Whether the Choice can SERVE a shape alone (G3 lotto 33): the
+    /// historical condition - a txbxContent, a wrap or the inline
+    /// form. The Choice data now collects REGARDLESS (a painted
+    /// shape with no textbox still stamps its paint and preset on
+    /// the winning fallback twin - the L5-230 arrows keep their
+    /// typed reason), but only a served choice becomes a Textbox on
+    /// the no-fallback path.
+    served: bool,
 }
 
 /// Read the text content of one element (the `wp:posOffset` body).
@@ -1479,11 +2762,28 @@ fn wps_element_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<String, 
 /// Parse the content of one `mc:Choice` (already opened): the
 /// anchor events keep coming and the notable names are matched at
 /// any depth - the closing tags of the wrappers fall through.
+/// G3 (law L-GROUP-IMG): the `wpg` group choice feeds a second
+/// collector - the pics nested in `wpg:wgp` become anchored images
+/// carrying the group transform (they travel in `group_images`,
+/// the textbox accumulator stays the wps law's own).
+/// G3 (lotto 26, law L-INK-DRAWING, verbale
+/// `TMP\g3\wt-inkdrawing\`): a Choice whose graphicData is the
+/// wordprocessingInk content part flags `ink` - the caller skips
+/// the wrapper's VML fallback (dead markup: the reference renders
+/// the Choice's ink strokes, a tiny anchored figure with ZERO flow
+/// consumption at any extent - the probes A/C measured dy +0.00 -
+/// while our old fallback path parsed the `v:imagedata` EMF twin
+/// as an INLINE image whose failed interning consumed a phantom
+/// pilcrow line, +14.85 pt on the L4-124 carrier).
 fn parse_wps_choice(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     choice: &mut Option<WpsChoice>,
-) -> Result<(), ModelError> {
+    group_images: &mut Vec<ImageRef>,
+    group_textboxes: &mut Vec<Textbox>,
+    group_lines: &mut Vec<WpgLine>,
+    ink: &mut bool,
+) -> Result<bool, ModelError> {
     let depth = scanner.depth;
     let mut position = TextboxPosition {
         inset_left_tw: 144,
@@ -1493,8 +2793,54 @@ fn parse_wps_choice(
         ..Default::default()
     };
     let mut paragraphs: Vec<Paragraph> = Vec::new();
+    // G3 (law L-TXBX-TBL): the blocks composition view, the VML
+    // half's mirror.
+    let mut blocks: Vec<crate::document::Block> = Vec::new();
     let mut wrap = AnchorWrap::None;
     let mut seen_shape = false;
+    // G3 (law L-GROUP-IMG): the anchor data the group transform
+    // needs - the RAW posOffset EMU per axis (the textbox
+    // accumulator truncates to twips, the transform computes in
+    // EMU), the raw `relativeFrom` keywords (the image channel's
+    // own `Column` origin would not survive the textbox enum), and
+    // the anchor flags the image channel reads.
+    let mut group_anchor = GroupAnchor::default();
+    let mut in_anchor = false;
+    // G3 (law L-CLASSSKIP): the Purview sensitivity marker found on
+    // `wp:docPr` - the caller skips the WHOLE AlternateContent
+    // wrapper (the fallback pict included), silently.
+    let mut classification = false;
+    // G3 (lotto 32, law INLINE-WPS): the `wp:inline` wrapper was seen
+    // - the shape is an as-character object. The flag gates every
+    // new parse branch below so the ANCHORED choice path stays
+    // byte-identical (the park carries 3022 anchored choices whose
+    // bodyPr insets and spPr paint never fed the vocabulary).
+    let mut saw_wp_inline = false;
+    // The wordprocessingShape payload was seen (an AC-wrapped inline
+    // IMAGE carries `wp:inline` without `wps:wsp` - the fallback twin
+    // must keep winning there).
+    let mut saw_wps_shape = false;
+    // The `wps:spPr` paint of the shape (G3, lotto 32): the fill, the
+    // stroke color and the stroke width.
+    let mut fill: Option<Color> = None;
+    let mut stroke: Option<Color> = None;
+    let mut stroke_width_tw: i32 = 0;
+    // The `a:prstGeom/@prst` of the shape (G3 lotto 33).
+    let mut prst_geom: Option<String> = None;
+    let mut round_adj: Option<u32> = None;
+    // The `a:ln/a:tailEnd` triangle of the shape (L-CONNECTOR-MAP2).
+    let mut head_triangle = false;
+    // Whether the `a:ln` colour was EXPLICIT (a parsed `a:solidFill`
+    // child) or the black Word default the bare element carries (G3
+    // law L-CONNECTOR-INK: under an lnRef the default never reaches
+    // the vocabulary - the theme reference owns the paint).
+    let mut stroke_explicit = false;
+    // The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
+    // L-CONNECTOR-INK): the theme reference the bare `a:ln` hangs
+    // its paint on.
+    let mut style_scheme: Option<String> = None;
+    // The `a:xfrm/@rot` of the shape, verbatim.
+    let mut rotation_60000: i64 = 0;
     // Which position axis the next `wp:posOffset` belongs to (false
     // = H, true = V): the position element sets it, the offset
     // consumes it.
@@ -1519,8 +2865,9 @@ fn parse_wps_choice(
                         scanner.skip_content(element_empty)?;
                     }
                     "wp:positionH" => {
-                        position.h_relative =
-                            wps_relative(&scanner.attribute(element, "relativeFrom")?);
+                        let raw = scanner.attribute(element, "relativeFrom")?;
+                        position.h_relative = wps_relative(&raw);
+                        group_anchor.relative_h = raw;
                         axis = Some(false);
                         // The posOffset child flows as its own event.
                         if element_empty {
@@ -1528,8 +2875,9 @@ fn parse_wps_choice(
                         }
                     }
                     "wp:positionV" => {
-                        position.v_relative =
-                            wps_relative(&scanner.attribute(element, "relativeFrom")?);
+                        let raw = scanner.attribute(element, "relativeFrom")?;
+                        position.v_relative = wps_relative(&raw);
+                        group_anchor.relative_v = raw;
                         axis = Some(true);
                         if element_empty {
                             axis = None;
@@ -1540,8 +2888,10 @@ fn parse_wps_choice(
                         let emu: i64 = text.trim().parse().unwrap_or(0);
                         if axis == Some(true) {
                             position.top_tw = (emu / 635) as i32;
+                            group_anchor.offset_v = emu;
                         } else {
                             position.left_tw = (emu / 635) as i32;
+                            group_anchor.offset_h = emu;
                         }
                         axis = None;
                     }
@@ -1592,10 +2942,116 @@ fn parse_wps_choice(
                     "wp:wrapNone" => {
                         scanner.skip_content(element_empty)?;
                     }
+                    "wp:docPr" => {
+                        // G3 (law L-CLASSSKIP): the Purview
+                        // sensitivity marker - an `a:ext` with the
+                        // reserved GUID uri inside `wp:docPr` - makes
+                        // the WHOLE AlternateContent wrapper
+                        // invisible: LibreOffice renders nothing on
+                        // all 12 carrier documents while we drew the
+                        // marking as extra misplaced rows (the
+                        // verbale's L4-096). The scan reads the
+                        // docPr children for the ext; the flag
+                        // propagates to the wrapper, which skips
+                        // silently - no content, no honest reason,
+                        // exactly as if the marker never existed.
+                        if !element_empty {
+                            let docpr_depth = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let inner_empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref element) | Event::Empty(ref element) => {
+                                        if element.name().as_ref() == "a:ext" {
+                                            if scanner.attribute(element, "uri")?.as_deref()
+                                                == Some("{5AE41FA2-C0FF-4470-9BD4-5FADCA87CBE2}")
+                                            {
+                                                classification = true;
+                                            }
+                                            // consume the payload (the
+                                            // aclsh:classification child)
+                                            scanner.skip_content(inner_empty)?;
+                                        }
+                                        // the extLst and any other container
+                                        // stay transparent: their children
+                                        // flow as their own events.
+                                    }
+                                    Event::End(_) if scanner.depth < docpr_depth => {
+                                        break;
+                                    }
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
                     // The wrapper elements stay transparent: their
                     // children (the anchor, the shape) flow as their
                     // own events.
                     "w:drawing" | "wps:wsp" | "wps:txbx" => {}
+                    // G3 (law L-GROUP-IMG): the graphic wrapper is
+                    // transparent so its `a:graphicData` reaches the
+                    // dispatch below - a non-wpg graphicData keeps
+                    // the generic skip (the wps shapes inside stay
+                    // swallowed whole, the measured law).
+                    "a:graphic" => {}
+                    "a:graphicData" => {
+                        let uri = scanner.attribute(element, "uri")?;
+                        if !element_empty
+                            && in_anchor
+                            && uri.as_deref()
+                                == Some(
+                                    "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+                                )
+                        {
+                            collect_wpg_group(
+                                scanner,
+                                context,
+                                group_images,
+                                group_textboxes,
+                                group_lines,
+                                &group_anchor,
+                            )?;
+                        } else if uri.as_deref()
+                            == Some(
+                                "http://schemas.microsoft.com/office/word/2010/wordprocessingInk",
+                            )
+                        {
+                            // G3 (lotto 26, law L-INK-DRAWING): the
+                            // ink annotation's content part - the
+                            // flag rides to the wrapper, which skips
+                            // the dead VML fallback and keeps the
+                            // honest reason (the strokes are not in
+                            // the vocabulary).
+                            *ink = true;
+                            scanner.skip_content(element_empty)?;
+                        } else if uri.as_deref()
+                            == Some(
+                                "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+                            )
+                        {
+                            // G3 (lotto 32, law INLINE-WPS): the
+                            // wordprocessingShape payload marks the
+                            // wps shape - with `wp:inline` above it
+                            // the choice serves the inline line-box
+                            // (an AC-wrapped inline IMAGE carries no
+                            // wps and keeps the fallback law).
+                            saw_wps_shape = true;
+                            // L-WPSTXBX (G3): the wordprocessingShape
+                            // payload stays TRANSPARENT - the real
+                            // Word structure wraps the `wps:wsp` in
+                            // `a:graphic`/`a:graphicData`, and the
+                            // generic skip swallowed the whole shape
+                            // with its `w:txbxContent` (the IHM OGL
+                            // box: a wrapping Choice wins over the
+                            // fallback and served ZERO paragraphs).
+                            // The children flow as their own events;
+                            // an empty element carries none.
+                        } else {
+                            context.note_skipped("a:graphicData");
+                            scanner.skip_content(element_empty)?;
+                        }
+                    }
                     "wp:anchor" => {
                         // N2-1 law L-W1: the four wrap distances,
                         // EMU verbatim (absent = 0, the ECMA
@@ -1625,6 +3081,290 @@ fn parse_wps_choice(
                                 .and_then(|raw| raw.parse().ok())
                                 .unwrap_or(0),
                         );
+                        group_anchor.dist_top = position.dist_top;
+                        group_anchor.dist_bottom = position.dist_bottom;
+                        group_anchor.dist_left = position.dist_left;
+                        group_anchor.dist_right = position.dist_right;
+                        // G3 (law L-GROUP-IMG): the flags the image
+                        // channel reads on every `wp:anchor`.
+                        if let Some(v) = scanner.attribute(element, "behindDoc")? {
+                            group_anchor.behind_doc = v.parse::<i32>().unwrap_or(0) != 0;
+                        }
+                        if let Some(v) = scanner.attribute(element, "allowOverlap")? {
+                            group_anchor.allow_overlap = v.parse::<i32>().unwrap_or(0) != 0;
+                        }
+                        in_anchor = true;
+                    }
+                    // G3 (lotto 32, law INLINE-WPS): the inline
+                    // wrapper - the shape is an as-character object
+                    // (the Tekstvak 1 family: 18 instances on 10 G3
+                    // carriers, every one with a VML fallback twin).
+                    // The wrapper stays transparent: its children
+                    // (the extent, the shape) flow as their own
+                    // events. It PRECEDES the shape by schema, so the
+                    // flag arms the bodyPr/spPr branches below.
+                    "wp:inline" => {
+                        saw_wp_inline = true;
+                    }
+                    // G3 (lotto 32, law INLINE-WPS): the content
+                    // insets of the inline shape - EMU verbatim, the
+                    // Word defaults (144/72 tw) when the attribute is
+                    // absent. The ANCHORED choice keeps today's
+                    // default-inset shape (the branch falls through
+                    // to the generic skip): the park's 3022 anchored
+                    // choices never fed their bodyPr to the
+                    // vocabulary and their carriers are not this
+                    // law's scope.
+                    "wps:bodyPr" if saw_wp_inline => {
+                        if let Some(raw) = scanner.attribute(element, "lIns")? {
+                            position.inset_left_tw =
+                                (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                        }
+                        if let Some(raw) = scanner.attribute(element, "tIns")? {
+                            position.inset_top_tw =
+                                (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                        }
+                        if let Some(raw) = scanner.attribute(element, "rIns")? {
+                            position.inset_right_tw =
+                                (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                        }
+                        if let Some(raw) = scanner.attribute(element, "bIns")? {
+                            position.inset_bottom_tw =
+                                (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
+                    // L-WPS-BOTTOM: the ANCHORED shape's bodyPr keeps its
+                    // vertical insets and the bottom anchor (`anchor="b"`);
+                    // the horizontal insets and the rest stay on today's
+                    // default-inset shape.
+                    "wps:bodyPr" if saw_wps_shape => {
+                        if let Some(raw) = scanner.attribute(element, "lIns")? {
+                            let twips = (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                            position.inset_left_tw = twips;
+                            position.inset_left_declared = Some(twips);
+                        }
+                        if let Some(raw) = scanner.attribute(element, "rIns")? {
+                            let twips = (raw.parse::<i64>().unwrap_or(91_440) / 635) as i32;
+                            position.inset_right_tw = twips;
+                            position.inset_right_declared = Some(twips);
+                        }
+                        if let Some(raw) = scanner.attribute(element, "tIns")? {
+                            position.inset_top_tw =
+                                (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                        }
+                        if let Some(raw) = scanner.attribute(element, "bIns")? {
+                            position.inset_bottom_tw =
+                                (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
+                        }
+                        if scanner.attribute(element, "anchor")?.as_deref() == Some("b") {
+                            position.text_bottom_anchored = true;
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
+                    // G3 (lotto 32, law INLINE-WPS; lotto 33, law
+                    // L-ANCSHAPE-CELL extends it past the inline
+                    // twin): the shape properties parse for EVERY
+                    // wps choice - the rotation (`a:xfrm/@rot`
+                    // verbatim, consumed by the inline line-box
+                    // only), the background fill, the border stroke
+                    // and the preset geometry. The ANCHORED
+                    // choices' paint stays inert on the no-fallback
+                    // path (the pre-law scope of INLINE-WPS) but
+                    // feeds the wrapper's paint stamp when the VML
+                    // fallback wins (the L5-199 carriers: the
+                    // fallback twin carries NO paint while the
+                    // golden draws the Choice's white fill and 0.75
+                    // pt stroke - the twin is a stale geometry copy,
+                    // the Choice owns the paint).
+                    "wps:spPr" => {
+                        if element_empty {
+                            continue;
+                        }
+                        let sp_depth = scanner.depth;
+                        loop {
+                            let event = scanner.next()?;
+                            let inner_empty = matches!(event, Event::Empty(_));
+                            match event {
+                                Event::Start(ref element) | Event::Empty(ref element) => {
+                                    match element.name().as_ref() {
+                                        "a:xfrm" => {
+                                            if let Some(raw) = scanner.attribute(element, "rot")? {
+                                                rotation_60000 = raw.parse::<i64>().unwrap_or(0);
+                                            }
+                                        }
+                                        // G3 (lotto 33, law L-ANCSHAPE-CELL):
+                                        // the preset geometry, verbatim
+                                        // (`rect` places in-cell, every
+                                        // other preset keeps the honest
+                                        // reason - the L5-230 arrows).
+                                        "a:prstGeom" => {
+                                            prst_geom = scanner.attribute(element, "prst")?;
+                                        }
+                                        // The guide list stays transparent: its
+                                        // `a:gd` children carry the corner adj.
+                                        "a:avLst" => {}
+                                        "a:gd" => {
+                                            if scanner.attribute(element, "name")?.as_deref()
+                                                == Some("adj")
+                                            {
+                                                round_adj = scanner
+                                                    .attribute(element, "fmla")?
+                                                    .as_deref()
+                                                    .and_then(|f| f.strip_prefix("val "))
+                                                    .and_then(|v| v.trim().parse::<u32>().ok());
+                                            }
+                                        }
+                                        // The shape fill: `lt1` is
+                                        // white (the Tekstvak
+                                        // family), `srgbClr` the hex
+                                        // form; every other color
+                                        // vocabulary stays
+                                        // un-painted (a declared
+                                        // approximation, zero
+                                        // instances in the census).
+                                        "a:solidFill" => {
+                                            fill = parse_wps_solid_fill(scanner, inner_empty)?;
+                                        }
+                                        "a:noFill" => {
+                                            fill = None;
+                                            scanner.skip_content(inner_empty)?;
+                                        }
+                                        // The border: `@w` is the
+                                        // EMU width, the child fill
+                                        // its color (black without
+                                        // one - the Word default
+                                        // the golden Tekstvak
+                                        // draws).
+                                        "a:ln" => {
+                                            stroke_width_tw = scanner
+                                                .attribute(element, "w")?
+                                                .and_then(|raw| raw.parse::<i64>().ok())
+                                                .map(|emu| (emu / 635) as i32)
+                                                .unwrap_or(0);
+                                            stroke = Some(Color { r: 0, g: 0, b: 0 });
+                                            if !inner_empty {
+                                                let ln_depth = scanner.depth;
+                                                loop {
+                                                    let event = scanner.next()?;
+                                                    let ln_empty = matches!(event, Event::Empty(_));
+                                                    match event {
+                                                        Event::Start(ref element)
+                                                        | Event::Empty(ref element) => {
+                                                            match element.name().as_ref() {
+                                                                "a:solidFill" => {
+                                                                    if let Some(color) =
+                                                                        parse_wps_solid_fill(
+                                                                            scanner, ln_empty,
+                                                                        )?
+                                                                    {
+                                                                        stroke = Some(color);
+                                                                        stroke_explicit = true;
+                                                                    }
+                                                                }
+                                                                // An explicit
+                                                                // `a:noFill` kills the
+                                                                // border (the L5-177
+                                                                // carriers: the golden
+                                                                // draws no stroke, the
+                                                                // black default would
+                                                                // paint phantom rects).
+                                                                "a:noFill" => {
+                                                                    stroke = None;
+                                                                    scanner
+                                                                        .skip_content(ln_empty)?;
+                                                                }
+                                                                "a:tailEnd" => {
+                                                                    head_triangle = scanner
+                                                                        .attribute(element, "type")?
+                                                                        .as_deref()
+                                                                        == Some("triangle");
+                                                                    scanner
+                                                                        .skip_content(ln_empty)?;
+                                                                }
+                                                                name => {
+                                                                    context.note_skipped(name);
+                                                                    scanner
+                                                                        .skip_content(ln_empty)?;
+                                                                }
+                                                            }
+                                                        }
+                                                        Event::End(_)
+                                                            if scanner.depth < ln_depth =>
+                                                        {
+                                                            break;
+                                                        }
+                                                        Event::Eof => {
+                                                            return Err(scanner.xml_error());
+                                                        }
+                                                        _ => {}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        name => {
+                                            context.note_skipped(name);
+                                            scanner.skip_content(inner_empty)?;
+                                        }
+                                    }
+                                }
+                                Event::End(_) if scanner.depth < sp_depth => break,
+                                Event::Eof => return Err(scanner.xml_error()),
+                                _ => {}
+                            }
+                        }
+                    }
+                    // G3 (law L-CONNECTOR-INK): the `wps:style` theme
+                    // references - the paint source of the REAL
+                    // connectors' BARE `a:ln` (10/10 of L5-201: lnRef
+                    // idx="2" schemeClr="accent1", the theme's
+                    // accent1). Only the scheme NAME of the line
+                    // reference is captured - the theme resolves the
+                    // name downstream; the fill/effect/font references
+                    // walk through untouched.
+                    "wps:style" => {
+                        if !element_empty {
+                            let style_depth = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let ref_empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref element) | Event::Empty(ref element) => {
+                                        if element.name().as_ref() == "a:lnRef" && !ref_empty {
+                                            let ref_depth = scanner.depth;
+                                            loop {
+                                                let event = scanner.next()?;
+                                                let clr_empty = matches!(event, Event::Empty(_));
+                                                match event {
+                                                    Event::Start(ref element)
+                                                    | Event::Empty(ref element) => {
+                                                        if element.name().as_ref() == "a:schemeClr"
+                                                            && let Some(name) =
+                                                                scanner.attribute(element, "val")?
+                                                        {
+                                                            style_scheme = Some(name);
+                                                        }
+                                                        scanner.skip_content(clr_empty)?;
+                                                    }
+                                                    Event::End(_) if scanner.depth < ref_depth => {
+                                                        break;
+                                                    }
+                                                    Event::Eof => {
+                                                        return Err(scanner.xml_error());
+                                                    }
+                                                    _ => {}
+                                                }
+                                            }
+                                        } else {
+                                            scanner.skip_content(ref_empty)?;
+                                        }
+                                    }
+                                    Event::End(_) if scanner.depth < style_depth => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
                     }
                     "w:txbxContent" => {
                         // The content paragraphs parse exactly like
@@ -1633,16 +3373,24 @@ fn parse_wps_choice(
                         let content_depth = scanner.depth;
                         loop {
                             let event = scanner.next()?;
+                            let element_empty = matches!(event, Event::Empty(_));
                             match event {
                                 Event::Start(ref element) | Event::Empty(ref element)
                                     if element.name().as_ref() == "w:p" =>
                                 {
-                                    let (paragraph, _) = parse_paragraph(
-                                        scanner,
-                                        context,
-                                        matches!(event, Event::Empty(_)),
-                                    )?;
-                                    paragraphs.push(paragraph);
+                                    let (paragraph, _) =
+                                        parse_paragraph(scanner, context, element_empty)?;
+                                    paragraphs.push(paragraph.clone());
+                                    blocks.push(crate::document::Block::Paragraph(paragraph));
+                                }
+                                // G3 (law L-TXBX-TBL): the table walker
+                                // of the body, the VML half's mirror.
+                                Event::Start(ref element) | Event::Empty(ref element)
+                                    if element.name().as_ref() == "w:tbl" =>
+                                {
+                                    let table =
+                                        table::parse_table(scanner, context, element_empty)?;
+                                    blocks.push(crate::document::Block::Table(table));
                                 }
                                 Event::End(_) if scanner.depth < content_depth => break,
                                 Event::Start(ref element) => {
@@ -1670,15 +3418,94 @@ fn parse_wps_choice(
         }
     }
     // A choice with a txbxContent or a wrap (the L5-104 barrier
-    // shape carries no text at all) serves the shape.
-    if seen_shape || wrap != AnchorWrap::None {
+    // shape carries no text at all) serves the shape. G3 (lotto 32,
+    // law INLINE-WPS): an INLINE wps shape serves even EMPTY - the
+    // 9 decorative carriers of the census (L5-177 x6, L5-227 x2,
+    // L5-187) consume flow through the shape line with no text at
+    // all.
+    let inline_shape = saw_wp_inline && saw_wps_shape;
+    if classification {
+        // G3 (law L-CLASSSKIP): the marker discards the choice too.
+        *choice = None;
+    } else {
+        // G3 (lotto 33, law L-ANCSHAPE-CELL): the Choice data
+        // collects REGARDLESS of the serving condition - a painted
+        // shape with no textbox still owns its paint and preset
+        // (the stamp on the winning fallback twin), and a non-rect
+        // preset keeps its typed reason even unserved. Only the
+        // no-fallback path reads `served`.
+        position.inline = inline_shape;
+        position.rotation_60000 = rotation_60000;
+        let served = seen_shape
+            || wrap != AnchorWrap::None
+            || inline_shape
+            || matches!(prst_geom.as_deref(), Some("straightConnector1" | "line"));
         position.wrap = wrap;
         *choice = Some(WpsChoice {
             position,
             paragraphs,
+            blocks,
+            fill,
+            stroke,
+            stroke_width_tw,
+            prst_geom,
+            round_adj,
+            head_triangle,
+            stroke_explicit,
+            style_scheme,
+            served,
         });
     }
-    Ok(())
+    Ok(classification)
+}
+
+/// The fill color of one `a:solidFill` (G3, lotto 32, law INLINE-WPS):
+/// `a:schemeClr val="lt1"` is white (the Tekstvak family's box), the
+/// `a:srgbClr` hex form maps straight; every other color vocabulary
+/// reads `None` (un-painted, a declared approximation - the census
+/// found only lt1 and srgbClr on the 18 carriers).
+fn parse_wps_solid_fill(
+    scanner: &mut Scanner<'_>,
+    element_empty: bool,
+) -> Result<Option<Color>, ModelError> {
+    if element_empty {
+        return Ok(None);
+    }
+    let depth = scanner.depth;
+    let mut color = None;
+    loop {
+        let event = scanner.next()?;
+        let inner_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    "a:schemeClr" => {
+                        if scanner.attribute(element, "val")?.as_deref() == Some("lt1") {
+                            color = Some(Color {
+                                r: 255,
+                                g: 255,
+                                b: 255,
+                            });
+                        }
+                        scanner.skip_content(inner_empty)?;
+                    }
+                    "a:srgbClr" => {
+                        if let Some(raw) = scanner.attribute(element, "val")? {
+                            color = parse_vml_color(&format!("#{raw}"));
+                        }
+                        scanner.skip_content(inner_empty)?;
+                    }
+                    _ => {
+                        scanner.skip_content(inner_empty)?;
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(color)
 }
 
 /// The `relativeFrom` origin of a DrawingML anchor axis (N2-5):
@@ -1693,6 +3520,559 @@ fn wps_relative(raw: &Option<String>) -> TextboxRelative {
     }
 }
 
+/// The anchor context the group transform reads (G3, law
+/// L-GROUP-IMG): the RAW per-axis data of the `wp:anchor` carrying
+/// the group - offsets stay EMU (the transform computes before any
+/// twip truncation), the origins keep the image channel's own
+/// `Column` keyword the textbox enum cannot carry.
+#[derive(Default)]
+struct GroupAnchor {
+    offset_h: i64,
+    offset_v: i64,
+    relative_h: Option<String>,
+    relative_v: Option<String>,
+    behind_doc: bool,
+    allow_overlap: bool,
+    dist_top: Emu,
+    dist_bottom: Emu,
+    dist_left: Emu,
+    dist_right: Emu,
+}
+
+/// One `pic:pic` of a `wpg:wgp` group, raw (G3, law L-GROUP-IMG):
+/// the child-space offset/extent and the blip relationship.
+#[derive(Default)]
+struct GroupPic {
+    off_x: i64,
+    off_y: i64,
+    ext_x: i64,
+    ext_y: i64,
+    embed: Option<String>,
+}
+
+/// The group transform (G3, law L-GROUP-IMG, the verbale's LEGGE 3
+/// algebra measured closed to a tenth of a point on the L5-187
+/// carrier): `pos_assoluta = pos_ancora + (pic_off - chOff) x
+/// (group_ext / chExt)`, `size = pic_ext x (group_ext / chExt)`.
+/// The group `a:off` is additive (every censured group carries
+/// (0,0), the general DrawingML law keeps it). A degenerate chExt
+/// (zero or negative on either axis) keeps the honest reason.
+fn collect_wpg_group(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    group_images: &mut Vec<ImageRef>,
+    group_textboxes_out: &mut Vec<Textbox>,
+    group_lines_out: &mut Vec<WpgLine>,
+    anchor: &GroupAnchor,
+) -> Result<(), ModelError> {
+    let depth = scanner.depth;
+    // The group xfrm, raw EMU / child units.
+    let mut g_off = (0i64, 0i64);
+    let mut g_ext = (0i64, 0i64);
+    let mut g_ch_off = (0i64, 0i64);
+    let mut g_ch_ext = (0i64, 0i64);
+    // The open NESTED `wpg:grpSp` groups (L-WPG-LINES): their props
+    // are dead for the transform - the census found only identity
+    // nested groups (48/48 on L5-227) - so the stack only guards the
+    // `wpg:grpSpPr` arm below.
+    let mut nested_groups: Vec<usize> = Vec::new();
+    let mut pics: Vec<GroupPic> = Vec::new();
+    let mut group_textboxes: Vec<GroupTextbox> = Vec::new();
+    let mut group_lines: Vec<GroupLine> = Vec::new();
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    // The group itself stays transparent - its members
+                    // (the props, the pics, the shapes) flow as their
+                    // own events; the non-visual props carry nothing.
+                    // G3 (law L-WPG-LINES): a NESTED `wpg:grpSp` walks
+                    // through the same way - the census (L5-227): 48/48
+                    // nested groups carry an IDENTITY transform
+                    // (ext == chExt, off == chOff), so their members
+                    // live in the parent child space as-is. The nested
+                    // group's own `wpg:grpSpPr` never reaches the
+                    // transform below (the identity values would
+                    // overwrite the top group's EMU scale).
+                    "wpg:wgp" => {}
+                    "wpg:grpSp" => {
+                        if !element_empty {
+                            nested_groups.push(scanner.depth);
+                        }
+                    }
+                    "wpg:cNvGrpSpPr" => {
+                        scanner.skip_content(element_empty)?;
+                    }
+                    "wpg:grpSpPr" => {
+                        if !nested_groups.is_empty() {
+                            // The nested group's props: dead for the
+                            // transform (identity, the census) - counted,
+                            // never silent.
+                            context.note_skipped("wpg:grpSpPr");
+                            scanner.skip_content(element_empty)?;
+                        } else if !element_empty {
+                            let inner = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref el) | Event::Empty(ref el) => {
+                                        match el.name().as_ref() {
+                                            "a:xfrm" => {}
+                                            "a:off" => {
+                                                g_off = (
+                                                    int_attr(scanner, el, "x"),
+                                                    int_attr(scanner, el, "y"),
+                                                );
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:ext" => {
+                                                g_ext = (
+                                                    int_attr(scanner, el, "cx"),
+                                                    int_attr(scanner, el, "cy"),
+                                                );
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:chOff" => {
+                                                g_ch_off = (
+                                                    int_attr(scanner, el, "x"),
+                                                    int_attr(scanner, el, "y"),
+                                                );
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:chExt" => {
+                                                g_ch_ext = (
+                                                    int_attr(scanner, el, "cx"),
+                                                    int_attr(scanner, el, "cy"),
+                                                );
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            name => {
+                                                context.note_skipped(name);
+                                                scanner.skip_content(empty)?;
+                                            }
+                                        }
+                                    }
+                                    Event::End(_) if scanner.depth < inner => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    "pic:pic" => {
+                        if !element_empty {
+                            let mut pic = GroupPic::default();
+                            let inner = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref el) | Event::Empty(ref el) => {
+                                        match el.name().as_ref() {
+                                            // The blip lives inside
+                                            // `pic:blipFill`, the geometry
+                                            // inside `pic:spPr/a:xfrm` -
+                                            // the containers stay
+                                            // transparent so the flat
+                                            // match reaches them.
+                                            "pic:blipFill" | "pic:spPr" | "a:xfrm"
+                                            | "a:stretch" => {}
+                                            "a:blip" => {
+                                                if pic.embed.is_none() {
+                                                    pic.embed = scanner.attribute(el, "r:embed")?;
+                                                }
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            // The only xfrm of a pic lives in
+                                            // `pic:spPr` - the flat match is
+                                            // the measured shape.
+                                            "a:off" => {
+                                                pic.off_x = int_attr(scanner, el, "x");
+                                                pic.off_y = int_attr(scanner, el, "y");
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:ext" => {
+                                                pic.ext_x = int_attr(scanner, el, "cx");
+                                                pic.ext_y = int_attr(scanner, el, "cy");
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            name => {
+                                                context.note_skipped(name);
+                                                scanner.skip_content(empty)?;
+                                            }
+                                        }
+                                    }
+                                    Event::End(_) if scanner.depth < inner => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                            pics.push(pic);
+                        }
+                    }
+                    // The wps shapes of the group (and any nested
+                    // group) stay outside the vocabulary - swallowed
+                    // whole and counted. A shape carrying text is an
+                    // honest reason: its content is not composed.
+                    "wps:wsp" => {
+                        if !element_empty {
+                            let inner = scanner.depth;
+                            let mut frames = vec![VmlFrame::Shape(ShapeFrame {
+                                content_depth: 0,
+                                position: TextboxPosition::default(),
+                                fill: None,
+                                stroke: None,
+                                stroke_width_tw: 0,
+                                blocks: Vec::new(),
+                                paragraphs: Vec::new(),
+                                image_rid: None,
+                                text_path: false,
+                            })];
+                            let mut child = (0i64, 0i64, 0i64, 0i64);
+                            let mut has_text = false;
+                            let mut subpaths: Vec<Vec<(i64, i64)>> = Vec::new();
+                            let mut current: Option<Vec<(i64, i64)>> = None;
+                            let mut path_w = 0i64;
+                            let mut path_h = 0i64;
+                            let mut stroke_hex: Option<String> = None;
+                            let mut stroke_w = 0i64;
+                            let mut in_ln = false;
+                            loop {
+                                let event = scanner.next()?;
+                                let empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:off" =>
+                                    {
+                                        child.0 = int_attr(scanner, el, "x");
+                                        child.1 = int_attr(scanner, el, "y");
+                                        scanner.skip_content(empty)?;
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:path" =>
+                                    {
+                                        path_w = int_attr(scanner, el, "w");
+                                        path_h = int_attr(scanner, el, "h");
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:moveTo" =>
+                                    {
+                                        if let Some(done) = current.take() {
+                                            subpaths.push(done);
+                                        }
+                                        current = Some(Vec::new());
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:lnTo" => {}
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:pt" =>
+                                    {
+                                        let point = (
+                                            int_attr(scanner, el, "x"),
+                                            int_attr(scanner, el, "y"),
+                                        );
+                                        if let Some(points) = current.as_mut() {
+                                            points.push(point);
+                                        }
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:ln" =>
+                                    {
+                                        stroke_w = int_attr(scanner, el, "w");
+                                        in_ln = !empty;
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if in_ln && el.name().as_ref() == "a:srgbClr" =>
+                                    {
+                                        stroke_hex = scanner.attribute(el, "val")?;
+                                    }
+                                    Event::End(ref el) if el.name().as_ref() == "a:ln" => {
+                                        in_ln = false;
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:ext" =>
+                                    {
+                                        // The xfrm extent carries `cx`/`cy`;
+                                        // an `a:extLst` EXTENSION element is
+                                        // also spelled `a:ext` - it carries a
+                                        // `uri` and arrives AFTER the xfrm
+                                        // (the L5-227 members: the hiddenFill
+                                        // extension). Reading it as an extent
+                                        // zeroes the member's box (the guard
+                                        // then drops every line): only an
+                                        // element carrying the extent
+                                        // attributes updates the box.
+                                        let cx = int_attr(scanner, el, "cx");
+                                        let cy = int_attr(scanner, el, "cy");
+                                        if cx > 0 || cy > 0 {
+                                            child.2 = cx;
+                                            child.3 = cy;
+                                        }
+                                        scanner.skip_content(empty)?;
+                                    }
+                                    Event::Start(ref el)
+                                        if el.name().as_ref() == "w:txbxContent" =>
+                                    {
+                                        has_text = true;
+                                        parse_txbx_content(scanner, context, &mut frames)?;
+                                    }
+                                    Event::End(ref el) if el.name().as_ref() == "a:ln" => {
+                                        in_ln = false;
+                                    }
+                                    Event::End(_) if scanner.depth < inner => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                            if let Some(done) = current.take() {
+                                subpaths.push(done);
+                            }
+                            if !has_text && subpaths.iter().any(|path| !path.is_empty()) {
+                                group_lines.push(GroupLine {
+                                    child_off: (child.0, child.1),
+                                    child_ext: (child.2, child.3),
+                                    path_w,
+                                    path_h,
+                                    subpaths,
+                                    stroke_hex,
+                                    stroke_w,
+                                });
+                            } else if has_text && let Some(VmlFrame::Shape(shape)) = frames.pop() {
+                                group_textboxes.push(GroupTextbox {
+                                    shape,
+                                    child_off: (child.0, child.1),
+                                    child_ext: (child.2, child.3),
+                                });
+                            }
+                        }
+                        context.note_skipped("wps:wsp");
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(element_empty)?;
+                    }
+                }
+            }
+            Event::End(ref el) if el.name().as_ref() == "wpg:grpSp" => {
+                nested_groups.pop();
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    // The transform. A degenerate child space (zero or negative
+    // chExt) has no scale: the honest reason, no image.
+    if g_ch_ext.0 <= 0 || g_ch_ext.1 <= 0 {
+        context.note_unsupported(feature_other("wpg:wgp"));
+        return Ok(());
+    }
+    let scale_x = g_ext.0 as f64 / g_ch_ext.0 as f64;
+    let scale_y = g_ext.1 as f64 / g_ch_ext.1 as f64;
+    for pic in pics {
+        let Some(embed) = pic.embed else {
+            context.note_unsupported(feature_other("wpg:wgp"));
+            continue;
+        };
+        let Some(relationship) = context.relationship(&embed) else {
+            // Dangling r:embed: no part to reference (the
+            // `w:drawing` law's own honest reason).
+            context.note_unsupported(feature_other("w:drawing"));
+            continue;
+        };
+        let abs_x =
+            anchor.offset_h as f64 + g_off.0 as f64 + (pic.off_x - g_ch_off.0) as f64 * scale_x;
+        let abs_y =
+            anchor.offset_v as f64 + g_off.1 as f64 + (pic.off_y - g_ch_off.1) as f64 * scale_y;
+        let width = (pic.ext_x as f64 * scale_x).round() as i64;
+        let height = (pic.ext_y as f64 * scale_y).round() as i64;
+        group_images.push(ImageRef {
+            part: relationship.target.clone(),
+            dimensions: Dimensions {
+                width: Emu::new(width),
+                height: Emu::new(height),
+            },
+            wrap: WrapKind::Floating(AnchorPosition {
+                horizontal: AnchorAxis {
+                    relative_from: image_relative(anchor.relative_h.as_deref()),
+                    pos_or_align: PosOrAlign::Offset((abs_x / 635.0) as i32),
+                },
+                vertical: AnchorAxis {
+                    relative_from: image_relative(anchor.relative_v.as_deref()),
+                    pos_or_align: PosOrAlign::Offset((abs_y / 635.0) as i32),
+                },
+                extent_cx: width,
+                extent_cy: height,
+                behind_doc: anchor.behind_doc,
+                allow_overlap: anchor.allow_overlap,
+                // The group's own wrap stays with the Choice's
+                // textbox channel (the N2-1 stage B law for the
+                // wrap-carrying choices): the pics render, the flow
+                // belongs to the shape.
+                wrap: AnchorWrap::None,
+                dist_top: anchor.dist_top,
+                dist_bottom: anchor.dist_bottom,
+                dist_left: anchor.dist_left,
+                dist_right: anchor.dist_right,
+                // L-SRCRECT lacuna: a group pic's own srcRect stays
+                // outside the vocabulary (counted skip in the walk,
+                // zero measured instances on the carriers).
+                src_rect: None,
+            }),
+            // The anchor's own offsets place the image: the fields
+            // carry the reference default (the T31q-A2 law).
+            dist_left: Emu::new(114_300),
+            dist_right: Emu::new(114_300),
+            src_rect: None,
+        });
+    }
+    for group in group_lines.drain(..) {
+        if group.child_ext.0 <= 0 || group.child_ext.1 <= 0 || group.path_w <= 0 {
+            context.note_unsupported(feature_other("wpg:wgp line"));
+            continue;
+        }
+        let origin_x = anchor.offset_h as f64
+            + g_off.0 as f64
+            + (group.child_off.0 - g_ch_off.0) as f64 * scale_x;
+        let origin_y = anchor.offset_v as f64
+            + g_off.1 as f64
+            + (group.child_off.1 - g_ch_off.1) as f64 * scale_y;
+        let unit_x = group.child_ext.0 as f64 * scale_x / group.path_w as f64 / 635.0;
+        // The path's Y space: `a:path/@h` when declared, else the
+        // member's own extent (the carrier shape - Word omits `h` on
+        // the horizontal rules and the path space mirrors the extent;
+        // every measured point carries y = 0, a declared approximation
+        // for the y != 0 shapes).
+        let path_h = if group.path_h > 0 {
+            group.path_h
+        } else {
+            group.child_ext.1
+        };
+        let unit_y = group.child_ext.1 as f64 * scale_y / path_h as f64 / 635.0;
+        let subpaths = group
+            .subpaths
+            .iter()
+            .map(|subpath| {
+                subpath
+                    .iter()
+                    .map(|&(x, y)| {
+                        (
+                            (x as f64 * unit_x).round() as i32,
+                            (y as f64 * unit_y).round() as i32,
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        let position = TextboxPosition {
+            left_tw: (origin_x / 635.0).round() as i32,
+            top_tw: (origin_y / 635.0).round() as i32,
+            width_tw: (group.child_ext.0 as f64 * scale_x / 635.0).round() as i32,
+            height_tw: (group.child_ext.1 as f64 * scale_y / 635.0).round() as i32,
+            h_relative: wps_relative(&anchor.relative_h),
+            v_relative: wps_relative(&anchor.relative_v),
+            ..TextboxPosition::default()
+        };
+        group_lines_out.push(WpgLine {
+            position,
+            subpaths,
+            stroke_hex: group.stroke_hex,
+            stroke_width_tw: (group.stroke_w as f64 / 635.0).round() as i32,
+        });
+    }
+    for group in group_textboxes.drain(..) {
+        if group.child_ext.0 <= 0 || group.child_ext.1 <= 0 {
+            context.note_unsupported(feature_other("wpg:wgp textbox"));
+            continue;
+        }
+        let abs_x = anchor.offset_h as f64
+            + g_off.0 as f64
+            + (group.child_off.0 - g_ch_off.0) as f64 * scale_x;
+        let abs_y = anchor.offset_v as f64
+            + g_off.1 as f64
+            + (group.child_off.1 - g_ch_off.1) as f64 * scale_y;
+        let width = group.child_ext.0 as f64 * scale_x;
+        let height = group.child_ext.1 as f64 * scale_y;
+        let mut position = group.shape.position;
+        position.left_tw = (abs_x / 635.0).round() as i32;
+        position.top_tw = (abs_y / 635.0).round() as i32;
+        position.width_tw = (width / 635.0).round() as i32;
+        position.height_tw = (height / 635.0).round() as i32;
+        position.h_relative = wps_relative(&anchor.relative_h);
+        position.v_relative = wps_relative(&anchor.relative_v);
+        group_textboxes_out.push(Textbox {
+            paragraphs: group.shape.paragraphs,
+            blocks: group.shape.blocks,
+            position,
+            fill: None,
+            stroke: None,
+            stroke_width_tw: 0,
+            prst_geom: None,
+        });
+    }
+    Ok(())
+}
+
+/// One wps text box of a group, its child geometry in raw child units.
+struct GroupTextbox {
+    shape: ShapeFrame,
+    child_off: (i64, i64),
+    child_ext: (i64, i64),
+}
+
+/// One textless line member of a group (L-WPG-LINES): the path points
+/// in path units (`a:path/@w`), the child geometry in child units.
+struct GroupLine {
+    child_off: (i64, i64),
+    child_ext: (i64, i64),
+    path_w: i64,
+    path_h: i64,
+    subpaths: Vec<Vec<(i64, i64)>>,
+    stroke_hex: Option<String>,
+    stroke_w: i64,
+}
+
+/// One integer attribute of an element, absent or malformed = 0.
+fn int_attr(scanner: &Scanner<'_>, element: &BytesStart<'_>, name: &str) -> i64 {
+    scanner
+        .attribute(element, name)
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// The `a:srcRect` crop of one blip (L-SRCRECT, G3 law 4 of
+/// `TMP\g3\diag-c2\verbale.md`): the four per-side fractions in
+/// ST_Percentage units (100000 = the whole side), signed (the park
+/// carries `-1` dust), absent = 0. The first srcRect of the drawing
+/// walk wins - the pic's own crop.
+fn parse_src_rect(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> SrcRect {
+    SrcRect {
+        top: int_attr(scanner, element, "t") as i32,
+        right: int_attr(scanner, element, "r") as i32,
+        bottom: int_attr(scanner, element, "b") as i32,
+        left: int_attr(scanner, element, "l") as i32,
+    }
+}
+
+/// The `relativeFrom` keyword of an image anchor axis (the
+/// `parse_position_axis` table, verbatim): the group transform maps
+/// the raw keyword straight - `column` survives, the unknown
+/// keyword falls back to the ECMA default.
+fn image_relative(raw: Option<&str>) -> RelativeFrom {
+    match raw {
+        Some("column") => RelativeFrom::Column,
+        Some("page") => RelativeFrom::Page,
+        Some("margin") => RelativeFrom::Margin,
+        Some("paragraph") => RelativeFrom::Paragraph,
+        _ => RelativeFrom::Column,
+    }
+}
+
 /// Parse an `mc:AlternateContent` (DOCX-NEW causa 3c, law L-HFTXBX):
 /// the fallback's VML `w:pict` is the measured vocabulary (T22f) -
 /// the DrawingML choice skips whole (its geometry equals the
@@ -1701,6 +4081,11 @@ fn wps_relative(raw: &Option<String>) -> TextboxRelative {
 /// N2-5 (law L-WPS1): a wrapper with NO fallback reads the DrawingML
 /// half - the wps choice parses as a textbox with the anchor
 /// geometry; the fallback still wins when it exists.
+/// G3 (lotto 26, law L-INK-DRAWING): a wrapper whose Choice carries
+/// a wordprocessingInk content part (the Word ink annotation) skips
+/// BOTH halves - the reference renders the Choice's strokes as a
+/// flow-inert anchored figure and never the fallback's EMF twin -
+/// keeping the honest `wordprocessingInk` reason.
 fn parse_alternate_content(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -1716,6 +4101,21 @@ fn parse_alternate_content(
     // N2-5 (law L-WPS1): the DrawingML half collects here when the
     // wrapper carries no fallback pict.
     let mut choice: Option<WpsChoice> = None;
+    // G3 (law L-GROUP-IMG): the pics of a `wpg` group choice
+    // collect here - they win over the fallback's `v:imagedata`
+    // twins (LibreOffice renders only the Choice half).
+    let mut group_images: Vec<ImageRef> = Vec::new();
+    let mut group_textboxes: Vec<Textbox> = Vec::new();
+    let mut group_lines: Vec<WpgLine> = Vec::new();
+    // G3 (law L-CLASSSKIP): the Purview marker on the Choice's
+    // docPr skips the WHOLE wrapper - the fallback pict included -
+    // silently (no content, no honest reason).
+    let mut classification = false;
+    // G3 (lotto 26, law L-INK-DRAWING): the Choice carries a
+    // wordprocessingInk content part - the wrapper skips its VML
+    // fallback (dead markup for the reference) and keeps the honest
+    // ink reason (the strokes are not in the vocabulary).
+    let mut ink_wrapper = false;
     loop {
         let event = scanner.next()?;
         let element_empty = matches!(event, Event::Empty(_));
@@ -1729,13 +4129,30 @@ fn parse_alternate_content(
                         if element_empty {
                             scanner.skip_content(true)?;
                         } else {
-                            parse_wps_choice(scanner, context, &mut choice)?;
+                            classification = parse_wps_choice(
+                                scanner,
+                                context,
+                                &mut choice,
+                                &mut group_images,
+                                &mut group_textboxes,
+                                &mut group_lines,
+                                &mut ink_wrapper,
+                            )?;
                         }
                     }
                     // The VML half: transparent - the `w:pict` inside
                     // hits the pict law below.
                     "mc:Fallback" => {}
                     "w:pict" => {
+                        // G3 (lotto 26, law L-INK-DRAWING): the ink
+                        // wrapper's fallback is DEAD MARKUP for the
+                        // reference - LibreOffice renders the
+                        // Choice's ink strokes (a tiny anchored
+                        // figure, zero flow at any extent) and never
+                        // the `v:imagedata` EMF twin, so the whole
+                        // pict skips (parsing it would emit the
+                        // inline image whose failed interning
+                        // consumed the phantom pilcrow line).
                         // N2-5 stage B (errata of the causa-3c law):
                         // a Choice carrying a wrap WINS over the
                         // fallback - the VML vocabulary cannot express
@@ -1746,13 +4163,81 @@ fn parse_alternate_content(
                         // geometry on every measured document). The
                         // Choice precedes the Fallback by schema, so
                         // the wrap is known here.
-                        if choice
-                            .as_ref()
-                            .is_some_and(|c| c.position.wrap != AnchorWrap::None)
+                        // G3 (law L-GROUP-IMG): a Choice carrying
+                        // group pics wins over the fallback's IMAGES
+                        // - the fallback still parses (its textboxes
+                        // keep the causa-3c twin geometry) but its
+                        // `v:imagedata` members render nothing (LO
+                        // renders exactly the Choice's pic: L5-170,
+                        // 17 couples, 19 usi).
+                        if ink_wrapper
+                            || classification
+                            || choice
+                                .as_ref()
+                                .is_some_and(|c| c.position.wrap != AnchorWrap::None)
+                            // G3 (lotto 33, law INLINE-WPS - the
+                            // errata of the causa-3c law): an INLINE
+                            // wps choice WINS over the fallback -
+                            // LibreOffice renders the Choice half
+                            // (the CTRL of method: the fixture's
+                            // Choice extent beats the stale fallback
+                            // twin and the rendered rect follows the
+                            // Choice) and both halves carry the same
+                            // text, so parsing the pict would render
+                            // it twice. The VML twin is dead markup
+                            // for the reference; the ANCHORED choice
+                            // keeps the measured causa-3c law (the
+                            // fallback wins there - only a wrap or
+                            // the group pics flip it).
+                            || choice
+                                .as_ref()
+                                .is_some_and(|c| c.position.inline)
+                            // G3 (law L-CONNECTOR-AC): a Choice
+                            // carrying a TEXTLESS straight connector
+                            // wins over the fallback - the golden's
+                            // ink sits at the Choice's XML positions
+                            // (the cross-correlation probe, 8/8
+                            // carriers of L5-201) and the twin is a
+                            // stale geometry copy whose theme-suffixed
+                            // strokecolor draws nothing. The connector
+                            // primitive (L-CONNECTOR-MAP2) serves the
+                            // Choice; a connector WITH text keeps the
+                            // causa-3c law (the fallback twin wins).
+                            || choice.as_ref().is_some_and(|c| {
+                                matches!(
+                                    c.prst_geom.as_deref(),
+                                    Some("straightConnector1" | "line")
+                                ) && c.paragraphs.is_empty()
+                                    && c.blocks.is_empty()
+                            })
                         {
                             scanner.skip_content(element_empty)?;
+                        } else if !group_images.is_empty() {
+                            parse_pict(
+                                scanner,
+                                context,
+                                element_empty,
+                                run,
+                                true,
+                                choice.is_some(),
+                            )?;
+                            found_pict = true;
                         } else {
-                            parse_pict(scanner, context, element_empty, run)?;
+                            // G3 (lotto 33, law L-AC-CHOICE-WRAP):
+                            // the Choice owns the wrap decision - a
+                            // wps-anchored Choice reading wrapNone
+                            // makes this fallback's VML wrap
+                            // declarations dead markup (the M1/M2
+                            // mutations); the pict itself still
+                            // renders (the causa-3c geometry law).
+                            parse_pict(
+                                scanner,
+                                context,
+                                element_empty,
+                                run,
+                                false,
+                                choice.is_some(),
+                            )?;
                             found_pict = true;
                         }
                     }
@@ -1767,24 +4252,189 @@ fn parse_alternate_content(
             _ => {}
         }
     }
+    // G3 (law L-GROUP-IMG): the Choice's group pics join the run
+    // content as anchored images - the transform already folded the
+    // group geometry into each position.
+    // G3 (law L-WPG-LINES): a group that renders its LINE members is
+    // rendered too - the honest reason belongs to a group nothing
+    // of which reached the content.
+    let rendered_group_images =
+        !group_images.is_empty() || !group_textboxes.is_empty() || !group_lines.is_empty();
+    for image in group_images {
+        run.content.push(RunContent::Image(image));
+    }
+    for textbox in group_textboxes {
+        run.content.push(RunContent::Textbox(textbox));
+    }
+    for line in group_lines {
+        run.content.push(RunContent::WpgLine(line));
+    }
+    // G3 (lotto 33, law L-ANCSHAPE-CELL): the PAINT STAMP - when the
+    // VML fallback won but the Choice carries a paint the twin
+    // cannot express, the Choice's paint owns the textbox. The
+    // measured carriers (the L5-199 certificate shapes and the
+    // Evidence signature boxes): the fallback `v:shape` carries NO
+    // fillcolor/stroked while the golden draws the Choice's white
+    // `f*` fill and its 0.75 pt `S` stroke - the twin is a stale
+    // GEOMETRY copy, LibreOffice renders the Choice half's paint.
+    // The preset stamps ALWAYS (a non-rect preset keeps its typed
+    // reason even on an unserved Choice - the L5-230 arrows carry
+    // no txbxContent at all); the paint only on a real one (a fill,
+    // or a stroke of positive width): the five paper carriers' bare
+    // `a:ln` (no `w`, no solidFill) draws nothing and keeps the
+    // fallback twin's own unpainted rendering byte-identical.
+    if found_pict
+        && let Some(wps) = &choice
+        && let Some(RunContent::Textbox(textbox)) = run
+            .content
+            .iter_mut()
+            .rev()
+            .find(|content| matches!(content, RunContent::Textbox(_)))
+    {
+        textbox.prst_geom = wps.prst_geom.clone();
+        textbox.position.round_adj = wps.round_adj;
+        // L-WPS-BOTTOM: the anchored wps bodyPr's text-stack law rides
+        // onto the VML twin's box (the same carrier the prst_geom copy
+        // uses) - the VML fallback owns the text, the wps owns the anchor.
+        if !wps.position.text_bottom_anchored {
+            textbox.position.inset_top_tw = wps.position.inset_top_tw;
+        }
+        if wps.position.text_bottom_anchored {
+            textbox.position.text_bottom_anchored = true;
+            textbox.position.inset_top_tw = wps.position.inset_top_tw;
+            textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
+        }
+        if let Some(left) = wps.position.inset_left_declared {
+            textbox.position.inset_left_tw = left;
+            textbox.position.inset_left_declared = Some(left);
+        }
+        if let Some(right) = wps.position.inset_right_declared {
+            textbox.position.inset_right_tw = right;
+            textbox.position.inset_right_declared = Some(right);
+        }
+        if wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0) {
+            textbox.fill = wps.fill;
+            textbox.stroke = wps.stroke;
+            textbox.stroke_width_tw = wps.stroke_width_tw;
+        }
+    }
     if !found_pict {
-        // N2-5 (law L-WPS1): without a fallback pict the DrawingML
-        // half serves the shape - the geometry, the text and the
-        // wrap parse (the wrap as data, law L-WPS3 - the engine
-        // owns the honest reasons for the wraps it cannot serve).
-        if let Some(wps) = choice {
-            run.content.push(RunContent::Textbox(Textbox {
-                paragraphs: wps.paragraphs,
-                position: wps.position,
-                fill: None,
-                stroke: None,
-                stroke_width_tw: 0,
-            }));
-        } else {
+        if classification {
+            // G3 (law L-CLASSSKIP): the marker never existed as far
+            // as the output is concerned - no run content, no
+            // honest reason (LibreOffice renders nothing on all 12
+            // carrier documents).
+        } else if ink_wrapper {
+            // G3 (lotto 26, law L-INK-DRAWING): the ink annotation
+            // renders no content (the strokes are not in the
+            // vocabulary, the EMF fallback is dead markup) and
+            // consumes no line - the honest reason names the
+            // vocabulary, the same fallback decision the old EMF
+            // channel rejection produced with a misleading name.
+            context.note_unsupported(feature_other("wordprocessingInk"));
+        } else if let Some(wps) = choice
+            && wps.served
+        {
+            // N2-5 (law L-WPS1): without a fallback pict the DrawingML
+            // half serves the shape - the geometry, the text and the
+            // wrap parse (the wrap as data, law L-WPS3 - the engine
+            // owns the honest reasons for the wraps it cannot serve).
+            // G3 (lotto 32, law INLINE-WPS): the `wps:spPr` paint
+            // serves the INLINE box (the golden Tekstvak: the white
+            // `lt1` fill `f*` + the 0.5 pt black stroke `S`); the
+            // anchored twin keeps its pre-law unpainted shape - the
+            // measured law's scope (the anchored choices' spPr never
+            // fed the vocabulary, their carriers are not this lot's).
+            // G3 (lotto 33): an UNSERVED choice (no txbx, no wrap,
+            // not inline - the L5-230 arrows) keeps the honest
+            // generic reason on this path; its data still fed the
+            // stamp above when a fallback twin won.
+            let inline = wps.position.inline;
+            let straight = matches!(
+                wps.prst_geom.as_deref(),
+                Some("straightConnector1" | "line")
+            );
+            if straight && wps.paragraphs.is_empty() && wps.blocks.is_empty() {
+                run.content.push(RunContent::Connector(Connector {
+                    position: wps.position,
+                    // G3 (law L-CONNECTOR-INK): under an lnRef the
+                    // bare `a:ln`'s black default never reaches the
+                    // vocabulary - the theme reference owns the paint
+                    // (the explicit `a:solidFill` keeps winning).
+                    stroke_hex: if wps.style_scheme.is_some() && !wps.stroke_explicit {
+                        None
+                    } else {
+                        wps.stroke
+                            .map(|color| format!("{:02X}{:02X}{:02X}", color.r, color.g, color.b))
+                    },
+                    stroke_width_tw: wps.stroke_width_tw,
+                    head_triangle: wps.head_triangle,
+                    style_scheme: wps.style_scheme,
+                }));
+            } else {
+                run.content.push(RunContent::Textbox(Textbox {
+                    paragraphs: wps.paragraphs,
+                    blocks: wps.blocks,
+                    position: TextboxPosition {
+                        round_adj: wps.round_adj,
+                        ..wps.position
+                    },
+                    fill: if inline { wps.fill } else { None },
+                    stroke: if inline { wps.stroke } else { None },
+                    stroke_width_tw: if inline { wps.stroke_width_tw } else { 0 },
+                    prst_geom: wps.prst_geom,
+                }));
+            }
+        } else if !rendered_group_images {
+            // The honest generic reason only when nothing rendered:
+            // the group's pics already joined the content.
             context.note_unsupported(feature_other("mc:AlternateContent"));
         }
     }
     Ok(())
+}
+
+/// Parse the style of a `v:group` member (G3, law L-VMLRECT): the
+/// member keys `left`/`top` (the `margin-left` spelling maps the
+/// same) and `width`/`height`. A unitless value stays RAW - it lives
+/// in the parent group's coordinate space, the caller's transform
+/// scales it; a pt/px value converts to twips (zero instances in the
+/// census, a declared approximation the transform then scales like a
+/// local unit).
+fn parse_vml_member_style(style: &str, position: &mut TextboxPosition) {
+    for part in style.split(';') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if let Some((key, value)) = part.split_once(':') {
+            let key = key.trim();
+            let value = value.trim();
+            match key {
+                "left" | "margin-left" => position.left_tw = parse_vml_member_measure(value),
+                "top" | "margin-top" => position.top_tw = parse_vml_member_measure(value),
+                "width" => position.width_tw = parse_vml_member_measure(value),
+                "height" => position.height_tw = parse_vml_member_measure(value),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// One member style measure (L-VMLRECT): a unitless number is a RAW
+/// group-local unit (never the EMU reading of the top-level
+/// measures); pt/px convert to twips.
+fn parse_vml_member_measure(s: &str) -> i32 {
+    let s = s.trim();
+    if let Some(v) = s.strip_suffix("pt") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
+        (val * 20.0).round() as i32
+    } else if let Some(v) = s.strip_suffix("px") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
+        (val * 20.0 / 1.333).round() as i32
+    } else {
+        s.parse::<i32>().unwrap_or(0)
+    }
 }
 
 /// Parse VML style string (e.g., "position:absolute;margin-left:0;margin-top:0;width:200pt;height:66pt;...")
@@ -1811,6 +4461,23 @@ fn parse_vml_style(style: &str, position: &mut TextboxPosition) {
                         _ => TextboxRelative::Text,
                     };
                 }
+                // L-WPSTXBX (G3, `TMP/g3/wpstxbx/`): the alignment
+                // keyword - the shape aligns inside the
+                // `mso-position-horizontal-relative` box and the
+                // stale `margin-left` Word still writes dies (the
+                // IHM trio carries margin-left:397.5pt next to a
+                // right alignment, the offset reading loses the
+                // whole textbox). The keyword parses as the
+                // `h_align` data the layout resolves
+                // (`resolve_horizontal`, the DrawingML `wp:align`
+                // twin of the L-WPS3 law); `absolute` and the
+                // unknown keywords keep the T22f offset law.
+                "mso-position-horizontal" => match value.trim() {
+                    "left" | "center" | "right" => {
+                        position.h_align = Some(value.trim().to_string());
+                    }
+                    _ => {}
+                },
                 "mso-position-vertical-relative" => {
                     position.v_relative = match value.trim() {
                         "text" => TextboxRelative::Text,
@@ -1829,10 +4496,31 @@ fn parse_vml_style(style: &str, position: &mut TextboxPosition) {
     }
 }
 
+/// The y of a VML coordinate pair ("72pt,20pt"), `None` when the
+/// raw value is absent or carries no comma (G3, law L-VLINE-WRAP).
+fn vml_coord_y(raw: Option<&str>) -> Option<i32> {
+    let (_, y) = raw?.trim().split_once(',')?;
+    Some(parse_vml_measure(y))
+}
+
+/// The x of a VML coordinate pair ("72pt,20pt"), `None` when absent.
+fn vml_coord_x(raw: Option<&str>) -> Option<i32> {
+    let (x, _) = raw?.trim().split_once(',')?;
+    Some(parse_vml_measure(x))
+}
+
 /// Parse VML color string (e.g., "#F2F2F2" or "red")
 fn parse_vml_color(s: &str) -> Option<Color> {
     let s = s.trim();
-    if s.starts_with('#') && s.len() == 7 {
+    let s = s.split_once(' ').map_or(s, |(hex, _)| hex);
+    if s.starts_with('#') && s.len() == 4 {
+        let digit = |i: usize| u8::from_str_radix(&s[i..i + 1], 16).ok().map(|d| d * 17);
+        Some(Color {
+            r: digit(1)?,
+            g: digit(2)?,
+            b: digit(3)?,
+        })
+    } else if s.starts_with('#') && s.len() == 7 {
         let r = u8::from_str_radix(&s[1..3], 16).ok()?;
         let g = u8::from_str_radix(&s[3..5], 16).ok()?;
         let b = u8::from_str_radix(&s[5..7], 16).ok()?;
@@ -1851,6 +4539,12 @@ fn parse_vml_measure(s: &str) -> i32 {
     } else if let Some(v) = s.strip_suffix("px") {
         let val = v.trim().parse::<f64>().unwrap_or(0.0);
         (val * 20.0 / 1.333).round() as i32
+    } else if let Some(v) = s.strip_suffix("mm") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
+        (val * 1440.0 / 25.4).round() as i32
+    } else if let Some(v) = s.strip_suffix("in") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
+        (val * 1440.0).round() as i32
     } else {
         let val = s.parse::<i64>().unwrap_or(0);
         (val / 635) as i32

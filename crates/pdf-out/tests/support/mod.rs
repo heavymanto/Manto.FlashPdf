@@ -441,6 +441,36 @@ impl Emitted {
             .collect()
     }
 
+    /// The RAW payload of every stream (no filter inflation) - the
+    /// passthrough assertions read the verbatim bytes (C3c: the
+    /// content compression made `streams` inflate).
+    pub fn raw_streams(&self) -> Vec<Vec<u8>> {
+        self.objects()
+            .into_iter()
+            .filter_map(|(_, body)| stream_payload_raw(&body))
+            .collect()
+    }
+
+    /// The file bytes with every `/FlateDecode` payload replaced by
+    /// its inflated form (C3c: the decimal scans read the content -
+    /// non-filtered payloads, the font programs, stay out).
+    pub fn readable_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (_, body) in self.objects() {
+            let Some(at) = find(&body, b"stream") else {
+                out.extend_from_slice(&body);
+                continue;
+            };
+            out.extend_from_slice(&body[..at]);
+            if find(&body[..at], b"/FlateDecode").is_some()
+                && let Some(inflated) = stream_payload(&body)
+            {
+                out.extend_from_slice(&inflated);
+            }
+        }
+        out
+    }
+
     /// Streams whose payload looks like page content (`BT` present).
     pub fn content_streams(&self) -> Vec<Vec<u8>> {
         self.streams()
@@ -500,7 +530,7 @@ fn line_skip(bytes: &[u8]) -> usize {
     }
 }
 
-fn stream_payload(body: &[u8]) -> Option<Vec<u8>> {
+fn stream_payload_raw(body: &[u8]) -> Option<Vec<u8>> {
     let at = find(body, b"stream")?;
     let start = at + b"stream".len() + line_skip(&body[at + b"stream".len()..]);
     let end = find(&body[start..], b"endstream")? + start;
@@ -513,6 +543,21 @@ fn stream_payload(body: &[u8]) -> Option<Vec<u8>> {
         .or_else(|| payload.strip_suffix(b"\r"))
         .unwrap_or(payload);
     Some(payload.to_vec())
+}
+
+fn stream_payload(body: &[u8]) -> Option<Vec<u8>> {
+    let raw = stream_payload_raw(body)?;
+    // C3c (the content compression): a `/FlateDecode` stream
+    // inflates here, transparently to every byte-level assertion.
+    let at = find(body, b"stream")?;
+    if find(&body[..at], b"/FlateDecode").is_some() {
+        use std::io::Read;
+        let mut decoder = flate2::read::ZlibDecoder::new(&raw[..]);
+        let mut inflated = Vec::new();
+        decoder.read_to_end(&mut inflated).ok()?;
+        return Some(inflated);
+    }
+    Some(raw)
 }
 
 /// Up to `max` ASCII numbers starting at `bytes`.

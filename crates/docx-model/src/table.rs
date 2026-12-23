@@ -48,6 +48,10 @@ pub struct TableRow {
     /// the leading run that starts at row 0 repeat at the top of
     /// every continuation page of the table.
     pub tbl_header: bool,
+    /// `w:cantSplit` (L-ATSPLIT, G3 verbale section A, probe
+    /// m4cantsp): the row never splits at a page boundary - it
+    /// moves whole. ST_OnOff like `tbl_header`.
+    pub cant_split: bool,
 }
 
 /// A declared row height (`w:trHeight`, I-02 amendment T28c).
@@ -91,6 +95,19 @@ pub struct TableCell {
     /// Cell background (`w:shd` clear + hex fill, law L6); `None`
     /// = no shading.
     pub shd: Option<Color>,
+    /// The `w:shd w:val="solid"` fill (G3, law L-SOLIDSHD): the
+    /// color comes from `w:color` (auto or missing = black, resolved
+    /// here) and `w:fill` does not participate; `None` = no solid
+    /// band. The render paints it over the whole cell box.
+    pub solid_shd: Option<Color>,
+    /// G3 (law L-SHD-SET, matrix T18): the cell carries an explicit
+    /// `w:shd` element - even `clear`/`fill="auto"`. A cell that
+    /// declares its own background (transparent included) receives
+    /// NO conditional fill from the table style: the explicit auto
+    /// shd suppresses firstRow/lastRow/firstCol/lastCol and both
+    /// bands (the L7-244 form - 5222 explicit auto cells over a
+    /// banded style LO leaves unfilled).
+    pub shd_declared: bool,
     /// Declared cell width (`w:tcW`): dxa or auto. The measured
     /// geometry honors the grid cumsum, not this value (law L1).
     pub width: TableWidth,
@@ -104,8 +121,27 @@ pub struct TableCell {
     /// The cell's vertical alignment (`w:vAlign`, T28f law VF4):
     /// how the content stack sits in the row's content box.
     pub v_align: VAlign,
+    /// C3c (G3, law L-BTLR, `TMP\g3\verbale-c3c-l5219.md`): the
+    /// cell's text direction - `btLr` renders the text rotated 90
+    /// degrees counterclockwise (the baseline bottom-to-top, the
+    /// line advance left-to-right; the measured 158 G3 instances
+    /// are all `btLr`; corpus and campaign carry zero). `None` is
+    /// the normal `lrTb` flow.
+    pub text_direction: Option<TextDirection>,
     /// Cell content: paragraphs and nested tables.
     pub content: Vec<Block>,
+}
+
+/// The cell's text direction (I-02, C3c law L-BTLR): only
+/// `btLr` is in the measured subset - every other value keeps
+/// the honest `Feature::Table` reason and reads as the normal
+/// flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TextDirection {
+    /// `w:val="btLr"`: bottom-to-top, left-to-right - the rotated
+    /// vertical text of the matrix headers.
+    BottomToTop,
 }
 
 /// The per-side cell border declarations of a `w:tcBorders`
@@ -147,9 +183,9 @@ pub struct TableProps {
     /// DOCX-NEW2 causa C5a, laws L-BAND1..3): which `w:tblStylePr`
     /// blocks of the style apply - the first row, the last row,
     /// the first/last column, and whether the horizontal/vertical
-    /// banding is disabled. The DEFAULT (no `w:tblLook` element)
-    /// selects nothing and disables both bands: an element absent
-    /// entirely carries no conditional formatting.
+    /// banding is disabled. The DEFAULT (no `w:tblLook` element) is
+    /// the Word default `04A0` (G3, law L-SHD-SET, matrix T4):
+    /// firstRow and firstColumn selected, h-band on, v-band off.
     pub look: TableLook,
 }
 
@@ -168,24 +204,29 @@ pub struct TableLook {
     pub first_col: bool,
     /// Format the last column (`w:lastColumn`).
     pub last_col: bool,
-    /// `w:noHBand`: the horizontal banding is DISABLED. The default
-    /// (no `w:tblLook`) is `true` - no conditional format at all.
+    /// `w:noHBand`: the horizontal banding is DISABLED.
     pub no_h_band: bool,
-    /// `w:noVBand`: the vertical banding is DISABLED.
+    /// `w:noVBand`: the vertical banding is DISABLED. The default
+    /// (no `w:tblLook`) is `true` - the v-band stays off.
     pub no_v_band: bool,
 }
 
 impl Default for TableLook {
-    /// No `w:tblLook` element: nothing is selected and both bands
-    /// are disabled - an absent element carries no conditional
-    /// formatting.
+    /// G3 (law L-SHD-SET, matrix T4): no `w:tblLook` element reads
+    /// as Word's documented default `04A0` - firstRow and
+    /// firstColumn selected, the v-band off, the H band ON - not as
+    /// "nothing selected". LO paints the firstRow fill and the horz
+    /// bands of a look-less table exactly like an explicit 04A0
+    /// (measured headless on the 20-variant matrix; census: zero
+    /// look-less tables reference a conditional style in the whole
+    /// measured park, so the change is inert on frozen ink).
     fn default() -> Self {
         Self {
-            first_row: false,
+            first_row: true,
             last_row: false,
-            first_col: false,
+            first_col: true,
             last_col: false,
-            no_h_band: true,
+            no_h_band: false,
             no_v_band: true,
         }
     }
@@ -223,6 +264,10 @@ pub struct FloatingTableProps {
     /// The horizontal offset (`w:tblpX`): outside the vocabulary
     /// when declared, kept for the shape.
     pub tblp_x: Option<Twips>,
+    /// The centring qualification (`w:tblpXSpec="center"`, L-TBLPXSPEC,
+    /// ratifica differita): with no `tblpX`, the table centres on the
+    /// text column. `None` for every other value.
+    pub tblp_x_spec_center: bool,
     /// The vertical offset (`w:tblpY`, dxa): shifts the table
     /// DOWN from the anchor, linearly.
     pub tblp_y: Twips,
@@ -230,6 +275,9 @@ pub struct FloatingTableProps {
     pub left_from_text: Option<Twips>,
     /// The right text clearance (`w:rightFromText`).
     pub right_from_text: Option<Twips>,
+    /// Additive I-06/I-07 amendment (L-FIX-173-C): `w:horzAnchor` was
+    /// ABSENT - the float inherits its width from the next table's tblW.
+    pub horz_anchor_absent: bool,
 }
 
 /// The vertical anchor frame of a floating table (T28h law L1).
@@ -242,6 +290,14 @@ pub enum VertAnchor {
     Paragraph,
     /// Relative to the anchor margin (measured equivalent).
     Margin,
+    /// Relative to the PAGE TOP (G3, law L-PGFLOAT, body top
+    /// level only): the float's opening boundary anchors at
+    /// `tblpY` from the top of the page - measured on the L2-042
+    /// golden (portrait, tblpY 3421 -> first rule at 171.35 pt)
+    /// and the L4-141 golden (landscape, tblpY 1659 -> first rule
+    /// at 83.0 pt). A page anchor nested in a cell or in a part
+    /// keeps the honest `Feature::Table`.
+    Page,
 }
 
 /// The horizontal anchor frame of a floating table (T28h law L3).
@@ -257,6 +313,15 @@ pub enum HorzAnchor {
     /// tblpX` (the L3-27 probe v13: tblpX shifts the border
     /// linearly, v5/v6: a declared tblInd is inert).
     AnchorText,
+    /// The PAGE EDGE (G3, law L-PGFLOAT, body top level only): the
+    /// float's border X anchors at `tblpX` from the page's left
+    /// edge - measured on the L2-042/L2-052 goldens (tblpX 829 ->
+    /// border box at 829 - 108 tw, the first cell text at tblpX),
+    /// keeping the L-TBLIND-UNIFIED cellMar subtraction of the
+    /// legacy compatibility modes. Requires an explicit numeric
+    /// `w:tblpX`: a `w:tblpXSpec` qualification (the L4-142
+    /// centered floats) stays honest.
+    Page,
 }
 
 /// The per-side cell-margin declarations of a `w:tblCellMar`

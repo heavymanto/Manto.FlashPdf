@@ -63,12 +63,15 @@ use shaping::{LineMetrics, LineRule};
 fn frame() -> SectionFrame {
     SectionFrame {
         break_kind: docx_model::SectionBreakKind::NextPage,
+        grid_line_pitch_tw: None,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
         column_count: 1,
         column_gap_tw: 0,
+        column_widths_tw: Vec::new(),
+        column_gaps_tw: Vec::new(),
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
@@ -80,6 +83,7 @@ fn frame() -> SectionFrame {
 fn body() -> LineMetrics {
     LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
     }
@@ -99,6 +103,8 @@ fn cell_line(col: usize) -> LineFlow {
         box_left_tw: 108 + col as i32 * 3000,
         box_width_tw: 2784,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
@@ -109,6 +115,8 @@ fn cell_lines(col: usize, count: usize) -> Vec<LineFlow> {
 /// A plain body paragraph of section 0 (the paginate.rs fixture).
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -116,11 +124,17 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        border_top: None,
+        out_of_flow: false,
+        frame_at: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
@@ -131,12 +145,19 @@ fn body_line() -> LineFlow {
         box_left_tw: 0,
         box_width_tw: 6000,
         page_break_after: false,
+        column_break_after: false,
+        image_height_tw: None,
     }
 }
 
 /// One cell paragraph: single rule, no spacing, no border.
 fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
+        contextual_spacing: false,
+        style_id: None,
+        note_flows: Vec::new(),
+        ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -151,6 +172,7 @@ fn cell(lines: Vec<LineFlow>) -> TableCellFlow {
         paragraphs: vec![cell_para(lines)],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -160,6 +182,7 @@ fn continue_cell() -> TableCellFlow {
         paragraphs: Vec::new(),
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -169,11 +192,17 @@ fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         cells,
         tr_height: None,
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
+        cells_top_tw: 10,
+        own_border_top_tw: 10,
+        cells_own_top_tw: 10,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
+        anchor_footprint_tw: None,
     }
 }
 
@@ -192,6 +221,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     }
@@ -201,7 +231,12 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
 /// blocks.
 fn doc(paragraphs: Vec<ParagraphFlow>, tables: Vec<TableFlow>, blocks: Vec<FlowBlock>) -> Document {
     Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        vml_lines: Vec::new(),
         textboxes: Vec::new(),
+        freeforms: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),
@@ -268,6 +303,8 @@ fn paragraph_to_table_boundary_is_the_full_errata_law_plus_border() {
     // one border and one ascent lower: 1645 + 10 + 200 = 1855.
     let pages = run(&doc(
         vec![ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 200,
             line_rule: LineRule::Auto { line: 276 },
             border_bottom: Some(BorderBottom {
@@ -295,6 +332,8 @@ fn table_to_paragraph_steps_the_row_pitch_plus_border() {
     // (extra 45): 1210 + 300 + 45 + 10 = 1565.
     let mut table = table(vec![text_row(1)]);
     let mut next = ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
         spacing_before_tw: 100,
         ..para(vec![body_line()])
     };
@@ -312,7 +351,16 @@ fn table_to_paragraph_steps_the_row_pitch_plus_border() {
         vec![table],
         vec![FlowBlock::Table(0), FlowBlock::Paragraph(0)],
     ));
-    assert_eq!(pages[0].lines[0].baseline_tw, 1565);
+    // ERRATA (G3, law L-EXIT-bis, `TMP\g3\exitbis\verbale-passo0.md`
+    // - second re-pin of this T17d outgoing-law pin's auto-276
+    // half): the exit keeps the departing row's TRAILING LEAD -
+    // trunc((276-240)/240*240) = 36 at this suite's degenerate
+    // default single - instead of zero (the L2-060 regression: the
+    // faithful replica measured LO 31.05 pt vs our 29.15 pt, the
+    // real document's -1.95 pt / 226 moved words). The single-rule
+    // half above (extra 0) is unchanged: 1210 + 300 + 36 + 10 =
+    // 1556.
+    assert_eq!(pages[0].lines[0].baseline_tw, 1556);
 }
 
 #[test]
@@ -396,6 +444,7 @@ fn exact_rule_in_a_cell_uses_the_t12a_box() {
             paragraphs: vec![exact_cell],
             blocks: Vec::new(),
             v_align: VAlign::Top,
+            vmerge_host: false,
         }]),
         text_row(1),
     ];
@@ -440,14 +489,21 @@ fn continue_cells_contribute_no_height() {
 #[test]
 fn a_table_of_only_continue_rows_places_nothing() {
     // The degenerate table (no restart row anywhere) occupies no
-    // space and places no line - no page materializes, exactly like a
-    // document without content.
+    // space and places no line. Re-pin (L-FINALSECT-EMPTY, the F2
+    // probe): a document whose content places nothing still renders
+    // ONE blank page - LibreOffice's universal minimum (the pre-law
+    // zero-page output was an unreadable PDF, not parity).
     let pages = run(&doc(
         Vec::new(),
         vec![table(vec![row(vec![continue_cell()])])],
         vec![FlowBlock::Table(0)],
     ));
-    assert!(pages.is_empty());
+    assert_eq!(pages.len(), 1, "one blank page, the document minimum");
+    assert!(pages[0].lines.is_empty());
+    assert!(
+        pages[0].tables.is_empty(),
+        "the degenerate table places nothing"
+    );
 }
 
 // --- the page split ---------------------------------------------------------
@@ -516,6 +572,8 @@ fn table_after_a_hard_break_anchors_at_the_page_top() {
     let pages = run(&doc(
         vec![para(vec![LineFlow {
             page_break_after: true,
+            column_break_after: false,
+            image_height_tw: None,
             ..body_line()
         }])],
         vec![table(vec![text_row(1)])],
@@ -536,6 +594,7 @@ fn the_progress_rule_places_a_line_that_fits_no_page() {
     // stalls, exactly like the paragraph progress rule.
     let huge = LineMetrics {
         ascent_pt: 10.0,
+        ambient_ascent_pt: 0.0,
         descent_pt: 240.0,
         single_tw: 300,
     };
@@ -567,6 +626,8 @@ fn keepnext_does_not_pull_across_a_table() {
     let pages = run(&doc(
         vec![
             ParagraphFlow {
+                after_autospacing: None,
+                before_autospacing: None,
                 keep_with_next: true,
                 ..para(vec![body_line()])
             },
@@ -622,11 +683,17 @@ fn validation_rejects_incoherent_tables() {
     // A cell paragraph without lines.
     let empty = row(vec![TableCellFlow {
         paragraphs: vec![CellParagraphFlow {
+            lead_single_tw: 240,
+            contextual_spacing: false,
+            style_id: None,
+            note_flows: Vec::new(),
+            ink_exceed_tw: 0,
             lines: Vec::new(),
             ..cell_para(Vec::new())
         }],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }]);
     let error = err(&doc(
         Vec::new(),

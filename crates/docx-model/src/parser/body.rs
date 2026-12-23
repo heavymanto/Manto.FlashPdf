@@ -75,11 +75,15 @@ pub(crate) fn parse_body(
     expect_document_close(scanner)?;
 
     // The last section: closed by the merged top-level sectPrs (or
-    // by the fallback properties when the body carries none). A
-    // phantom empty one is never appended.
-    if !open.body.is_empty() || sections.is_empty() {
-        sections.push(open.finalize(body_props));
-    }
+    // by the fallback properties when the body carries none).
+    // G3 (law L-FINALSECT-EMPTY, the F-family probes
+    // `TMP\g3\finalsect\probes.txt`): the final section is emitted
+    // even when EMPTY - the body's last block is then the inline
+    // host that ends the previous section, and LibreOffice still
+    // gives that final section its own page (the parser used to
+    // drop the phantom section and its geometry with it, so the
+    // layout could never open the page).
+    sections.push(open.finalize(body_props));
 
     // Causa C2 (law L-C2 errata): the style-mapped TOC field's
     // effect is part-wide, not positional - LibreOffice rewrites
@@ -186,9 +190,13 @@ impl OpenSection {
             title_page: props.title_page,
             footnote_num_restart: props.footnote_num_restart.unwrap_or_default(),
             page_num_start: props.page_num_start,
+            column_widths: props.column_widths,
+            column_spaces: props.column_spaces,
             page_num_fmt: props.page_num_fmt.unwrap_or_default(),
             break_kind: props.break_kind.unwrap_or_default(),
+            grid_line_pitch: props.grid_line_pitch,
             line_numbering: props.line_numbering,
+            page_borders: props.page_borders,
             body: std::mem::take(&mut self.body),
         }
     }

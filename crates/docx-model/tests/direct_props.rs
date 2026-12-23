@@ -139,8 +139,8 @@ fn paragraph_boolean_flags() {
         r#"<w:p><w:pPr><w:contextualSpacing/><w:pageBreakBefore/><w:keepNext/><w:widowControl/></w:pPr></w:p>"#,
     );
     let props = &paragraph(&document, 0).props;
-    assert!(props.contextual_spacing);
-    assert!(props.page_break_before);
+    assert_eq!(props.contextual_spacing, Some(true));
+    assert_eq!(props.page_break_before, Some(true));
     assert!(props.keep_with_next);
     assert_eq!(props.widow_control, Some(true));
 }
@@ -154,11 +154,92 @@ fn paragraph_widow_control_explicit_off() {
 }
 
 #[test]
+fn paragraph_page_break_before_explicit_off_is_a_value() {
+    // L-PBB-DIRECT (G3 batch 15, `TMP\g3\diag-c8\verbale.md`
+    // par. 1): an explicit off is a value, distinct from absence -
+    // the direct `w:val="0"` Word writes on the first part after
+    // the document start must survive the vocabulary to suppress a
+    // style-declared break (the L4-105 "Index" shape). A plain
+    // `bool` flattens it into "absent" and the cascade's OR merge
+    // lets the style's on win.
+    let document = parse_body(r#"<w:p><w:pPr><w:pageBreakBefore w:val="0"/></w:pPr></w:p>"#);
+    assert_eq!(paragraph(&document, 0).props.page_break_before, Some(false));
+}
+
+#[test]
+fn paragraph_page_break_before_on_and_absent() {
+    // Pins of the vocabulary's other two states (the same contract
+    // as `w:widowControl`, R-01 par. 4.5).
+    let on = parse_body(r#"<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>"#);
+    assert_eq!(paragraph(&on, 0).props.page_break_before, Some(true));
+    let absent = parse_body(r#"<w:p/>"#);
+    assert_eq!(paragraph(&absent, 0).props.page_break_before, None);
+}
+
+#[test]
+fn paragraph_contextual_spacing_explicit_off_is_a_value() {
+    // L-CTX-BEFORE (G3 batch 16, `TMP\g3\consentement\verbale.md`
+    // law D1, the L-PBB-DIRECT pattern): an explicit off is a
+    // value, distinct from absence - the direct `w:val="0"` the
+    // Consentement form writes on the ListParagraph paragraphs
+    // [89]/[91] must survive the vocabulary to switch the resolved
+    // flag off under a style-declared on. A plain `bool` flattens
+    // it into "absent" and the cascade's OR merge lets the style's
+    // on win (mutC-MC byte-identical, `mut\mut-report.txt`).
+    let document = parse_body(r#"<w:p><w:pPr><w:contextualSpacing w:val="0"/></w:pPr></w:p>"#);
+    assert_eq!(
+        paragraph(&document, 0).props.contextual_spacing,
+        Some(false)
+    );
+}
+
+#[test]
+fn paragraph_contextual_spacing_on_and_absent() {
+    // Pins of the vocabulary's other two states (the `w:widowControl`
+    // contract, R-01 par. 4.5).
+    let on = parse_body(r#"<w:p><w:pPr><w:contextualSpacing/></w:pPr></w:p>"#);
+    assert_eq!(paragraph(&on, 0).props.contextual_spacing, Some(true));
+    let absent = parse_body(r#"<w:p/>"#);
+    assert_eq!(paragraph(&absent, 0).props.contextual_spacing, None);
+}
+
+#[test]
+fn paragraph_autospacing_attributes() {
+    // ERRATA L-LISTSPACING (`TMP\g3\lsp-errata\verbale-passo0.md`):
+    // the autospacing attributes of `w:spacing` enter the vocabulary
+    // as Option<bool> - Some means PRESENT, the value is carried for
+    // the record (LibreOffice ignores it for the list boundary: "0"
+    // activates the auto mode too, matrix auto0-both == auto1-both).
+    // The L1-012 signature: both attributes declared with value 0.
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:spacing w:before="120" w:beforeAutospacing="0" w:after="120" w:afterAutospacing="0" w:line="276" w:lineRule="auto"/></w:pPr></w:p>"#,
+    );
+    let props = &paragraph(&document, 0).props;
+    assert_eq!(props.before_autospacing, Some(false));
+    assert_eq!(props.after_autospacing, Some(false));
+    assert_eq!(props.spacing_before, Some(Twips::new(120)));
+    assert_eq!(props.spacing_after, Some(Twips::new(120)));
+}
+
+#[test]
+fn paragraph_autospacing_absent_is_none() {
+    // L4-096 signature: a plain `w:spacing` without the autospacing
+    // attributes - None, the mode stays off and the declared terms
+    // apply at every boundary (the errata's whole point).
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:spacing w:after="160" w:line="288" w:lineRule="auto"/></w:pPr></w:p>"#,
+    );
+    let props = &paragraph(&document, 0).props;
+    assert_eq!(props.before_autospacing, None);
+    assert_eq!(props.after_autospacing, None);
+}
+
+#[test]
 fn paragraph_without_flags_has_nothing_set() {
     let document = parse_body(r#"<w:p/>"#);
     let props = &paragraph(&document, 0).props;
-    assert!(!props.contextual_spacing);
-    assert!(!props.page_break_before);
+    assert_eq!(props.contextual_spacing, None);
+    assert_eq!(props.page_break_before, None);
     assert!(!props.keep_with_next);
     assert_eq!(props.widow_control, None);
 }
@@ -256,6 +337,26 @@ fn pbdr_bottom_is_parsed() {
 }
 
 #[test]
+fn pbdr_top_is_parsed() {
+    // L-SSIM-136-P41 (L-BORDERTOP, I-02 amendment pending
+    // ratification): the top paragraph border feeds the
+    // paragraph-boundary step of the arriving side. A direct
+    // `w:pBdr/w:top` must reach `ParagraphProps::border_top`.
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>"#,
+    );
+    assert_eq!(
+        paragraph(&document, 0).props.border_top,
+        Some(BorderBottom {
+            style: BorderStyle::Single,
+            width_eighths: 4,
+            space_pt: 1,
+            color: None
+        })
+    );
+}
+
+#[test]
 fn pbdr_sides_other_than_bottom_are_counted() {
     // Only `bottom` is modeled (I-02 amendment): the other sides
     // stay out of MVP and are counted under their qualified names,
@@ -272,7 +373,7 @@ fn pbdr_sides_other_than_bottom_are_counted() {
             color: None
         })
     );
-    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), Some(1));
+    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), None);
     assert_eq!(skipped_count(&document, "w:pBdr/w:left"), Some(1));
     assert_eq!(skipped_count(&document, "w:pBdr/w:right"), Some(1));
     assert_eq!(skipped_count(&document, "w:pBdr"), None);
@@ -284,7 +385,7 @@ fn pbdr_without_bottom_parses_no_border() {
         r#"<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="1"/></w:pBdr></w:pPr></w:p>"#,
     );
     assert_eq!(paragraph(&document, 0).props.border_bottom, None);
-    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), Some(1));
+    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), None);
 }
 
 #[test]
@@ -459,7 +560,11 @@ fn unrepresentable_rpr_children_are_counted() {
     // but unrepresentable run properties are counted. Since T12e
     // (I-02 amendment, 13 Nov 2026) `w:kern` is parsed into
     // `RunProps.kern` instead: the raw value survives (here 28)
-    // and nothing lands in the skipped epilogue.
+    // and nothing lands in the skipped epilogue. G3
+    // SCRIPT-COMPLESSI (law L-SIZCS) did the same to `w:bCs` and
+    // `w:szCs`: the complex-script twins parse into `RunProps`
+    // (bold_cs, font_size_cs) and leave the skipped epilogue too -
+    // the re-pin of the same shape as the kern precedent.
     let document = parse_body(
         r#"<w:p><w:r><w:rPr><w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/><w:kern w:val="28"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
     );
@@ -467,7 +572,9 @@ fn unrepresentable_rpr_children_are_counted() {
     assert_eq!(props.bold, Some(true));
     assert_eq!(props.font_size, Some(HalfPoints::new(24)));
     assert_eq!(props.kern, Some(28));
-    assert_eq!(skipped_count(&document, "w:bCs"), Some(1));
-    assert_eq!(skipped_count(&document, "w:szCs"), Some(1));
+    assert_eq!(props.bold_cs, Some(true));
+    assert_eq!(props.font_size_cs, Some(HalfPoints::new(24)));
+    assert_eq!(skipped_count(&document, "w:bCs"), None);
+    assert_eq!(skipped_count(&document, "w:szCs"), None);
     assert_eq!(skipped_count(&document, "w:kern"), None);
 }
