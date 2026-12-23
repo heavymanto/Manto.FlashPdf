@@ -180,6 +180,7 @@ fn flow_para() -> ParagraphFlow {
         mark_revision: false,
         lines: vec![flow_line()],
         page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 

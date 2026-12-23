@@ -92,6 +92,7 @@ fn para(section: usize) -> ParagraphFlow {
         frame_at: None,
         mark_revision: false,
         page_break_before: false,
+        begins_with_page_break: false,
         lines: vec![line()],
     }
 }

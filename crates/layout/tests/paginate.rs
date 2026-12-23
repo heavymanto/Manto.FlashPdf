@@ -110,6 +110,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         mark_revision: false,
         lines,
         page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 
@@ -627,6 +628,49 @@ fn after_a_hard_break_the_next_line_starts_at_text_top() {
     let pages = run(&document(vec![flow]));
     assert_eq!(pages.len(), 2);
     assert_eq!(baselines(&pages[0]), vec![1700]);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+}
+
+#[test]
+fn before_survives_a_break_that_opens_its_own_paragraph() {
+    // L-DIAG-173 (errata R-12 D4): the hard break is the FIRST run of
+    // the paragraph that carries the before (LibreOffice keeps it;
+    // probe b_brin_h1: LO 95,75 pt vs 71,70 before the fix). The
+    // engine lowers that shape to `page_break_before` plus the additive
+    // `begins_with_page_break` flag; the paragraph's first line opens
+    // page 2 keeping the before: 1000 + 500 + 200 = 1700.
+    let closing = para(lines(body(), 1));
+    let flow = ParagraphFlow {
+        after_autospacing: None,
+        before_autospacing: None,
+        spacing_before_tw: 500,
+        page_break_before: true,
+        begins_with_page_break: true,
+        ..para(lines(body(), 1))
+    };
+    let pages = run(&document(vec![closing, flow]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[1]), vec![1700]);
+}
+
+#[test]
+fn a_break_in_its_own_paragraph_suppresses_the_before() {
+    // L-DIAG-173 control (R-12 D4, f-12 and probe d_brpara_h1 - LO
+    // 71,75 = ours): the break sits in an empty paragraph of its own,
+    // so the paragraph after it carries its before and the fresh
+    // page top drops it: first baseline 1200.
+    let mut closing = para(lines(body(), 1));
+    closing.lines[0].page_break_after = true;
+    let pages = run(&document(vec![
+        closing,
+        ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
+            spacing_before_tw: 500,
+            ..para(lines(body(), 1))
+        },
+    ]));
+    assert_eq!(pages.len(), 2);
     assert_eq!(baselines(&pages[1]), vec![1200]);
 }
 
