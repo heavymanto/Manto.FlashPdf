@@ -4003,9 +4003,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let mut baseline = top
                                 + ascent_tw(&eff)
                                 + at_least_shift_tw(&para.line_rule, &line.metrics);
+                            // L-DIAG-201 (leading-break before) is REVERTED pending the
+                            // L5-186/L5-205 discriminant: LO keeps the before on a
+                            // leading page break that closes a non-empty page (L5-205,
+                            // +12pt) but suppresses it on L5-186 (-0.046 SSIM when we
+                            // keep it). The law patch is preserved in
+                            // TMP\diag-173\green-attempt-full.patch for the scoped
+                            // re-landing (hypothesis: the before survives only when the
+                            // break closes a page with content).
                             if at_document_start
                                 || section_page_top
-                                || (li == 0 && para.begins_with_page_break)
                             {
                                 // G3 (law L-AUTOSPACE,
                                 // `TMP\g3\autospace\verbale-passo0.md`

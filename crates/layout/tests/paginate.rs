@@ -632,13 +632,15 @@ fn after_a_hard_break_the_next_line_starts_at_text_top() {
 }
 
 #[test]
-fn before_survives_a_break_that_opens_its_own_paragraph() {
-    // L-DIAG-173 (errata R-12 D4): the hard break is the FIRST run of
-    // the paragraph that carries the before (LibreOffice keeps it;
-    // probe b_brin_h1: LO 95,75 pt vs 71,70 before the fix). The
-    // engine lowers that shape to `page_break_before` plus the additive
-    // `begins_with_page_break` flag; the paragraph's first line opens
-    // page 2 keeping the before: 1000 + 500 + 200 = 1700.
+fn before_after_a_break_that_opens_its_own_paragraph_is_suppressed() {
+    // L-DIAG-173/201 (errata R-12 D4) REVERTED: the blanket "LO keeps
+    // the before" law regressed L5-186 (LO suppresses it there,
+    // -0.046 SSIM) while fixing L5-205 (LO keeps it, +0.032): the
+    // discriminant is unfound (hypothesis: LO keeps the before only
+    // when the break closes a page with content). Until the scoped
+    // re-landing (patch preserved in
+    // TMP\diag-173\green-attempt-full.patch) the law is suppression:
+    // the first line of the new page sits at the natural top (1200).
     let closing = para(lines(body(), 1));
     let flow = ParagraphFlow {
         after_autospacing: None,
@@ -650,7 +652,7 @@ fn before_survives_a_break_that_opens_its_own_paragraph() {
     };
     let pages = run(&document(vec![closing, flow]));
     assert_eq!(pages.len(), 2);
-    assert_eq!(baselines(&pages[1]), vec![1700]);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
 }
 
 #[test]
