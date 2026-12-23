@@ -81,8 +81,8 @@ fn first_connector(document: &Document) -> Option<&Connector> {
 /// The connector's VML fallback twin (the L5-201 carrier form,
 /// `TMP\l-connector-map2\verbale.md`): a `v:shapetype` t32 plus the
 /// anchored `v:shape` carrying the stroke paint and the block
-/// arrowhead. The REAL twin declares `strokecolor="#4f81bd [3204]"`
-/// - the theme suffix parses no stroke today, so the twin is dead
+/// arrowhead. The REAL twin declares `strokecolor="#4f81bd [3204]"`;
+/// the theme suffix parses no stroke today, so the twin is dead
 /// ink (our page: 2 m-ops against the golden's 47). The fixture
 /// uses the PLAIN hex form on purpose: the twin must be a LIVE
 /// outline, so the law has to kill a paintable twin, not just a

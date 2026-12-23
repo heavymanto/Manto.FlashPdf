@@ -11567,6 +11567,7 @@ impl Walk<'_> {
     /// images share ONE baseline, the line owns the tallest ascent,
     /// the widths sum across the line. One image is the
     /// [`part_image_line`](Self::part_image_line) shape exactly.
+    #[allow(clippy::type_complexity)]
     fn part_image_group_line(
         &self,
         images: &[(usize, i32, i32, i32, i32, Option<docx_model::SrcRect>)],
@@ -14844,7 +14845,7 @@ fn tab_segment(
                         let last_index = rest.len() - 1;
                         for (index, line) in rest.iter().enumerate() {
                             let mut cont = ComposedLine {
-                            centre_pt: None,
+                                centre_pt: None,
                                 alignment: cur_composed.alignment,
                                 last_line: index == last_index,
                                 compressed: false,
@@ -15322,7 +15323,6 @@ struct BoxBoundary {
 /// Compose a VML textbox (T22e): shape and break its paragraphs into
 /// lines within the textbox width. Returns composed lines with glyphs
 /// for rendering (baselines relative to textbox top, top-down, in twips).
-#[allow(clippy::too_many_arguments)]
 /// L-ROUNDRECT-INSET (famiglia Y, verbale `TMP\yconst\`): a roundRect
 /// box insets its first baseline by the corner radius, measured on the
 /// L5-196 minimal as `r * (1 - sqrt(1/2))`, `r = min(w,h) * adj / 100000`.
@@ -15336,6 +15336,7 @@ fn corner_inset_tw(position: &docx_model::TextboxPosition) -> i32 {
     (radius * (1.0 - 0.5_f64.sqrt())).round() as i32
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compose_textbox(
     textbox: &docx_model::Textbox,
     section: usize,
@@ -16190,7 +16191,3 @@ mod cut_region_top_tests {
         assert_eq!(top, natural_top);
     }
 }
-
-
-
-

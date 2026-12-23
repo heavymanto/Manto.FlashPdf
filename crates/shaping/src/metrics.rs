@@ -58,8 +58,8 @@ pub fn auto_box_tw(single_tw: i32, line: i32) -> (i32, i32) {
 /// the paragraph's `LineRule` and is always computed on the arriving
 /// line.
 ///
-/// - `auto { line: L }` with L >= 240 - `floor(single(next) * pct / 100)
-///   - single(next)` with `pct = round_half_up(L * 100 / 240)` added to
+/// - `auto { line: L }` with L >= 240 - `floor(single(next) * pct / 100)`
+///   minus `single(next)`, with `pct = round_half_up(L * 100 / 240)` added to
 ///   the natural step (240 = single spacing);
 /// - `auto { line: L }` with L < 240 - the T28s-bis percent box: the
 ///   step is the FRACTIONAL box rounded per pair,

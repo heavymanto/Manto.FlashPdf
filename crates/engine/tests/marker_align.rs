@@ -150,5 +150,5 @@ fn left_marker_keeps_the_margin_law() {
         HANGING,
         "with jc left the marker keeps its law: text origin - hanging"
     );
-    assert_eq!(marker, 722 - 0, "the left marker stays at the margin");
+    assert_eq!(marker, 722, "the left marker stays at the margin");
 }

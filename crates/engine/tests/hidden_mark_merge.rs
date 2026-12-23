@@ -81,9 +81,7 @@ fn lines_of(body: &str, tag: &str) -> Vec<(i32, usize)> {
     composed.document.pages[0]
         .lines
         .iter()
-        .map(|line| {
-            (line.baseline_tw.get(), line.runs.len())
-        })
+        .map(|line| (line.baseline_tw.get(), line.runs.len()))
         .collect()
 }
 
@@ -119,8 +117,7 @@ fn a_hidden_mark_lead_shares_the_line_of_its_successor() {
         "the merged line holds the lead's run and the successor's run"
     );
     assert_eq!(
-        hidden[0].0,
-        control[0].0,
+        hidden[0].0, control[0].0,
         "the merged line sits on the lead's baseline, as the control's first line (control)"
     );
 }

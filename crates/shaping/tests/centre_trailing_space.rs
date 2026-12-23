@@ -41,7 +41,10 @@ fn centring_width_excludes_the_trailing_space_of_a_line() {
     let lines = shaped.break_lines_with(1000.0, 1000.0);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].text, "ab ");
-    assert!((lines[0].width_pt - 3.0).abs() < 1e-9, "fit width keeps the space");
+    assert!(
+        (lines[0].width_pt - 3.0).abs() < 1e-9,
+        "fit width keeps the space"
+    );
     assert!(
         (lines[0].centre_pt - 2.0).abs() < 1e-9,
         "centring width drops the trailing space: {}",
@@ -61,4 +64,3 @@ fn centring_width_keeps_internal_spaces() {
         lines[0].centre_pt
     );
 }
-

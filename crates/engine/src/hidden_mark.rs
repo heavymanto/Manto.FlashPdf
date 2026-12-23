@@ -51,8 +51,7 @@ pub fn join_hidden_marks(blocks: Vec<Block>) -> Vec<Block> {
 }
 
 fn is_hidden_with_content(paragraph: &Paragraph) -> bool {
-    paragraph.mark.as_ref().is_some_and(|mark| mark.hidden)
-        && !paragraph.runs.is_empty()
+    paragraph.mark.as_ref().is_some_and(|mark| mark.hidden) && !paragraph.runs.is_empty()
 }
 
 fn merge(lead: Paragraph, successor: Paragraph) -> Paragraph {

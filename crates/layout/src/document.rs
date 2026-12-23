@@ -4033,9 +4033,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // TMP\diag-173\green-attempt-full.patch for the scoped
                             // re-landing (hypothesis: the before survives only when the
                             // break closes a page with content).
-                            if at_document_start
-                                || section_page_top
-                            {
+                            if at_document_start || section_page_top {
                                 // G3 (law L-AUTOSPACE,
                                 // `TMP\g3\autospace\verbale-passo0.md`
                                 // seat B): the OPENING paragraph's
