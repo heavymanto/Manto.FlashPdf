@@ -1267,6 +1267,7 @@ impl ShapedText {
             glyph_end: end,
             text: self.text[first..last].to_string(),
             width_pt: self.prefix[end] - self.prefix[start],
+            centre_pt: self.prefix[self.text_end(start, end)] - self.prefix[start],
             break_kind: kind,
             compressed,
             metrics: LineMetrics {

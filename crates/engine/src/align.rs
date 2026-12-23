@@ -338,6 +338,9 @@ pub struct ComposedLine {
     /// Effective line width in pt: internal spaces included,
     /// breaking space excluded (I-05 `Line::width_pt`).
     pub width_pt: f64,
+    /// Centring width (G3 L-CENTRE): the line without its trailing
+    /// space glyphs. `None` = centre on `width_pt`.
+    pub centre_pt: Option<f64>,
 }
 
 /// One checkbox square of a composed line (G3, law L-FORMCHECK,
@@ -803,8 +806,9 @@ fn place_line_law(
     let mut placed = Vec::new();
     let box_width_pt = f64::from(box_width_tw) / 20.0;
     let slack_pt = box_width_pt - line.width_pt;
+    let centre_slack_pt = box_width_pt - line.centre_pt.unwrap_or(line.width_pt);
     let shift_pt = match line.alignment {
-        Alignment::Center => slack_pt / 2.0,
+        Alignment::Center => centre_slack_pt / 2.0,
         Alignment::Right => slack_pt,
         _ => 0.0,
     };

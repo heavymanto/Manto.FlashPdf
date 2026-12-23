@@ -11407,6 +11407,7 @@ impl Walk<'_> {
                 math: Vec::new(),
                 checkboxes: marks,
                 width_pt: broken_line.width_pt,
+                centre_pt: Some(broken_line.centre_pt),
             },
         ))
     }
@@ -11471,6 +11472,7 @@ impl Walk<'_> {
                 image_height_tw: Some(height_tw),
             },
             ComposedLine {
+                centre_pt: None,
                 alignment: self.alignment,
                 last_line: true,
                 compressed: false,
@@ -11539,6 +11541,7 @@ impl Walk<'_> {
                 image_height_tw: None,
             },
             ComposedLine {
+                centre_pt: None,
                 alignment: self.alignment,
                 last_line: true,
                 compressed: false,
@@ -11588,6 +11591,7 @@ impl Walk<'_> {
                 image_height_tw: Some(tallest_tw),
             },
             ComposedLine {
+                centre_pt: None,
                 alignment: self.alignment,
                 last_line: true,
                 compressed: false,
@@ -11668,6 +11672,7 @@ impl Walk<'_> {
                 image_height_tw: None,
             },
             ComposedLine {
+                centre_pt: None,
                 // DOCX-NEW causa 17 (law L-DISPLAYJC): a display
                 // zone's justification OVERRIDES the paragraph's -
                 // the ECMA default of `m:oMathPara` is center (the
@@ -11705,6 +11710,7 @@ impl Walk<'_> {
                 image_height_tw: None,
             },
             ComposedLine {
+                centre_pt: None,
                 alignment: self.alignment,
                 last_line: true,
                 compressed: false,
@@ -14747,6 +14753,7 @@ fn tab_segment(
                     let last_index = served.len() - 1;
                     for (index, line) in served.iter().enumerate() {
                         let mut cont = ComposedLine {
+                            centre_pt: None,
                             alignment: cur_composed.alignment,
                             last_line: index == last_index,
                             compressed: false,
@@ -14837,6 +14844,7 @@ fn tab_segment(
                         let last_index = rest.len() - 1;
                         for (index, line) in rest.iter().enumerate() {
                             let mut cont = ComposedLine {
+                            centre_pt: None,
                                 alignment: cur_composed.alignment,
                                 last_line: index == last_index,
                                 compressed: false,
@@ -16182,3 +16190,7 @@ mod cut_region_top_tests {
         assert_eq!(top, natural_top);
     }
 }
+
+
+
+
