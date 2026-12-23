@@ -305,6 +305,10 @@ pub struct Line {
     /// Effective line width in pt: internal spaces included, breaking
     /// space excluded.
     pub width_pt: f64,
+    /// Width the centring law reads: the line without its trailing
+    /// space glyphs (LibreOffice centres on the ink, the hanging space
+    /// does not count). `width_pt` keeps the fit law.
+    pub centre_pt: f64,
     /// How the line closes (R-03 par. 4.1-4.4).
     pub break_kind: BreakKind,
     /// MODE-15 (errata T28x-e): the line was admitted overfull

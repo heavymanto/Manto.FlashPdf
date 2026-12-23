@@ -92,6 +92,7 @@ fn simple_line(
     width_pt: f64,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
         checkboxes: Vec::new(),
         alignment,
         last_line,

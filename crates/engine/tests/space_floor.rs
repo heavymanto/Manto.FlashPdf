@@ -85,6 +85,7 @@ fn line(
     width_pt: f64,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
         alignment,
         last_line,
         // L-COMPR-LAST flip: the helper's lines are never compressed.

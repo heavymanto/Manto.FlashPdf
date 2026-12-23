@@ -82,6 +82,7 @@ fn line_with(
     uses: Vec<LineUse>,
 ) -> ComposedLine {
     ComposedLine {
+        centre_pt: None,
         alignment: Alignment::Left,
         last_line: true,
         compressed: false,
@@ -263,6 +264,7 @@ fn u2010_span_translates_into_the_run_local_indices() {
         glyph.run = 1;
     }
     let line = ComposedLine {
+        centre_pt: None,
         runs: vec![run(), run()],
         glyphs,
         actual: Vec::new(),
