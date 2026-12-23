@@ -57,6 +57,7 @@ pub(crate) fn parse_paragraph(
     // (R-13 par. 5; the part-mode placeholder law since T20b): see
     // [`FieldState`].
     let mut fields = FieldState::new();
+    fields.carry_toc(context.toc_open);
     // Causa 19 (L-CHANGE-BAR): any tracked change in this paragraph
     // raises the bar flag.
     let mut changed = false;
@@ -260,6 +261,7 @@ pub(crate) fn parse_paragraph(
     if fields.saw_toc_field() {
         context.after_toc_field = true;
     }
+    context.toc_open = fields.inside_toc();
     Ok((paragraph, section_props))
 }
 
@@ -762,9 +764,11 @@ fn parse_hyperlink(
         (String::new(), false)
     };
 
+    let in_toc = !external && fields.inside_toc() && anchor.is_some() && id.is_none();
     let mut hyperlink = Hyperlink {
         target,
         external,
+        in_toc,
         runs: Vec::new(),
     };
     if !empty {
