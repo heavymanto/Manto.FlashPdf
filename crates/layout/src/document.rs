@@ -915,7 +915,12 @@ fn departing_extra(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
             (((line - 240) as f64 / 240.0) * metrics.single_tw as f64).trunc() as i32
         }
         shaping::LineRule::AtLeast { twips } => {
-            (twips - metrics.single_tw).max(0) - at_least_shift_tw(rule, metrics)
+            let box_tw = if metrics.single_tw == 0 {
+                ascent_tw(metrics) + descent_tw(metrics)
+            } else {
+                metrics.single_tw
+            };
+            (twips - box_tw).max(0) - at_least_shift_tw(rule, metrics)
         }
         shaping::LineRule::Exact { .. } => 0,
     }

@@ -158,7 +158,12 @@ pub fn boundary_advance_tw(prev: &LineMetrics, next: &LineMetrics, rule_prev: &L
         }
         LineRule::AtLeast { twips } => {
             let natural = round_twips(prev.descent_pt + next.ascent_pt);
-            natural + (twips - prev.single_tw).max(0)
+            let box_tw = if prev.single_tw == 0 {
+                round_twips(prev.ascent_pt + prev.descent_pt)
+            } else {
+                prev.single_tw
+            };
+            natural + (twips - box_tw).max(0)
         }
         LineRule::Exact { .. } => round_twips(prev.descent_pt + next.ascent_pt),
     }
