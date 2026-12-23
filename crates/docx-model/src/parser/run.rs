@@ -2310,7 +2310,8 @@ fn parse_vml_paint_color(s: &str) -> Option<Color> {
     if let Some(color) = parse_vml_color(s) {
         return Some(color);
     }
-    match s {
+    let keyword = s.split_once(' ').map_or(s, |(name, _)| name);
+    match keyword {
         "black" => Some(Color { r: 0, g: 0, b: 0 }),
         "white" => Some(Color {
             r: 255,
@@ -2428,7 +2429,7 @@ fn open_shape_frame(
     {
         if let Some(c) = scanner
             .attribute(element, "strokecolor")?
-            .and_then(|ref s| parse_vml_color(s))
+            .and_then(|ref s| parse_vml_paint_color(s))
         {
             stroke = Some(c);
         }
