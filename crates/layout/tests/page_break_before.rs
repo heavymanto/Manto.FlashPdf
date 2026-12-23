@@ -109,6 +109,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         frame_at: None,
         mark_revision: false,
         page_break_before: false,
+        begins_with_page_break: false,
         lines,
     }
 }
@@ -152,6 +153,7 @@ fn page_break_before_opens_a_new_page() {
             after_autospacing: None,
             before_autospacing: None,
             page_break_before: true,
+            begins_with_page_break: false,
             ..para(lines(body(), 1))
         },
     ]));
@@ -175,6 +177,7 @@ fn page_break_before_on_a_separator_paragraph_emits_no_phantom_line() {
             after_autospacing: None,
             before_autospacing: None,
             page_break_before: true,
+            begins_with_page_break: false,
             ..para(lines(body(), 1))
         },
         para(lines(body(), 1)),
@@ -203,6 +206,7 @@ fn page_break_before_on_the_first_paragraph_is_inert() {
         after_autospacing: None,
         before_autospacing: None,
         page_break_before: true,
+        begins_with_page_break: false,
         ..para(lines(body(), 2))
     }]));
     assert_eq!(pages.len(), 1);

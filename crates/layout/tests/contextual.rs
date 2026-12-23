@@ -95,6 +95,7 @@ fn para(style_key: Option<u32>, contextual: bool) -> ParagraphFlow {
         mark_revision: false,
         lines: vec![line()],
         page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 

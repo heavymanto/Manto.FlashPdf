@@ -346,6 +346,11 @@ pub struct ParagraphFlow {
     /// The absolute position of the out-of-flow frame (L-DIAG-210,
     /// I-06 additive): `None` unless `out_of_flow`.
     pub frame_at: Option<FramePosition>,
+    /// I-06 additive (L-DIAG-173, errata R-12 D4): the hard page break
+    /// is the paragraph's FIRST run (lowered to `page_break_before`).
+    /// Its before survives the fresh page top; `false` keeps the
+    /// break-in-own-paragraph law (the before is dropped there).
+    pub begins_with_page_break: bool,
     /// The change-bar flag (DOCX-NEW causa 19, law L-CHANGE-BAR):
     /// this paragraph carries a tracked change - the assembly
     /// draws one 0.1 pt vertical bar per changed paragraph.
@@ -3972,7 +3977,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let mut baseline = top
                                 + ascent_tw(&eff)
                                 + at_least_shift_tw(&para.line_rule, &line.metrics);
-                            if at_document_start || section_page_top {
+                            if at_document_start
+                                || section_page_top
+                                || (li == 0 && para.begins_with_page_break)
+                            {
                                 // G3 (law L-AUTOSPACE,
                                 // `TMP\g3\autospace\verbale-passo0.md`
                                 // seat B): the OPENING paragraph's

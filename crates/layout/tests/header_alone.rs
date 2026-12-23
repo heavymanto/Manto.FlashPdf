@@ -98,6 +98,7 @@ fn para(lines: usize) -> ParagraphFlow {
         frame_at: None,
         mark_revision: false,
         page_break_before: false,
+        begins_with_page_break: false,
         lines: (0..lines).map(|_| body_line()).collect(),
     }
 }

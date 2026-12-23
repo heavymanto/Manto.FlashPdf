@@ -111,6 +111,7 @@ fn para(after_autospacing: Option<bool>, before_autospacing: Option<bool>) -> Pa
         mark_revision: false,
         lines: vec![line()],
         page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 

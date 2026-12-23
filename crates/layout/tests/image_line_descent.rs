@@ -74,6 +74,7 @@ fn para(line: LineFlow) -> ParagraphFlow {
         mark_revision: false,
         lines: vec![line],
         page_break_before: false,
+        begins_with_page_break: false,
     }
 }
 

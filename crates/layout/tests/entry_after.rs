@@ -101,6 +101,7 @@ fn departing(after: i32, after_auto: Option<bool>) -> ParagraphFlow {
         frame_at: None,
         mark_revision: false,
         page_break_before: false,
+        begins_with_page_break: false,
         lines: vec![LineFlow {
             metrics: body(),
             box_left_tw: 108,

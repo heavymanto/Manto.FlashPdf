@@ -4814,6 +4814,7 @@ pub(crate) fn compose_document(
                     // the same flag.
                     page_break_before: resolved.page_break_before.unwrap_or(false)
                         || leading_break_skipped,
+                    begins_with_page_break: leading_break_skipped,
                     lines: flow_lines,
                 }
             } else {
@@ -4848,6 +4849,7 @@ pub(crate) fn compose_document(
                     // the same flag.
                     page_break_before: resolved.page_break_before.unwrap_or(false)
                         || leading_break_skipped,
+                    begins_with_page_break: leading_break_skipped,
                     lines: flow_lines,
                 }
             };
@@ -6242,6 +6244,7 @@ fn compose_note_flow(
         paragraphs.push(ParagraphFlow {
             section: draft.section,
             spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
+            begins_with_page_break: false,
             spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
             line_rule: line_rule(resolved.line_spacing),
             keep_with_next: false, // the note areas place as one flow
