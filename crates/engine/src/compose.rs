@@ -34,6 +34,7 @@
 //! and fills are pure geometry here, the cell text lands in the
 //! page lines and its fonts merge into the render table.
 
+use crate::canonical_page::canonical_page_size;
 use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
@@ -2936,7 +2937,7 @@ pub(crate) fn compose_document(
     let section_sizes: Vec<(i32, i32)> = document
         .sections
         .iter()
-        .map(|section| (section.page.width.get(), section.page.height.get()))
+        .map(|section| canonical_page_size(section.page.width.get(), section.page.height.get()))
         .collect();
     // G3 (law L-TBLIND-UNIFIED): the document runs a legacy
     // compatibility mode (`compatibilityMode` absent or <= 14) - the
