@@ -3880,6 +3880,32 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // EXPLICIT boundary.
                         page_section = current_section;
                         last = None;
+                    } else if li == 0
+                        && para.begins_with_page_break
+                        && last.is_none()
+                        && pages.is_empty()
+                        && current.is_empty()
+                    {
+                        // DIAG-204 (law L-DIAG-204): a leading hard break
+                        // in the first paragraph of the body closes the
+                        // page it opens - LibreOffice prints it blank and
+                        // the content follows on the next page.
+                        pages.push(Page {
+                            index: pages.len(),
+                            section: current_section,
+                            lines: Vec::new(),
+                            rules: Vec::new(),
+                            tables: Vec::new(),
+                            footnotes: Vec::new(),
+                            footnote_separators: Vec::new(),
+                            endnotes: Vec::new(),
+                            endnote_separator: None,
+                            anchored_images: Vec::new(),
+                            textboxes: Vec::new(),
+                            freeforms: Vec::new(),
+                        });
+                        page_section = current_section;
+                        first_page_of_section = false;
                     }
 
                     // G3 (law L-FINALSECT-EMPTY, rule C): a MARK-ONLY
