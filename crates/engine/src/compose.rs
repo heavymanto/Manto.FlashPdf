@@ -34,6 +34,7 @@
 //! and fills are pure geometry here, the cell text lands in the
 //! page lines and its fonts merge into the render table.
 
+use crate::canonical_page::canonical_page_size;
 use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
@@ -2936,7 +2937,7 @@ pub(crate) fn compose_document(
     let section_sizes: Vec<(i32, i32)> = document
         .sections
         .iter()
-        .map(|section| (section.page.width.get(), section.page.height.get()))
+        .map(|section| canonical_page_size(section.page.width.get(), section.page.height.get()))
         .collect();
     // G3 (law L-TBLIND-UNIFIED): the document runs a legacy
     // compatibility mode (`compatibilityMode` absent or <= 14) - the
@@ -3367,7 +3368,7 @@ pub(crate) fn compose_document(
             let mut numbering_first: Option<FirstLineBox> = None;
             let mut marker_x_tw: i32 = 0;
             let mut numbering_suffix = NumberSuffix::Tab;
-    let mut numbering_tab_stop: Option<i32> = None;
+            let mut numbering_tab_stop: Option<i32> = None;
             if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
                 && let Some(instance) = styles.numbering_instance(numbering.num_id)
             {
@@ -3407,7 +3408,7 @@ pub(crate) fn compose_document(
                     };
                     marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
                     numbering_suffix = level.suffix;
-            numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
+                    numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
                     if counts || literal {
                         // Use-then-increment: the marker just shaped
                         // read `value`; the next paragraph of this level
@@ -3503,59 +3504,59 @@ pub(crate) fn compose_document(
                         match numbering_tab_stop {
                             Some(stop) if stop > marker_end && stop < left => stop,
                             _ => {
-                        // A firstLine level has NO implicit stop - the
-                        // marker zone IS the first line, so the text
-                        // lands on the grid (goldens L2-16 k=2, L4-69
-                        // every level). A hanging level keeps the
-                        // implicit stop at `left` with the measured
-                        // tolerance: the text stays there while the
-                        // pen is inside the FIRST GRID CELL past it -
-                        // the marker's tail overlaps the text (golden
-                        // ai-06: "100.Teschl," renders as one word,
-                        // the pen 772 past `left` 720, the stop past
-                        // it 1440); past the cell the text jumps to
-                        // the first grid stop past the pen (probe
-                        // `probe_c13c_window.py`: pen 760 past the
-                        // 708 cell edge -> 1416).
-                        if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
-                            let k = (marker_end + dts - 1) / dts;
-                            k.max(1) * dts
-                        } else if paragraph
-                            .props
-                            .indent
-                            .is_some_and(|ind| ind.hanging.is_some())
-                        {
-                            // L-NUMTAB-LEVEL (G3, the errata of
-                            // L-NUMTAB - the L4-090 bisect verbale and
-                            // the re-measured matrix
-                            // `TMP\g3\numtab-level\`): a DIRECT
-                            // `w:hanging` spec (the presence alone -
-                            // the value is inert, `w:firstLine` rides
-                            // the grid branch above) removes the
-                            // implicit-stop tolerance. The text keeps
-                            // `left` only while the pen end is still
-                            // before it (L4-084: pen 145 < left 567 ->
-                            // text 567, never the level left 720);
-                            // past it the FIRST GRID STOP owns the
-                            // target (L4-090: pen 163 past left 0 ->
-                            // 720; L4-089: the level left is 786 and
-                            // the golden text sits at the grid 720 -
-                            // the level left is not a stop).
-                            if marker_end < left {
-                                left
-                            } else {
-                                let k = (marker_end + dts - 1) / dts;
-                                k.max(1) * dts
-                            }
-                        } else {
-                            let cell = (left / dts + 1) * dts;
-                            if marker_end < cell {
-                                left
-                            } else {
-                                let k = (marker_end + dts - 1) / dts;
-                                k.max(1) * dts
-                            }
-                        }
+                                // A firstLine level has NO implicit stop - the
+                                // marker zone IS the first line, so the text
+                                // lands on the grid (goldens L2-16 k=2, L4-69
+                                // every level). A hanging level keeps the
+                                // implicit stop at `left` with the measured
+                                // tolerance: the text stays there while the
+                                // pen is inside the FIRST GRID CELL past it -
+                                // the marker's tail overlaps the text (golden
+                                // ai-06: "100.Teschl," renders as one word,
+                                // the pen 772 past `left` 720, the stop past
+                                // it 1440); past the cell the text jumps to
+                                // the first grid stop past the pen (probe
+                                // `probe_c13c_window.py`: pen 760 past the
+                                // 708 cell edge -> 1416).
+                                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
+                                    let k = (marker_end + dts - 1) / dts;
+                                    k.max(1) * dts
+                                } else if paragraph
+                                    .props
+                                    .indent
+                                    .is_some_and(|ind| ind.hanging.is_some())
+                                {
+                                    // L-NUMTAB-LEVEL (G3, the errata of
+                                    // L-NUMTAB - the L4-090 bisect verbale and
+                                    // the re-measured matrix
+                                    // `TMP\g3\numtab-level\`): a DIRECT
+                                    // `w:hanging` spec (the presence alone -
+                                    // the value is inert, `w:firstLine` rides
+                                    // the grid branch above) removes the
+                                    // implicit-stop tolerance. The text keeps
+                                    // `left` only while the pen end is still
+                                    // before it (L4-084: pen 145 < left 567 ->
+                                    // text 567, never the level left 720);
+                                    // past it the FIRST GRID STOP owns the
+                                    // target (L4-090: pen 163 past left 0 ->
+                                    // 720; L4-089: the level left is 786 and
+                                    // the golden text sits at the grid 720 -
+                                    // the level left is not a stop).
+                                    if marker_end < left {
+                                        left
+                                    } else {
+                                        let k = (marker_end + dts - 1) / dts;
+                                        k.max(1) * dts
+                                    }
+                                } else {
+                                    let cell = (left / dts + 1) * dts;
+                                    if marker_end < cell {
+                                        left
+                                    } else {
+                                        let k = (marker_end + dts - 1) / dts;
+                                        k.max(1) * dts
+                                    }
+                                }
                             }
                         }
                     }
@@ -3564,7 +3565,13 @@ pub(crate) fn compose_document(
                 // the right edge or a glued hanging marker clamp to
                 // the box; declared edge, zero measured instances).
                 let pen = match numbering_tab_stop {
-                    Some(stop) if matches!(numbering_suffix, NumberSuffix::Tab) && stop > marker_end && stop < left => stop,
+                    Some(stop)
+                        if matches!(numbering_suffix, NumberSuffix::Tab)
+                            && stop > marker_end
+                            && stop < left =>
+                    {
+                        stop
+                    }
                     _ => pen.clamp(left, left + thread.width_tw),
                 };
                 let first_width_tw = thread.width_tw - (pen - left);
@@ -7625,8 +7632,12 @@ fn compose_hf_lines(
                                     {
                                         break;
                                     }
-                                    let Some(next_index) =
-                                        images.intern(package, &next_ref.part, name, fallback_reasons)?
+                                    let Some(next_index) = images.intern(
+                                        package,
+                                        &next_ref.part,
+                                        name,
+                                        fallback_reasons,
+                                    )?
                                     else {
                                         break;
                                     };
@@ -8529,7 +8540,13 @@ fn compose_table<'w>(
     // cell, the `floating` param set by the T28h walk) keeps its
     // own measured laws below.
     let left_offset_tw = if table.props.floating.is_some() && host.is_none() && floating.is_none() {
-        if legacy_cellmar && table.props.floating.as_ref().is_some_and(|f| !f.tblp_x_spec_center) {
+        if legacy_cellmar
+            && table
+                .props
+                .floating
+                .as_ref()
+                .is_some_and(|f| !f.tblp_x_spec_center)
+        {
             -first_left
         } else {
             0
@@ -9809,7 +9826,13 @@ fn compose_cell_paragraph(
         // The pen never leaves the thread box (the body law,
         // declared edge, zero measured instances).
         let pen = match numbering_tab_stop {
-            Some(stop) if matches!(numbering_suffix, NumberSuffix::Tab) && stop > marker_end && stop < left => stop,
+            Some(stop)
+                if matches!(numbering_suffix, NumberSuffix::Tab)
+                    && stop > marker_end
+                    && stop < left =>
+            {
+                stop
+            }
             _ => pen.clamp(left, left + thread.width_tw),
         };
         let first_width_tw = thread.width_tw - (pen - left);
@@ -11544,21 +11567,14 @@ impl Walk<'_> {
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
-        let tallest_tw = images
-            .iter()
-            .map(|image| image.2)
-            .max()
-            .unwrap_or(0);
+        let tallest_tw = images.iter().map(|image| image.2).max().unwrap_or(0);
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(f64::from(tallest_tw) / 20.0),
             ambient_ascent_pt: 0.0,
             descent_pt: 0.0,
             single_tw: 0,
         };
-        let width_tw: i32 = images
-            .iter()
-            .map(|image| image.1 + image.3 + image.4)
-            .sum();
+        let width_tw: i32 = images.iter().map(|image| image.1 + image.3 + image.4).sum();
         Ok((
             LineFlow {
                 metrics,
@@ -11577,18 +11593,21 @@ impl Walk<'_> {
                 runs: Vec::new(),
                 images: images
                     .iter()
-                    .map(|&(image, width_tw, height_tw, dist_left_tw, dist_right_tw, src_rect)| {
-                        LineImage {
-                            image,
-                            width_tw,
-                            height_tw,
-                            x_offset_tw: None,
-                            dist_left_tw,
-                            dist_right_tw,
-                            crop: src_rect
-                                .and_then(|src| crate::align::crop_extents(src, width_tw, height_tw)),
-                        }
-                    })
+                    .map(
+                        |&(image, width_tw, height_tw, dist_left_tw, dist_right_tw, src_rect)| {
+                            LineImage {
+                                image,
+                                width_tw,
+                                height_tw,
+                                x_offset_tw: None,
+                                dist_left_tw,
+                                dist_right_tw,
+                                crop: src_rect.and_then(|src| {
+                                    crate::align::crop_extents(src, width_tw, height_tw)
+                                }),
+                            }
+                        },
+                    )
                     .collect(),
                 math: Vec::new(),
                 glyphs: Vec::new(),
@@ -15758,7 +15777,13 @@ fn compose_textbox_paragraph(
         // The pen never leaves the thread box (the body law,
         // declared edge, zero measured instances).
         let pen = match numbering_tab_stop {
-            Some(stop) if matches!(numbering_suffix, NumberSuffix::Tab) && stop > marker_end && stop < left => stop,
+            Some(stop)
+                if matches!(numbering_suffix, NumberSuffix::Tab)
+                    && stop > marker_end
+                    && stop < left =>
+            {
+                stop
+            }
             _ => pen.clamp(left, left + thread.width_tw),
         };
         let first_width_tw = thread.width_tw - (pen - left);

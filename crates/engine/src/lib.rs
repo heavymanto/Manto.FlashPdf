@@ -33,6 +33,7 @@
 
 pub mod align;
 pub mod bidi;
+mod canonical_page;
 pub mod compose;
 mod image;
 pub mod labels;
