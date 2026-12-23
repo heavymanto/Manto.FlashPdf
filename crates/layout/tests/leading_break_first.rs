@@ -113,8 +113,7 @@ fn baselines(page: &Page) -> Vec<i32> {
 
 #[test]
 fn leading_break_in_the_first_paragraph_opens_page_two() {
-    let pages = paginate(&document(vec![para(vec![line()], true, true)]))
-        .expect("paginate");
+    let pages = paginate(&document(vec![para(vec![line()], true, true)])).expect("paginate");
     assert_eq!(pages.len(), 2);
     assert_eq!(baselines(&pages[1]), vec![1200]);
 }

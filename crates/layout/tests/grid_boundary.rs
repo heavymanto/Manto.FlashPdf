@@ -6,9 +6,7 @@
 //! declares a docGrid `lines` pitch, and stays the R-04 step when
 //! it does not.
 
-use layout::{
-    Document, LineFlow, Notes, ParagraphFlow, SectionFrame, paginate,
-};
+use layout::{Document, LineFlow, Notes, ParagraphFlow, SectionFrame, paginate};
 use shaping::{LineMetrics, LineRule};
 
 fn frame(pitch: Option<i32>) -> SectionFrame {

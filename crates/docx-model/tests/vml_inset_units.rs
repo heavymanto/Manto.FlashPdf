@@ -33,7 +33,6 @@ fn anchored_alternate(inset: &str, choice_lr: &str) -> String {
             r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>"#,
             r#"<wp:extent cx="1270000" cy="635000"/>"#,
             r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
-
             r#"<wp:docPr id="1" name="Shape1"/>"#,
             r#"<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
             r#"<wps:wsp><wps:cNvSpPr txBox="1"/>"#,
@@ -64,8 +63,10 @@ fn wrap_body(inner: &str) -> String {
 }
 
 fn inset_left_of_first_textbox(inset: &str, choice_lr: &str) -> i32 {
-    let package = Package::from_bytes(&docx_bytes(&wrap_body(&anchored_alternate(inset, choice_lr))))
-        .expect("package opens");
+    let package = Package::from_bytes(&docx_bytes(&wrap_body(&anchored_alternate(
+        inset, choice_lr,
+    ))))
+    .expect("package opens");
     let document = docx_model::parse(&package).expect("parse succeeds");
     let Block::Paragraph(paragraph) = &document.sections[0].body[0] else {
         panic!("block 0 is a paragraph");

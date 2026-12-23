@@ -4042,19 +4042,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 step_between(doc, (paragraph, prev_line), (pi, 0))
                             } else {
                                 let walked = &doc.paragraphs[paragraph].lines[prev_line];
-                                let walked_eff = effective_metrics(
-                                    &doc.paragraphs[paragraph].line_rule,
-                                    walked,
-                                );
+                                let walked_eff =
+                                    effective_metrics(&doc.paragraphs[paragraph].line_rule, walked);
                                 match doc.sections[para.section].grid_line_pitch_tw {
                                     Some(pitch) => {
                                         shaping::grid_line_advance_tw(&walked_eff, &eff, pitch)
                                     }
-                                    None => shaping::line_advance_tw(
-                                        &walked_eff,
-                                        &eff,
-                                        &para.line_rule,
-                                    ),
+                                    None => {
+                                        shaping::line_advance_tw(&walked_eff, &eff, &para.line_rule)
+                                    }
                                 }
                             };
                             baseline_tw + step
