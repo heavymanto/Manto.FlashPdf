@@ -1,0 +1,50 @@
+# R-17 — Figure vettoriali: immagini EMF e grafici DrawingML
+
+> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata su sola evidenza del banco (DOCX
+> del corpus → LibreOffice 26.2.6.3 → PDF → operatori di pagina e `pdftotext -bbox`; nessun
+> sorgente LibreOffice letto né tradotto). Serve per: `engine` (`figure.rs`, `emf.rs`,
+> `drawing.rs`, `chart.rs`) · Test: `engine/tests/image_emf.rs`, `engine/tests/chart.rs`,
+> `docx-model/tests/images.rs`.
+
+## 1. L-FIGURE — il canale
+
+Una figura vettoriale (EMF o grafico) è una mini-pagina PDF incorporata come Form XObject,
+nello stesso canale delle immagini PDF. Il testo resta testo, le linee restano linee. Ordine di
+disegno: bitmap, forme, testo.
+
+## 2. L-EMF — immagini EMF
+
+Penne, pennelli, poligoni, percorsi, testo e bitmap del metafile si disegnano nel rettangolo
+dell'immagine. Scarto misurato rispetto al riferimento: 0,5-1 pt.
+
+**Lacune dichiarate**: tratteggi, retini, ritagli non rettangolari (usano il loro rettangolo),
+EMF+ puro, testo per indice di glifo, WMF.
+
+## 3. L-CHART — grafici DrawingML
+
+Il grafico si disegna dai valori **in cache** nella parte, mai dal foglio incorporato.
+
+| Grandezza | Misura | Evidenza |
+|---|---|---|
+| Margine esterno | 2% di larghezza e altezza | L5-225, L5-212 |
+| Area del grafico senza `spPr` | bianca, bordo `D9D9D9` 0,75 pt | L5-225 |
+| Assi e griglia senza `spPr` | `868686`, 0,75 pt | L5-231 |
+| Tacca / distanza dell'etichetta | 1,5 mm / 1 mm | tutti |
+| Scala automatica | passo 1/2/5·10ⁿ, al più 10 intervalli; un valore sull'ultima tacca aggiunge un intervallo (9 → 10) | L5-225, L5-231 |
+| Spessore delle barre | passo / (k − (k−1)·overlap + gap) | L5-225, L5-231 |
+| Torta con etichette esterne | diametro 70% dello spazio libero; torta ed etichette si centrano insieme | L5-225 |
+| `layout` manuale di un'etichetta | spostamento in frazioni della pagina, con linea guida | L5-225 |
+| Legenda laterale | centrata sull'intera altezza del grafico | L5-212 |
+| Lato delle tacche | verso l'esterno; `crosses=max` lo inverte, l'asse opposto rovesciato lo inverte di nuovo | L5-207 |
+| Dato mancante | interrompe la linea | L5-212 |
+| `cap="all"` nel titolo | non si applica | L5-225 |
+
+**Scelte diverse dal riferimento, volute**:
+
+- il separatore decimale segue la lingua del grafico (`c:lang`), non quella della macchina: il
+  riferimento scrive «4,5» in un documento inglese perché gira su un sistema italiano;
+- i testi sovrapposti con `wrap="none"` si disegnano (il riferimento li perde, L5-212).
+
+**Lacune dichiarate**: assi secondari, assi logaritmici e di date, tratteggi, linee di tendenza,
+tabelle dati, sfumature (vale il primo colore); le varianti 3D si disegnano piatte. I tipi non
+previsti (superficie, radar, bolle, azioni) restano un motivo `chart: …`.

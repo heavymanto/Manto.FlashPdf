@@ -34,7 +34,9 @@
 pub mod align;
 pub mod bidi;
 mod canonical_page;
+mod chart;
 pub mod compose;
+mod drawing;
 mod emf;
 mod figure;
 pub mod hidden_mark;
@@ -44,6 +46,7 @@ mod math;
 mod pgframe;
 pub mod script;
 mod tiff;
+mod xmltree;
 
 use std::path::Path;
 

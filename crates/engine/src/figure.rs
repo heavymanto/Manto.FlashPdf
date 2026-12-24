@@ -27,7 +27,7 @@ use pdf_out::{
     Color, Metadata, PlacedGlyph, PlacedRun, RenderDocument, RenderFreeform, RenderImage,
     RenderImageXObject, RenderLine, RenderPage,
 };
-use shaping::{ShapeRun, Shaper};
+use shaping::{ShapeRun, ShapedText, Shaper};
 
 use crate::EngineError;
 use crate::compose::{FontTable, drop_unreferenced_fonts};
@@ -122,6 +122,18 @@ impl Figure {
             height,
             ..Self::default()
         }
+    }
+
+    /// Hands over what is drawn so far and starts a blank layer.
+    pub(crate) fn take(&mut self) -> Figure {
+        let blank = Figure::new(self.width, self.height);
+        std::mem::replace(self, blank)
+    }
+
+    /// Paints a layer over this one.
+    pub(crate) fn append(&mut self, mut layer: Figure) {
+        self.ops.append(&mut layer.ops);
+        self.bitmaps.append(&mut layer.bitmaps);
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -249,6 +261,26 @@ fn freeform(
     }
 }
 
+/// Shapes one plain run: no kerning, no tracking.
+pub(crate) fn shape_line(
+    shaper: &Shaper,
+    text: &str,
+    face: fonts::FontFace,
+    size_pt: f64,
+) -> Result<ShapedText, EngineError> {
+    Ok(shaper.shape(&[ShapeRun {
+        text: text.to_string(),
+        face,
+        size_pt,
+        kern: false,
+        tracking_pt: 0.0,
+        scale_percent: 100,
+        advance_tw: None,
+        box_size_pt: None,
+        space_advance_em: None,
+    }])?)
+}
+
 /// Shapes one text and seats it on its anchor; the second value is the
 /// opaque box behind it.
 fn place(
@@ -270,17 +302,7 @@ fn place(
     if !(size > 0.01 && size < 10_000.0) {
         return Ok(None);
     }
-    let shaped = shaper.shape(&[ShapeRun {
-        text: text.value.clone(),
-        face,
-        size_pt: size * SCALE,
-        kern: false,
-        tracking_pt: 0.0,
-        scale_percent: 100,
-        advance_tw: None,
-        box_size_pt: None,
-        space_advance_em: None,
-    }])?;
+    let shaped = shape_line(shaper, &text.value, face, size * SCALE)?;
     let count = shaped.glyph_count();
     let natural: f64 = (0..count).map(|i| shaped.glyph(i).advance_pt).sum();
     // One glyph per character: the declared advances apply as they

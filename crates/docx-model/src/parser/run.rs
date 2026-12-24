@@ -816,6 +816,14 @@ fn collect_inline(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // Law L-CHART: a chart references its part the way
+                    // a picture references its blip.
+                    "c:chart" => {
+                        if inline.embed.is_none() {
+                            inline.embed = scanner.attribute(&element, "r:id")?;
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     "a:blip" => {
                         if inline.embed.is_none() {
                             inline.embed = scanner.attribute(&element, "r:embed")?;
@@ -899,6 +907,12 @@ fn collect_anchor(
                     "wp:extent" => {
                         if anchor.extent.is_none() {
                             anchor.extent = extent_of(scanner, element)?;
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "c:chart" => {
+                        if anchor.embed.is_none() {
+                            anchor.embed = scanner.attribute(element, "r:id")?;
                         }
                         scanner.skip_content(empty)?;
                     }

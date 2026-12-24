@@ -3759,7 +3759,7 @@ pub(crate) fn compose_document(
                             let height_tw = emu_to_twips(image_ref.dimensions.height.get());
                             if let Some(index) = images.intern(
                                 package,
-                                &image_ref.part,
+                                image_ref,
                                 &format!("body[{block_index}]"),
                                 &mut fallback_reasons,
                             )? {
@@ -4074,7 +4074,7 @@ pub(crate) fn compose_document(
                     let first = if number == 0 { first_box } else { None };
                     match images.intern(
                         package,
-                        &image_ref.part,
+                        image_ref,
                         &format!("body[{block_index}]"),
                         &mut fallback_reasons,
                     )? {
@@ -7538,7 +7538,7 @@ fn compose_hf_lines(
                         _ => None,
                     };
                     if let Some((x_tw, v_off, v_page)) = placement {
-                        match images.intern(package, &image_ref.part, name, fallback_reasons)? {
+                        match images.intern(package, image_ref, name, fallback_reasons)? {
                             Some(index) => {
                                 let image = HfFloatingImage {
                                     image_index: index,
@@ -7614,7 +7614,7 @@ fn compose_hf_lines(
                 let height_tw = emu_to_twips(image_ref.dimensions.height.get());
                 match &image_ref.wrap {
                     WrapKind::Inline => {
-                        match images.intern(package, &image_ref.part, name, fallback_reasons)? {
+                        match images.intern(package, image_ref, name, fallback_reasons)? {
                             Some(index) => {
                                 let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
                                 let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
@@ -7648,12 +7648,8 @@ fn compose_hf_lines(
                                     {
                                         break;
                                     }
-                                    let Some(next_index) = images.intern(
-                                        package,
-                                        &next_ref.part,
-                                        name,
-                                        fallback_reasons,
-                                    )?
+                                    let Some(next_index) =
+                                        images.intern(package, next_ref, name, fallback_reasons)?
                                     else {
                                         break;
                                     };
@@ -8181,7 +8177,14 @@ pub(crate) struct ImageTable {
     images: Vec<RenderImageXObject>,
     /// The vector figures (law L-FIGURE) and their XObject index:
     /// they render at [`ImageTable::finish`], where the fonts are.
-    figures: Vec<(usize, crate::figure::Figure)>,
+    figures: Vec<(usize, Drawing)>,
+}
+
+/// A vector figure waiting for the fonts.
+enum Drawing {
+    Figure(crate::figure::Figure),
+    /// A chart and its drawn size in points: its layout measures text.
+    Chart(Box<crate::chart::Chart>, f64, f64),
 }
 
 impl ImageTable {
@@ -8200,12 +8203,33 @@ impl ImageTable {
     fn intern(
         &mut self,
         package: &Package,
-        part: &str,
+        image_ref: &ImageRef,
         location: &str,
         fallback_reasons: &mut Vec<FallbackReason>,
     ) -> Result<Option<usize>, EngineError> {
+        let part = image_ref.part.as_str();
         if let Some(found) = self.by_part.get(part) {
             return Ok(*found);
+        }
+        if is_chart(package, part) {
+            let points = |emu: i64| emu as f64 / crate::drawing::EMU;
+            let size = image_ref.dimensions;
+            let found = match read_chart(package, part) {
+                Ok(chart) => Some(self.defer(Drawing::Chart(
+                    Box::new(chart),
+                    points(size.width.get()),
+                    points(size.height.get()),
+                ))),
+                Err(reason) => {
+                    fallback_reasons.push(FallbackReason {
+                        feature: Feature::Other(reason),
+                        location: location.to_string(),
+                    });
+                    None
+                }
+            };
+            self.by_part.insert(part.to_string(), found);
+            return Ok(found);
         }
         let found = match package.read_part(part) {
             // A relationship without a part: nothing to draw, the
@@ -8216,14 +8240,7 @@ impl ImageTable {
         };
         let found = match found {
             Ok(crate::image::MediaImage::Figure(figure)) => {
-                let index = self.images.len();
-                self.figures.push((index, figure));
-                self.images.push(RenderImageXObject {
-                    width_px: 0,
-                    height_px: 0,
-                    pixels: RenderImagePixels::Pdf(Vec::new()),
-                });
-                Some(index)
+                Some(self.defer(Drawing::Figure(figure)))
             }
             Ok(media) => {
                 let index = self.images.len();
@@ -8284,6 +8301,18 @@ impl ImageTable {
         Ok(found)
     }
 
+    /// Reserves the XObject of a vector figure.
+    fn defer(&mut self, drawing: Drawing) -> usize {
+        let index = self.images.len();
+        self.figures.push((index, drawing));
+        self.images.push(RenderImageXObject {
+            width_px: 0,
+            height_px: 0,
+            pixels: RenderImagePixels::Pdf(Vec::new()),
+        });
+        index
+    }
+
     /// The finished XObjects, in first-use order; the vector figures
     /// render here.
     pub(crate) fn finish(
@@ -8291,11 +8320,53 @@ impl ImageTable {
         store: &FontStore,
         shaper: &Shaper,
     ) -> Result<Vec<RenderImageXObject>, EngineError> {
-        for (index, figure) in &self.figures {
-            self.images[*index].pixels = RenderImagePixels::Pdf(figure.render(store, shaper)?);
+        for (index, drawing) in &self.figures {
+            let bytes = match drawing {
+                Drawing::Figure(figure) => figure.render(store, shaper)?,
+                Drawing::Chart(chart, width, height) => {
+                    let mut ruler = crate::drawing::Ruler {
+                        store,
+                        shaper,
+                        table: FontTable::new(),
+                    };
+                    chart
+                        .draw(*width, *height, &mut ruler)?
+                        .render(store, shaper)?
+                }
+            };
+            self.images[*index].pixels = RenderImagePixels::Pdf(bytes);
         }
         Ok(self.images)
     }
+}
+
+/// Whether a drawing references a chart part (law L-CHART).
+fn is_chart(package: &Package, part: &str) -> bool {
+    if part.starts_with("word/charts/") {
+        return true;
+    }
+    package
+        .parts()
+        .iter()
+        .any(|info| info.name == part && info.content_type.ends_with("drawingml.chart+xml"))
+}
+
+/// Reads one chart with its overlay shapes and the document theme.
+fn read_chart(package: &Package, part: &str) -> Result<crate::chart::Chart, String> {
+    let bytes = package
+        .read_part(part)
+        .map_err(|_| "chart: the part is missing".to_string())?;
+    let theme = package
+        .theme_part()
+        .and_then(|info| package.read_part(&info.name).ok())
+        .map(|bytes| crate::drawing::Theme::parse(&bytes))
+        .unwrap_or_default();
+    let shapes = package.relationships(part).ok().and_then(|list| {
+        list.iter()
+            .filter(|relationship| relationship.target.contains("/drawings/"))
+            .find_map(|relationship| package.read_part(&relationship.target).ok())
+    });
+    crate::chart::Chart::parse(&bytes, shapes.as_deref(), theme)
 }
 
 /// T31o (law L-CELLIMG, the arXiv figure tables): the image services
@@ -10093,7 +10164,7 @@ fn compose_cell_paragraph(
                     };
                     let found = ctx.images.table.intern(
                         ctx.images.package,
-                        &image_ref.part,
+                        image_ref,
                         &ctx.images.location,
                         &mut ctx.images.reasons,
                     )?;
@@ -10195,7 +10266,7 @@ fn compose_cell_paragraph(
                     };
                     if let Some(index) = ctx.images.table.intern(
                         ctx.images.package,
-                        &image_ref.part,
+                        image_ref,
                         &ctx.images.location,
                         &mut ctx.images.reasons,
                     )? {
