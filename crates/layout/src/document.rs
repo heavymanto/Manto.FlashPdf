@@ -5999,8 +5999,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // cantSplit row that would split moves whole
                     // even without a declaration (the natural-box
                     // reading of the m4cantsp law).
-                    let cant_split_row =
-                        table.rows[active].cant_split || table.rows[active].keep_with_next;
+                    // L-ROWCHAIN: a chained row is atomic as long as
+                    // its chain can still move from this page.
+                    let cant_split_row = table.rows[active].cant_split
+                        || (table.rows[active].keep_with_next
+                            && chain.as_ref().is_some_and(|c| {
+                                c.page == pages.len() && c.column == column.current
+                            }));
                     let exact_row = table.rows[active]
                         .tr_height
                         .is_some_and(|tr| tr.rule == HeightRule::Exact);

@@ -28,7 +28,7 @@ Uguale nelle modalità 14 e 15.
   sulla pagina dell'**inizio** della riga successiva, a catena.
 - Se la catena raggiunge l'ultima riga, si lega anche a ciò che segue la tabella.
 - Una catena che non entra nel resto della pagina passa intera alla successiva; se è più lunga di una
-  pagina, lì si divide normalmente. Un titolo `keepNext` davanti segue la catena.
+  pagina, lì si divide normalmente e anche le sue righe tornano divisibili (L4-126). Un titolo `keepNext` davanti segue la catena.
 
 L'informazione viaggia in `TableRowFlow::keep_with_next` (I-06, autorizzata dal committente il 24 dic
 2026). Non ancora coperti: il legame dell'ultima riga con ciò che segue la tabella; le tabelle
