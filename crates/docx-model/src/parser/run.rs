@@ -481,7 +481,7 @@ pub(crate) fn parse_run(
                     }
                     // T22e: VML textbox (w:pict with v:shape + v:textbox)
                     "w:pict" => {
-                        parse_pict(scanner, context, empty, &mut run, false, false)?;
+                        parse_pict(scanner, context, empty, &mut run, false, false, false)?;
                     }
                     // DOCX-NEW L-DIAG-163: an OLE object carries its
                     // preview as a `v:shape` + `v:imagedata` (the
@@ -490,7 +490,7 @@ pub(crate) fn parse_run(
                     // of `w:pict`; the `o:OLEObject` and the shapetype
                     // stay inert.
                     "w:object" => {
-                        parse_pict(scanner, context, empty, &mut run, false, false)?;
+                        parse_pict(scanner, context, empty, &mut run, false, false, false)?;
                     }
                     // DOCX-NEW causa 3c (law L-HFTXBX): the wrapper
                     // offers the same shape twice - the DrawingML
@@ -1594,6 +1594,9 @@ fn parse_pict(
     // style keyword and the `w10:wrap` element may parse (the
     // laws stay armed on the pure picts) but never arm the output.
     dead_wrap: bool,
+    // Law L-PICT-CHOICE: a bare frame of this pict is dead markup
+    // (see the call sites for the L-CHOICE-BOX exception).
+    dead_frame: bool,
 ) -> Result<(), ModelError> {
     if empty {
         context.note_unsupported(feature_other("w:pict"));
@@ -1647,7 +1650,7 @@ fn parse_pict(
                             // bare frame is the VML twin - dead markup.
                             let top_level = frames.is_empty();
                             let shape = open_shape_frame(scanner, element, &frames)?;
-                            if !dead_wrap {
+                            if !dead_frame {
                                 emitted |=
                                     finish_shape(shape, run, context, suppress_images, top_level);
                             }
@@ -4220,6 +4223,7 @@ fn parse_alternate_content(
                                 run,
                                 true,
                                 choice.is_some(),
+                                choice.is_some(),
                             )?;
                             found_pict = true;
                         } else {
@@ -4230,6 +4234,16 @@ fn parse_alternate_content(
                             // declarations dead markup (the M1/M2
                             // mutations); the pict itself still
                             // renders (the causa-3c geometry law).
+                            // Law L-CHOICE-BOX: a textless `rect`
+                            // Choice has no primitive of its own; the
+                            // golden draws it at the twin's geometry,
+                            // so the bare twin serves the box. Other
+                            // presets would get a wrong outline.
+                            let dead_frame = choice.as_ref().is_some_and(|c| {
+                                c.prst_geom.as_deref() != Some("rect")
+                                    || !c.paragraphs.is_empty()
+                                    || !c.blocks.is_empty()
+                            });
                             parse_pict(
                                 scanner,
                                 context,
@@ -4237,6 +4251,7 @@ fn parse_alternate_content(
                                 run,
                                 false,
                                 choice.is_some(),
+                                dead_frame,
                             )?;
                             found_pict = true;
                         }
