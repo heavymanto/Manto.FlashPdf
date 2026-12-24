@@ -10016,6 +10016,63 @@ fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bo
         })
 }
 
+/// The tab stops of a cell paragraph (law L-CELLTAB, R-34), at the
+/// absolute x the cell lines carry.
+struct CellStops {
+    left: Vec<TabStop>,
+    center: Vec<TabStop>,
+    right: Vec<TabStop>,
+}
+
+impl CellStops {
+    /// The declared stops measured from the content edge, then the default
+    /// grid. `None` when a declared stop falls past the cell.
+    fn new(tabs: &[TabStop], left_tw: i32, width_tw: i32, grid_tw: i32) -> Option<Self> {
+        if tabs.iter().any(|stop| stop.position.get() > width_tw) {
+            return None;
+        }
+        let of = |alignment: TabAlignment| -> Vec<TabStop> {
+            tabs.iter()
+                .filter(|stop| stop.alignment == alignment)
+                .map(|stop| TabStop {
+                    position: Twips::new(left_tw + stop.position.get()),
+                    ..*stop
+                })
+                .collect()
+        };
+        let mut left = of(TabAlignment::Left);
+        let last_tw = tabs.iter().map(|stop| stop.position.get()).max();
+        left.extend(
+            (1..)
+                .map(|k| k * grid_tw)
+                .take_while(|pos| *pos <= width_tw + grid_tw)
+                .filter(|pos| last_tw.is_none_or(|last| *pos > last))
+                .map(|pos| TabStop {
+                    position: Twips::new(left_tw + pos),
+                    alignment: TabAlignment::Left,
+                    leader: None,
+                }),
+        );
+        Some(Self {
+            left,
+            center: of(TabAlignment::Center),
+            right: of(TabAlignment::Right),
+        })
+    }
+}
+
+/// Whether a tab of the segment moves some text (no note, no positional
+/// tab: those keep their own path).
+fn tabs_before_text(chunks: &[Chunk<'_>]) -> bool {
+    chunks
+        .iter()
+        .all(|chunk| chunk.note.is_none() && chunk.ptab.is_none())
+        && chunks
+            .iter()
+            .skip_while(|chunk| !chunk.tab)
+            .any(|chunk| !chunk.tab && (!chunk.text.trim().is_empty() || chunk.checkbox.is_some()))
+}
+
 /// Composes one cell paragraph (T17c) on the cell box (law
 /// L1: `left = column start + 108`, `width = column - 216`):
 /// resolves on the L7 underlay (docDefaults -> the table style
@@ -10270,6 +10327,17 @@ fn compose_cell_paragraph(
     // body law of T21b, mirrored), and the placed lines record the
     // note flows they carry for the layout's note areas.
     let segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
+    let cell_stops = (!ctx.rotated
+        && matches!(walk.alignment, Alignment::Left | Alignment::Justify))
+    .then(|| {
+        let grid_tw = ctx
+            .numbering
+            .default_tab_stop
+            .filter(|v| *v > 0)
+            .unwrap_or(709) as i32;
+        CellStops::new(&resolved.tabs, box_left_tw, box_width_tw, grid_tw)
+    })
+    .flatten();
     let mut graft: Option<(usize, i32)> = None;
     let mut produced = false;
     // L-NOTETBL: the (line, flows) pairs of this paragraph's placed
@@ -10594,8 +10662,34 @@ fn compose_cell_paragraph(
             }
             continue;
         }
-        // T18c: tabs inside cells keep the space mirror (a
-        // declared lacuna of the passo-0 census).
+        // L-CELLTAB (R-34): the tabs serve as in the body; the other
+        // segments keep the space mirror.
+        if let Some(stops) = &cell_stops
+            && graft.is_none()
+            && tabs_before_text(&segment.chunks)
+        {
+            let pairs = tab_segment(
+                &walk,
+                0,
+                &stops.right,
+                &stops.left,
+                &stops.center,
+                None,
+                &segment.chunks,
+                number,
+                first_box.as_ref(),
+                walk.box_left_tw,
+                walk.box_width_tw,
+                Some(box_width_tw),
+                fonts,
+            )?;
+            for (flow, placed) in pairs {
+                flow_lines.push(flow);
+                placed_lines.push(placed);
+            }
+            produced = true;
+            continue;
+        }
         let mirrored = mirror_tabs(&segment.chunks);
         // L-NOTETBL: the note chunks of this segment by shape-run
         // index (the body walk's mechanism, verbatim): `runs` skips
@@ -15429,6 +15523,11 @@ fn tab_segment(
             let stop_x_tw = margin_left_tw + stop.position.get();
             let post_start_tw = stop_x_tw - round_twips(post_width_pt);
             (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
+        });
+        // L-CELLTAB (R-34): a nearer center or right stop serves first.
+        let left_stop = left_stop.filter(|left| {
+            let nearer = |stop: TabStop| stop.position.get() < left.position.get();
+            !center_stop.is_some_and(nearer) && !aligned.is_some_and(|(_, _, stop)| nearer(stop))
         });
         if let Some(stop) = left_stop {
             let stop_x_tw = margin_left_tw + stop.position.get();

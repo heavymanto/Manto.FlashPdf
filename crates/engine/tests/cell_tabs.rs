@@ -44,6 +44,9 @@ fn styles() -> String {
     )
 }
 
+/// The content edge: the 720 margin and the default cell margin.
+const CONTENT_LEFT_TW: i32 = 828;
+
 /// One cell `width` wide: a reference paragraph, then one that reads
 /// `text`, a `|` being a tab.
 fn cell(width: i32, ppr: &str, text: &str) -> String {
@@ -94,10 +97,10 @@ fn at(name: &str, width: i32, ppr: &str, text: &str) -> Vec<(i32, i32)> {
             Some((run.x_tw.get(), line.baseline_tw.get()))
         })
         .collect();
-    let (origin, top) = lines[0];
+    let top = lines[0].1;
     lines[1..]
         .iter()
-        .map(|(x, y)| (x - origin, (y - top) / 220 - 1))
+        .map(|(x, y)| (x - CONTENT_LEFT_TW, (y - top) / 220 - 1))
         .collect()
 }
 
@@ -135,13 +138,14 @@ fn a_tab_without_stops_reads_the_default_grid_from_the_content_edge() {
 
 #[test]
 fn a_text_with_no_room_after_the_tab_starts_the_next_line() {
-    // The content is 784 wide: 75 are left past the grid stop.
-    assert_eq!(at("celltab-narrow", 1000, "", "|BB"), [(0, 1)]);
+    // The content is 784 wide: 75 are left past the grid stop. A line
+    // without anchors snaps to the device grid, 2 tw to the right.
+    assert_eq!(at("celltab-narrow", 1000, "", "|BB"), [(2, 1)]);
 }
 
 #[test]
 fn a_stop_past_the_cell_keeps_the_text_visible() {
     // LibreOffice hides it under the edge of the cell: the text stays.
     let ppr = stops(&[("left", 2025)]);
-    assert_eq!(at("celltab-out", 1500, &ppr, "A|B"), [(165, 0)]);
+    assert_eq!(at("celltab-out", 1500, &ppr, "A|B"), [(167, 0)]);
 }
