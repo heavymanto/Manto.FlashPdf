@@ -8355,6 +8355,94 @@ fn continues_at(cells: impl Iterator<Item = (u32, VMerge)>, column: usize) -> bo
     false
 }
 
+/// [`cell_height`] with the box each line rule really occupies: the
+/// exact and percent boxes replace the font parts, an atLeast line
+/// carries its extra above the ink.
+fn ruled_cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
+    let mut ruled = cell.clone();
+    for paragraph in &mut ruled.paragraphs {
+        for line in &mut paragraph.flow_lines {
+            let mut metrics = hf_effective_metrics(&paragraph.line_rule, line);
+            if let LineRule::AtLeast { twips } = paragraph.line_rule {
+                let extra = twips - ascent_tw(&metrics) - descent_tw(&metrics);
+                metrics.ascent_pt += f64::from(extra.max(0)) / 20.0;
+            }
+            line.metrics = metrics;
+        }
+    }
+    cell_height(tables, &ruled)
+}
+
+/// Law L-VMERGE-FLOOR: a merged cell taller than the rows it covers
+/// stretches the LAST of them - the rows above keep their pitch, the
+/// row below the region starts under the merged content. The room
+/// travels as an atLeast height; an `exact` last row stays as declared,
+/// and a region that no page could hold keeps the natural rows.
+fn grow_regions(tables: &[ComposedTable], rows: &mut [ComposedTableRow]) {
+    use docx_model::HeightRule;
+    /// Half of the tallest page Word allows (22 in).
+    const MAX_FLOOR_TW: i32 = 15_840;
+    let is_exact =
+        |row: &ComposedTableRow| row.tr_height.is_some_and(|tr| tr.rule == HeightRule::Exact);
+    // The plain content of every row: no continue, no region host.
+    let naturals: Vec<i32> = (0..rows.len())
+        .map(|ri| {
+            let row = &rows[ri];
+            let hosts = |ci: usize| {
+                row.cells[ci].v_merge == VMerge::Restart
+                    && rows
+                        .get(ri + 1)
+                        .is_some_and(|below| row_continues(&row.cells, ci, below))
+            };
+            (0..row.cells.len())
+                .filter(|&ci| row.cells[ci].v_merge != VMerge::Continue && !hosts(ci))
+                .map(|ci| ruled_cell_height(tables, &row.cells[ci]))
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let content = |rows: &[ComposedTableRow], ri: usize| match rows[ri].tr_height {
+        Some(tr) if tr.rule == HeightRule::AtLeast => naturals[ri].max(tr.val.get()),
+        _ => naturals[ri],
+    };
+    let pitch = |rows: &[ComposedTableRow], ri: usize| match rows[ri].tr_height {
+        Some(tr) if tr.rule == HeightRule::Exact => tr.val.get(),
+        _ => {
+            let row = &rows[ri];
+            row.border_top_tw + row.margin_top_tw + content(rows, ri) + row.margin_bottom_tw
+        }
+    };
+    for ri in 0..rows.len() {
+        for ci in 0..rows[ri].cells.len() {
+            let host = &rows[ri].cells[ci];
+            if host.v_merge != VMerge::Restart || host.rotated {
+                continue;
+            }
+            let covered = rows[ri + 1..]
+                .iter()
+                .take_while(|below| row_continues(&rows[ri].cells, ci, below))
+                .count();
+            let last = ri + covered;
+            if covered == 0 || is_exact(&rows[last]) {
+                continue;
+            }
+            let region: i32 = (ri..=last).map(|at| pitch(rows, at)).sum();
+            let room = region
+                - rows[ri].border_top_tw
+                - rows[ri].margin_top_tw
+                - rows[last].margin_bottom_tw;
+            let missing = ruled_cell_height(tables, host) - room;
+            let floor = content(rows, last) + missing;
+            if missing > 0 && floor <= MAX_FLOOR_TW {
+                rows[last].tr_height = Some(docx_model::TrHeight {
+                    val: mantoconvert_units::Twips::new(floor),
+                    rule: HeightRule::AtLeast,
+                });
+            }
+        }
+    }
+}
+
 /// [`continues_at`] for the composed cell `ci` of a row.
 fn row_continues(cells: &[ComposedTableCell], ci: usize, below: &ComposedTableRow) -> bool {
     let column = cells[..ci].iter().map(|c| c.span.max(1) as usize).sum();
@@ -9271,6 +9359,7 @@ fn compose_table<'w>(
             row.height_tw += agg.margin_top + agg.margin_bottom;
         }
     }
+    grow_regions(tables, &mut rows);
     // T22b: the host-cell geometry of a nested table, in the
     // HOST's border-edge coordinates (the host's grid origin):
     // the content-box left (`start + the cell's own left margin`,
