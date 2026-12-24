@@ -121,6 +121,7 @@ fn row(bt: i32, bb: i32, cb: i32) -> TableRowFlow {
         tr_height: None,
         tbl_header: false,
         cant_split: false,
+        keep_with_next: false,
         border_top_tw: bt,
         cells_top_tw: bt,
         own_border_top_tw: bt,

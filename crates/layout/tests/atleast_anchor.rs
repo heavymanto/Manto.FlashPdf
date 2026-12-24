@@ -341,6 +341,7 @@ mod cell {
             tr_height: None,
             tbl_header: false,
             cant_split: false,
+            keep_with_next: false,
             border_top_tw: 10,
             cells_top_tw: 10,
             own_border_top_tw: 10,

@@ -168,6 +168,7 @@ fn row(bt: i32, own: i32, tr_height: Option<TrHeight>, v_align: VAlign) -> Table
         tr_height,
         tbl_header: false,
         cant_split: false,
+        keep_with_next: false,
         border_top_tw: bt,
         cells_top_tw: bt,
         own_border_top_tw: own,

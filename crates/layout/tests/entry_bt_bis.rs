@@ -136,6 +136,7 @@ fn row_va(bt: i32, ct: i32, tr_height: Option<i32>, v_align: VAlign) -> TableRow
         }),
         tbl_header: false,
         cant_split: false,
+        keep_with_next: false,
         border_top_tw: bt,
         own_border_top_tw: bt,
         cells_top_tw: ct,

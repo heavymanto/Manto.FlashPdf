@@ -2846,6 +2846,9 @@ pub struct ResolvedCellBorders {
 /// stay index-aligned, like the document walk's.
 #[derive(Debug, Clone)]
 pub struct ComposedCellParagraph {
+    /// `w:keepNext` (resolved): on the first paragraph of a row it
+    /// chains the row to the next one (law L-ROWCHAIN).
+    pub keep_with_next: bool,
     /// Line spacing rule of the paragraph (R-02, resolved through
     /// the L7 underlay).
     pub line_rule: LineRule,
@@ -9581,6 +9584,13 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 tr_height: row.tr_height,
                 tbl_header: row.tbl_header,
                 cant_split: row.cant_split,
+                // L-ROWCHAIN: measured on tables in the flow only.
+                keep_with_next: top_float.is_none()
+                    && row
+                        .cells
+                        .first()
+                        .and_then(|cell| cell.paragraphs.first())
+                        .is_some_and(|paragraph| paragraph.keep_with_next),
                 border_top_tw: row.border_top_tw,
                 cells_top_tw: row.cells_top_tw,
                 cells_own_top_tw: row.cells_own_top_tw,
@@ -10691,6 +10701,7 @@ fn compose_cell_paragraph(
         rule = LineRule::Exact { twips: box_tw };
     }
     Ok(ComposedCellParagraph {
+        keep_with_next: resolved.keep_with_next,
         line_rule: rule,
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
