@@ -14554,6 +14554,20 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
     }
 }
 
+/// Law L-TABMARK: the first text of a line that opened with tabs
+/// REPLACES the paragraph mark's metrics instead of joining them - the
+/// mark gives the height only to a line without text. A line an image
+/// already grew keeps the mark (the T30e signature shape).
+fn merge_ink(mark: &mut Option<LineMetrics>, line: LineMetrics, ink: LineMetrics) -> LineMetrics {
+    match mark.take() {
+        Some(mark) if mark == line => LineMetrics {
+            ambient_ascent_pt: 0.0,
+            ..ink
+        },
+        _ => merge_metrics(line, ink),
+    }
+}
+
 /// The tab path of T18c (campaign «50 uguali», cause C3 of the T18
 /// diagnosis - the signature lines and the price lists; black-box
 /// law in `TMP\t18\t18c\passo0\verbale-passo0.md`, no LibreOffice
@@ -14651,6 +14665,12 @@ fn tab_segment(
     // no breaking space).
     let mut pen_pt = composed.width_pt;
     let mut metrics = flow.metrics;
+    // L-TABMARK: the mark's metrics while no ink shares the line.
+    let mut mark = (composed.glyphs.is_empty()
+        && composed.images.is_empty()
+        && composed.checkboxes.is_empty()
+        && composed.math.is_empty())
+    .then_some(metrics);
     // L-TABIMG-DROP (G3, verbale diag-c7 §2.1 with the passo-0
     // errata, `TMP\g3\tabimg\`): the PRE image rides the line's
     // last pre line - the T30e post law mirrored. The measured
@@ -14745,6 +14765,7 @@ fn tab_segment(
                 .expect("compose_segment returns at least the pilcrow");
             cur_composed.last_line = true;
             cur_flow.metrics = metrics;
+            mark = None;
             box_left_tw = margin_left_tw + cont_box_left;
             pen_pt = width_pt;
             metrics_flushed = true;
@@ -14934,6 +14955,7 @@ fn tab_segment(
                     cur_flow.metrics = line_metrics;
                     cur_composed.width_pt = pen_pt;
                     metrics_flushed = true;
+                    mark = None;
                     moved = true;
                     // The re-serve: the nearest left stop ahead of the
                     // thread box left (the grid's 720 - the golden
@@ -15049,7 +15071,7 @@ fn tab_segment(
                         glyph_index: start,
                         x_offset_tw: stop_rel_tw,
                     });
-                    line_metrics = merge_metrics(line_metrics, first.metrics);
+                    line_metrics = merge_ink(&mut mark, line_metrics, first.metrics);
                     // C3c (G3, law L-STYLETABS - the L4-149 TOC shape):
                     // the pen resumes at the post's INK END. A following
                     // tab in the same paragraph (the toc entry's right
@@ -15169,7 +15191,7 @@ fn tab_segment(
                         glyph_index: start,
                         x_offset_tw: post_start_tw - box_left_tw,
                     });
-                    line_metrics = merge_metrics(line_metrics, line.metrics);
+                    line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                 }
                 // The pen resumes at the post's ink end.
                 pen_pt = f64::from(post_start_tw - box_left_tw) / 20.0 + post_width_pt;
@@ -15183,7 +15205,7 @@ fn tab_segment(
                         glyph_index: start,
                         x_offset_tw: pen_tw - box_left_tw,
                     });
-                    line_metrics = merge_metrics(line_metrics, line.metrics);
+                    line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                 }
             }
         } else {
@@ -15253,7 +15275,7 @@ fn tab_segment(
                                 x_offset_pt: 0.0,
                             });
                         }
-                        line_metrics = merge_metrics(line_metrics, dot_line.metrics);
+                        line_metrics = merge_ink(&mut mark, line_metrics, dot_line.metrics);
                     }
                     // The post, right-aligned with its right edge at
                     // the stop.
@@ -15263,7 +15285,7 @@ fn tab_segment(
                             glyph_index: start,
                             x_offset_tw: post_start_tw - box_left_tw,
                         });
-                        line_metrics = merge_metrics(line_metrics, line.metrics);
+                        line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                     }
                     // The pen resumes at the stop - the post's right
                     // edge.
@@ -15289,7 +15311,7 @@ fn tab_segment(
                                 glyph_index: start,
                                 x_offset_tw: stop_x_tw - box_left_tw,
                             });
-                            line_metrics = merge_metrics(line_metrics, line.metrics);
+                            line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                             pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0 + post_width_pt;
                         } else {
                             pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
@@ -15305,7 +15327,7 @@ fn tab_segment(
                                 glyph_index: start,
                                 x_offset_tw: pen_tw - box_left_tw,
                             });
-                            line_metrics = merge_metrics(line_metrics, line.metrics);
+                            line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                         }
                         for chunk in post_chunks {
                             if let Some((index, width_tw, height_tw)) = chunk.image_slot {
