@@ -122,6 +122,19 @@ fn a_box_without_room_at_its_sides_sends_the_paragraph_below() {
 }
 
 #[test]
+fn the_right_side_applies_the_indent_again() {
+    // 906 tw at the right of the box and none at its left.
+    let host = |indent: &str| {
+        let body = par("", WORD) + &par(indent, &text_box(0, 8820)) + &par("", WORD);
+        last_top(&compose(&body))
+    };
+    assert_eq!(host(r#"<w:ind w:left="600"/>"#), 800);
+    assert_eq!(host(r#"<w:ind w:left="900"/>"#), 2400);
+    // The first line decides.
+    assert_eq!(host(r#"<w:ind w:left="900" w:hanging="284"/>"#), 800);
+}
+
+#[test]
 fn the_offset_counts_from_the_column() {
     // The room at the left is 2000 - 180 - 1000 = 820 tw: one word.
     let indent = r#"<w:ind w:left="1000"/>"#;
