@@ -1,6 +1,6 @@
 # R-24 — Tabulazione dopo il numero, colonne disuguali
 
-> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata in black-box (DOCX sintetici → LibreOffice
+> **Stato: ratificata** (24 dic 2026, delega del committente) · 24 dic 2026 — derivata in black-box (DOCX sintetici → LibreOffice
 > → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
 > Serve per: `engine` (`compose.rs`), `layout` (`document.rs`). Sonde: `TMP\confronto\sonde\sonda32…40.py`.
 >
