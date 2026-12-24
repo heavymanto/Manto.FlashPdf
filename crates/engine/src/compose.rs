@@ -9408,16 +9408,18 @@ fn compose_table<'w>(
             column = end;
         }
         let model = &table.rows[ri];
-        let mut margin_top = margins.top.get();
-        let mut margin_bottom = margins.bottom.get();
-        for cell in &model.cells {
-            if let Some(top) = cell.cell_margins.top {
-                margin_top = margin_top.max(top.get());
-            }
-            if let Some(bottom) = cell.cell_margins.bottom {
-                margin_bottom = margin_bottom.max(bottom.get());
-            }
-        }
+        // L-ROWMARGIN: a cell's own margin replaces the table's.
+        let (margin_top, margin_bottom) = model
+            .cells
+            .iter()
+            .map(|cell| {
+                (
+                    cell.cell_margins.top.unwrap_or(margins.top).get(),
+                    cell.cell_margins.bottom.unwrap_or(margins.bottom).get(),
+                )
+            })
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .unwrap_or((margins.top.get(), margins.bottom.get()));
         aggregates.push(RowAggregates {
             border_top_tw,
             cells_top_tw,
