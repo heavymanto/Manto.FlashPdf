@@ -7820,6 +7820,7 @@ fn compose_hf_lines(
                                     image_ref.src_rect,
                                 )];
                                 let mut next = number + 1;
+                                let mut gap_tw = 0;
                                 while let Some(adjacent) = kept.get(next) {
                                     if adjacent.image.is_none()
                                         && adjacent.math.is_none()
@@ -7830,6 +7831,7 @@ fn compose_hf_lines(
                                         })
                                         && !adjacent.chunks.is_empty()
                                     {
+                                        gap_tw += walk.blanks_width_tw(&adjacent.chunks, table)?;
                                         next += 1;
                                         continue;
                                     }
@@ -7846,6 +7848,11 @@ fn compose_hf_lines(
                                     else {
                                         break;
                                     };
+                                    // L-IMGROW (R-30): the blanks between two
+                                    // images keep their width.
+                                    if let Some(last) = group.last_mut() {
+                                        last.4 += std::mem::take(&mut gap_tw);
+                                    }
                                     group.push((
                                         next_index,
                                         emu_to_twips(next_ref.dimensions.width.get()),
@@ -11947,6 +11954,26 @@ impl Walk<'_> {
                 checkboxes: Vec::new(),
             },
         )
+    }
+
+    /// The width of a run of blanks, in twips: a no-break space is as wide
+    /// as a blank and never hangs at the line end.
+    fn blanks_width_tw(&self, chunks: &[Chunk], table: &mut FontTable) -> Result<i32, EngineError> {
+        let solid: Vec<Chunk> = chunks
+            .iter()
+            .cloned()
+            .map(|mut chunk| {
+                chunk.text = chunk.text.replace(' ', "\u{a0}");
+                chunk
+            })
+            .collect();
+        let (runs, blocked, no_break, _, _) = self.runs(&solid, table)?;
+        if runs.is_empty() {
+            return Ok(0);
+        }
+        let shaped = self.shaper.shape_no_break(&runs, &blocked, &no_break)?;
+        let line = shaped.break_lines(f64::INFINITY).into_iter().next();
+        Ok(line.map_or(0, |line| round_twips(line.width_pt)))
     }
 
     /// The flow/placement pair of a header/footer line carrying
