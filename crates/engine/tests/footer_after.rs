@@ -152,3 +152,40 @@ fn after_and_line_lift_together() {
         "after + line must lift the footer together: {baselines:?}"
     );
 }
+
+#[test]
+fn the_leading_before_keeps_the_body_above_the_footer() {
+    // Law L-FOOTER-BEFORE (probes I15-*, LO 26.2.6.3): the FIRST
+    // footer paragraph's `before` belongs to the footer's extent as
+    // the header's does - the body stops above it. The footer text
+    // itself does not move. Before 2000 raises the footer top to
+    // 16478 - 220 - 2000 = 14258, 1860 tw above the bare 16118.
+    let last_body_line = |before: i32| {
+        let dir = TempDir::new("ftr-before");
+        dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+        let footer = footer(0, 240).replace(
+            "<w:spacing ",
+            &format!(r#"<w:spacing w:before="{before}" "#),
+        );
+        let mut spec = spec(&footer);
+        spec.extra_body = r#"<w:p><w:r><w:t>body</w:t></w:r></w:p>"#.repeat(80);
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let engine = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds");
+        let composed = engine.compose(&docx).expect("the fixture composes");
+        let baselines: Vec<i32> = composed.document.pages[0]
+            .lines
+            .iter()
+            .map(|line| line.baseline_tw.get())
+            .collect();
+        assert!(baselines.contains(&16434), "the footer stays: {before}");
+        let body = baselines.into_iter().filter(|&baseline| baseline != 16434);
+        body.max().expect("the body has lines") + 44
+    };
+    let bare = last_body_line(0);
+    assert!((16118 - 220..=16118).contains(&bare), "{bare}");
+    let spaced = last_body_line(2000);
+    assert!((14258 - 220..=14258).contains(&spaced), "{spaced}");
+}
