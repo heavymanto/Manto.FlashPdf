@@ -199,3 +199,9 @@ fn a_paragraph_of_one_clearing_break_ends_below_the_table() {
     let rest = growing(CLEAR) + &par("", WORD);
     assert_eq!(last(float(8421, 0, 6), &rest), (2, 8));
 }
+
+#[test]
+fn a_clearing_break_without_a_table_is_a_plain_line_break() {
+    let text = growing(&format!("{WORD}{CLEAR}{WORD}"));
+    assert_eq!(last(String::new(), &text), (2, 2));
+}
