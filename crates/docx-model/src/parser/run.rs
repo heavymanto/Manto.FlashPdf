@@ -4327,7 +4327,10 @@ fn parse_alternate_content(
             textbox.position.inset_right_tw = right;
             textbox.position.inset_right_declared = Some(right);
         }
-        if wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0) {
+        // L-CHOICE-BOX: a bare twin keeps its own ink (the Choice
+        // colour reads without its shade transform).
+        let bare_twin = textbox.paragraphs.is_empty() && textbox.blocks.is_empty();
+        if !bare_twin && (wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0)) {
             textbox.fill = wps.fill;
             textbox.stroke = wps.stroke;
             textbox.stroke_width_tw = wps.stroke_width_tw;

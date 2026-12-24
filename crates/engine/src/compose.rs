@@ -4411,6 +4411,19 @@ pub(crate) fn compose_document(
                     }
                     continue;
                 }
+                // Law L-ANCHOR-FIRSTLINE: an anchored shape takes no
+                // line, so the text behind it still opens the
+                // paragraph and owns the first-line box (L5-178).
+                let number = if segment_list[..number].iter().all(|earlier| {
+                    matches!(
+                        earlier.image.as_ref().map(|image| &image.wrap),
+                        Some(WrapKind::Textbox(shape)) if !shape.position.inline
+                    )
+                }) {
+                    0
+                } else {
+                    number
+                };
                 // T18c: a segment carrying tabs in a paragraph that
                 // owns right stops takes the tab path; every other
                 // segment mirrors its tabs as spaces. T21b: a
