@@ -1,6 +1,6 @@
 # R-17 — Figure vettoriali: immagini EMF e grafici DrawingML
 
-> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata su sola evidenza del banco (DOCX
+> **Stato: ratificata** (24 dic 2026, ordine di merge del committente) · 24 dic 2026 — derivata su sola evidenza del banco (DOCX
 > del corpus → LibreOffice 26.2.6.3 → PDF → operatori di pagina e `pdftotext -bbox`; nessun
 > sorgente LibreOffice letto né tradotto). Serve per: `engine` (`figure.rs`, `emf.rs`,
 > `drawing.rs`, `chart.rs`) · Test: `engine/tests/image_emf.rs`, `engine/tests/chart.rs`,

@@ -1,6 +1,6 @@
 # R-18 — Celle unite in verticale (`w:vMerge`): regione e altezza delle righe
 
-> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata in black-box (DOCX sintetici e del
+> **Stato: ratificata** (24 dic 2026, ordine di merge del committente) · 24 dic 2026 — derivata in black-box (DOCX sintetici e del
 > corpus → LibreOffice 26.2.6.3 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né
 > tradotto). Serve per: `engine` (`compose.rs`: `continues_at`, `grow_regions`) ·
 > Test: `engine/tests/c3c_vmerge_valign.rs`.

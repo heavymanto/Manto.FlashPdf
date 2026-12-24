@@ -1,6 +1,6 @@
 # ADR-0022 — Dipendenza engine: quick-xml 0.42 (parti dei grafici)
 
-**Stato**: proposto, da ratificare dal revisore ·
+**Stato**: accettato (ratificato il 24 dic 2026 con l'ordine di merge del committente) ·
 **Data**: 24 dic 2026 · **Relazioni**: R-17 (figure vettoriali),
 ADR-0016 (licenza AGPL-3.0-only del prodotto)
 
