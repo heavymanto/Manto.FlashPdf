@@ -149,3 +149,21 @@ fn a_stop_past_the_cell_keeps_the_text_visible() {
     let ppr = stops(&[("left", 2025)]);
     assert_eq!(at("celltab-out", 1500, &ppr, "A|B"), [(167, 0)]);
 }
+
+#[test]
+fn a_stop_past_the_cell_leaves_the_nearer_ones_in_service() {
+    // L4-120: the Header style brings stops wider than the cell.
+    let ppr = stops(&[("center", 2000), ("right", 9360)]);
+    assert_eq!(at("celltab-wide", 7000, &ppr, "|BB"), [(1890, 0)]);
+}
+
+#[test]
+fn the_hanging_indent_is_a_stop() {
+    let ppr = format!(
+        r#"{}<w:ind w:left="600" w:hanging="600"/>"#,
+        stops(&[("left", 1000)])
+    );
+    assert_eq!(at("celltab-hanging", 7000, &ppr, "A|BB"), [(600, 0)]);
+    let ppr = r#"<w:ind w:left="1000" w:hanging="1000"/>"#;
+    assert_eq!(at("celltab-mask", 7000, ppr, "A|BB"), [(1000, 0)]);
+}
