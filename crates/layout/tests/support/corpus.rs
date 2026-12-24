@@ -405,6 +405,7 @@ fn compose_table(
             tr_height: row.tr_height,
             tbl_header: row.tbl_header,
             cant_split: row.cant_split,
+            keep_with_next: false,
             // T28k laws L3/L4/L6: the per-row aggregates. The
             // mirror resolves the TABLE side only - the frozen
             // corpus carries no `w:tcBorders` (the census), so the

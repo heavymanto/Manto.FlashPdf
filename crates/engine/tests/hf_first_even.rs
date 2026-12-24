@@ -252,6 +252,38 @@ fn first_footer_replaces_the_default_on_the_title_page() {
     );
 }
 
+/// Whether the title page and the page behind it carry the default
+/// footer (sz 22, baseline 16478 - 44).
+fn default_footer_on(references: &str) -> [bool; 2] {
+    let dir = TempDir::new("hf-first-shared");
+    let spec = base(&[])
+        .with_extra_body(&paged_body(&["prima", "seconda"]))
+        .with_sectpr(&sectpr(&format!("{references}<w:titlePg/>"), 720, 360))
+        .with_header(&hdr(&hf_para_at(44, "P")))
+        .with_header(&hdr(&hf_para_at(22, "D")))
+        .with_footer(&ftr(&hf_para_at(22, "F")));
+    let pages = compose(&dir, &spec).document.pages;
+    assert_eq!(pages.len(), 2);
+    [has_line_at(&pages[0], 16434), has_line_at(&pages[1], 16434)]
+}
+
+const DEFAULT_FOOTER: &str = r#"<w:footerReference w:type="default" r:id="rIdF1"/>"#;
+const FIRST_HEADER: &str = r#"<w:headerReference w:type="first" r:id="rIdH1"/>"#;
+const DEFAULT_HEADER: &str = r#"<w:headerReference w:type="default" r:id="rIdH2"/>"#;
+
+#[test]
+fn a_first_header_alone_shares_the_default_footer() {
+    // R-25 (L-FIRSTFOOT, the L4-111 shape): the section that brings
+    // the first header and the default footer, and no default header,
+    // shows that footer on its title page too.
+    let shared = format!("{DEFAULT_FOOTER}{FIRST_HEADER}");
+    assert_eq!(default_footer_on(&shared), [true, true]);
+    // With a default header, or without the first one, it does not.
+    let full = format!("{DEFAULT_HEADER}{DEFAULT_FOOTER}{FIRST_HEADER}");
+    assert_eq!(default_footer_on(&full), [false, true]);
+    assert_eq!(default_footer_on(DEFAULT_FOOTER), [false, true]);
+}
+
 // --- HF-L2: the even variant -----------------------------------------------
 
 #[test]

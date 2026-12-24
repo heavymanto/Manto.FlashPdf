@@ -183,6 +183,11 @@ pub struct TableRowFlow {
     /// 1; `exact` is condition 2, the no-line-fits progress rule
     /// is condition 3, the all-content-fits floor is condition 4).
     pub cant_split: bool,
+    /// The row stays with the next one (law L-ROWCHAIN, R-23): the
+    /// first paragraph of its first cell carries `w:keepNext`. The
+    /// row never splits and sits on the page where the row behind it
+    /// starts.
+    pub keep_with_next: bool,
     /// The row's top filetto (T28k laws L3/L4): the max of the
     /// table side the row faces and the row's resolved cell tops -
     /// the box, the anchors and the fit all read it.

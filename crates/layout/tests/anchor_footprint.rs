@@ -86,6 +86,7 @@ fn anchored_row(tr_val: i32, footprint: Option<i32>) -> TableRowFlow {
         }),
         tbl_header: false,
         cant_split: false,
+        keep_with_next: false,
         border_top_tw: 10,
         cells_top_tw: 10,
         own_border_top_tw: 10,

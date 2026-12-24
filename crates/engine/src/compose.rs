@@ -2846,6 +2846,9 @@ pub struct ResolvedCellBorders {
 /// stay index-aligned, like the document walk's.
 #[derive(Debug, Clone)]
 pub struct ComposedCellParagraph {
+    /// `w:keepNext` (resolved): on the first paragraph of a row it
+    /// chains the row to the next one (law L-ROWCHAIN).
+    pub keep_with_next: bool,
     /// Line spacing rule of the paragraph (R-02, resolved through
     /// the L7 underlay).
     pub line_rule: LineRule,
@@ -5010,12 +5013,26 @@ pub(crate) fn compose_document(
     let mut inherited_even_footer: Option<&str> = None;
     for (section_index, section) in document.sections.iter().enumerate() {
         let refs = &section.headers_footers;
+        // R-25 (L-FIRSTFOOT): the section that brings the document's
+        // first `first` header together with its first default footer,
+        // and no default header, shows that footer on the title page
+        // too; the sections behind it inherit it as their first one.
+        let shared_first_footer = refs.default_footer.as_deref().filter(|_| {
+            refs.first_header.is_some()
+                && refs.default_header.is_none()
+                && inherited_footer.is_none()
+                && inherited_first_header.is_none()
+        });
         let header_name = refs.default_header.as_deref().or(inherited_header);
         let footer_name = refs.default_footer.as_deref().or(inherited_footer);
         inherited_header = header_name;
         inherited_footer = footer_name;
         let first_header_name = refs.first_header.as_deref().or(inherited_first_header);
-        let first_footer_name = refs.first_footer.as_deref().or(inherited_first_footer);
+        let first_footer_name = refs
+            .first_footer
+            .as_deref()
+            .or(inherited_first_footer)
+            .or(shared_first_footer);
         inherited_first_header = first_header_name;
         inherited_first_footer = first_footer_name;
         // T28d (law HF-L2): without the settings flag every even
@@ -9581,6 +9598,13 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 tr_height: row.tr_height,
                 tbl_header: row.tbl_header,
                 cant_split: row.cant_split,
+                // L-ROWCHAIN: measured on tables in the flow only.
+                keep_with_next: top_float.is_none()
+                    && row
+                        .cells
+                        .first()
+                        .and_then(|cell| cell.paragraphs.first())
+                        .is_some_and(|paragraph| paragraph.keep_with_next),
                 border_top_tw: row.border_top_tw,
                 cells_top_tw: row.cells_top_tw,
                 cells_own_top_tw: row.cells_own_top_tw,
@@ -10691,6 +10715,7 @@ fn compose_cell_paragraph(
         rule = LineRule::Exact { twips: box_tw };
     }
     Ok(ComposedCellParagraph {
+        keep_with_next: resolved.keep_with_next,
         line_rule: rule,
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
