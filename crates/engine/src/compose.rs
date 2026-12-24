@@ -222,6 +222,15 @@ pub fn postscript_name(family: &str, subfamily: &str) -> String {
     }
 }
 
+/// The explicit column breaks of a paragraph: those before any other
+/// content, and all of them.
+fn column_breaks(paragraph: &Paragraph) -> (usize, usize) {
+    let contents = paragraph.runs.iter().flat_map(|run| &run.content);
+    let is_break = |content: &&RunContent| matches!(content, RunContent::Break(WordBreak::Column));
+    let leading = contents.clone().take_while(is_break).count();
+    (leading, contents.filter(is_break).count())
+}
+
 /// Where the tab behind a list number lands (law L-NUMSTOP): the first
 /// stop at or past the end of the number, among `left` - a stop of the
 /// hanging geometry only, a `w:firstLine` has none - the level's own
@@ -3073,6 +3082,8 @@ pub(crate) fn compose_document(
         // N2-1 stage B: the region never crosses a section (the
         // flow cursor resets with the section frame).
         wrap_bands = None;
+        // L-COLWRAP: the column the explicit breaks lead to.
+        let mut column = 0usize;
         for (block_index, block) in section.body.iter().enumerate() {
             let Block::Paragraph(paragraph) = block else {
                 // N2-1 stage B: a table block closes the region
@@ -3373,7 +3384,15 @@ pub(crate) fn compose_document(
                     line_rule(resolved.line_spacing),
                 );
             }
-            let (wrap_tw, wrap_pt) = wrap_widths[section_index];
+            let (leading, breaks) = column_breaks(paragraph);
+            let own_widths = &sections[section_index].column_widths_tw;
+            let (wrap_tw, wrap_pt) = if own_widths.is_empty() {
+                wrap_widths[section_index]
+            } else {
+                let width = own_widths[(column + leading) % own_widths.len()];
+                (width, f64::from(width) / 20.0)
+            };
+            column += breaks;
             let thread = thread(&resolved, wrap_tw, wrap_pt);
             // T18a (I-08 amendment, ratifica differita): the
             // first-line box applies unless the numbering is

@@ -21,6 +21,8 @@
 
 mod support;
 
+use std::collections::BTreeMap;
+
 use engine::{Engine, EngineOptions};
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
@@ -40,7 +42,7 @@ fn words(column_break: bool) -> String {
     format!(r#"<w:p>{lead}<w:r>{RPR}<w:t>{text}</w:t></w:r></w:p>"#)
 }
 
-/// How many lines start at each x, in reading order.
+/// How many lines start at each x, from the left.
 fn lines_per_column(body: String, cols: &str) -> Vec<usize> {
     let dir = TempDir::new("column-wrap");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
@@ -67,18 +69,13 @@ fn lines_per_column(body: String, cols: &str) -> Vec<usize> {
     })
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
-    let mut columns: Vec<(i32, usize)> = Vec::new();
+    let mut columns = BTreeMap::new();
     for line in &composed.document.pages[0].lines {
-        let Some(run) = line.runs.first() else {
-            continue;
-        };
-        let x = run.x_tw.get();
-        match columns.last_mut() {
-            Some((last, count)) if *last == x => *count += 1,
-            _ => columns.push((x, 1)),
+        if let Some(run) = line.runs.first() {
+            *columns.entry(run.x_tw.get()).or_insert(0) += 1;
         }
     }
-    columns.into_iter().map(|(_, count)| count).collect()
+    columns.into_values().collect()
 }
 
 const UNEQUAL: &str = concat!(
