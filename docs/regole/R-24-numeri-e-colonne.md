@@ -1,0 +1,43 @@
+# R-24 — Tabulazione dopo il numero, colonne disuguali
+
+> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata in black-box (DOCX sintetici → LibreOffice
+> → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
+> Serve per: `engine` (`compose.rs`), `layout` (`document.rs`). Sonde: `TMP\confronto\sonde\sonda32…40.py`.
+>
+> **Versione delle sonde:** LibreOffice **26.8.3.1**, installato il 6 dic 2026. I riferimenti G3 sono della
+> **26.2.7.3**: l'effetto delle leggi implementate è stato misurato sul corpus contro quei riferimenti.
+
+## 1. L-NUMSTOP — la tabulazione dopo il numero
+
+La tabulazione che segue il numero di elenco è una tabulazione normale: il testo va al primo stop uguale
+o successivo alla fine del numero, fra il rientro `left` (solo con geometria `hanging`; `w:firstLine` non
+ne ha), lo stop del livello e gli stop `left` del paragrafo. Se non ne resta nessuno, vale la griglia
+predefinita. Nessuna tolleranza: la precisione è di 1 twip.
+
+Sostituisce la tolleranza di L-NUMTAB v2, che si basava su `ai-06-00186-v2-BASELINE.pdf`: quel PDF è del
+nostro convertitore, non di LibreOffice, che mette «Teschl» a 1440 tw.
+Non coperti: stop `center` e `right` dopo il numero.
+
+Test: `number_stops.rs`, `numbering_tab.rs`. Casi reali: L3-071 (da B ad A), L5-227, L4-105, L5-202.
+
+## 2. L-COLWRAP — ogni colonna va a capo alla sua larghezza
+
+Con `w:equalWidth="0"` il testo va a capo alla larghezza della colonna in cui si trova, contata sulle
+interruzioni di colonna esplicite. Limite: il testo che trabocca da solo nella colonna dopo usa ancora la
+larghezza di quella di partenza.
+
+Test: `column_wrap.rs`. Casi reali: L5-227 (da D a C), L5-187.
+
+## 3. L-COLDEEP — la sezione dopo le colonne
+
+Una sezione continua dopo le colonne parte dal fondo della colonna più lunga. La spaziatura al confine è
+quella dell'ultimo paragrafo in ordine di testo. Un'interruzione di colonna in testa a un paragrafo non
+lascia nessuna riga vuota nella colonna precedente.
+
+Test: `column_deepest.rs`. Caso reale: L5-227.
+
+## 4. L-WAVG — scala dei caratteri `w:w` (misurata, NON implementata)
+
+avg = `xAvgCharWidth` / upem × corpo in twip; D = 2·round(avg/2); B = avg arrotondato, dove si sale già da
+una soglia fra 0,415 e 0,422; fattore = ⌊B·N/100⌋ / D. D verificato su 320 casi (4 font × 80 corpi).
+Serve un dato nuovo fra `shaping` e `engine` (I-05): decisione del revisore. 20 documenti usano `w:w`.
