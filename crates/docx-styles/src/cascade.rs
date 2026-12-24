@@ -310,9 +310,7 @@ impl CascadeRun {
         self.underline = higher.underline.or(self.underline);
         self.ascii = higher.ascii.clone().or(self.ascii.take());
         self.font_size = higher.font_size.or(self.font_size);
-        self.color = higher
-            .color
-            .or(self.color.filter(|_| !higher.color_auto));
+        self.color = higher.color.or(self.color.filter(|_| !higher.color_auto));
         self.color_auto = higher.color.is_none() && (higher.color_auto || self.color_auto);
         self.highlight = higher.highlight.or(self.highlight);
         self.vert_align = higher.vert_align.or(self.vert_align);
