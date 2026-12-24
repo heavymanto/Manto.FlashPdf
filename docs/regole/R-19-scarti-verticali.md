@@ -1,0 +1,46 @@
+# R-19 — Scarti verticali: bordi, intestazioni, piè di pagina, tabulazioni
+
+> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata in black-box (DOCX sintetici e del
+> corpus → LibreOffice 26.2.6.3 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né
+> tradotto). Serve per: `engine` (`compose.rs`). Sonde: `TMP\confronto\sonde\sonda5…10.py`.
+
+Punto di partenza: a 40 dei 70 documenti di classe C mancava solo la somiglianza grafica, perché da
+un certo punto della pagina il testo scivolava in verticale.
+
+## 1. L-PENTRUNC — spessore di una linea
+
+Una linea vale `2,5 × sz` twip, **troncati** (`sz=5` → 12, non 13). Un bordo doppio vale tre linee
+troncate (`sz=5` → 36). Evidenza: 19 spessori da 1 a 24, tutti esatti.
+Test: `double_border.rs`.
+
+## 2. L-DOUBLE, ingresso della tabella
+
+Il bordo doppio in cima alla tabella abbassa la prima riga di tre linee, come tra una riga e
+l'altra. Prima ne contavamo una sola. Test: `double_border.rs`.
+
+## 3. L-FOOTER-BEFORE — il piè di pagina comincia dal suo spazio prima
+
+Lo `spacing before` del **primo** paragrafo del piè di pagina toglie spazio al corpo del testo. Il
+testo del piè di pagina non si sposta. Test: `footer_after.rs`.
+
+## 4. L-HEADER-BEFORE — il testo dell'intestazione scende
+
+La prima riga dell'intestazione sta sotto lo `spacing before` del suo paragrafo, anche quando
+l'intestazione è bassa e sta nel margine. Gli oggetti ancorati al primo paragrafo restano dove
+erano (non misurato con `before` diverso da zero). Test: `header_floor.rs`, dove un valore fissato
+senza misura passa da 176 a 276.
+
+## 5. L-TABMARK — altezza di una riga che comincia con una tabulazione
+
+L'altezza la dà **solo il testo**. Le tabulazioni non contano, qualunque sia il loro corpo. Il
+segno di paragrafo conta solo se sulla riga non c'è testo. Test: `tab_line_height.rs`.
+
+## 6. Misurato ma non ancora fatto
+
+- **Tabulazione finale oltre il margine**: in LibreOffice va a capo e apre una riga (L4-078, 19
+  punti della pagina). Da noi resta sulla riga.
+- **Somma degli spazi senza `compatibilityMode`**: in un file senza quella impostazione LibreOffice
+  somma `after` e `before` tra i paragrafi di intestazione e piè di pagina, invece di prendere il
+  maggiore. Con le modalità 12 e 15 prende il maggiore, come noi.
+- **`w:tcMar` di tipo `pct`**: LibreOffice usa il numero come twip, noi lo ignoriamo.
+- **Riga con sola tabulazione e arresto centrato**: LibreOffice usa il segno di paragrafo, noi no.
