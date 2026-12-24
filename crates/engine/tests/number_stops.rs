@@ -22,7 +22,7 @@
 
 mod support;
 
-use engine::{Engine, EngineOptions, FallbackDecision};
+use engine::{Engine, EngineOptions};
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
 /// The probe face plus digits and period at 500/250 units (11 pt at
