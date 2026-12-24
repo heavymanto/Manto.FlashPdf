@@ -4146,7 +4146,14 @@ pub(crate) fn compose_document(
                                     // the sides the box wraps like a
                                     // topAndBottom one.
                                     Some(region)
-                                        if region.narrow_width_tw < MIN_BOX_LANE_TW
+                                        if side_room_tw(
+                                            &anchor_position_of_textbox(&textbox.position),
+                                            first_box
+                                                .map_or(walk.box_left_tw, |first| first.left_tw),
+                                            walk.box_left_tw + walk.box_width_tw,
+                                        )
+                                        .unwrap_or(region.narrow_width_tw)
+                                            < MIN_BOX_LANE_TW
                                             && textbox.position.v_relative
                                                 == docx_model::TextboxRelative::Text =>
                                     {
@@ -14915,6 +14922,26 @@ fn join_image_after_text(
     true
 }
 
+/// The wider room at the sides of an anchored box for a first line that
+/// starts at `first_left_tw` (law L-ANCBOX): the right side applies the
+/// indent again. `None` off the measured axes.
+fn side_room_tw(
+    position: &docx_model::AnchorPosition,
+    first_left_tw: i32,
+    right_tw: i32,
+) -> Option<i32> {
+    let PosOrAlign::Offset(left_tw) = position.horizontal.pos_or_align else {
+        return None;
+    };
+    if position.horizontal.relative_from == RelativeFrom::Page {
+        return None;
+    }
+    let beside_left = left_tw - emu_to_twips(position.dist_left.get()) - first_left_tw;
+    let box_right_tw =
+        left_tw + emu_to_twips(position.extent_cx) + emu_to_twips(position.dist_right.get());
+    Some(beside_left.max(right_tw - box_right_tw - first_left_tw))
+}
+
 /// The wrap region of an anchor (N2-1 laws L-W1..L-W3,
 /// `TMP\docx-new2\verbale-n2-1.md`; G3 L-IMGWRAP extends the axes,
 /// `TMP\g3\diag-wrap\verbale.md` legge 1): the image rect from the
@@ -15119,9 +15146,8 @@ enum LaneFit {
 const MIN_LANE_TW: i32 = 300;
 
 /// The least room the host of a square text box takes beside it (law
-/// L-ANCBOX). LibreOffice takes 30: the lower limit waits for the hosts
-/// at the page bottom (R-29, point 4).
-const MIN_BOX_LANE_TW: i32 = 200;
+/// L-ANCBOX: 30 serves and 20 does not).
+const MIN_BOX_LANE_TW: i32 = 30;
 
 impl FloatLanes {
     /// `None` when neither side of the table has room for a line, or the
