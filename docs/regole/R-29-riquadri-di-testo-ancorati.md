@@ -24,4 +24,11 @@ di 3 e 4 è sul ramo `proto/box-host`: senza il 4, il 3 completo fa scendere L5-
 non entra nello spazio laterale viene spezzata, in LibreOffice scende sotto; un ospite con testo il cui riquadro
 non entra nella pagina in LibreOffice passa alla pagina seguente, da noi no.
 
-Test: `anchored_box.rs`. Casi reali: L5-182, L5-202, L5-203.
+## L-BOXINK
+
+Nei colori di sfondo e contorno `lt1`/`bg1` è bianco e `dk1`/`tx1` è nero (valore di tutti i temi del corpus).
+`a:lumMod` moltiplica la luminosità e `a:lumOff` la somma, nell'ordine del file; il livello si arrotonda
+all'intero: bianco al 95% = 242, all'85% = 217, nero 65% + 35% = 89 (sonda `sonda59.py`).
+Non coperti: gli altri colori del tema (`accent1`…, `tx2`), `shade`, `tint`, i temi con altri bianco e nero.
+
+Test: `anchored_box.rs`. Casi reali: L5-182, L5-202, L5-203, L5-229.
