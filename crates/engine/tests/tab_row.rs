@@ -121,3 +121,13 @@ fn a_first_line_of_tabs_is_as_high_as_the_tabs() {
     assert_eq!(height_after("", "", 15, ""), 220 + 880);
     assert_eq!(height_after("", "", 28, ""), 220 + 220 + 880);
 }
+
+#[test]
+fn the_default_grid_resumes_after_a_declared_stop() {
+    // Two stops fit on every line: the declared 9000 and 9360.
+    let stop = r#"<w:tabs><w:tab w:val="left" w:pos="9000"/></w:tabs>"#;
+    assert_eq!(height(stop, 2, ""), 220);
+    assert_eq!(height(stop, 3, ""), 220);
+    assert_eq!(height(stop, 14, ""), 6 * 220 + 880);
+    assert_eq!(height(stop, 15, ""), 6 * 220 + 880);
+}
