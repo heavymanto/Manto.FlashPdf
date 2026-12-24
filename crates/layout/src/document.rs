@@ -5978,6 +5978,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     } else {
                         fit_bottom - doc.tables[ti].rows[active].border_bottom_tw
                     };
+                    // L-SPLITFLOOR (R-32): the atLeast height a split
+                    // row spreads over its fragments - each one runs
+                    // down to the page bottom while some is left.
+                    let split_floor = match table.rows[active].tr_height {
+                        Some(TrHeight {
+                            val,
+                            rule: HeightRule::AtLeast,
+                        }) => Some(
+                            box_own_bt
+                                + table.rows[active].margin_top_tw
+                                + val.get()
+                                + table.rows[active].margin_bottom_tw,
+                        ),
+                        _ => None,
+                    };
                     // The placement runs BEFORE the whole-move
                     // decision: its outcome decides the L-ATSPLIT
                     // conditions (all-placed vs overflowing), and
@@ -6190,17 +6205,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // resume cursor), and the row does not
                         // advance: the slot pass completes it.
                         if placement.trailing_split {
-                            let height = placement.content_bottom - b;
                             // L-ATSPLIT (probe m2bigH): the
                             // declared box left rides the slot
                             // continuation - a first split
                             // inherits the whole box minus this
                             // fragment, a later one consumes
                             // what it placed.
-                            resume_box = match resume_box {
-                                Some(left) => Some(left - height),
-                                None => declared_box.map(|box_h| box_h - height),
-                            };
+                            let natural = placement.content_bottom - b;
+                            let floor = resume_box.or(split_floor);
+                            let height = floor.map_or(natural, |floor| {
+                                natural.max(floor.min(row_fit_bottom - b))
+                            });
+                            resume_box = floor.map(|floor| floor - height);
                             push_row(
                                 &mut current,
                                 ti,
@@ -6724,11 +6740,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &mut placement.lines,
                                 &residual,
                             );
-                            let height = placement.content_bottom - b;
-                            resume_box = match resume_box {
-                                Some(left) => Some(left - height),
-                                None => declared_box.map(|box_h| box_h - height),
-                            };
+                            let natural = placement.content_bottom - b;
+                            let floor = resume_box.or(split_floor);
+                            let height = floor.map_or(natural, |floor| {
+                                natural.max(floor.min(row_fit_bottom - b))
+                            });
+                            resume_box = floor.map(|floor| floor - height);
                             push_row(
                                 &mut current,
                                 ti,
