@@ -13,6 +13,8 @@ time. On the bench of 244 real-world documents every file converts,
 213 have the same page count as LibreOffice and 212 keep at least
 99% of the words; 24 still carry serious layout differences.
 
+Packages for Windows and Linux; macOS stays at v0.9.25 for now.
+
 ### Added
 
 - **Right-to-left text**: Arabic and Hebrew runs follow the visual

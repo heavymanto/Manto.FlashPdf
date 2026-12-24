@@ -27,6 +27,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   fast-lane:
@@ -51,7 +52,10 @@ jobs:
   # font discovery, file dialogs, packaging). Verified locally with
   # a cross `cargo check --target aarch64-apple-darwin` before the
   # job ever ran.
+  # Manual since 24 dic 2026 (user decision): the hosted macOS runners
+  # were never assigned and the cancelled job turned every push red.
   macos-gui-compile:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5

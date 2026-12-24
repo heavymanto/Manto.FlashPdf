@@ -70,7 +70,7 @@ Word's behavior was reconstructed by measurement, without reading LibreOffice's 
 
 ## Download
 
-Every platform has the window and the command line: Windows x64 in the ZIP, Linux x64 and macOS in the tar.gz archives. Nothing to install: extract and run.
+Every platform has the window and the command line: Windows x64 in the ZIP, Linux x64 and macOS in the tar.gz archives (macOS stays at v0.9.25 for now). Nothing to install: extract and run.
 
 The honest label: developed on Windows, tested on Linux inside a virtual machine, on macOS only compiled - never run on real hardware.
 
@@ -94,7 +94,7 @@ On Linux the archive carries `install.sh` (optional): it copies the executables 
   <br/><br/>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.25/MantoFlashPdf-0.9.25-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
 </p>
 </details>
 </div>
@@ -213,7 +213,7 @@ The done things live in the [changelog](CHANGELOG.md) - the document list of v0.
 
 - **The conversion engine, always**: the steady grind - more documents right, fewer rough edges.
 - **Other features**: the ones the users will ask for, when they ask.
-- **A real Mac**: the window is compiled and CI-certified on every push, but no human eye has ever seen it on real hardware - the day a Mac lands on the bench, it gets tested for real.
+- **A real Mac**: the window compiled up to v0.9.25 and the macOS package is paused there; no human eye has ever seen it on real hardware - the day a Mac lands on the bench, it gets tested for real.
 
 ## Other projects
 

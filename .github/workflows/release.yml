@@ -101,35 +101,10 @@ jobs:
           name: dist-linux
           path: dist/
 
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@1.99.1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: macos-release
-      - name: Build (release, the CLI and the GUI)
-        run: cargo build --release -p cli -p gui
-      - name: Package
-        run: |
-          ver="${{ github.ref_name }}" && ver="${ver#v}"
-          name="MantoFlashPdf-$ver-macos-aarch64"
-          mkdir -p "dist/$name"
-          cp target/release/MantoFlashPdf-CLI "dist/$name/"
-          cp target/release/MantoFlashPdf-GUI "dist/$name/"
-          cp LICENSE "dist/$name/"
-          # ADR-0021: the guaranteed OFL font bundle (see windows job).
-          cp -r assets/fonts "dist/$name/fonts"
-          tar -czf "dist/$name.tar.gz" -C dist "$name"
-          shasum -a 256 "dist/$name.tar.gz" > "dist/$name.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist-macos
-          path: dist/
-
+  # The macOS package is paused at v0.9.25 (user decision, 24 dic 2026: no
+  # hosted macOS runner available); its job lives in the v0.9.25 tag.
   publish:
-    needs: [windows, linux, macos]
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -149,7 +124,7 @@ jobs:
           $next = ($lines | Select-String -Pattern '^## \[' | Where-Object { $_.LineNumber -gt $start } | Select-Object -First 1).LineNumber
           if (-not $next) { $next = $lines.Count + 1 }
           $body = $lines[$start..($next-2)] -join "`n"
-          $intro = "Downloads: the Assets section below has the ZIP (Windows x64, CLI and GUI), the tar.gz archives (Linux x64 and macOS, CLI and GUI) and every SHA256. The honest label: developed on Windows, tested on Linux inside a virtual machine, on macOS only compiled - never run on real hardware."
+          $intro = "Downloads: the Assets section below has the ZIP (Windows x64, CLI and GUI), the tar.gz archive (Linux x64, CLI and GUI) and every SHA256. The honest label: developed on Windows, tested on Linux inside a virtual machine. macOS stays at v0.9.25 for now."
           $intro + "`n`n---`n`n" + $body | Out-File dist/notes.md -Encoding utf8
       - name: Create release
         shell: pwsh
@@ -164,6 +139,4 @@ jobs:
             "dist/MantoFlashPdf-$ver-win-x64/MantoFlashPdf-GUI.exe" `
             "dist/MantoFlashPdf-$ver-linux-x64.tar.gz" `
             "dist/MantoFlashPdf-$ver-linux-x64.tar.gz.sha256" `
-            "dist/MantoFlashPdf-$ver-macos-aarch64.tar.gz" `
-            "dist/MantoFlashPdf-$ver-macos-aarch64.tar.gz.sha256" `
             --title "MantoFlashPdf ${{ github.ref_name }}" --notes-file dist/notes.md

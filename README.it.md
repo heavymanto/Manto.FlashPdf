@@ -70,7 +70,7 @@ Il comportamento di Word è stato ricostruito misurando, senza leggere il codice
 
 ## Download
 
-Ogni piattaforma ha la GUI e la riga di comando: Windows x64 nello ZIP, Linux x64 e macOS nei tar.gz. Niente da installare: si estrae e si lancia.
+Ogni piattaforma ha la GUI e la riga di comando: Windows x64 nello ZIP, Linux x64 e macOS nei tar.gz (macOS per ora resta alla v0.9.25). Niente da installare: si estrae e si lancia.
 
 L'etichetta onesta: sviluppato su Windows, collaudato su Linux dentro una macchina virtuale, su macOS solo compilato - mai eseguito su hardware vero.
 
@@ -94,7 +94,7 @@ Su Linux l'archivio porta `install.sh` (facoltativo): copia gli eseguibili e il 
   <br/><br/>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.25/MantoFlashPdf-0.9.25-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
 </p>
 </details>
 </div>
@@ -214,7 +214,7 @@ Le cose fatte stanno nel changelog ([CHANGELOG.md](CHANGELOG.md), in inglese) - 
 
 - **Il motore di conversione, sempre**: il lavoro costante - più documenti giusti, meno spigoli.
 - **Altre funzionalità**: quelle che chiederanno gli utenti, quando le chiederanno.
-- **Un Mac vero**: la GUI è compilata e certificata dal CI a ogni push, ma nessun occhio umano l'ha mai vista su hardware vero - il giorno in cui un Mac capita sul banco, viene collaudata per davvero.
+- **Un Mac vero**: la GUI è stata compilata fino alla v0.9.25 e il pacchetto macOS è fermo lì; nessun occhio umano l'ha mai vista su hardware vero - il giorno in cui un Mac capita sul banco, viene collaudata per davvero.
 
 ## Altri progetti
 
