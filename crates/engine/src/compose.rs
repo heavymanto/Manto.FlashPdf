@@ -3802,6 +3802,21 @@ pub(crate) fn compose_document(
                 segment_list.pop();
             }
 
+            // L-COLDEEP: a column break that opens the paragraph leaves no
+            // line of its own - it ends the paragraph before.
+            if segment_list.len() > 1
+                && segment_list[0].column_break_after
+                && segment_list[0].is_bare_break()
+                && matches!(blocks.last(), Some(FlowBlock::Paragraph(p)) if p + 1 == paragraphs.len())
+                && let Some(previous) = paragraphs.last_mut()
+                && previous.section == section_index
+                && let Some(line) = previous.lines.last_mut()
+                && !line.column_break_after
+            {
+                line.column_break_after = true;
+                segment_list.remove(0);
+                segment_list[0].after_line_break = false;
+            }
             let mut flow_lines: Vec<LineFlow> = Vec::new();
             let mut placed_lines: Vec<ComposedLine> = Vec::new();
             // T27c (R-16 Q5): the math reason names already pushed

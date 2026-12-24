@@ -97,7 +97,11 @@ fn below(lines: &[usize], longest_after: i32, last_after: i32, before: i32) -> i
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
     let lines = &composed.document.pages[0].lines;
-    let deepest = lines.iter().map(|line| line.baseline_tw.get()).max();
+    let deepest = lines
+        .iter()
+        .filter(|line| !line.runs.is_empty())
+        .map(|line| line.baseline_tw.get())
+        .max();
     deepest.expect("a line") - lines[0].baseline_tw.get()
 }
 
