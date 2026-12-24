@@ -128,3 +128,36 @@ fn the_offset_counts_from_the_column() {
     let host = par(indent, &(text_box(2000, 7906) + "<w:t>word word</w:t>"));
     assert_eq!(last_top(&compose(&(par("", WORD) + &host))), 800);
 }
+
+#[test]
+fn a_theme_colour_reads_its_luminance_transform() {
+    // LibreOffice: white at 95% is 242, at 85% is 217, black at 65% + 35%
+    // is 89 (L5-202, L5-229, the probe `sonda59.py`).
+    let white = r#"<a:srgbClr val="FFFFFF"/>"#;
+    let black = r#"<a:srgbClr val="000000"/>"#;
+    let ink = |fill: &str, line: &str| {
+        let shape = text_box(932, 8715)
+            .replace(white, fill)
+            .replace(black, line);
+        let composed = compose(&(par("", WORD) + &par("", &shape)));
+        let shape = &composed.document.pages[0].textboxes[0];
+        let level = |color: Option<pdf_out::Color>| {
+            color.map(|c| [c.r, c.g, c.b].map(|v| (v * 255.0).round() as u8))
+        };
+        (level(shape.fill), level(shape.stroke))
+    };
+    assert_eq!(
+        ink(
+            r#"<a:schemeClr val="bg1"><a:lumMod val="95000"/></a:schemeClr>"#,
+            r#"<a:schemeClr val="bg1"><a:lumMod val="85000"/></a:schemeClr>"#,
+        ),
+        (Some([242; 3]), Some([217; 3]))
+    );
+    assert_eq!(
+        ink(
+            r#"<a:schemeClr val="lt1"/>"#,
+            r#"<a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr>"#,
+        ),
+        (Some([255; 3]), Some([89; 3]))
+    );
+}
