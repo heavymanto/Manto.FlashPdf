@@ -502,3 +502,26 @@ fn nested_reference_inside_a_note_keeps_the_reason_and_renders_the_note() {
             .any(|line| line_text(&notes_face(), line) == "1Alfa")
     );
 }
+
+#[test]
+fn the_note_mark_keeps_the_size_of_the_styles() {
+    // R-27 (L-NOTEMARK): the mark ignores the font and the size its
+    // run declares - the styles give them - and its full line counts
+    // in the first line of the note.
+    let small = RPR.replace(r#"w:val="22""#, r#"w:val="16""#);
+    let mark = SUP_RPR.replace(r#"w:val="22""#, r#"w:val="16""#);
+    let note = |id: i32| {
+        let runs = format!("<w:r>{mark}<w:footnoteRef/></w:r>{}", run(&small, "ABA"));
+        footnote_entry(id, &paragraph(&runs))
+    };
+    let notes = footnotes_part(&(note(1) + &note(2)));
+    let body = run(RPR, "AB") + &reference("footnote", 1) + &reference("footnote", 2);
+    let dir = TempDir::new("notes-mark-size");
+    let composed = compose(&dir, &paragraph(&body), Some(&notes), None);
+    let lines = &composed.document.pages[0].lines;
+    let [.., first, second] = lines.as_slice() else {
+        panic!("the page carries two notes");
+    };
+    // The line of the 11 pt style, not of the 8 pt runs.
+    assert_eq!(second.baseline_tw.get() - first.baseline_tw.get(), 220);
+}
