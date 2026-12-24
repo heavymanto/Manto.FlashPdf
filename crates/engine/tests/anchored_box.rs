@@ -174,3 +174,16 @@ fn a_theme_colour_reads_its_luminance_transform() {
         (Some([255; 3]), Some([89; 3]))
     );
 }
+
+#[test]
+fn an_empty_host_stays_with_the_box_at_the_page_bottom() {
+    // The page is 14838 tw tall and the box ends 1600 below its host: it
+    // fits after 33 lines, without room for the host's mark below it.
+    let boxes = |lines: usize| {
+        let body = par("", WORD).repeat(lines) + &par("", &text_box(0, 9906)) + &par("", WORD);
+        let pages = compose(&body).document.pages;
+        (pages[0].textboxes.len(), pages[1].textboxes.len())
+    };
+    assert_eq!(boxes(33), (1, 0));
+    assert_eq!(boxes(34), (0, 1));
+}
