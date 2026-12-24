@@ -7864,10 +7864,16 @@ fn compose_hf_lines(
         StackUnit::Line(inner) => &inner.1.metrics,
         StackUnit::Table(group) => &group.metrics,
     };
+    let first_before = match &stack[0] {
+        StackUnit::Line(inner) => rhythms[inner.0].before_tw.max(0),
+        StackUnit::Table(_) => 0,
+    };
     match kind {
         HfKind::Header => {
             let anchor = page.margins.header.get();
-            baselines[0] = anchor + ascent_tw(first_metrics);
+            // Law L-HEADER-BEFORE: the text opens below the first
+            // paragraph's `before`.
+            baselines[0] = anchor + first_before + ascent_tw(first_metrics);
             for k in 0..steps.len() {
                 baselines[k + 1] = baselines[k] + steps[k];
             }
@@ -7924,10 +7930,6 @@ fn compose_hf_lines(
         Some(StackUnit::Line(inner)) => rhythms[inner.0].after_tw.max(0),
         _ => 0,
     };
-    let first_before = match &stack[0] {
-        StackUnit::Line(inner) => rhythms[inner.0].before_tw.max(0),
-        StackUnit::Table(_) => 0,
-    };
     let clamp_tw = match kind {
         // G3 (law L-HEADER-FLOOR, `TMP\g3\l4106-bisect\verbale.md`):
         // the extent bottom also carries the FIRST paragraph's
@@ -7944,11 +7946,8 @@ fn compose_hf_lines(
         // last line, exactly where `line_advance_tw` puts it; the
         // below-single auto box and the atLeast/exact rules keep the
         // footer twin's declared lacuna (extra 0, zero measured
-        // instances). The ANCHOR law L3 is untouched - the header
-        // text keeps `w:header + A`, the golden-measured anchor laws
-        // (L-HFANCHOR/L-HFTXBX/L-HF-PAGEREL) and the L4-106 header
-        // paragraph being empty, zero visible instances of a
-        // before-shifted header text. A table group reads 0 on both
+        // instances). The `before` arrives with the baselines
+        // (L-HEADER-BEFORE). A table group reads 0 on both
         // terms (its rhythm carries `before 0`, `Exact 0`).
         HfKind::Header => {
             let last_extra = match stack.last() {
@@ -7961,11 +7960,7 @@ fn compose_hf_lines(
                 },
                 _ => 0,
             };
-            baselines[stack.len() - 1]
-                + descent_tw(last_metrics)
-                + last_after
-                + first_before
-                + last_extra
+            baselines[stack.len() - 1] + descent_tw(last_metrics) + last_after + last_extra
         }
         // Law L-FOOTER-BEFORE: the footer's extent opens with its first
         // paragraph's `before` too (the text itself does not move).
@@ -7982,7 +7977,13 @@ fn compose_hf_lines(
         if let StackUnit::Line(inner) = unit
             && rhythm_top[inner.0].is_none()
         {
-            rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics));
+            // The first header paragraph's floats keep the header
+            // anchor (L-HFANCHOR), above its `before`.
+            let lead = match kind {
+                HfKind::Header if j == 0 => first_before,
+                _ => 0,
+            };
+            rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics) - lead);
         }
     }
     // G3 (law L-ANCHOR-TXBX, errata of the L-HFTXBX reading): the
