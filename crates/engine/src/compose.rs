@@ -802,6 +802,7 @@ pub fn assemble_document(
             // a value that wrapped leaves the page without its
             // line (the honest multi-line reason).
             let mut hf_rules: Vec<RenderRule> = Vec::new();
+            let mut rendered_tables: Vec<RenderTable> = Vec::new();
             if let Some(section_hf) = hf.get(page.section) {
                 let first_of_section = page_in_section[index] == 0;
                 // T28d (laws HF-L1/HF-L2): the slot pair a page
@@ -842,6 +843,7 @@ pub fn assemble_document(
                             .unwrap_or(&[]),
                     };
                     for hf_line in hf_lines {
+                        rendered_tables.extend(hf_line.table.clone());
                         if let Some(rule) = hf_line.top_rule {
                             hf_rules.push(RenderRule {
                                 x0_tw: mantoconvert_units::Twips::new(hf_line.box_left_tw),
@@ -993,7 +995,6 @@ pub fn assemble_document(
                     .iter()
                     .map(|placed| place_page_line(&mut race, placed)),
             );
-            let mut rendered_tables = Vec::with_capacity(page.tables.len());
             for fragment in &page.tables {
                 let composed_table = &tables[fragment.table];
                 // C3c (G3, law L-VMERGE-VALIGN, the L2-054
@@ -2592,6 +2593,9 @@ pub struct HfLine {
     /// Footer top border (L4-088 Footer-CMAAddress): the rule drawn
     /// above the line, None when the paragraph declares none.
     pub top_rule: Option<HfRule>,
+    /// L-HFTBLINK (R-33): the borders and fills of the part table this
+    /// line opens.
+    pub table: Option<RenderTable>,
 }
 
 /// A top border rule of a header/footer line, page coordinates.
@@ -6798,6 +6802,33 @@ struct HfTableGroup {
     rhythm: usize,
     metrics: LineMetrics,
     entries: Vec<HfTableEntry>,
+    ink: HfTableInk,
+}
+
+/// The borders and fills of one part table (law L-HFTBLINK, R-33), drawn
+/// from the page's left edge with the table top at zero.
+struct HfTableInk(RenderTable);
+
+impl HfTableInk {
+    /// The same ink with the table's origin at `(left_tw, top_tw)`.
+    fn at(self, left_tw: i32, top_tw: i32) -> RenderTable {
+        let x = |at: Twips| Twips::new(at.get() + left_tw);
+        let y = |at: Twips| Twips::new(at.get() + top_tw);
+        let mut table = self.0;
+        for fill in &mut table.fills {
+            (fill.x0_tw, fill.x1_tw) = (x(fill.x0_tw), x(fill.x1_tw));
+            (fill.y0_tw, fill.y1_tw) = (y(fill.y0_tw), y(fill.y1_tw));
+        }
+        for stroke in &mut table.horizontals {
+            (stroke.x0_tw, stroke.x1_tw) = (x(stroke.x0_tw), x(stroke.x1_tw));
+            stroke.top_tw = y(stroke.top_tw);
+        }
+        for stroke in &mut table.verticals {
+            stroke.x_tw = x(stroke.x_tw);
+            (stroke.y0_tw, stroke.y1_tw) = (y(stroke.y0_tw), y(stroke.y1_tw));
+        }
+        table
+    }
 }
 
 /// One unit of the part stack (law L-HFTBL): an ordinary paragraph
@@ -6880,8 +6911,9 @@ fn flatten_hf_table(
     composed: &ComposedTable,
     fallback_reasons: &mut Vec<FallbackReason>,
     name: &str,
-) -> (Vec<HfTableEntry>, i32) {
+) -> (Vec<HfTableEntry>, i32, HfTableInk) {
     let mut entries: Vec<HfTableEntry> = Vec::new();
+    let mut rows: Vec<layout::PageTableRow> = Vec::new();
     // The running content bottom, table-top relative.
     let mut b = 0i32;
     for row in &composed.rows {
@@ -7044,9 +7076,24 @@ fn flatten_hf_table(
                 });
             }
         }
+        rows.push(layout::PageTableRow {
+            row: rows.len(),
+            top_tw: b,
+            height_tw: row_bottom - b,
+            lines: Vec::new(),
+            split: false,
+            continuation: false,
+        });
         b = row_bottom;
     }
-    (entries, b)
+    let fragment = PageTable {
+        table: 0,
+        left_tw: composed.left_offset_tw,
+        rows,
+        clip_right_tw: None,
+    };
+    let ink = HfTableInk(render_table(&fragment, composed));
+    (entries, b, ink)
 }
 
 /// The output of one part composition (DOCX-NEW causa 3c): the
@@ -7164,8 +7211,8 @@ fn compose_hf_lines(
     // anchor's line top after the stack placement (the floats'
     // pattern). A part with no paragraph after the table drops the
     // float (probe v4: LO renders nothing without an anchor).
-    let mut float_tables_pending: Vec<(Vec<HfTableEntry>, i32)> = Vec::new();
-    let mut float_tables: Vec<(usize, Vec<HfTableEntry>, i32)> = Vec::new();
+    let mut float_tables_pending: Vec<(Vec<HfTableEntry>, HfTableInk, i32)> = Vec::new();
+    let mut float_tables: Vec<(usize, Vec<HfTableEntry>, HfTableInk, i32)> = Vec::new();
     // DOCX-NEW causa 3b stage A: the part composes from the blocks
     // view (paragraphs and tables in document order). A table keeps
     // an honest typed reason until stage B composes it - more
@@ -7286,12 +7333,12 @@ fn compose_hf_lines(
                             .get();
                         let tblp_x = props.tblp_x.map(|tw| tw.get()).unwrap_or(0);
                         part_tables[index].left_offset_tw = tblp_x - first_left;
-                        let (entries, _) =
+                        let (entries, _, ink) =
                             flatten_hf_table(&part_tables[index], fallback_reasons, name);
-                        float_tables_pending.push((entries, props.tblp_y.get()));
+                        float_tables_pending.push((entries, ink, props.tblp_y.get()));
                         continue;
                     }
-                    let (entries, height_tw) =
+                    let (entries, height_tw, ink) =
                         flatten_hf_table(&part_tables[index], fallback_reasons, name);
                     let rhythm_index = rhythms.len();
                     rhythms.push(ParaRhythm {
@@ -7322,6 +7369,7 @@ fn compose_hf_lines(
                             single_tw: 0,
                         },
                         entries,
+                        ink,
                     }));
                 }
                 continue;
@@ -7405,8 +7453,8 @@ fn compose_hf_lines(
         // the ANCHOR of every float table declared before it - the
         // pending pairs bind to its rhythm, the resolution reads the
         // line top below.
-        for (entries, tblp_y) in float_tables_pending.drain(..) {
-            float_tables.push((rhythm_index, entries, tblp_y));
+        for (entries, ink, tblp_y) in float_tables_pending.drain(..) {
+            float_tables.push((rhythm_index, entries, ink, tblp_y));
         }
         // G3 (lotto 30, law L-VMFREEFORM): the part's painted
         // freeforms collect here (before the segment walk's empty
@@ -8171,9 +8219,11 @@ fn compose_hf_lines(
                     clamp_tw,
                     numbered: rhythms[rhythm].numbered,
                     top_rule,
+                    table: None,
                 })
             }
             StackUnit::Table(group) => {
+                let mut ink = Some(group.ink.at(page.margins.left.get(), baselines[j]));
                 for entry in group.entries {
                     placed.push(HfLine {
                         line: entry.line,
@@ -8183,6 +8233,7 @@ fn compose_hf_lines(
                         clamp_tw,
                         numbered: false,
                         top_rule: None,
+                        table: ink.take(),
                     });
                 }
             }
@@ -8223,6 +8274,7 @@ fn compose_hf_lines(
             clamp_tw,
             numbered: rhythms[rhythm].numbered,
             top_rule: None,
+            table: None,
         });
     }
     // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating tables
@@ -8233,11 +8285,12 @@ fn compose_hf_lines(
     // the reference is the table top). An anchor whose rhythm never
     // resolved drops the float (the empty-stack early return above
     // already covers the anchor-less part, probe v4).
-    for (rhythm, entries, tblp_y) in float_tables {
+    for (rhythm, entries, ink, tblp_y) in float_tables {
         let Some(top) = rhythm_top[rhythm] else {
             continue;
         };
         let table_top = top + tblp_y;
+        let mut painted = Some(ink.at(page.margins.left.get(), table_top));
         for entry in entries {
             placed.push(HfLine {
                 line: entry.line,
@@ -8247,6 +8300,7 @@ fn compose_hf_lines(
                 clamp_tw,
                 numbered: false,
                 top_rule: None,
+                table: painted.take(),
             });
         }
     }
@@ -16245,7 +16299,7 @@ fn compose_textbox(
             push_reason_once(fallback_reasons, Feature::Table, "textbox");
             continue;
         };
-        let (entries, height_tw) =
+        let (entries, height_tw, _) =
             flatten_hf_table(&box_tables[index], fallback_reasons, "textbox");
         let table_top_tw = flow_bottom_tw;
         for entry in entries {
