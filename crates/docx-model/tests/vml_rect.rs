@@ -361,3 +361,22 @@ fn e_filled_bare_vml_frame_paints_its_fill() {
     assert_eq!(textbox.position.width_tw, 9285, "width 464.25pt");
     assert_eq!(textbox.position.height_tw, 72, "height 3.6pt");
 }
+
+/// L-CHOICE-BOX: the bare twin keeps its own ink. The Choice colour
+/// reads without its `a:shade` child, so stamping it over the twin
+/// painted #4472C4 where the golden draws the shaded #2f528f family.
+#[test]
+fn g_bare_twin_keeps_its_own_stroke_colour() {
+    let shaded = CHOICE_FALLBACK_FRAME
+        .replace(
+            r#"<a:srgbClr val="1F3763"/>"#,
+            r#"<a:srgbClr val="4472C4"><a:shade val="50000"/></a:srgbClr>"#,
+        )
+        .replace("#1f3763", "#2f528f");
+    let document = parse_body(&shaded);
+
+    let stroke = body_textbox(&document)
+        .and_then(|textbox| textbox.stroke)
+        .expect("the outline carries its stroke");
+    assert_eq!((stroke.r, stroke.g, stroke.b), (0x2f, 0x52, 0x8f));
+}
