@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L-ANCBOX (R-29): an anchored DrawingML text box with a square wrap
+//! draws its own fill and outline, counts its offset from the column and
+//! not from the host's indent, and without room at its sides sends the
+//! host paragraph below. LibreOffice probes
+//! `TMP\confronto\sonde\sonda51.py`, `sonda52.py`; carrier L5-182.
+//!
+//! The text area is 9906 tw wide and every line 400 tw high.
+
+mod support;
+
+use engine::{Composed, Engine, EngineOptions};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+fn compose(body: &str) -> Composed {
+    let dir = TempDir::new("anchored-box");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let styles = format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}"><w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/>"#,
+            r#"</w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#,
+        ),
+        support::W_NS
+    );
+    let mut spec = DocxSpec::a4(&[]).with_styles(&styles).with_sectpr(concat!(
+        r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+        r#"<w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/></w:sectPr>"#
+    ));
+    spec.settings_xml = Some(format!(
+        concat!(
+            r#"<w:settings xmlns:w="{}"><w:compat><w:compatSetting w:name="compatibilityMode" "#,
+            r#"w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+        ),
+        support::W_NS
+    ));
+    spec.extra_body = body.to_string();
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes")
+}
+
+fn par(ppr: &str, run: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="400" w:lineRule="exact"/>"#,
+            r#"{}</w:pPr><w:r>{}</w:r></w:p>"#
+        ),
+        ppr, run
+    )
+}
+
+/// A run with an empty text box, 1440 tw tall, `x` and `width` in twips.
+fn text_box(x: i32, width: i32) -> String {
+    format!(
+        concat!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">"#,
+            r#"<mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps">"#,
+            r#"<w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" "#,
+            r#"distT="45720" distB="45720" distL="114300" distR="114300" behindDoc="0">"#,
+            r#"<wp:positionH relativeFrom="column"><wp:posOffset>{}</wp:posOffset></wp:positionH>"#,
+            r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>55880</wp:posOffset></wp:positionV>"#,
+            r#"<wp:extent cx="{}" cy="914400"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="T"/>"#,
+            r#"<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#,
+            r#"<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>"#,
+            r#"<wps:cNvSpPr txBox="1"/><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>"#,
+            r#"<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>"#,
+            r#"<a:ln w="9525"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></wps:spPr>"#,
+            r#"<wps:txbx><w:txbxContent><w:p/></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>"#,
+            r#"</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent>"#
+        ),
+        x * 635,
+        width * 635
+    )
+}
+
+/// The top of the last text line, from the first one, in twips.
+fn last_top(composed: &Composed) -> i32 {
+    let mut tops = composed.document.pages[0]
+        .lines
+        .iter()
+        .filter(|line| !line.runs.is_empty())
+        .map(|line| line.baseline_tw.get());
+    let first = tops.next().expect("the first line");
+    tops.last().expect("the last line") - first
+}
+
+const WORD: &str = "<w:t>word</w:t>";
+
+#[test]
+fn the_box_draws_its_fill_and_its_outline() {
+    let composed = compose(&(par("", WORD) + &par("", &text_box(932, 8715))));
+    let shape = &composed.document.pages[0].textboxes[0];
+    assert!(shape.fill.is_some());
+    assert!(shape.stroke.is_some());
+    assert_eq!(shape.stroke_width_tw.get(), 15);
+}
+
+#[test]
+fn a_box_without_room_at_its_sides_sends_the_paragraph_below() {
+    let host = |indent: &str| {
+        let body = par("", WORD) + &par(indent, &text_box(932, 8715)) + &par("", WORD);
+        last_top(&compose(&body))
+    };
+    // 752 tw at the left of the box: the lines run beside it.
+    assert_eq!(host(""), 800);
+    // The indent leaves none: the host starts below, at 88 + 1440 + 72.
+    assert_eq!(host(r#"<w:ind w:left="1418"/>"#), 2400);
+}
+
+#[test]
+fn the_offset_counts_from_the_column() {
+    // The room at the left is 2000 - 180 - 1000 = 820 tw: one word.
+    let indent = r#"<w:ind w:left="1000"/>"#;
+    let host = par(indent, &(text_box(2000, 7906) + "<w:t>word word</w:t>"));
+    assert_eq!(last_top(&compose(&(par("", WORD) + &host))), 800);
+}
