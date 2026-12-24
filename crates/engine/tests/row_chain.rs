@@ -136,6 +136,10 @@ fn a_chain_longer_than_a_page_moves_once_then_splits() {
         pages(before(20) + &keep("<w:t>title</w:t>") + &table(&[KEPT; 60])),
         [20, 37, 24]
     );
+    // Once the chain has moved, its rows split again (L4-126).
+    let mut rows = vec![KEPT; 36];
+    rows.extend([(true, 4), FREE]);
+    assert_eq!(pages(before(20) + &table(&rows)), [20, 37, 4]);
     // A row taller than a page still ends.
     let tall = pages(before(20) + &table(&[KEPT, (true, 80), FREE]));
     assert_eq!(tall.iter().sum::<usize>(), 102);
