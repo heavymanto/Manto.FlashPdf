@@ -20,7 +20,7 @@ celle: `w:tcMar` se lo dichiara, altrimenti `w:tblCellMar`. Una cella può quind
 
 Test: `row_margins.rs`. Casi reali: L5-229, L5-232.
 
-## 3. L-ROWCHAIN — righe legate (misurata, NON implementata)
+## 3. L-ROWCHAIN — righe legate
 
 Uguale nelle modalità 14 e 15.
 
@@ -30,5 +30,8 @@ Uguale nelle modalità 14 e 15.
 - Una catena che non entra nel resto della pagina passa intera alla successiva; se è più lunga di una
   pagina, lì si divide normalmente. Un titolo `keepNext` davanti segue la catena.
 
-Serve portare l'informazione in `TableRowFlow` (interfaccia I-06): decisione del revisore.
-Documenti interessati: L2-023, L4-105, L4-110, L4-111, L4-126, L4-137, L4-149, L5-214, L5-216.
+L'informazione viaggia in `TableRowFlow::keep_with_next` (I-06, autorizzata dal committente il 24 dic
+2026). Non ancora coperti: il legame dell'ultima riga con ciò che segue la tabella; le tabelle
+flottanti (non misurate, restano senza legame).
+
+Test: `row_chain.rs`. Casi reali: L4-126, L4-111, L4-110.
