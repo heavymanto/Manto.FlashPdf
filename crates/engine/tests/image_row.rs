@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L-IMGROW (R-30): the inline images of one paragraph stand side by side
+//! on one baseline while the sum of their widths fits the line, and the
+//! alignment moves the row as a whole. LibreOffice probe
+//! `TMP\\confronto\\sonde\\sonda60.py`; carriers L5-202, L5-203.
+//!
+//! The text area starts at 1000 tw and is 9906 tw wide.
+
+mod support;
+
+use engine::{Engine, EngineOptions};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, ttf};
+
+/// One inline image, sizes in twips.
+fn image(width: i32, height: i32) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+            r#"<wp:extent cx="{0}" cy="{1}"/><wp:docPr id="1" name="I"/><a:graphic>"#,
+            r#"<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>"#,
+            r#"<pic:nvPicPr><pic:cNvPr id="1" name="i.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="rIdMedia1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{0}" cy="{1}"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+            r#"</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+        ),
+        width * 635,
+        height * 635
+    )
+}
+
+/// The `(left, baseline)` of every image of one paragraph, in twips, the
+/// baselines from the first one.
+fn row(alignment: &str, sizes: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    let dir = TempDir::new("image-row");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let styles = format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}"><w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/>"#,
+            r#"</w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#,
+        ),
+        support::W_NS
+    );
+    let mut spec = DocxSpec::a4(&[]).with_styles(&styles).with_sectpr(concat!(
+        r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+        r#"<w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/></w:sectPr>"#
+    ));
+    let images: String = sizes.iter().map(|&(w, h)| image(w, h)).collect();
+    spec.extra_body = format!(
+        r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="{alignment}"/></w:pPr>{images}</w:p>"#
+    );
+    spec.media = vec![(
+        "word/media/image1.png".to_string(),
+        flat_png(2, 2, 2, 200),
+    )];
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let placed: Vec<(i32, i32)> = composed.document.pages[0]
+        .lines
+        .iter()
+        .flat_map(|line| {
+            line.images
+                .iter()
+                .map(|image| (image.x_tw.get(), line.baseline_tw.get()))
+        })
+        .collect();
+    let first = placed[0].1;
+    placed.into_iter().map(|(x, y)| (x, y - first)).collect()
+}
+
+const THREE: [(i32, i32); 3] = [(2000, 900), (3000, 600), (1500, 1200)];
+
+#[test]
+fn the_images_share_one_line() {
+    assert_eq!(row("left", &THREE), [(1000, 0), (3000, 0), (6000, 0)]);
+}
+
+#[test]
+fn the_alignment_moves_the_whole_row() {
+    assert_eq!(row("center", &THREE), [(2703, 0), (4703, 0), (7703, 0)]);
+    assert_eq!(row("right", &THREE), [(4406, 0), (6406, 0), (9406, 0)]);
+}
+
+#[test]
+fn the_row_ends_where_the_line_is_full() {
+    assert_eq!(
+        row("left", &[(5000, 900), (4906, 900)]),
+        [(1000, 0), (6000, 0)]
+    );
+    assert_eq!(
+        row("left", &[(5000, 900), (4920, 900)]),
+        [(1000, 0), (1000, 900)]
+    );
+    // Two rows of two, each centred.
+    let four = [(4000, 900), (4000, 700), (4000, 500), (4000, 300)];
+    assert_eq!(
+        row("center", &four),
+        [(1953, 0), (5953, 0), (1953, 500), (5953, 500)]
+    );
+}
