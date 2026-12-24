@@ -1602,6 +1602,41 @@ fn push_row(
     }));
 }
 
+/// The first line of the `w:keepNext` paragraphs that end the open
+/// column (law L-KEEPTBL): they follow the table behind them to the
+/// next page. `None` when nothing moves - as between paragraphs, the
+/// chain never empties the page or the column.
+fn titles_before_table(
+    current: &[Placed],
+    doc: &Document,
+    section: usize,
+    column_start: usize,
+) -> Option<usize> {
+    let mut split = current.len();
+    while split > column_start
+        && let Placed::Line(trailing) = &current[split - 1]
+    {
+        let para = &doc.paragraphs[trailing.paragraph];
+        if !para.keep_with_next
+            || para.section != section
+            || para.lines.last().is_some_and(|l| l.page_break_after)
+        {
+            break;
+        }
+        let first = current.iter().position(
+            |item| matches!(item, Placed::Line(l) if l.paragraph == trailing.paragraph),
+        )?;
+        if first <= column_start {
+            if column_start > 0 {
+                return None;
+            }
+            break;
+        }
+        split = first;
+    }
+    (split < current.len()).then_some(split)
+}
+
 /// T28u law L-B: remove the opening table's placed rows from the
 /// page under construction - the header chain moves the whole table
 /// start to the next page. The table places contiguously at the end
@@ -3746,6 +3781,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // The line a re-entered paragraph block resumes from (the
     // keepNext retreat); 0 for a fresh block.
     let mut resume_line = 0usize;
+    // L-KEEPTBL: the table whose titles already moved - never twice.
+    let mut titles_moved: Option<usize> = None;
     // C3c (G3, law L-TFPUSH): the departing unit of a top-level
     // float - the barrier the first CONTENT paragraph after the
     // float anchors below (L2-035); the empty paragraphs keep the
@@ -5190,6 +5227,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // progress rule governs, verbale lacuna 4).
                 let mut page_only_header = false;
 
+                let mut titles: Option<(usize, usize)> = None;
                 while ri < table.rows.len() {
                     // ADV1: the stint's left tracks the column
                     // cursor - the threading advances it mid-table,
@@ -5917,6 +5955,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         if keep_move {
                             retract_table_rows(&mut current, ti);
                         }
+                        if (keep_move || !table_started)
+                            && top_float.is_none()
+                            && titles_moved != Some(ti)
+                            && let Some(split) =
+                                titles_before_table(&current, doc, table.section, column.start)
+                            && let Placed::Line(line) = &current[split]
+                        {
+                            titles = Some((line.paragraph, line.line));
+                            titles_moved = Some(ti);
+                            current.truncate(split);
+                        }
                         // ADV1: the column threads before the page
                         // closes (see the degradation errata above).
                         if column.current + 1 < frame.column_count {
@@ -5934,6 +5983,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             );
                         }
                         last = None;
+                        if titles.is_some() {
+                            break;
+                        }
                         e_prev = None;
                         resume = None;
                         resume_box = None;
@@ -6362,6 +6414,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             if keep_move {
                                 retract_table_rows(&mut current, ti);
                             }
+                            if (keep_move || !table_started)
+                                && top_float.is_none()
+                                && titles_moved != Some(ti)
+                                && let Some(split) =
+                                    titles_before_table(&current, doc, table.section, column.start)
+                                && let Placed::Line(line) = &current[split]
+                            {
+                                titles = Some((line.paragraph, line.line));
+                                titles_moved = Some(ti);
+                                current.truncate(split);
+                            }
                             // ADV1: the column threads before the
                             // page closes.
                             if column.current + 1 < frame.column_count {
@@ -6379,6 +6442,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 );
                             }
                             last = None;
+                            if titles.is_some() {
+                                break;
+                            }
                             e_prev = None;
                             resume = None;
                             resume_box = None;
@@ -6585,6 +6651,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             left + table.grid.iter().sum::<i32>()
                         });
                     }
+                }
+                // L-KEEPTBL: the walk resumes from the first title.
+                if let Some((paragraph, line)) = titles {
+                    bi = par_block[paragraph];
+                    resume_line = line;
+                    continue;
                 }
                 bi += 1;
             }
