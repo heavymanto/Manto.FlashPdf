@@ -1,6 +1,6 @@
 # R-21 — Testo accanto alle tabelle flottanti
 
-> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata in black-box (DOCX sintetici →
+> **Stato: ratificata** (24 dic 2026, ordine di merge del committente) · 24 dic 2026 — derivata in black-box (DOCX sintetici →
 > LibreOffice 26.2.6.3 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
 > Serve per: `docx-model` (`table.rs`), `engine` (`compose.rs`), `layout` (`document.rs`).
 > Sonde: `TMP\confronto\sonde\sonda16…21.py`. Caso reale: L5-183.

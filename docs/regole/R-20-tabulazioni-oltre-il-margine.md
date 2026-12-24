@@ -1,6 +1,6 @@
 # R-20 — Tabulazioni oltre il margine e rientro dopo un'interruzione
 
-> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata in black-box (DOCX sintetici →
+> **Stato: ratificata** (24 dic 2026, ordine di merge del committente) · 24 dic 2026 — derivata in black-box (DOCX sintetici →
 > LibreOffice 26.2.6.3 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
 > Serve per: `engine` (`compose.rs`, corpo del testo). Sonde: `TMP\confronto\sonde\sonda11…15.py`.
 
