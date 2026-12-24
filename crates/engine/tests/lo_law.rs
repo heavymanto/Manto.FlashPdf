@@ -88,7 +88,7 @@ fn run(font: usize) -> LineRun {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
-        scale_percent: 100,
+        scale: 1.0,
         zero_ink: false,
     }
 }

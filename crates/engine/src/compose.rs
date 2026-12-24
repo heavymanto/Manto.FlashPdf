@@ -11363,7 +11363,7 @@ impl Walk<'_> {
                     units_per_em: metrics.units_per_em,
                     tracking_tw: 0,
                     revision: None,
-                    scale_percent: 100,
+                    scale: 1.0,
                     zero_ink: true,
                 });
                 checkboxes.push((
@@ -11510,6 +11510,11 @@ impl Walk<'_> {
                         // ink like the plain branch below - never a
                         // synthetic mirror chunk.
                         let zero_ink = !chunk.mirror && segment.bytes().all(|byte| byte == b' ');
+                        let scale = shaping::text_scale(
+                            &face,
+                            segment_size,
+                            props.text_scale.unwrap_or(100),
+                        );
                         shape_runs.push(ShapeRun {
                             text: segment,
                             face: face.clone(),
@@ -11540,7 +11545,7 @@ impl Walk<'_> {
                             units_per_em: table.face_metrics(font_index).units_per_em,
                             tracking_tw: props.tracking.unwrap_or(0),
                             revision,
-                            scale_percent: props.text_scale.unwrap_or(100),
+                            scale,
                             zero_ink,
                         });
                     }
@@ -11562,6 +11567,8 @@ impl Walk<'_> {
                     && props.font_hint == Some(docx_model::FontHint::EastAsia)
                     && props.font_family_east_asia.is_none())
                 .then_some(0.5);
+                let scale =
+                    shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
                 shape_runs.push(ShapeRun {
                     text,
                     face,
@@ -11584,7 +11591,7 @@ impl Walk<'_> {
                     units_per_em: table.face_metrics(font_index).units_per_em,
                     tracking_tw: props.tracking.unwrap_or(0),
                     revision,
-                    scale_percent: props.text_scale.unwrap_or(100),
+                    scale,
                     zero_ink,
                 });
             }
@@ -11618,6 +11625,7 @@ impl Walk<'_> {
             vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
         });
         let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
+        let scale = shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
         Ok((
             face,
             LineRun {
@@ -11632,7 +11640,7 @@ impl Walk<'_> {
                 // The tab leader never carries a tracked change (the
                 // runs it mirrors may; the leader itself is synthetic).
                 revision: None,
-                scale_percent: props.text_scale.unwrap_or(100),
+                scale,
                 zero_ink: false,
             },
         ))
@@ -12201,6 +12209,7 @@ impl Walk<'_> {
             } else {
                 (face, font_index)
             };
+        let scale = shaping::text_scale(&face, size_pt, props.text_scale.unwrap_or(100));
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
             // Cloned: the `w:suff space` separator below shapes one
@@ -12244,7 +12253,7 @@ impl Walk<'_> {
             tracking_tw: 0,
             // The synthetic marker never carries a tracked change.
             revision: None,
-            scale_percent: props.text_scale.unwrap_or(100),
+            scale,
             // The marker is real text ("1."), never zero ink.
             zero_ink: false,
         };

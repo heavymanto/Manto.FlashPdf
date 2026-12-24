@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use fonts::FontFace;
 use rustybuzz::{Direction, Script, ShapePlan, UnicodeBuffer};
 
 use crate::types::{Glyph, RunInfo, ShapeRun, ShapedText, ShapingError};
@@ -405,7 +406,7 @@ impl Shaper {
             // advances, the vertical metrics stay natural (the
             // verbale's W1/W2/W3 probes: the pitch never moves).
             if run.scale_percent != 100 {
-                let factor = f64::from(run.scale_percent) / 100.0;
+                let factor = text_scale(&run.face, size, run.scale_percent);
                 for advance in advances.iter_mut() {
                     *advance *= factor;
                 }
@@ -540,4 +541,32 @@ impl Shaper {
             }
         }
     }
+}
+
+/// The horizontal factor of a `w:w` text scale (law L-WAVG, R-24; I-05
+/// amendment): LibreOffice scales the face's average character width in
+/// whole twips, so the factor is close to `percent / 100` but not equal.
+/// A face without that width scales by the plain percent.
+pub fn text_scale(face: &FontFace, size_pt: f64, percent: u32) -> f64 {
+    let plain = f64::from(percent) / 100.0;
+    if percent == 100 {
+        return 1.0;
+    }
+    let Some(parsed) = rustybuzz::Face::from_slice(&face.bytes, face.face_index) else {
+        return plain;
+    };
+    let units = parsed
+        .raw_face()
+        .table(rustybuzz::ttf_parser::Tag::from_bytes(b"OS/2"))
+        .and_then(|os2| Some(i16::from_be_bytes([*os2.get(2)?, *os2.get(3)?])))
+        .unwrap_or(0);
+    let average = f64::from(units) / f64::from(parsed.units_per_em()) * size_pt * 20.0;
+    let base = 2.0 * (average / 2.0).round();
+    if base <= 0.0 {
+        return plain;
+    }
+    // The width rounds up from a fraction of 0.42 (measured between
+    // 0.415 and 0.422).
+    let width = (average + 0.58).floor();
+    (width * f64::from(percent) / 100.0).floor() / base
 }

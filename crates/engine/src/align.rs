@@ -113,12 +113,12 @@ pub struct LineRun {
     /// the fill color of the run is the same. `None` on ordinary
     /// runs.
     pub revision: Option<pdf_out::RevisionMark>,
-    /// The `w:w` text scale percent (G3, law L-WSCALE): LibreOffice
+    /// The `w:w` text scale factor (G3, laws L-WSCALE and L-WAVG): LibreOffice
     /// quantizes the NATURAL advance with the emission law and
     /// scales the result (the Tm matrix sx) - the factor multiplies
     /// the placed advances and the pen of this run, never the law's
-    /// inputs. 100 = no scale.
-    pub scale_percent: u32,
+    /// inputs. 1.0 = no scale.
+    pub scale: f64,
     /// L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
     /// run's entire text is ASCII spaces - it draws no ink. The run
     /// still shapes and advances the pen (the breaks and the
@@ -983,8 +983,8 @@ fn place_line_law(
             // G3 (law L-WSCALE): the `w:w` text scale - LibreOffice
             // multiplies the law-quantized natural advance (the Tm
             // matrix sx), the law's inputs stay natural.
-            let advance_pt = if run.scale_percent != 100 {
-                advance_pt * f64::from(run.scale_percent) / 100.0
+            let advance_pt = if run.scale != 1.0 {
+                advance_pt * run.scale
             } else {
                 advance_pt
             };
@@ -1024,8 +1024,8 @@ fn place_line_law(
         // run uniformly) - the next run's origin follows.
         let pen_tw = pen_num.div_euclid(upem) as i32 + stretch_run as i32;
         origin_cursor = run_origin
-            + if run.scale_percent != 100 {
-                (f64::from(pen_tw) * f64::from(run.scale_percent) / 100.0).round() as i32
+            + if run.scale != 1.0 {
+                (f64::from(pen_tw) * run.scale).round() as i32
             } else {
                 pen_tw
             };
