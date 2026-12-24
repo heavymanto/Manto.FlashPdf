@@ -319,3 +319,31 @@ fn coincident_borders_keep_the_stronger_dedup() {
     );
     assert_eq!(baselines(&thick), vec![896, 1359, 1359, 1599, 1599]);
 }
+
+#[test]
+fn an_odd_border_size_truncates_to_whole_twips() {
+    // L-PENTRUNC (19 probes G-*, sz 1 to 24): one pen is 2.5 tw per
+    // eighth, TRUNCATED - sz=5 takes 12 tw, not 13 - and a double is
+    // three truncated pens (36). The error added up row by row.
+    let dir = TempDir::new("pen-trunc");
+    let pitch = |style: &str, size: u32| {
+        let side = |name: &str| {
+            format!(r#"<w:{name} w:val="{style}" w:sz="{size}" w:space="0" w:color="auto"/>"#)
+        };
+        let borders = format!(
+            "<w:tcBorders>{}{}</w:tcBorders>",
+            side("top"),
+            side("bottom")
+        );
+        let line = |text: &str| row(&cell_pr(&para(text), &borders));
+        let composed = fixture(&dir, &table(&[4000], &(line("alpha") + &line("gamma"))));
+        let baselines = baselines(&composed);
+        baselines[2] - baselines[1] - 220
+    };
+    assert_eq!(pitch("single", 4), 10);
+    assert_eq!(pitch("single", 5), 12);
+    assert_eq!(pitch("single", 7), 17);
+    assert_eq!(pitch("single", 8), 20);
+    assert_eq!(pitch("double", 5), 36);
+    assert_eq!(pitch("double", 8), 60);
+}
