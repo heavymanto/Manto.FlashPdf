@@ -235,7 +235,7 @@ fn a_double_boundary_draws_both_pens() {
     // The exterior sites read the same law: a one-row table whose
     // cell declares the top AND bottom double draws two pens at
     // the top exterior (1173/1193) and two at the closing
-    // (1403/1423), both spanning the exterior width [607, 4617].
+    // (1423/1443), both spanning the exterior width [607, 4617].
     let ext_dir = TempDir::new("dbl-exterior");
     let ext_body = table(
         &[2000, 2000],
@@ -253,10 +253,15 @@ fn a_double_boundary_draws_both_pens() {
         vec![
             (607, 4617, 1173, 10),
             (607, 4617, 1193, 10),
-            (607, 4617, 1403, 10),
-            (607, 4617, 1423, 10)
+            (607, 4617, 1423, 10),
+            (607, 4617, 1443, 10)
         ]
     );
+    // L-DOUBLE at the ENTRY (R-18 family, probes F-*: a double sz=4
+    // top opens the table 30 tw above the first line, not 10): the
+    // first row and the closing move by the same +20 tw. The closing
+    // was pinned at 1403/1423 before the entry was measured.
+    assert_eq!(baselines(&ext), vec![896, 1379, 1379]);
 }
 
 #[test]
