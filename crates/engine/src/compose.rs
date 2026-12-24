@@ -2994,6 +2994,9 @@ pub(crate) fn compose_document(
     // 013749590).
     let mut float_push: Vec<usize> = Vec::new();
     let mut pending_float_push = false;
+    // L-FLOATBARRIER: the float leaves no room beside itself, so the
+    // empty paragraphs behind it go below as well.
+    let mut float_blocks = false;
     // G3 (law L-SECTMARK-COALESCE): the mark-only paragraph indices -
     // every placed line empty of content (the R-04 D3 pilcrow) and no
     // anchored shape collected. The layout coalesces the inline-sectPr
@@ -3215,6 +3218,8 @@ pub(crate) fn compose_document(
                             // paragraph after this float anchors
                             // below its exit.
                             pending_float_push = true;
+                            float_blocks =
+                                !has_side_room(&tables[index], props, wrap_widths[section_index].0);
                             if let Some(lanes) = lanes {
                                 let height_tw =
                                     tables[index].rows.iter().map(declared_row_height).sum();
@@ -4843,10 +4848,13 @@ pub(crate) fn compose_document(
             // CONTENT after a top-level float takes the push mark
             // (the empty ones flow under the overlay and keep the
             // mark pending for the next content paragraph).
+            // L-FLOATBARRIER: without room beside the float the empty
+            // ones take it too.
             if pending_float_push
-                && placed_lines.iter().any(|line| {
-                    !line.runs.is_empty() || !line.images.is_empty() || !line.math.is_empty()
-                })
+                && (float_blocks
+                    || placed_lines.iter().any(|line| {
+                        !line.runs.is_empty() || !line.images.is_empty() || !line.math.is_empty()
+                    }))
             {
                 pending_float_push = false;
                 float_push.push(paragraphs.len());
@@ -14253,6 +14261,26 @@ fn declared_row_height(row: &ComposedTableRow) -> i32 {
         }
         None => row.height_tw,
     }
+}
+
+/// Whether a line fits on either side of a floating table (law
+/// L-FLOATBARRIER). Only the column-anchored tables are measured.
+fn has_side_room(
+    table: &ComposedTable,
+    props: &docx_model::FloatingTableProps,
+    column_tw: i32,
+) -> bool {
+    let Some(float) = &table.top_float else {
+        return true;
+    };
+    if float.x_page || float.y_page {
+        return true;
+    }
+    let left_tw = float.x_tw + table.left_offset_tw;
+    let right_tw = left_tw + table.grid.iter().map(|column| column.get()).sum::<i32>();
+    let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
+    let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
+    left_tw - left_gap_tw >= MIN_LANE_TW || column_tw - right_tw - right_gap_tw >= MIN_LANE_TW
 }
 
 /// Whether a body table floats without declaring `w:horzAnchor`.

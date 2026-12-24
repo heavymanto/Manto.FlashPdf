@@ -3754,6 +3754,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // L-FLOATBESIDE: the page the barrier stands on - it never reaches
     // the content of a later page.
     let mut float_dep_page = 0usize;
+    // L-FLOATBARRIER: the top of the float behind `float_dep`, and the
+    // (top, bottom, page, column) no later line may cross.
+    let mut float_top_tw: Option<i32> = None;
+    let mut float_barrier: Option<(i32, i32, usize, u32)> = None;
     // C3c (G3, law L-TFFLOW-TBL): the float's right edge - the
     // side lane of the following in-flow table (L4-120).
     let mut float_right_tw: Option<i32> = None;
@@ -3793,12 +3797,41 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // natural confine when it sits deeper (L2-035).
                 // The empty paragraphs are never in `float_push`:
                 // they keep the pre-table confine (013749590).
+                let mut below_float = false;
                 if li == 0
                     && doc.float_push.contains(&pi)
                     && let Some(dep) = float_dep.take()
                     && content_bottom_tw(&Some(dep), doc) > content_bottom_tw(&last, doc)
                 {
-                    last = Some(dep);
+                    // L-FLOATBARRIER: the first line stays above the
+                    // float when it fits there; the later ones meet
+                    // the barrier.
+                    let para = &doc.paragraphs[pi];
+                    let above = float_top_tw.filter(|top_tw| {
+                        let eff = effective_metrics(&para.line_rule, &para.lines[0]);
+                        let after_tw = match &last {
+                            Some(LastUnit::Para { paragraph, .. }) => {
+                                doc.paragraphs[*paragraph].spacing_after_tw
+                            }
+                            _ => 0,
+                        };
+                        content_bottom_tw(&last, doc).is_some_and(|bottom_tw| {
+                            bottom_tw
+                                + after_tw.max(para.spacing_before_tw).max(0)
+                                + ascent_tw(&eff)
+                                + descent_tw(&eff)
+                                <= *top_tw
+                        })
+                    });
+                    match (above, content_bottom_tw(&Some(dep), doc)) {
+                        (Some(top_tw), Some(bottom_tw)) => {
+                            float_barrier = Some((top_tw, bottom_tw, pages.len(), column.current));
+                        }
+                        _ => {
+                            last = Some(dep);
+                            below_float = true;
+                        }
+                    }
                 }
                 let mut moved: Option<(usize, usize)> = None;
                 while li < doc.paragraphs[pi].lines.len() {
@@ -4318,6 +4351,36 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         } else if top >= region_bottom {
                             active_barrier = None;
                         }
+                    }
+
+                    if let Some((top_tw, bottom_tw, page, at_column)) = float_barrier {
+                        let line_top_tw = baseline - ascent_tw(&eff);
+                        if page != pages.len()
+                            || at_column != column.current
+                            || line_top_tw >= bottom_tw
+                        {
+                            float_barrier = None;
+                        } else if baseline + descent_tw(&eff) > top_tw {
+                            let before_tw = match &last {
+                                Some(LastUnit::Para { paragraph, .. }) if li == 0 => {
+                                    para.spacing_before_tw
+                                        - doc.paragraphs[*paragraph].spacing_after_tw.max(0)
+                                }
+                                _ => 0,
+                            };
+                            baseline = bottom_tw + before_tw.max(0) + ascent_tw(&eff);
+                            float_barrier = None;
+                            below_float = true;
+                        }
+                    }
+                    // L-FLOATLEAD: the first line below the float keeps
+                    // its proportional spacing.
+                    if std::mem::take(&mut below_float)
+                        && let shaping::LineRule::Auto { line } = para.line_rule
+                        && line > 240
+                    {
+                        let single_tw = ascent_tw(&eff) + descent_tw(&eff);
+                        baseline += single_tw * (line - 240) / 240;
                     }
 
                     // The fit test (R-12 D2): `baseline + descent
@@ -5258,7 +5321,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     paragraph: dp,
                                     line: dl,
                                     baseline_tw,
-                                    slack_tw: _,
+                                    slack_tw,
                                 }) => {
                                     // Adjacent tables: one shared
                                     // stroke - the arrival boundary
@@ -5288,10 +5351,23 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     } else {
                                         0
                                     };
+                                    // L-TBLADJ-SLACK: the row's box
+                                    // bottom, as for a paragraph.
+                                    let slack_tw = if slack_tw == 0 {
+                                        0
+                                    } else {
+                                        slack_tw
+                                            + exit_lead_tw(
+                                                &dep_cell.line_rule,
+                                                &dep_eff,
+                                                dep_cell.lead_single_tw,
+                                            )
+                                    };
                                     baseline_tw
                                         + descent_tw(&dep_eff)
                                         + doc.tables[dt].rows[dr].margin_bottom_tw
                                         + trailing_after
+                                        + slack_tw
                                 }
                             };
                             (top, reopened)
@@ -5394,6 +5470,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         (Some(f), None) => b + f.y_tw + entry_band_tw,
                         _ => b,
                     };
+                    // L-FLOATBARRIER: measured on the text-anchored floats; a
+                    // page-anchored one keeps the whole push (L4-142).
+                    if let Some(f) = top_float
+                        && e_prev.is_none()
+                    {
+                        float_top_tw = (!table_started && !f.y_page).then_some(b);
+                    }
                     // G3 (law L-ROWFIT-BOTTOM): mark the stint that
                     // opened at the page-absolute anchor - its rows
                     // fit against the TRANSLATED body area (the fit
@@ -6088,7 +6171,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     exit_lead_tw(&para.line_rule, &l.metrics, para.lead_single_tw)
                                 })
                             });
-                        let row_slack = if declared_box.is_some() || floor_extended {
+                        // L-TBLADJ-SLACK: an exact box below the
+                        // text's own height cuts it, for what
+                        // follows the table too.
+                        let exact_cut = table.rows[active]
+                            .tr_height
+                            .as_ref()
+                            .is_some_and(|height| height.rule == docx_model::HeightRule::Exact)
+                            && declared_box.is_some();
+                        let row_slack = if exact_cut && let Some((bottom, _)) = &dep {
+                            content_bottom
+                                - table.rows[active].margin_bottom_tw
+                                - *bottom
+                                - dep_lead_tw
+                        } else if declared_box.is_some() || floor_extended {
                             (content_bottom
                                 .wrapping_sub(table.rows[active].margin_bottom_tw)
                                 .wrapping_sub(dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
