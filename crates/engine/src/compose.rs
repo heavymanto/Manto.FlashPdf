@@ -1702,7 +1702,7 @@ pub fn assemble_document(
 /// spaces-only runs and zero unreferenced faces on the 128).
 /// Out-of-range references stay untouched: the render's validation
 /// owns that error.
-fn drop_unreferenced_fonts(
+pub(crate) fn drop_unreferenced_fonts(
     pages: &mut [pdf_out::RenderPage],
     fonts: Vec<pdf_out::RenderFont>,
 ) -> Vec<pdf_out::RenderFont> {
@@ -8179,6 +8179,9 @@ fn table_carries_image(block: &Block) -> bool {
 pub(crate) struct ImageTable {
     by_part: HashMap<String, Option<usize>>,
     images: Vec<RenderImageXObject>,
+    /// The vector figures (law L-FIGURE) and their XObject index:
+    /// they render at [`ImageTable::finish`], where the fonts are.
+    figures: Vec<(usize, crate::figure::Figure)>,
 }
 
 impl ImageTable {
@@ -8186,6 +8189,7 @@ impl ImageTable {
         Self {
             by_part: HashMap::new(),
             images: Vec::new(),
+            figures: Vec::new(),
         }
     }
 
@@ -8211,6 +8215,16 @@ impl ImageTable {
             Ok(bytes) => crate::image::parse_media(&bytes),
         };
         let found = match found {
+            Ok(crate::image::MediaImage::Figure(figure)) => {
+                let index = self.images.len();
+                self.figures.push((index, figure));
+                self.images.push(RenderImageXObject {
+                    width_px: 0,
+                    height_px: 0,
+                    pixels: RenderImagePixels::Pdf(Vec::new()),
+                });
+                Some(index)
+            }
             Ok(media) => {
                 let index = self.images.len();
                 self.images.push(RenderImageXObject {
@@ -8218,13 +8232,13 @@ impl ImageTable {
                         crate::image::MediaImage::Png(png) => png.width_px,
                         // The form's own geometry is its BBox
                         // (T31h): the pixel fields stay unused.
-                        crate::image::MediaImage::Pdf(_) => 0,
+                        crate::image::MediaImage::Pdf(_) | crate::image::MediaImage::Figure(_) => 0,
                         crate::image::MediaImage::Jpeg(jpeg) => jpeg.width_px,
                         crate::image::MediaImage::Tiff(tiff) => tiff.width_px,
                     },
                     height_px: match &media {
                         crate::image::MediaImage::Png(png) => png.height_px,
-                        crate::image::MediaImage::Pdf(_) => 0,
+                        crate::image::MediaImage::Pdf(_) | crate::image::MediaImage::Figure(_) => 0,
                         crate::image::MediaImage::Jpeg(jpeg) => jpeg.height_px,
                         crate::image::MediaImage::Tiff(tiff) => tiff.height_px,
                     },
@@ -8238,6 +8252,7 @@ impl ImageTable {
                             }
                         },
                         crate::image::MediaImage::Pdf(bytes) => RenderImagePixels::Pdf(bytes),
+                        crate::image::MediaImage::Figure(_) => RenderImagePixels::Pdf(Vec::new()),
                         crate::image::MediaImage::Jpeg(jpeg) => RenderImagePixels::Dct {
                             data: jpeg.data,
                             components: jpeg.components,
@@ -8269,9 +8284,17 @@ impl ImageTable {
         Ok(found)
     }
 
-    /// The finished XObjects, in first-use order.
-    pub(crate) fn finish(self) -> Vec<RenderImageXObject> {
-        self.images
+    /// The finished XObjects, in first-use order; the vector figures
+    /// render here.
+    pub(crate) fn finish(
+        mut self,
+        store: &FontStore,
+        shaper: &Shaper,
+    ) -> Result<Vec<RenderImageXObject>, EngineError> {
+        for (index, figure) in &self.figures {
+            self.images[*index].pixels = RenderImagePixels::Pdf(figure.render(store, shaper)?);
+        }
+        Ok(self.images)
     }
 }
 
@@ -12180,7 +12203,7 @@ pub(crate) struct FontTable {
 }
 
 impl FontTable {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             by_request: HashMap::new(),
             by_face: HashMap::new(),
@@ -12231,14 +12254,14 @@ impl FontTable {
     }
 
     /// The vertical metrics of the face behind a render font index.
-    fn face_metrics(&self, index: usize) -> FontMetrics {
+    pub(crate) fn face_metrics(&self, index: usize) -> FontMetrics {
         self.metrics[index]
     }
 
     /// Selects and loads the face for one (family, style) request,
     /// creating its render font on first sight. Returns the face
     /// for the shaper and the render font index for placement.
-    fn select(
+    pub(crate) fn select(
         &mut self,
         store: &FontStore,
         family: &str,
@@ -12486,7 +12509,14 @@ impl FontTable {
     /// cluster and the natural width in the 1000-unit glyph space,
     /// floored from the font units (first write wins - the same
     /// glyph always carries the same font data).
-    fn note(&mut self, font: usize, id: u16, cluster: &str, advance_units: i32, units_per_em: u16) {
+    pub(crate) fn note(
+        &mut self,
+        font: usize,
+        id: u16,
+        cluster: &str,
+        advance_units: i32,
+        units_per_em: u16,
+    ) {
         self.builders[font].note(id, cluster);
         let faces = &self.faces;
         self.widths[font]

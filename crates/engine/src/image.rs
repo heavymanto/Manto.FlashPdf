@@ -67,6 +67,9 @@ pub(crate) enum MediaImage {
     Jpeg(JpegImage),
     /// A baseline LZW TIFF (law L-TIFF-LZW): the decoded planes.
     Tiff(TiffImage),
+    /// An Enhanced Metafile (law L-EMF): the vector figure, rendered
+    /// to a PDF form when the image table closes.
+    Figure(crate::figure::Figure),
 }
 
 /// The SOF facts of one JPEG (DOCX-NEW causa 2, law L-JPEG): the
@@ -126,6 +129,9 @@ pub(crate) fn parse_media(bytes: &[u8]) -> Result<MediaImage, String> {
     }
     if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         return parse_gif(bytes).map(MediaImage::Tiff);
+    }
+    if crate::emf::is_emf(bytes) {
+        return crate::emf::parse_emf(bytes).map(MediaImage::Figure);
     }
     parse_png(bytes).map(MediaImage::Png)
 }

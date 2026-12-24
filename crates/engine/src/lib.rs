@@ -35,6 +35,8 @@ pub mod align;
 pub mod bidi;
 mod canonical_page;
 pub mod compose;
+mod emf;
+mod figure;
 pub mod hidden_mark;
 mod image;
 pub mod labels;
@@ -235,7 +237,7 @@ impl Engine {
             &walked.hf,
             walked.fonts.finish(),
             walked.table_fonts.finish(),
-            walked.images.finish(),
+            walked.images.finish(&self.store, &self.shaper)?,
             metadata(&model.properties, &producer()),
             &walked.textbox_lines,
             &walked.inline_textboxes,
