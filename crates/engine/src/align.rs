@@ -1269,13 +1269,19 @@ pub fn place_checkboxes(
         .map(|mark| {
             // The float pen at the atom: the advances of the glyphs
             // before it (the override made the atom's own advance W).
-            let pen_pt: f64 = line
-                .glyphs
+            // L-TABCHECK (R-31): they restart at the last tab stop.
+            let anchor = line
+                .anchors
                 .iter()
-                .take(mark.glyph_index)
-                .map(|glyph| glyph.advance_pt)
-                .sum();
-            let stretch_before: i32 = stretch.iter().take(mark.glyph_index).sum();
+                .filter(|anchor| anchor.glyph_index <= mark.glyph_index)
+                .max_by_key(|anchor| anchor.glyph_index);
+            let from = anchor.map_or(0, |anchor| anchor.glyph_index);
+            let pen_pt: f64 = anchor.map_or(0.0, |anchor| f64::from(anchor.x_offset_tw) / 20.0)
+                + line.glyphs[from..mark.glyph_index]
+                    .iter()
+                    .map(|glyph| glyph.advance_pt)
+                    .sum::<f64>();
+            let stretch_before: i32 = stretch.iter().take(mark.glyph_index).skip(from).sum();
             let x_tw = line_origin + round_twips(pen_pt) + stretch_before + mark.dx_tw;
             RenderCheckBox {
                 x_tw: Twips::new(x_tw),

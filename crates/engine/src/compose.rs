@@ -6737,7 +6737,7 @@ fn ptab_hf_line(
     }
     let box_width_tw = walk.box_width_tw;
     for (alignment, post_chunks) in groups {
-        let (shape_runs, blank_blocked, no_break, line_runs, _checkboxes) =
+        let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) =
             walk.runs(&post_chunks, table)?;
         if shape_runs.is_empty() {
             continue;
@@ -6756,7 +6756,14 @@ fn ptab_hf_line(
         } else {
             (box_width_tw - width_tw) / 2
         };
-        let start = push_post(&mut composed, table, &shaped, &broken, &line_runs)?;
+        let start = push_post(
+            &mut composed,
+            table,
+            &shaped,
+            &broken,
+            &line_runs,
+            &checkboxes,
+        )?;
         composed.anchors.push(LineAnchor {
             glyph_index: start,
             x_offset_tw,
@@ -11683,22 +11690,7 @@ impl Walk<'_> {
         // mark per glyph of a checkbox run (the run owns exactly one
         // synthetic NBSP), carrying the square geometry the placement
         // reads back at the atom's pen.
-        let marks: Vec<CheckBoxMark> = glyphs
-            .iter()
-            .enumerate()
-            .filter_map(|(index, glyph)| {
-                checkboxes
-                    .iter()
-                    .find(|(run, _)| *run == glyph.run)
-                    .map(|(_, geom)| CheckBoxMark {
-                        glyph_index: index,
-                        dx_tw: geom.dx_tw,
-                        top_tw: geom.top_tw,
-                        side_tw: geom.side_tw,
-                        checked: geom.checked,
-                    })
-            })
-            .collect();
+        let marks = checkbox_marks(&glyphs, 0, 0, checkboxes);
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
             None => (self.box_left_tw, self.box_width_tw),
@@ -13091,6 +13083,33 @@ struct CheckBoxGeom {
 /// The checkbox runs of one walk (G3, law L-FORMCHECK): the geometry
 /// keyed by the run index of [`Walk::runs`]'s output.
 type CheckBoxRuns = Vec<(usize, CheckBoxGeom)>;
+
+/// The marks of the checkbox atoms among `glyphs`, which start at
+/// `glyph_base` of their line and whose run indices start at `run_base`
+/// (law L-TABCHECK, R-31: the text after a tab carries them too).
+fn checkbox_marks(
+    glyphs: &[LineGlyph],
+    glyph_base: usize,
+    run_base: usize,
+    checkboxes: &CheckBoxRuns,
+) -> Vec<CheckBoxMark> {
+    glyphs
+        .iter()
+        .enumerate()
+        .filter_map(|(index, glyph)| {
+            checkboxes
+                .iter()
+                .find(|(run, _)| *run + run_base == glyph.run)
+                .map(|(_, geom)| CheckBoxMark {
+                    glyph_index: glyph_base + index,
+                    dx_tw: geom.dx_tw,
+                    top_tw: geom.top_tw,
+                    side_tw: geom.side_tw,
+                    checked: geom.checked,
+                })
+        })
+        .collect()
+}
 
 /// The output of [`Walk::runs`] (G3, law L-SDT-ROOM): the shaper
 /// input, the blank-blocked flags (parallel to it), the
@@ -15207,7 +15226,7 @@ fn tab_segment(
         // The post: shaped unbreakable (the marker pattern). The
         // glyphs push after the leader - the ink order is pre,
         // leader, post.
-        let (post_shape_runs, post_blank_blocked, post_no_break, post_line_runs, _post_checkboxes) =
+        let (post_shape_runs, post_blank_blocked, post_no_break, post_line_runs, post_checkboxes) =
             walk.runs(post_chunks, table)?;
         let mut post: Option<(ShapedText, shaping::Line)> = None;
         if !post_shape_runs.is_empty() {
@@ -15422,6 +15441,7 @@ fn tab_segment(
                         };
                         let (glyphs, spans, uses) =
                             collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                        cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_checkboxes);
                         cont.glyphs = glyphs;
                         cont.actual = spans;
                         cont.uses = uses;
@@ -15469,7 +15489,14 @@ fn tab_segment(
                     // `w:ind left`). A post that fits entirely stays
                     // on ONE line - the letters' short Oggetto posts
                     // keep the frozen behavior byte-identically.
-                    let start = push_post(cur_composed, table, shaped, first, &post_line_runs)?;
+                    let start = push_post(
+                        cur_composed,
+                        table,
+                        shaped,
+                        first,
+                        &post_line_runs,
+                        &post_checkboxes,
+                    )?;
                     cur_composed.anchors.push(LineAnchor {
                         glyph_index: start,
                         x_offset_tw: stop_rel_tw,
@@ -15513,6 +15540,7 @@ fn tab_segment(
                             };
                             let (glyphs, spans, uses) =
                                 collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                            cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_checkboxes);
                             cont.glyphs = glyphs;
                             cont.actual = spans;
                             cont.uses = uses;
@@ -15589,7 +15617,14 @@ fn tab_segment(
             let post_start_tw = stop_x_tw - round_twips(post_width_pt / 2.0);
             if pen_tw <= post_start_tw {
                 if let Some((shaped, line)) = &post {
-                    let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                    let start = push_post(
+                        cur_composed,
+                        table,
+                        shaped,
+                        line,
+                        &post_line_runs,
+                        &post_checkboxes,
+                    )?;
                     cur_composed.anchors.push(LineAnchor {
                         glyph_index: start,
                         x_offset_tw: post_start_tw - box_left_tw,
@@ -15603,7 +15638,14 @@ fn tab_segment(
                 // would start left of the pen glues at the pen (zero
                 // advance).
                 if let Some((shaped, line)) = &post {
-                    let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                    let start = push_post(
+                        cur_composed,
+                        table,
+                        shaped,
+                        line,
+                        &post_line_runs,
+                        &post_checkboxes,
+                    )?;
                     cur_composed.anchors.push(LineAnchor {
                         glyph_index: start,
                         x_offset_tw: pen_tw - box_left_tw,
@@ -15683,7 +15725,14 @@ fn tab_segment(
                     // The post, right-aligned with its right edge at
                     // the stop.
                     if let Some((shaped, line)) = &post {
-                        let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                        let start = push_post(
+                            cur_composed,
+                            table,
+                            shaped,
+                            line,
+                            &post_line_runs,
+                            &post_checkboxes,
+                        )?;
                         cur_composed.anchors.push(LineAnchor {
                             glyph_index: start,
                             x_offset_tw: post_start_tw - box_left_tw,
@@ -15708,8 +15757,14 @@ fn tab_segment(
                         let k = (pen_tw - margin_left_tw).div_euclid(step) + 1;
                         let stop_x_tw = margin_left_tw + k * step;
                         if let Some((shaped, line)) = &post {
-                            let start =
-                                push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                            let start = push_post(
+                                cur_composed,
+                                table,
+                                shaped,
+                                line,
+                                &post_line_runs,
+                                &post_checkboxes,
+                            )?;
                             cur_composed.anchors.push(LineAnchor {
                                 glyph_index: start,
                                 x_offset_tw: stop_x_tw - box_left_tw,
@@ -15724,8 +15779,14 @@ fn tab_segment(
                         // post glued right after the pre ink. T30e: an
                         // image post glues at the pen the same way.
                         if let Some((shaped, line)) = &post {
-                            let start =
-                                push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                            let start = push_post(
+                                cur_composed,
+                                table,
+                                shaped,
+                                line,
+                                &post_line_runs,
+                                &post_checkboxes,
+                            )?;
                             cur_composed.anchors.push(LineAnchor {
                                 glyph_index: start,
                                 x_offset_tw: pen_tw - box_left_tw,
@@ -15825,11 +15886,15 @@ fn push_post(
     shaped: &ShapedText,
     line: &shaping::Line,
     line_runs: &[LineRun],
+    checkboxes: &CheckBoxRuns,
 ) -> Result<usize, EngineError> {
     let run_offset = composed.runs.len();
     composed.runs.extend(line_runs.iter().cloned());
     let start = composed.glyphs.len();
     let (glyphs, spans, uses) = collect_glyphs(shaped, line, run_offset, line_runs, table)?;
+    composed
+        .checkboxes
+        .extend(checkbox_marks(&glyphs, start, run_offset, checkboxes));
     composed.glyphs.extend(glyphs);
     // The post's spans address the post's own glyphs: shift them
     // onto the line's index space.
