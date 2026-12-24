@@ -3031,6 +3031,9 @@ pub(crate) fn compose_document(
     // wrapped anchor is open). A new section or a non-paragraph
     // block closes it - the flow cursor only walks paragraphs.
     let mut wrap_bands: Option<WrapBands>;
+    // L-FLOATBESIDE: the room beside the floating table that opened the
+    // region, `None` for the region of an anchored shape.
+    let mut float_lanes: Option<FloatLanes> = None;
     // L-NBSPGLUE (re-diagnosis): the document's compatibility-mode
     // gate - shared by the body walk, the tables and the note flows.
     let glue_modern = document.compatibility_mode.is_none_or(|mode| mode >= 15);
@@ -3057,7 +3060,24 @@ pub(crate) fn compose_document(
                 // reference of a composed table renders, so only the
                 // dangling ones keep the honest reason).
                 let mut table_composed = false;
+                float_lanes = None;
                 if let Block::Table(docx_table) = block {
+                    let lanes = FloatLanes::of(
+                        docx_table,
+                        wrap_widths[section_index].0,
+                        styles,
+                        legacy_cellmar,
+                    );
+                    // Without room beside it the table stays in flow.
+                    let in_flow;
+                    let docx_table = if lanes.is_none() && is_column_float(docx_table) {
+                        let mut table = docx_table.clone();
+                        table.props.floating = None;
+                        in_flow = table;
+                        &in_flow
+                    } else {
+                        docx_table
+                    };
                     // T28x-f: a top-level `w:tblpPr` in the measured
                     // vocabulary (the parser owns the honest reasons
                     // for the outside shapes) FLOATS - the layout
@@ -3161,8 +3181,11 @@ pub(crate) fn compose_document(
                             // Additive I-06/I-07 amendment (L-FIX-173-C):
                             // an absent-horzAnchor float inherits the
                             // NEXT table's tblW as its width.
+                            let float_lanes_absent = lanes.is_none();
                             let successor_width = match section.body.get(block_index + 1) {
-                                Some(Block::Table(next)) if props.horz_anchor_absent => {
+                                Some(Block::Table(next))
+                                    if props.horz_anchor_absent && float_lanes_absent =>
+                                {
                                     match next.props.width {
                                         docx_model::TableWidth::Fixed(w) if w.get() > 0 => {
                                             Some(w.get())
@@ -3192,6 +3215,12 @@ pub(crate) fn compose_document(
                             // paragraph after this float anchors
                             // below its exit.
                             pending_float_push = true;
+                            if let Some(lanes) = lanes {
+                                let height_tw =
+                                    tables[index].rows.iter().map(declared_row_height).sum();
+                                wrap_bands = Some(lanes.region(props.tblp_y.get(), height_tw));
+                                float_lanes = Some(lanes);
+                            }
                         }
                         blocks.push(FlowBlock::Table(index));
                     }
@@ -3832,6 +3861,37 @@ pub(crate) fn compose_document(
             let glue_final = segment_list.last().is_some_and(|segment| {
                 !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
             });
+            // L-FLOATBESIDE: the table stays on the page a break closes.
+            if float_lanes.is_some() && resolved.page_break_before == Some(true) {
+                wrap_bands = None;
+                float_lanes = None;
+                pending_float_push = false;
+            }
+            // L-FLOATBESIDE: the paragraph runs beside the floating table
+            // above it or goes below.
+            if let (Some(lanes), Some(bands)) = (&float_lanes, wrap_bands.as_mut()) {
+                pending_float_push = false;
+                match lanes.fit(
+                    &walk,
+                    &segment_list,
+                    tabs_flow,
+                    first_box,
+                    bands,
+                    &mut table,
+                )? {
+                    LaneFit::Clear => {}
+                    LaneFit::Beside { left_tw, width_tw } => {
+                        bands.narrow_left_tw = left_tw;
+                        bands.narrow_width_tw = width_tw;
+                        bands.narrow_width_pt = f64::from(width_tw) / 20.0;
+                    }
+                    LaneFit::Below => {
+                        wrap_bands = None;
+                        float_lanes = None;
+                        float_push.push(paragraphs.len());
+                    }
+                }
+            }
             for (number, segment) in segment_list.iter().enumerate() {
                 // L-NBSPGLUE: this segment is the paragraph's final
                 // flow content (the loop-level flag plus the
@@ -4759,6 +4819,11 @@ pub(crate) fn compose_document(
                 } else {
                     None
                 };
+            }
+
+            if float_lanes.is_some() && flow_lines.iter().any(|flow| flow.page_break_after) {
+                wrap_bands = None;
+                float_lanes = None;
             }
 
             let style_key = match &paragraph.style_id {
@@ -14175,6 +14240,170 @@ fn wrap_region_of(
     })
 }
 
+/// A row's height with its `w:trHeight` applied.
+fn declared_row_height(row: &ComposedTableRow) -> i32 {
+    match &row.tr_height {
+        Some(declared) => {
+            let height_tw = row.border_top_tw + declared.val.get();
+            match declared.rule {
+                docx_model::HeightRule::Exact => height_tw,
+                docx_model::HeightRule::AtLeast => row.height_tw.max(height_tw),
+                docx_model::HeightRule::Auto => row.height_tw,
+            }
+        }
+        None => row.height_tw,
+    }
+}
+
+/// Whether a body table floats without declaring `w:horzAnchor`.
+fn is_column_float(table: &Table) -> bool {
+    table
+        .props
+        .floating
+        .as_ref()
+        .is_some_and(|props| props.horz_anchor == docx_model::HorzAnchor::AnchorText)
+}
+
+/// The room beside a floating table of the body (law L-FLOATBESIDE), as
+/// (left, width) in twips from the column's left edge.
+struct FloatLanes {
+    left: (i32, i32),
+    right: (i32, i32),
+}
+
+/// Where a paragraph behind a floating table goes.
+enum LaneFit {
+    /// No line of it meets the table.
+    Clear,
+    /// Beside the table, in this room.
+    Beside { left_tw: i32, width_tw: i32 },
+    /// Below the table.
+    Below,
+}
+
+/// The least room an empty paragraph takes beside a floating table
+/// (measured between 297 and 300, whatever the font size).
+const MIN_LANE_TW: i32 = 300;
+
+impl FloatLanes {
+    /// `None` when neither side of the table has room for a line, or the
+    /// table is not of the measured shape.
+    fn of(table: &Table, column_tw: i32, styles: &Styles, legacy_cellmar: bool) -> Option<Self> {
+        let props = table.props.floating.as_ref()?;
+        if !is_column_float(table) {
+            return None;
+        }
+        let shift_tw = if legacy_cellmar {
+            styles.resolve_table(table).cell_margins.left.get()
+        } else {
+            0
+        };
+        let grid_tw: i32 = table.grid.iter().map(|column| column.get()).sum();
+        let table_left_tw = props.tblp_x.map_or(0, |x| x.get()) - shift_tw;
+        let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
+        let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
+        let right_tw = table_left_tw + grid_tw + right_gap_tw;
+        let lanes = FloatLanes {
+            left: (0, table_left_tw - left_gap_tw),
+            right: (right_tw, column_tw - right_tw),
+        };
+        (lanes.left.1.max(lanes.right.1) >= MIN_LANE_TW).then_some(lanes)
+    }
+
+    /// The region the table covers, from the first line top of the
+    /// paragraph behind it.
+    fn region(&self, top_tw: i32, height_tw: i32) -> WrapBands {
+        WrapBands {
+            narrow_left_tw: self.right.0,
+            narrow_width_tw: self.right.1,
+            narrow_width_pt: f64::from(self.right.1) / 20.0,
+            region_top_tw: top_tw,
+            region_bottom_tw: top_tw + height_tw,
+            tight_frontier: None,
+            last: None,
+            baseline: None,
+            new_paragraph: true,
+            prev_after_tw: 0,
+            prev_border_tw: 0,
+            curr_before_tw: 0,
+            curr_rule: LineRule::Auto { line: 240 },
+        }
+    }
+
+    /// Chooses the side of one paragraph: the left one first, when the
+    /// words fit in it without a cut. A paragraph with anything but
+    /// plain text goes below (not measured).
+    fn fit(
+        &self,
+        walk: &Walk<'_>,
+        segments: &[Segment<'_>],
+        tabs: bool,
+        first_box: Option<&FirstLineBox>,
+        bands: &WrapBands,
+        table: &mut FontTable,
+    ) -> Result<LaneFit, EngineError> {
+        let mut cursor = bands.clone();
+        let mut meets = false;
+        let mut texts = Vec::new();
+        for segment in segments {
+            let (runs, blocked, no_break, _, _) =
+                walk.runs(&mirror_tabs(&segment.chunks), table)?;
+            if runs.is_empty() {
+                let (flow, _) = walk.pilcrow(table)?;
+                let eff = band_effective(&cursor.curr_rule, &flow.metrics);
+                meets |= cursor.intersects(cursor.landing(&eff), &eff);
+                cursor.land(eff);
+                continue;
+            }
+            let shaped = walk.shaper.shape_no_break(&runs, &blocked, &no_break)?;
+            for line in shaped.break_lines(walk.width_pt) {
+                let eff = band_effective(&cursor.curr_rule, &line.metrics);
+                meets |= cursor.intersects(cursor.landing(&eff), &eff);
+                cursor.land(eff);
+            }
+            texts.push(shaped);
+        }
+        if !meets {
+            return Ok(LaneFit::Clear);
+        }
+        let plain = !tabs
+            && segments.iter().all(|segment| {
+                segment.image.is_none()
+                    && segment.math.is_none()
+                    && segment
+                        .chunks
+                        .iter()
+                        .all(|chunk| chunk.image_slot.is_none() && chunk.note.is_none())
+            });
+        if !plain {
+            return Ok(LaneFit::Below);
+        }
+        let first_left_tw = first_box.map_or(walk.box_left_tw, |first| first.left_tw);
+        for (lane_left_tw, lane_width_tw) in [self.left, self.right] {
+            let left_tw = lane_left_tw.max(walk.box_left_tw);
+            let right_tw = (lane_left_tw + lane_width_tw).min(walk.box_left_tw + walk.box_width_tw);
+            let width_tw = right_tw - left_tw.max(first_left_tw);
+            let fits = width_tw > 0
+                && if texts.is_empty() {
+                    width_tw >= MIN_LANE_TW
+                } else {
+                    texts.iter().all(|text| {
+                        text.break_lines(f64::from(width_tw) / 20.0)
+                            .iter()
+                            .all(|line| line.break_kind != shaping::BreakKind::EmergencyCut)
+                    })
+                };
+            if fits {
+                return Ok(LaneFit::Beside {
+                    left_tw,
+                    width_tw: right_tw - left_tw,
+                });
+            }
+        }
+        Ok(LaneFit::Below)
+    }
+}
+
 /// The distB frontier of a TIGHT wrap (N2-6, law L-W-TSTRAD,
 /// `TMP\docx-new2\verbale-n2-6.md`, black-box evidence on the
 /// sample-files.com image-document and the on-document cy sweep -
@@ -14234,6 +14463,7 @@ impl BandThread {
 /// boundary across two) - a declared duplication, the wrap-active
 /// span only. The paginator's retraction and page moves stay
 /// outside (a region crossing a page break is a declared lacuna).
+#[derive(Clone)]
 struct WrapBands {
     /// The narrowed thread: left edge and width.
     narrow_left_tw: i32,

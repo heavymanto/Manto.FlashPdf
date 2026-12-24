@@ -3751,6 +3751,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // float anchors below (L2-035); the empty paragraphs keep the
     // pre-table confine (the 013749590 pin).
     let mut float_dep: Option<LastUnit> = None;
+    // L-FLOATBESIDE: the page the barrier stands on - it never reaches
+    // the content of a later page.
+    let mut float_dep_page = 0usize;
     // C3c (G3, law L-TFFLOW-TBL): the float's right edge - the
     // side lane of the following in-flow table (L4-120).
     let mut float_right_tw: Option<i32> = None;
@@ -3772,6 +3775,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             FlowBlock::Paragraph(pi) => {
                 let mut li = resume_line;
                 resume_line = 0;
+                if pages.len() != float_dep_page {
+                    float_dep = None;
+                }
                 // G3 (law L-FINALSECT-EMPTY): per-entry state for the
                 // final-section claim and the hard-break adjacency
                 // (fresh on every entry, retreat re-entries included).
@@ -5020,6 +5026,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // `TMP\g3\c3c\l4120-sonda1`: wide table under the
                 // footprint, narrow beside, paragraph beside).
                 if table.top_float.is_none()
+                    && pages.len() == float_dep_page
                     && let Some(dep) = float_dep
                     && let Some(float_right) = float_right_tw
                     && frame.column_left_tw(column.current)
@@ -6459,6 +6466,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             && pages.len() == pages_before;
                         if !page_anchored_no_spill {
                             float_dep = last;
+                            float_dep_page = pages.len();
                         }
                         last = if pages.len() > pages_before {
                             last
