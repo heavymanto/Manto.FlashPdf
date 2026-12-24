@@ -357,16 +357,13 @@ fn level_firstline_wins_over_the_style_one() {
 }
 
 #[test]
-fn hanging_overflow_inside_the_first_grid_cell_keeps_the_text_at_left() {
-    // Law L-NUMTAB v2 (golden ai-06, the c9 falsifier re-measured to
-    // the pen): a hanging marker whose pen passes `left` but stays
-    // INSIDE the first grid cell keeps the text AT `left` - the
-    // marker's period overlaps the text ("100.Teschl," renders as
-    // one word). Here: marker "1.23" ends at 385 past the filo,
-    // `left` = 360, the first grid stop past `left` is 708 - the pen
-    // 385 < 708, so the text stays at `left` (720 + 360 + 2 = 1082),
-    // NOT on the grid (1430).
+fn hanging_overflow_inside_the_first_grid_cell_reads_the_grid() {
+    // Law L-NUMSTOP, which replaces the tolerance of L-NUMTAB v2: that
+    // reading rested on `ai-06-00186-v2-BASELINE.pdf`, a PDF of our own
+    // converter. LibreOffice puts "Teschl," of the same document on the
+    // grid (144.1 pt, 1440 tw), clear of its "100.". Here the marker
+    // "1.23" ends at 385, past `left` 360: 720 + 708 + 2 = 1430.
     let dir = TempDir::new("hanging-window");
     let composed = compose(&dir, numbered(47, "kappa"), Some(&settings_dts(708)));
-    assert_eq!(first_line_geometry(&composed), (722, 1082));
+    assert_eq!(first_line_geometry(&composed), (722, 1430));
 }
