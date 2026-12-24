@@ -92,9 +92,9 @@ On Linux the archive carries `install.sh` (optional): it copies the executables 
   <a href="https://github.com/heavymanto/Manto.FlashPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.FlashPdf?style=flat-square&label=stars" alt="stars" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.FlashPdf/total?style=flat-square&label=downloads" alt="downloads" /></a>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
 </p>
 </details>
 </div>
@@ -209,7 +209,7 @@ Code and comments are in English. The rules ([`docs/rules/`](docs/rules/)) and t
 
 ## Roadmap
 
-The done things live in the [changelog](CHANGELOG.md) - the document list of v0.9.17, the safety release v0.9.23, the window everywhere of v0.9.24. What is not done yet:
+The done things live in the [changelog](CHANGELOG.md) - the document list of v0.9.17, the safety release v0.9.23, the window everywhere of v0.9.24, the fidelity release v0.9.26. What is not done yet:
 
 - **The conversion engine, always**: the steady grind - more documents right, fewer rough edges.
 - **Other features**: the ones the users will ask for, when they ask.

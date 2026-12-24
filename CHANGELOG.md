@@ -5,6 +5,53 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.26] - 2026-12-24
+
+The fidelity release: two and a half weeks of measuring real
+documents against LibreOffice and closing the gaps one rule at a
+time. On the bench of 244 real-world documents every file converts,
+213 have the same page count as LibreOffice and 212 keep at least
+99% of the words; 24 still carry serious layout differences.
+
+### Added
+
+- **Right-to-left text**: Arabic and Hebrew runs follow the visual
+  order, right-to-left lines lay their blocks from the right, and
+  complex scripts use their own font and size.
+- **More image formats**: interlaced PNG (palette, grayscale and
+  truecolor), LZW-compressed TIFF, single-frame GIF, and cropped
+  pictures.
+- **More of what Word draws**: straight connectors with their
+  arrowheads, grouped shapes, pictures and text boxes, VML freeforms,
+  rectangles and lines, and the preview picture of embedded OLE
+  objects.
+- **Page furniture**: page borders, line numbers, framed paragraphs
+  (`w:framePr`), columns of different widths and explicit column
+  breaks.
+- **Table cells**: text rotated bottom-to-top, footnotes referenced
+  from a cell, and the declared border colours.
+- Checkbox form fields, the `FILENAME` field, text scaling (`w:w`)
+  and automatic white text on dark cells.
+
+### Changed
+
+- **Pagination is closer to LibreOffice**: many measured rules now
+  govern spacing between paragraphs, rows split across pages,
+  vertically merged cells, floating tables, tab stops, text boxes,
+  headers and footers.
+- Line breaking handles dashes, hyphens, non-breaking spaces and
+  justified lines the way the reference does.
+- **Smaller PDFs**: the page content is now compressed (one long test
+  document went from 16.2 MB to 2.7 MB).
+
+### Fixed
+
+- **Memory safety**: the grayscale, low-bit-depth and truecolor PNG
+  decoders now honour the pixel limit and stop inflating at the
+  declared size, like the other image paths. A crafted picture is
+  refused instead of exhausting the memory.
+- A crash on some documents with right-to-left text.
+
 ## [0.9.25] - 2026-12-07
 
 The window ships everywhere (v0.9.24's news, told late) and the

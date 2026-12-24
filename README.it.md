@@ -92,9 +92,9 @@ Su Linux l'archivio porta `install.sh` (facoltativo): copia gli eseguibili e il 
   <a href="https://github.com/heavymanto/Manto.FlashPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.FlashPdf?style=flat-square&label=stelle" alt="stelle" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.FlashPdf/total?style=flat-square&label=download" alt="download" /></a>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.26/MantoFlashPdf-0.9.26-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
 </p>
 </details>
 </div>
@@ -210,7 +210,7 @@ Codice e commenti sono in inglese; le regole ([`docs/regole/`](docs/regole/)) e 
 
 ## Roadmap
 
-Le cose fatte stanno nel changelog ([CHANGELOG.md](CHANGELOG.md), in inglese) - l'elenco documenti della v0.9.17, la safety release v0.9.23, la GUI ovunque della v0.9.24. Cosa non è ancora fatto:
+Le cose fatte stanno nel changelog ([CHANGELOG.md](CHANGELOG.md), in inglese) - l'elenco documenti della v0.9.17, la safety release v0.9.23, la GUI ovunque della v0.9.24, la release della fedeltà v0.9.26. Cosa non è ancora fatto:
 
 - **Il motore di conversione, sempre**: il lavoro costante - più documenti giusti, meno spigoli.
 - **Altre funzionalità**: quelle che chiederanno gli utenti, quando le chiederanno.
