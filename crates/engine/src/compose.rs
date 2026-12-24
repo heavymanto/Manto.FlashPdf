@@ -14758,8 +14758,8 @@ fn tab_segment(
     // absolute); the pre line's metrics flush before the move.
     let mut box_left_tw = box_left_tw;
     let mut metrics_flushed = false;
-    // L-TABROW: the tab metrics of the current line, when a tab opened
-    // it: its height as long as no text joins it and it is not the last.
+    // L-TABROW: the metrics of the current line's tabs: its height when
+    // it carries no text and another line follows.
     let mut tab_row: Option<LineMetrics> = None;
     let mut group_index = 0;
     while group_index < groups.len() {
@@ -14920,16 +14920,17 @@ fn tab_segment(
             let last = group_index + 1 == groups.len()
                 && post_chunks.iter().all(|chunk| chunk.text.is_empty());
             let reach_tw = margin_left_tw + stop.position.get() - box_left_tw;
+            let own = walk.pilcrow_metrics_of(tab_chunk.run, table)?;
             if blank && reach_tw >= cur_flow.box_width_tw && !(last && reach_tw > area_tw) {
-                cur_flow.metrics = match (tab_row, mark) {
-                    (Some(tabs), Some(_)) => tabs,
+                cur_flow.metrics = match mark {
+                    Some(mark) if mark == line_metrics => tab_row.unwrap_or(own),
                     _ => line_metrics,
                 };
                 if !metrics_flushed {
                     cur_composed.width_pt = pen_pt;
                 }
                 metrics_flushed = true;
-                tab_row = Some(walk.pilcrow_metrics_of(tab_chunk.run, table)?);
+                tab_row = Some(own);
                 let (mut flow, line) = walk.pilcrow(table)?;
                 flow.box_left_tw = cont_left_tw;
                 flow.box_width_tw = cont_width_tw;
@@ -14950,10 +14951,7 @@ fn tab_segment(
                 group_index += 1;
                 continue;
             }
-            if let Some(tabs) = tab_row {
-                let own = walk.pilcrow_metrics_of(tab_chunk.run, table)?;
-                tab_row = Some(merge_metrics(tabs, own));
-            }
+            tab_row = Some(tab_row.map_or(own, |tabs| merge_metrics(tabs, own)));
         }
         // The center and right candidates compute ahead of the chain
         // (pure lookups - the original short-circuit order kept them
