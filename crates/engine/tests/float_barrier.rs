@@ -139,3 +139,42 @@ fn beside_a_narrow_table_the_empty_paragraphs_keep_their_place() {
     let first = rows(float(8000, 1, 6), &text(2))[0];
     assert!(first <= 2801, "{first}");
 }
+
+/// How much lower the first line below the table sits with this
+/// spacing than with single spacing.
+fn lead(line: i32, y: i32, empties: usize) -> i32 {
+    let first = |line: i32| {
+        let word = par("", "<w:t>word</w:t>").replace(
+            r#"w:line="400" w:lineRule="exact""#,
+            &format!(r#"w:line="{line}" w:lineRule="auto""#),
+        );
+        rows(float(9906, y, 6), &(par("", "").repeat(empties) + &word))[0]
+    };
+    first(line) - first(240)
+}
+
+#[test]
+fn the_first_line_below_keeps_its_proportional_spacing() {
+    let single = lead(480, 1, 0);
+    assert!(single > 200, "{single}");
+    for (y, empties) in [(1, 0), (500, 1)] {
+        assert_eq!(lead(480, y, empties), single);
+        assert!((lead(360, y, empties) - single / 2).abs() <= 1);
+        assert_eq!(lead(200, y, empties), lead(200, 1, 0));
+    }
+}
+
+#[test]
+fn a_paragraph_pushed_below_keeps_its_spacing_before() {
+    let word = |before: i32, after: i32| {
+        par("", "<w:t>word</w:t>").replace(
+            r#"w:before="0" w:after="0""#,
+            &format!(r#"w:before="{before}" w:after="{after}""#),
+        )
+    };
+    // The first word stays above the table, the second is pushed.
+    let pushed = |first: String| rows(float(9906, 400, 6), &(first + &word(160, 0)));
+    assert_eq!(pushed(word(0, 0)), [400, 3360]);
+    // Only what exceeds the spacing after of the line above counts.
+    assert_eq!(pushed(word(0, 300)), [400, 3200]);
+}
