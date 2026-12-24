@@ -35,7 +35,16 @@ senza misura passa da 176 a 276.
 L'altezza la dà **solo il testo**. Le tabulazioni non contano, qualunque sia il loro corpo. Il
 segno di paragrafo conta solo se sulla riga non c'è testo. Test: `tab_line_height.rs`.
 
-## 6. Misurato ma non ancora fatto
+## 6. L-LINEFLOOR — interlinea sotto il singolo
+
+Con `w:lineRule="auto"` e `w:line` minore di 240 la riga è alta una percentuale del singolo, `round(line·100/240)`,
+ma **mai meno del 50%**: 14, 60, 100 e 120 danno la stessa altezza. Il testo sta all'80% di questa altezza.
+La regola vale nel corpo, nelle celle e anche in intestazione e piè di pagina, dove prima si contava la riga
+intera: un piè quasi piatto toglieva spazio al corpo.
+
+Misure: sonda61 (18 valori tra intestazione e piè), sonda62 (corpo e celle). Test: `line_floor.rs`. Caso reale: L5-189.
+
+## 7. Misurato ma non ancora fatto
 
 - **Tabulazione finale oltre il margine**: in LibreOffice va a capo e apre una riga (L4-078, 19
   punti della pagina). Da noi resta sulla riga.
