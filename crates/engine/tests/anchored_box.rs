@@ -95,7 +95,7 @@ fn last_top(composed: &Composed) -> i32 {
         .filter(|line| !line.runs.is_empty())
         .map(|line| line.baseline_tw.get());
     let first = tops.next().expect("the first line");
-    tops.last().expect("the last line") - first
+    tops.next_back().expect("the last line") - first
 }
 
 const WORD: &str = "<w:t>word</w:t>";
