@@ -117,6 +117,22 @@ fn line_break_serializes_to_one_space() {
 }
 
 #[test]
+fn a_clearing_line_break_has_its_own_kind() {
+    let document = parse_body(concat!(
+        r#"<w:p><w:r><w:br w:type="textWrapping" w:clear="all"/><w:br w:clear="left"/>"#,
+        r#"<w:br w:type="page" w:clear="all"/></w:r></w:p>"#
+    ));
+    assert_eq!(
+        first_paragraph_runs(&document)[0].content,
+        [
+            RunContent::Break(BreakKind::LineClear),
+            RunContent::Break(BreakKind::Line),
+            RunContent::Break(BreakKind::Page)
+        ]
+    );
+}
+
+#[test]
 fn break_type_attribute_maps_to_break_kind() {
     let document = parse_body(
         r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:br w:type="column"/></w:r></w:p>"#,

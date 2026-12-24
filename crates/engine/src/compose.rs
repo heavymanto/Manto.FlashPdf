@@ -2897,6 +2897,9 @@ pub(crate) fn compose_document(
     store: &FontStore,
     shaper: &Shaper,
     package: &Package,
+    // L-BRCLEAR: the paragraphs a clearing break opened, as (section,
+    // block) indices.
+    cleared: &std::collections::BTreeSet<(usize, usize)>,
 ) -> Result<WalkOutput, EngineError> {
     let mut sections: Vec<SectionFrame> = document
         .sections
@@ -3871,6 +3874,11 @@ pub(crate) fn compose_document(
                     &mut table,
                 )? {
                     LaneFit::Clear => {}
+                    LaneFit::Beside { .. } if cleared.contains(&(section_index, block_index)) => {
+                        wrap_bands = None;
+                        float_lanes = None;
+                        float_push.push(paragraphs.len());
+                    }
                     LaneFit::Beside { left_tw, width_tw } => {
                         bands.narrow_left_tw = left_tw;
                         bands.narrow_width_tw = width_tw;
@@ -14272,7 +14280,7 @@ fn has_side_room(
 }
 
 /// Whether a body table floats without declaring `w:horzAnchor`.
-fn is_column_float(table: &Table) -> bool {
+pub(crate) fn is_column_float(table: &Table) -> bool {
     table
         .props
         .floating

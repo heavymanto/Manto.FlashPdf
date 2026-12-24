@@ -1514,6 +1514,9 @@ fn break_kind(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<BreakKi
     Ok(match scanner.attribute(element, "w:type")?.as_deref() {
         Some("page") => BreakKind::Page,
         Some("column") => BreakKind::Column,
+        _ if scanner.attribute(element, "w:clear")?.as_deref() == Some("all") => {
+            BreakKind::LineClear
+        }
         _ => BreakKind::Line,
     })
 }
