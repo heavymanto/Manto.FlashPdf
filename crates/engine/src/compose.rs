@@ -2309,23 +2309,24 @@ fn table_border_tw(composed: &ComposedTable) -> i32 {
 }
 
 /// One border side's thickness in twips (T28j law L3): a `single`
-/// sz=4 is 10 tw, `nil` and absence nothing.
+/// sz=4 is 10 tw, `nil` and absence nothing. L-PENTRUNC: 2.5 tw per
+/// eighth of a point, truncated (sz=5 is 12 tw).
 fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
     match border {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {
-            round_twips(border.size_eighths as f64 / 8.0)
+            i32::try_from(u64::from(border.size_eighths) * 5 / 2).unwrap_or(i32::MAX)
         }
         _ => 0,
     }
 }
 
 /// The row-pitch contribution of one border side (L-DOUBLE): the
-/// single's `sz/8`, a `double` carries three pens' worth (`3*sz/8`).
+/// single's `sz/8`, a `double` carries three whole pens.
 /// The pen's own width stays `side_border_tw`.
 fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
     match border {
         Some(b) if b.style == docx_model::BorderStyle::Double => {
-            round_twips(3.0 * b.size_eighths as f64 / 8.0)
+            side_border_tw(border).saturating_mul(3)
         }
         _ => side_border_tw(border),
     }
