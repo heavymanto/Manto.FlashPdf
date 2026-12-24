@@ -973,7 +973,8 @@ pub fn assemble_document(
                 // placement below applies it to the cell's lines.
                 let mut vmerge_shifts: HashMap<(usize, usize), i32> = HashMap::new();
                 for row in &fragment.rows {
-                    for (ci, cell) in composed_table.rows[row.row].cells.iter().enumerate() {
+                    let host_row = &composed_table.rows[row.row];
+                    for (ci, cell) in host_row.cells.iter().enumerate() {
                         if cell.v_merge != VMerge::Restart
                             || cell.v_align == docx_model::VAlign::Top
                             || cell.rotated
@@ -1002,8 +1003,7 @@ pub fn assemble_document(
                             let continues = composed_table
                                 .rows
                                 .get(region_row.row)
-                                .and_then(|rows| rows.cells.get(ci))
-                                .is_some_and(|c| c.v_merge == VMerge::Continue);
+                                .is_some_and(|below| row_continues(&host_row.cells, ci, below));
                             if continues {
                                 region_bottom = Some(region_row.top_tw + region_row.height_tw);
                                 last_ri = region_row.row;
@@ -1037,8 +1037,7 @@ pub fn assemble_document(
                             let next_continues = composed_table
                                 .rows
                                 .get(last_ri + 1)
-                                .and_then(|rows| rows.cells.get(ci))
-                                .is_some_and(|c| c.v_merge == VMerge::Continue);
+                                .is_some_and(|below| row_continues(&host_row.cells, ci, below));
                             if next_continues {
                                 cut = true;
                                 closed = true;
@@ -1232,8 +1231,10 @@ pub fn assemble_document(
                                     let continues = composed_table
                                         .rows
                                         .get(region_row.row)
-                                        .and_then(|rows| rows.cells.get(placed.cell))
-                                        .is_some_and(|c| c.v_merge == VMerge::Continue);
+                                        .is_some_and(|below| {
+                                            let host = &composed_table.rows[row.row].cells;
+                                            row_continues(host, placed.cell, below)
+                                        });
                                     if continues {
                                         bottom = Some(region_row.top_tw + region_row.height_tw);
                                     } else {
@@ -8340,6 +8341,26 @@ impl ImageTable {
     }
 }
 
+/// Law L-VMERGE-COLUMN (L3-064): a vertical region continues in the
+/// cell that starts at the same grid column - under a `gridSpan` the
+/// cell index of the two rows differs.
+fn continues_at(cells: impl Iterator<Item = (u32, VMerge)>, column: usize) -> bool {
+    let mut start = 0usize;
+    for (span, v_merge) in cells {
+        if start >= column {
+            return start == column && v_merge == VMerge::Continue;
+        }
+        start += span.max(1) as usize;
+    }
+    false
+}
+
+/// [`continues_at`] for the composed cell `ci` of a row.
+fn row_continues(cells: &[ComposedTableCell], ci: usize, below: &ComposedTableRow) -> bool {
+    let column = cells[..ci].iter().map(|c| c.span.max(1) as usize).sum();
+    continues_at(below.cells.iter().map(|c| (c.span, c.v_merge)), column)
+}
+
 /// Whether a drawing references a chart part (law L-CHART).
 fn is_chart(package: &Package, part: &str) -> bool {
     if part.starts_with("word/charts/") {
@@ -9100,11 +9121,10 @@ fn compose_table<'w>(
                 // plain cells' pitch (the probe: uniform 11.6 pt
                 // rows under a two-paragraph host).
                 let vmerge_host = cell.v_merge == VMerge::Restart
-                    && table
-                        .rows
-                        .get(ri + 1)
-                        .and_then(|below| below.cells.get(ci))
-                        .is_some_and(|c| c.v_merge == VMerge::Continue);
+                    && table.rows.get(ri + 1).is_some_and(|below| {
+                        let cells = below.cells.iter().map(|c| (c.grid_span, c.v_merge));
+                        continues_at(cells, start)
+                    });
                 if !vmerge_host {
                     // G3 (laws L-CELL-EXIT-LEAD + L-TBLROW-STACK-bis):
                     // the mirror reads the same per-paragraph S lead
@@ -9467,8 +9487,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                             && composed
                                 .rows
                                 .get(ri + 1)
-                                .and_then(|below| below.cells.get(ci))
-                                .is_some_and(|c| c.v_merge == VMerge::Continue),
+                                .is_some_and(|below| row_continues(&row.cells, ci, below)),
                     })
                     .collect(),
             })
