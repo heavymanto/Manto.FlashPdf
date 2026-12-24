@@ -10022,15 +10022,22 @@ struct CellStops {
     left: Vec<TabStop>,
     center: Vec<TabStop>,
     right: Vec<TabStop>,
+    /// How many tabs surely land inside the cell: `None` when no declared
+    /// stop falls past it.
+    limit: Option<usize>,
 }
 
 impl CellStops {
-    /// The declared stops measured from the content edge, then the default
-    /// grid. `None` when a declared stop falls past the cell.
-    fn new(tabs: &[TabStop], left_tw: i32, width_tw: i32, grid_tw: i32) -> Option<Self> {
-        if tabs.iter().any(|stop| stop.position.get() > width_tw) {
-            return None;
-        }
+    /// The declared stops measured from the content edge, the paragraph's
+    /// own indent, then the default grid.
+    fn new(tabs: &[TabStop], left_tw: i32, width_tw: i32, indent_tw: i32, grid_tw: i32) -> Self {
+        let inside: Vec<TabStop> = tabs
+            .iter()
+            .filter(|stop| stop.position.get() <= width_tw)
+            .copied()
+            .collect();
+        let limit = (inside.len() < tabs.len()).then_some(inside.len());
+        let tabs = inside;
         let of = |alignment: TabAlignment| -> Vec<TabStop> {
             tabs.iter()
                 .filter(|stop| stop.alignment == alignment)
@@ -10041,23 +10048,37 @@ impl CellStops {
                 .collect()
         };
         let mut left = of(TabAlignment::Left);
-        let last_tw = tabs.iter().map(|stop| stop.position.get()).max();
-        left.extend(
-            (1..)
-                .map(|k| k * grid_tw)
-                .take_while(|pos| *pos <= width_tw + grid_tw)
-                .filter(|pos| last_tw.is_none_or(|last| *pos > last))
-                .map(|pos| TabStop {
-                    position: Twips::new(left_tw + pos),
-                    alignment: TabAlignment::Left,
-                    leader: None,
-                }),
-        );
-        Some(Self {
+        let stop_at = |pos: i32| TabStop {
+            position: Twips::new(left_tw + pos),
+            alignment: TabAlignment::Left,
+            leader: None,
+        };
+        if indent_tw > 0 {
+            left.push(stop_at(indent_tw));
+        }
+        if limit.is_none() {
+            let last_tw = tabs.iter().map(|stop| stop.position.get()).max();
+            let last_tw = last_tw.unwrap_or(indent_tw.max(0));
+            left.extend(
+                (1..)
+                    .map(|k| k * grid_tw)
+                    .take_while(|pos| *pos <= width_tw + grid_tw)
+                    .filter(|pos| *pos > last_tw)
+                    .map(stop_at),
+            );
+        }
+        Self {
+            limit,
             left,
             center: of(TabAlignment::Center),
             right: of(TabAlignment::Right),
-        })
+        }
+    }
+
+    /// Whether every tab of the segment stays inside the cell.
+    fn hold(&self, chunks: &[Chunk<'_>]) -> bool {
+        self.limit
+            .is_none_or(|limit| chunks.iter().filter(|chunk| chunk.tab).count() <= limit)
     }
 }
 
@@ -10335,9 +10356,19 @@ fn compose_cell_paragraph(
             .default_tab_stop
             .filter(|v| *v > 0)
             .unwrap_or(709) as i32;
-        CellStops::new(&resolved.tabs, box_left_tw, box_width_tw, grid_tw)
-    })
-    .flatten();
+        // Only a first line that hangs starts before the indent.
+        let hangs = first_box
+            .as_ref()
+            .is_some_and(|first| first.left_tw < walk.box_left_tw);
+        let hanging_tw = if hangs { thread.left_tw } else { 0 };
+        CellStops::new(
+            &resolved.tabs,
+            box_left_tw,
+            box_width_tw,
+            hanging_tw,
+            grid_tw,
+        )
+    });
     let mut graft: Option<(usize, i32)> = None;
     let mut produced = false;
     // L-NOTETBL: the (line, flows) pairs of this paragraph's placed
@@ -10666,6 +10697,7 @@ fn compose_cell_paragraph(
         // segments keep the space mirror.
         if let Some(stops) = &cell_stops
             && graft.is_none()
+            && stops.hold(&segment.chunks)
             && tabs_before_text(&segment.chunks)
         {
             let pairs = tab_segment(
