@@ -9486,7 +9486,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         .map(|row| {
             row.cells
                 .iter()
-                .map(|cell| side_border_tw(&cell.borders.top))
+                .map(|cell| side_pitch_tw(&cell.borders.top))
                 .max()
                 .unwrap_or(0)
         })
