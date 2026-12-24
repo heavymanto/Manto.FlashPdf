@@ -6263,7 +6263,12 @@ fn compose_note_flow(
         // golden) - the cascade default when the entry carries none.
         let mut cloned = original.clone();
         if index == 0 {
-            let marker = draft.mark_props.cloned().unwrap_or_default();
+            let mut marker = draft.mark_props.cloned().unwrap_or_default();
+            // R-27 (L-NOTEMARK): the styles give the mark its font and
+            // size, never the run that carries it.
+            marker.props.font_family = None;
+            marker.props.font_theme = None;
+            marker.props.font_size = None;
             cloned.runs.insert(
                 0,
                 Run {
@@ -6335,6 +6340,21 @@ fn compose_note_flow(
                 flow_lines.push(flow_line);
                 placed_lines.push(placed);
             }
+        }
+        // R-27 (L-NOTEMARK): the full line of the mark's own font - not
+        // the raised glyph's - counts in the first line of the note.
+        if index == 0
+            && let Some(first) = flow_lines.first_mut()
+        {
+            let probe = Run {
+                style_id: draft.mark_props.and_then(|mark| mark.style_id.clone()),
+                ..Run::default()
+            };
+            let mark = walk.pilcrow_metrics_of(&probe, table)?;
+            let line = &mut first.metrics;
+            line.ascent_pt = line.ascent_pt.max(mark.ascent_pt);
+            line.descent_pt = line.descent_pt.max(mark.descent_pt);
+            line.single_tw = line.single_tw.max(mark.single_tw);
         }
         let style_key = match &cloned.style_id {
             None => None,
