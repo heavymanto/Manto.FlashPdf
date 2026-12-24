@@ -289,3 +289,54 @@ fn a_region_is_matched_by_column_not_by_cell_index() {
         "a spanned neighbour does not change the row height"
     );
 }
+
+#[test]
+fn the_last_row_of_a_region_grows_to_hold_the_merged_content() {
+    // L-VMERGE-FLOOR (probe B: exact 20 pt lines, a four-paragraph
+    // host over two rows): LibreOffice keeps the first rows at their
+    // pitch and stretches the LAST one, the row below starts under
+    // the merged text. An atLeast height that is already enough
+    // changes nothing; a short one yields to the content.
+    let cell = |properties: &str, content: &str| {
+        format!("<w:tc><w:tcPr>{properties}</w:tcPr>{content}</w:tc>")
+    };
+    let below = |rule: &str| {
+        let host: String = ["cat", "dog", "cab", "dab"].iter().map(|t| p(t)).collect();
+        let table = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/>"#,
+                r#"<w:tblLayout w:type="fixed"/></w:tblPr>"#,
+                r#"<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>"#,
+                r#"<w:tr>{}{}</w:tr><w:tr>{}{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+            ),
+            cell(r#"<w:vMerge w:val="restart"/>"#, &host),
+            cell("", &p("sa")),
+            rule,
+            cell("<w:vMerge/>", "<w:p/>"),
+            cell("", &p("sb")),
+            cell("", empty_p()),
+            cell("", &p("sc")),
+        );
+        let dir = TempDir::new("vmerge-floor");
+        dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+        let spec = DocxSpec::a4(&[])
+            .with_extra_body(&table)
+            .with_styles(&styles());
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let engine = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds");
+        let composed = engine.compose(&docx).expect("the fixture composes");
+        let lines = line_baselines(&composed);
+        let top = baseline_of(&lines, "sa");
+        (
+            baseline_of(&lines, "sb") - top,
+            baseline_of(&lines, "sc") - top,
+        )
+    };
+    let declared = |height: u32| format!(r#"<w:trPr><w:trHeight w:val="{height}"/></w:trPr>"#);
+    assert_eq!(below(""), (240, 960));
+    assert_eq!(below(&declared(300)), (240, 960));
+    assert_eq!(below(&declared(1200)), (240, 1440));
+}
