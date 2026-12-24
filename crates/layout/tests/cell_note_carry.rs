@@ -182,6 +182,7 @@ fn document() -> Document {
     Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
@@ -231,6 +232,7 @@ fn wall_document(body: usize) -> Document {
     Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),

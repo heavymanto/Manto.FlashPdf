@@ -623,6 +623,10 @@ pub struct Document {
     /// (`TMP\g3\sectmark\step0_probes_v2.txt`, the w-coalesce probe).
     /// Fed by the engine; empty keeps the pre-law behavior.
     pub mark_only: Vec<usize>,
+    /// L-BOXHOST (I-06 amendment): the paragraphs whose whole content is
+    /// an anchored text box. When the box fits the page the host stays
+    /// with it, even without room for its own mark below the box.
+    pub empty_box_hosts: Vec<usize>,
     /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
     /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
     /// boundary sums `after + before` instead of the max. Fed by
@@ -4619,6 +4623,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let bottom = baseline + descent_tw(&eff);
                         if top < region_bottom && bottom > region_top {
                             baseline = region_bottom + ascent_tw(&eff);
+                            // L-BOXHOST: the mark needs no room.
+                            if region_bottom <= area_bottom && doc.empty_box_hosts.contains(&pi) {
+                                baseline = baseline.min(area_bottom - descent_tw(&eff));
+                            }
                         } else if top >= region_bottom {
                             active_barrier = None;
                         }

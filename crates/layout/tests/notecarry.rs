@@ -158,6 +158,7 @@ fn negative_indent_reference_keeps_its_note_on_the_page() {
     let doc = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
@@ -227,6 +228,7 @@ fn negative_indent_lines_keep_their_column_dispatch() {
     let doc = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),

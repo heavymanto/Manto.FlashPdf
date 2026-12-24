@@ -3098,6 +3098,7 @@ pub(crate) fn compose_document(
     // (`TMP\g3\sectmark\step0_probes_v2.txt`); every other use of the
     // flag is future law.
     let mut mark_only: Vec<usize> = Vec::new();
+    let mut empty_box_hosts: Vec<usize> = Vec::new();
     // Interning of the style identity (T16a): one key per distinct
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
@@ -4982,6 +4983,14 @@ pub(crate) fn compose_document(
             if !para_carries_content {
                 mark_only.push(paragraphs.len());
             }
+            if all_textboxes.len() > textbox_mark
+                && flow_lines.len() <= 1
+                && placed_lines.iter().all(|line| {
+                    line.runs.is_empty() && line.images.is_empty() && line.math.is_empty()
+                })
+            {
+                empty_box_hosts.push(paragraphs.len());
+            }
             // L-BREAKSPACE (R-40): from mode 15 the paragraph's own page
             // break leaves none of its space.
             let page_break_before =
@@ -5435,6 +5444,7 @@ pub(crate) fn compose_document(
             float_push,
             // G3 (law L-SECTMARK-COALESCE): the mark-only paragraphs.
             mark_only,
+            empty_box_hosts,
             // G3 (law L-SPACINGSUM): the settings flag - the
             // boundary step sums after+before instead of the max.
             spacing_sum: document.do_not_use_html_paragraph_auto_spacing,

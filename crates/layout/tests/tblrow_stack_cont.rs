@@ -159,6 +159,7 @@ fn doc(rows: Vec<TableRowFlow>, top_float: Option<TopFloat>) -> Document {
     Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
@@ -258,6 +259,7 @@ fn the_lead_reads_each_paragraphs_own_style_chain_single() {
     let document = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),

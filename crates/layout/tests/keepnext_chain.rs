@@ -152,6 +152,7 @@ fn note_document(
     Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
@@ -317,6 +318,7 @@ fn keepnext_chain_pulls_a_tall_trailing_paragraph() {
     let doc = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),

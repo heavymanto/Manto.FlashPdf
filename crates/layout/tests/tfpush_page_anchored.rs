@@ -163,6 +163,7 @@ fn doc(t: TableFlow) -> Document {
     Document {
         float_push: vec![1],
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),

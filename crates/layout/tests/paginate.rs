@@ -118,6 +118,7 @@ fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
@@ -715,6 +716,7 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
     let doc = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
@@ -808,6 +810,7 @@ fn section_index_out_of_range_is_rejected() {
     let doc = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
@@ -841,6 +844,7 @@ fn non_positive_text_area_is_rejected() {
         let doc = Document {
             float_push: Vec::new(),
             mark_only: Vec::new(),
+            empty_box_hosts: Vec::new(),
             spacing_sum: false,
             vml_lines: Vec::new(),
             textboxes: Vec::new(),
@@ -906,6 +910,7 @@ fn line_taller_than_the_page_is_placed_anyway() {
     let doc = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),

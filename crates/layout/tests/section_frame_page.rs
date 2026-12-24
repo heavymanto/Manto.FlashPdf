@@ -96,6 +96,7 @@ fn trailing_section_line_on_a_closed_page_keeps_the_closing_frame() {
     let doc = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
