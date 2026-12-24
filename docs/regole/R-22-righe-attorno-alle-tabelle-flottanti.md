@@ -1,0 +1,41 @@
+# R-22 — Righe sopra e sotto le tabelle flottanti, tabelle adiacenti
+
+> **Stato: proposta, da ratificare** · 24 dic 2026 — derivata in black-box (DOCX sintetici →
+> LibreOffice 26.2.6.3 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
+> Serve per: `layout` (`document.rs`), `engine` (`compose.rs`). Sonde: `TMP\confronto\sonde\sonda22…25.py`.
+
+## 1. L-FLOATBARRIER — nessuna riga attraversa la tabella
+
+Vale per le tabelle flottanti del corpo ancorate al testo (`vertAnchor="text"`, `tblpY ≥ 0`) che **non
+lasciano 300 twip liberi su nessun lato** (R-21, §1).
+
+- Ogni riga dopo la tabella, **anche vuota**, sta al suo posto naturale finché entra tutta sopra il
+  bordo superiore della tabella (basta che lo tocchi: 400 twip in 400 entrano, in 390 no).
+- La prima riga che non entra riparte dal bordo inferiore; un paragrafo può dividersi tra sopra e sotto.
+- Il paragrafo spinto sotto conserva di `spacing before` solo ciò che supera lo `spacing after` del
+  paragrafo che lo precede.
+
+Se invece c'è spazio a lato, i paragrafi vuoti restano al posto naturale: è il caso della lettera
+013749590, che non contraddice la legge.
+
+## 2. L-FLOATLEAD — la prima riga sotto conserva l'interlinea
+
+Con `lineRule="auto"` e `line > 240`, la prima riga sotto una tabella **flottante** aggiunge
+`(line − 240) / 240` della propria altezza. Dopo una tabella nel flusso questo non accade.
+
+## 3. L-TBLADJ-SLACK — una tabella dietro l'altra
+
+- Una tabella che segue direttamente un'altra parte dal fondo del **riquadro** dell'ultima riga, come
+  farebbe un paragrafo: lo spazio che `w:trHeight` lascia sotto il testo conta.
+- Una riga di altezza **esatta** inferiore al proprio testo conta per l'altezza dichiarata, anche per il
+  paragrafo che segue.
+
+Test: `float_barrier.rs`, `adjacent_tables.rs`. Casi reali: L5-186, L4-169, L2-019, L2-020.
+
+## Lacune dichiarate
+
+- Tabelle ancorate alla **pagina** (`vertAnchor="page"`): la regola «resta sopra se entra» non vale; il testo va
+  sempre sotto (caso reale L4-142).
+- `tblpY` negativo: LibreOffice alza la tabella e sposta sotto anche il paragrafo che la precede.
+- `lineRule="atLeast"`: sotto una tabella flottante LibreOffice ignora il minimo sulla prima riga.
+- Tabelle senza `w:horzAnchor` e senza spazio ai lati: restano nel flusso e il loro `tblpY` è ignorato.
