@@ -4479,6 +4479,10 @@ pub(crate) fn compose_document(
                         // first-line hanging box instead).
                         thread.left_tw,
                         thread.width_tw,
+                        resolved
+                            .tabs
+                            .is_empty()
+                            .then(|| filo(&document.sections[section_index]).0),
                         &mut table,
                     )?
                 } else {
@@ -7736,6 +7740,7 @@ fn compose_hf_lines(
                     None,
                     thread.left_tw,
                     thread.width_tw,
+                    None,
                     table,
                 )?;
                 // G3 (law L-HFTAB, the jc clause - sonda4 v01/v03/v06
@@ -14631,6 +14636,9 @@ fn tab_segment(
     first_box: Option<&FirstLineBox>,
     cont_left_tw: i32,
     cont_width_tw: i32,
+    // L-TABROW: the page's text-area width when the paragraph reads the
+    // default grid, `None` where a tab never opens a line of its own.
+    grid_row_tw: Option<i32>,
     table: &mut FontTable,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
     // Split at the tabs: the pre text, then one (tab, post) group
@@ -14750,6 +14758,9 @@ fn tab_segment(
     // absolute); the pre line's metrics flush before the move.
     let mut box_left_tw = box_left_tw;
     let mut metrics_flushed = false;
+    // L-TABROW: the tab metrics of the current line, when a tab opened
+    // it: its height as long as no text joins it and it is not the last.
+    let mut tab_row: Option<LineMetrics> = None;
     let mut group_index = 0;
     while group_index < groups.len() {
         let (tab_chunk, post_chunks) = &groups[group_index];
@@ -14896,6 +14907,54 @@ fn tab_segment(
             })
             .min_by_key(|stop| stop.position.get())
             .copied();
+        // L-TABROW: a tab without text whose stop reaches the right edge
+        // opens a new line and starts again from there. The paragraph's
+        // last tab stays when its stop lies farther from the line's left
+        // edge than the text area is wide.
+        if let (Some(area_tw), Some(stop)) = (grid_row_tw, left_stop) {
+            let blank = post_chunks.iter().all(|chunk| {
+                chunk.text.trim().is_empty()
+                    && chunk.image_slot.is_none()
+                    && chunk.checkbox.is_none()
+            });
+            let last = group_index + 1 == groups.len()
+                && post_chunks.iter().all(|chunk| chunk.text.is_empty());
+            let reach_tw = margin_left_tw + stop.position.get() - box_left_tw;
+            if blank && reach_tw >= cur_flow.box_width_tw && !(last && reach_tw > area_tw) {
+                cur_flow.metrics = match (tab_row, mark) {
+                    (Some(tabs), Some(_)) => tabs,
+                    _ => line_metrics,
+                };
+                if !metrics_flushed {
+                    cur_composed.width_pt = pen_pt;
+                }
+                metrics_flushed = true;
+                tab_row = Some(walk.pilcrow_metrics_of(tab_chunk.run, table)?);
+                let (mut flow, line) = walk.pilcrow(table)?;
+                flow.box_left_tw = cont_left_tw;
+                flow.box_width_tw = cont_width_tw;
+                mark = Some(flow.metrics);
+                for (_, line) in pairs.iter_mut().chain(&mut wrapped_conts) {
+                    line.last_line = false;
+                }
+                pairs.append(&mut wrapped_conts);
+                pairs.push((flow, line));
+                box_left_tw = margin_left_tw + cont_left_tw;
+                let first_stop_tw = left_stops
+                    .iter()
+                    .map(|stop| stop.position.get() - cont_left_tw)
+                    .filter(|reach_tw| *reach_tw > 0)
+                    .min()
+                    .unwrap_or(0);
+                pen_pt = f64::from(first_stop_tw) / 20.0;
+                group_index += 1;
+                continue;
+            }
+            if let Some(tabs) = tab_row {
+                let own = walk.pilcrow_metrics_of(tab_chunk.run, table)?;
+                tab_row = Some(merge_metrics(tabs, own));
+            }
+        }
         // The center and right candidates compute ahead of the chain
         // (pure lookups - the original short-circuit order kept them
         // behind the left branch's `continue`, the while-form hoists
@@ -16226,6 +16285,7 @@ fn compose_textbox_paragraph(
                 first_box.as_ref(),
                 thread.left_tw,
                 thread.width_tw,
+                None,
                 table,
             )?
         } else {
