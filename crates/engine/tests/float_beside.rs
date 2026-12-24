@@ -11,7 +11,7 @@
 //! L-FLOATBESIDE: a body table with `w:tblpPr`, `vertAnchor="text"` and no
 //! `w:horzAnchor` floats like any other, and the paragraphs behind it run
 //! beside it when their first word fits next to it (an empty paragraph
-//! needs 400 tw); otherwise they go below. LibreOffice probes
+//! needs 300 tw); otherwise they go below. LibreOffice probes
 //! `TMP\confronto\sonde\sonda16.py`, `sonda17.py`; carrier L5-183.
 //!
 //! The text area is 9906 tw wide, every line and every row 400 tw high.
@@ -115,6 +115,15 @@ fn an_empty_paragraph_takes_its_line_beside_the_table() {
 }
 
 #[test]
+fn an_empty_paragraph_needs_300_tw() {
+    // The word fits in neither room and goes below: the row tells
+    // whether the empty paragraph stood beside the table.
+    let rest = par("", "") + &par("", WORD);
+    assert_eq!(last(float(9426, 0, 6), &rest), (2, 7));
+    assert_eq!(last(float(9430, 0, 6), &rest), (2, 8));
+}
+
+#[test]
 fn the_left_side_comes_first() {
     assert_eq!(last(float(7000, 1000, 6), &par("", WORD)), (2, 1));
     // The indent leaves the left side too narrow: the right side serves.
@@ -131,8 +140,10 @@ fn a_word_that_does_not_fit_goes_below() {
 
 #[test]
 fn past_the_table_the_text_returns_to_the_margin() {
-    let rest = par("", "").repeat(6) + &par("", WORD);
-    assert_eq!(last(float(8421, 0, 6), &rest), (2, 7));
+    // The offset of 1 tw makes the table reach the seventh line.
+    let rest = |empty| par("", "").repeat(empty) + &par("", WORD);
+    assert_eq!(last(float(8421, 0, 6), &rest(6)), (8603, 7));
+    assert_eq!(last(float(8421, 0, 6), &rest(7)), (2, 8));
 }
 
 #[test]
@@ -143,4 +154,23 @@ fn a_page_break_beside_the_table_stays_on_its_page() {
         + &par("", r#"<w:br w:type="page"/>"#)
         + &par("", WORD);
     assert_eq!(compose(&body).document.pages.len(), 2);
+}
+
+#[test]
+fn the_table_does_not_push_a_table_of_the_next_page() {
+    let table = float(9700, 0, 1);
+    let start = table.find("<w:tblpPr").expect("the float");
+    let end = start + table[start..].find("/>").expect("its end") + 2;
+    let plain = format!("{}{}", &table[..start], &table[end..]);
+    let body = par("", "<w:t>top</w:t>")
+        + &float(8421, 0, 20)
+        + &par("", r#"<w:br w:type="page"/>"#)
+        + &plain
+        + &par("", WORD);
+    let composed = compose(&body);
+    assert_eq!(composed.document.pages.len(), 2);
+    let lines = &composed.document.pages[1].lines;
+    let word = lines.iter().rfind(|line| !line.runs.is_empty());
+    let y = word.expect("the text line").baseline_tw.get();
+    assert!(y < 1000 + 4 * 400, "the text follows the table: {y}");
 }
