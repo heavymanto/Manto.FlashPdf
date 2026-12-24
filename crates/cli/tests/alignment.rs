@@ -49,7 +49,7 @@ fn run(font: usize) -> LineRun {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
-        scale_percent: 100,
+        scale: 1.0,
         zero_ink: false,
     }
 }
@@ -246,7 +246,7 @@ fn the_run_style_travels_to_the_placed_run() {
         units_per_em: 1000,
         tracking_tw: 0,
         revision: None,
-        scale_percent: 100,
+        scale: 1.0,
         zero_ink: false,
     }];
     let placed = place_line(&line, BOX_LEFT, BOX_WIDTH);

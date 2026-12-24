@@ -177,3 +177,19 @@ fn horizontal_scale_leaves_the_line_pitch_alone() {
         "the scale never touches the vertical metrics (R-02 reads the unscaled hhea)"
     );
 }
+
+#[test]
+fn the_scale_rides_the_average_width_in_twips() {
+    // L-WAVG (R-24): at 11.5 pt the probe's average width is 115 tw;
+    // half of it is 57 whole twips, over the even width of 116.
+    let dir = TempDir::new("l-wavg");
+    write_probe_font(&dir);
+    let size = r#"<w:sz w:val="23"/>"#;
+    let width = |extra: &str| -> f64 {
+        let composed = compose_body(&dir, &paragraph(&format!("{size}{extra}"), "Name of court"));
+        let run = &composed.document.pages[0].lines[0].runs[0];
+        run.glyphs.iter().map(|glyph| glyph.advance_pt).sum()
+    };
+    let factor = width(r#"<w:w w:val="50"/>"#) / width("");
+    assert!((factor - 57.0 / 116.0).abs() < 1e-9, "{factor}");
+}

@@ -35,6 +35,7 @@ pub mod align;
 pub mod bidi;
 mod canonical_page;
 mod chart;
+mod clear_break;
 pub mod compose;
 mod drawing;
 mod emf;
@@ -166,6 +167,7 @@ impl Engine {
         let mut model = docx_model::parse(&package)?;
         hidden_mark::join_document(&mut model);
         let styles = Styles::from_package(&package)?;
+        let cleared = clear_break::split_document(&mut model, &styles);
         // G3 L-FONTTABLE (b): the document font context - the
         // fontTable voices, the theme-reached families and the
         // style-chain inheritance - installed on THIS thread for the
@@ -179,8 +181,14 @@ impl Engine {
             docx.file_name()
                 .map(|name| name.to_string_lossy().into_owned()),
         );
-        let mut walked =
-            compose::compose_document(&model, &styles, &self.store, &self.shaper, &package)?;
+        let mut walked = compose::compose_document(
+            &model,
+            &styles,
+            &self.store,
+            &self.shaper,
+            &package,
+            &cleared,
+        )?;
         let pages = paginate(&walked.layout)?;
         // T20b (law L6): the per-page header/footer values compose
         // between the pagination and the assembly - PAGE needs the

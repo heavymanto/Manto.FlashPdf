@@ -324,6 +324,9 @@ pub enum PtabRelative {
 pub enum BreakKind {
     /// Soft line break (`w:br` without type).
     Line,
+    /// Line break with `w:clear="all"` (I-02 amendment, law
+    /// L-BRCLEAR): the next line starts below the floating tables.
+    LineClear,
     /// Hard page break.
     Page,
     /// Column break.

@@ -1514,6 +1514,9 @@ fn break_kind(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<BreakKi
     Ok(match scanner.attribute(element, "w:type")?.as_deref() {
         Some("page") => BreakKind::Page,
         Some("column") => BreakKind::Column,
+        _ if scanner.attribute(element, "w:clear")?.as_deref() == Some("all") => {
+            BreakKind::LineClear
+        }
         _ => BreakKind::Line,
     })
 }
@@ -3477,10 +3480,10 @@ fn parse_wps_choice(
 }
 
 /// The fill color of one `a:solidFill` (G3, lotto 32, law INLINE-WPS):
-/// `a:schemeClr val="lt1"` is white (the Tekstvak family's box), the
-/// `a:srgbClr` hex form maps straight; every other color vocabulary
-/// reads `None` (un-painted, a declared approximation - the census
-/// found only lt1 and srgbClr on the 18 carriers).
+/// the theme's text and background pair (`lt1`/`bg1` white, `dk1`/`tx1`
+/// black - the value of every theme of the corpus) with its luminance
+/// transform, the `a:srgbClr` hex form maps straight; every other color
+/// vocabulary reads `None` (un-painted, a declared approximation).
 fn parse_wps_solid_fill(
     scanner: &mut Scanner<'_>,
     element_empty: bool,
@@ -3497,14 +3500,17 @@ fn parse_wps_solid_fill(
             Event::Start(ref element) | Event::Empty(ref element) => {
                 match element.name().as_ref() {
                     "a:schemeClr" => {
-                        if scanner.attribute(element, "val")?.as_deref() == Some("lt1") {
-                            color = Some(Color {
-                                r: 255,
-                                g: 255,
-                                b: 255,
-                            });
+                        let base = match scanner.attribute(element, "val")?.as_deref() {
+                            Some("lt1" | "bg1") => Some(1.0),
+                            Some("dk1" | "tx1") => Some(0.0),
+                            _ => None,
+                        };
+                        match base {
+                            Some(base) => {
+                                color = Some(parse_theme_grey(scanner, inner_empty, base)?);
+                            }
+                            None => scanner.skip_content(inner_empty)?,
                         }
-                        scanner.skip_content(inner_empty)?;
                     }
                     "a:srgbClr" => {
                         if let Some(raw) = scanner.attribute(element, "val")? {
@@ -3523,6 +3529,46 @@ fn parse_wps_solid_fill(
         }
     }
     Ok(color)
+}
+
+/// The grey of a theme's black or white after its `a:lumMod` and
+/// `a:lumOff` children (law L-BOXINK, R-29), in document order.
+fn parse_theme_grey(
+    scanner: &mut Scanner<'_>,
+    element_empty: bool,
+    base: f64,
+) -> Result<Color, ModelError> {
+    let mut luminance = base;
+    if !element_empty {
+        let depth = scanner.depth;
+        loop {
+            let event = scanner.next()?;
+            let inner_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(ref element) | Event::Empty(ref element) => {
+                    let value = scanner
+                        .attribute(element, "val")?
+                        .and_then(|raw| raw.parse::<i32>().ok())
+                        .map(|raw| f64::from(raw) / 100_000.0);
+                    match (element.name().as_ref(), value) {
+                        ("a:lumMod", Some(value)) => luminance *= value,
+                        ("a:lumOff", Some(value)) => luminance += value,
+                        _ => {}
+                    }
+                    scanner.skip_content(inner_empty)?;
+                }
+                Event::End(_) if scanner.depth < depth => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    let level = (luminance.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Ok(Color {
+        r: level,
+        g: level,
+        b: level,
+    })
 }
 
 /// The `relativeFrom` origin of a DrawingML anchor axis (N2-5):
@@ -4373,15 +4419,12 @@ fn parse_alternate_content(
             // owns the honest reasons for the wraps it cannot serve).
             // G3 (lotto 32, law INLINE-WPS): the `wps:spPr` paint
             // serves the INLINE box (the golden Tekstvak: the white
-            // `lt1` fill `f*` + the 0.5 pt black stroke `S`); the
-            // anchored twin keeps its pre-law unpainted shape - the
-            // measured law's scope (the anchored choices' spPr never
-            // fed the vocabulary, their carriers are not this lot's).
+            // `lt1` fill `f*` + the 0.5 pt black stroke `S`) and the
+            // anchored one (law L-ANCBOX, R-29).
             // G3 (lotto 33): an UNSERVED choice (no txbx, no wrap,
             // not inline - the L5-230 arrows) keeps the honest
             // generic reason on this path; its data still fed the
             // stamp above when a fallback twin won.
-            let inline = wps.position.inline;
             let straight = matches!(
                 wps.prst_geom.as_deref(),
                 Some("straightConnector1" | "line")
@@ -4411,9 +4454,9 @@ fn parse_alternate_content(
                         round_adj: wps.round_adj,
                         ..wps.position
                     },
-                    fill: if inline { wps.fill } else { None },
-                    stroke: if inline { wps.stroke } else { None },
-                    stroke_width_tw: if inline { wps.stroke_width_tw } else { 0 },
+                    fill: wps.fill,
+                    stroke: wps.stroke,
+                    stroke_width_tw: wps.stroke_width_tw,
                     prst_geom: wps.prst_geom,
                 }));
             }

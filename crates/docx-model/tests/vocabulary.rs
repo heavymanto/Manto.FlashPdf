@@ -60,7 +60,12 @@ fn every_stage_variant_is_part_of_the_vocabulary() {
 
 #[test]
 fn every_run_and_border_variant_is_part_of_the_vocabulary() {
-    let breaks = [BreakKind::Line, BreakKind::Page, BreakKind::Column];
+    let breaks = [
+        BreakKind::Line,
+        BreakKind::LineClear,
+        BreakKind::Page,
+        BreakKind::Column,
+    ];
     let underlines = [
         UnderlineStyle::Single,
         UnderlineStyle::Double,

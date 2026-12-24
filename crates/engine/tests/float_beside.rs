@@ -174,3 +174,34 @@ fn the_table_does_not_push_a_table_of_the_next_page() {
     let y = word.expect("the text line").baseline_tw.get();
     assert!(y < 1000 + 4 * 400, "the text follows the table: {y}");
 }
+
+/// A paragraph with 400 tw lines that can grow.
+fn growing(content: &str) -> String {
+    par("", content).replace("exact", "atLeast")
+}
+
+const CLEAR: &str = r#"<w:br w:type="textWrapping" w:clear="all"/>"#;
+
+#[test]
+fn a_clearing_break_sends_the_next_line_below_the_table() {
+    // L-BRCLEAR: the line after the break starts under the table,
+    // whichever side the text runs on.
+    let text = growing(&format!("{WORD}{CLEAR}{WORD}"));
+    assert_eq!(last(float(8421, 0, 6), &text), (2, 7));
+    assert_eq!(last(float(3000, 6900, 6), &text), (2, 7));
+    // A plain break stays beside it.
+    let plain = growing(&format!("{WORD}<w:br/>{WORD}"));
+    assert_eq!(last(float(8421, 0, 6), &plain), (8603, 2));
+}
+
+#[test]
+fn a_paragraph_of_one_clearing_break_ends_below_the_table() {
+    let rest = growing(CLEAR) + &par("", WORD);
+    assert_eq!(last(float(8421, 0, 6), &rest), (2, 8));
+}
+
+#[test]
+fn a_clearing_break_without_a_table_is_a_plain_line_break() {
+    let text = growing(&format!("{WORD}{CLEAR}{WORD}"));
+    assert_eq!(last(String::new(), &text), (2, 2));
+}

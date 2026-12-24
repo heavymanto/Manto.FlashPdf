@@ -36,8 +36,10 @@ lascia nessuna riga vuota nella colonna precedente.
 
 Test: `column_deepest.rs`. Caso reale: L5-227.
 
-## 4. L-WAVG — scala dei caratteri `w:w` (misurata, NON implementata)
+## 4. L-WAVG — scala dei caratteri `w:w`
 
 avg = `xAvgCharWidth` / upem × corpo in twip; D = 2·round(avg/2); B = avg arrotondato, dove si sale già da
 una soglia fra 0,415 e 0,422; fattore = ⌊B·N/100⌋ / D. D verificato su 320 casi (4 font × 80 corpi).
-Serve un dato nuovo fra `shaping` e `engine` (I-05): decisione del revisore. 20 documenti usano `w:w`.
+Il fattore viene da `shaping::text_scale` (aggiunta a I-05 approvata il 24 dic 2026). 20 documenti usano `w:w`.
+
+Test: `w_scale.rs`. Casi reali: L5-227, L5-200.

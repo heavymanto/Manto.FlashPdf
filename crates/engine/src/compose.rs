@@ -2897,6 +2897,9 @@ pub(crate) fn compose_document(
     store: &FontStore,
     shaper: &Shaper,
     package: &Package,
+    // L-BRCLEAR: the paragraphs a clearing break opened, as (section,
+    // block) indices.
+    cleared: &std::collections::BTreeSet<(usize, usize)>,
 ) -> Result<WalkOutput, EngineError> {
     let mut sections: Vec<SectionFrame> = document
         .sections
@@ -3871,6 +3874,11 @@ pub(crate) fn compose_document(
                     &mut table,
                 )? {
                     LaneFit::Clear => {}
+                    LaneFit::Beside { .. } if cleared.contains(&(section_index, block_index)) => {
+                        wrap_bands = None;
+                        float_lanes = None;
+                        float_push.push(paragraphs.len());
+                    }
                     LaneFit::Beside { left_tw, width_tw } => {
                         bands.narrow_left_tw = left_tw;
                         bands.narrow_width_tw = width_tw;
@@ -4070,6 +4078,19 @@ pub(crate) fn compose_document(
                                     sections[section_index].text_left_tw,
                                     tight,
                                 ) {
+                                    // L-ANCBOX (R-29): without room at
+                                    // the sides the box wraps like a
+                                    // topAndBottom one.
+                                    Some(region)
+                                        if region.narrow_width_tw < MIN_BOX_LANE_TW
+                                            && textbox.position.v_relative
+                                                == docx_model::TextboxRelative::Text =>
+                                    {
+                                        if let Some(shape) = all_textboxes.last_mut() {
+                                            shape.position.wrap =
+                                                docx_model::AnchorWrap::TopAndBottom;
+                                        }
+                                    }
                                     Some(region) => wrap_bands = Some(region),
                                     None => {
                                         // An axis outside the measured
@@ -11342,7 +11363,7 @@ impl Walk<'_> {
                     units_per_em: metrics.units_per_em,
                     tracking_tw: 0,
                     revision: None,
-                    scale_percent: 100,
+                    scale: 1.0,
                     zero_ink: true,
                 });
                 checkboxes.push((
@@ -11489,6 +11510,11 @@ impl Walk<'_> {
                         // ink like the plain branch below - never a
                         // synthetic mirror chunk.
                         let zero_ink = !chunk.mirror && segment.bytes().all(|byte| byte == b' ');
+                        let scale = shaping::text_scale(
+                            &face,
+                            segment_size,
+                            props.text_scale.unwrap_or(100),
+                        );
                         shape_runs.push(ShapeRun {
                             text: segment,
                             face: face.clone(),
@@ -11519,7 +11545,7 @@ impl Walk<'_> {
                             units_per_em: table.face_metrics(font_index).units_per_em,
                             tracking_tw: props.tracking.unwrap_or(0),
                             revision,
-                            scale_percent: props.text_scale.unwrap_or(100),
+                            scale,
                             zero_ink,
                         });
                     }
@@ -11541,6 +11567,8 @@ impl Walk<'_> {
                     && props.font_hint == Some(docx_model::FontHint::EastAsia)
                     && props.font_family_east_asia.is_none())
                 .then_some(0.5);
+                let scale =
+                    shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
                 shape_runs.push(ShapeRun {
                     text,
                     face,
@@ -11563,7 +11591,7 @@ impl Walk<'_> {
                     units_per_em: table.face_metrics(font_index).units_per_em,
                     tracking_tw: props.tracking.unwrap_or(0),
                     revision,
-                    scale_percent: props.text_scale.unwrap_or(100),
+                    scale,
                     zero_ink,
                 });
             }
@@ -11597,6 +11625,7 @@ impl Walk<'_> {
             vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
         });
         let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
+        let scale = shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
         Ok((
             face,
             LineRun {
@@ -11611,7 +11640,7 @@ impl Walk<'_> {
                 // The tab leader never carries a tracked change (the
                 // runs it mirrors may; the leader itself is synthetic).
                 revision: None,
-                scale_percent: props.text_scale.unwrap_or(100),
+                scale,
                 zero_ink: false,
             },
         ))
@@ -12180,6 +12209,7 @@ impl Walk<'_> {
             } else {
                 (face, font_index)
             };
+        let scale = shaping::text_scale(&face, size_pt, props.text_scale.unwrap_or(100));
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
             // Cloned: the `w:suff space` separator below shapes one
@@ -12223,7 +12253,7 @@ impl Walk<'_> {
             tracking_tw: 0,
             // The synthetic marker never carries a tracked change.
             revision: None,
-            scale_percent: props.text_scale.unwrap_or(100),
+            scale,
             // The marker is real text ("1."), never zero ink.
             zero_ink: false,
         };
@@ -13603,7 +13633,7 @@ fn segments_with<'a>(
                 // line only, T18a). T29c: the unit the break opens
                 // carries the marker - no inline graft may cross a
                 // hard line break.
-                RunContent::Break(WordBreak::Line) => {
+                RunContent::Break(WordBreak::Line | WordBreak::LineClear) => {
                     let closed = out.last_mut().expect("the first segment opens the list");
                     closed.break_run = Some(run);
                     out.push(Segment::new(false));
@@ -14179,7 +14209,8 @@ fn wrap_region_of(
                 "center" => box_left_tw + (box_width_tw - img_width_tw) / 2,
                 _ => return None,
             },
-            PosOrAlign::Offset(h_off) => box_left_tw + h_off,
+            // L-ANCBOX (R-29): from the column, not from the indent.
+            PosOrAlign::Offset(h_off) => *h_off,
         },
     };
     let img_x1 = img_x0 + img_width_tw;
@@ -14272,7 +14303,7 @@ fn has_side_room(
 }
 
 /// Whether a body table floats without declaring `w:horzAnchor`.
-fn is_column_float(table: &Table) -> bool {
+pub(crate) fn is_column_float(table: &Table) -> bool {
     table
         .props
         .floating
@@ -14300,6 +14331,11 @@ enum LaneFit {
 /// The least room an empty paragraph takes beside a floating table
 /// (measured between 297 and 300, whatever the font size).
 const MIN_LANE_TW: i32 = 300;
+
+/// The least room the host of a square text box takes beside it (law
+/// L-ANCBOX). LibreOffice takes 30: the lower limit waits for the hosts
+/// at the page bottom (R-29, point 4).
+const MIN_BOX_LANE_TW: i32 = 200;
 
 impl FloatLanes {
     /// `None` when neither side of the table has room for a line, or the
