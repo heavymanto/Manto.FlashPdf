@@ -237,7 +237,7 @@ fn content_bottom_tw(last: &Option<LastUnit>, doc: &Document) -> Option<i32> {
 /// prefix per column (the aggregated notes whose stack renders
 /// there). One struct so `close_page` stays under the argument
 /// budget.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct NoteState {
     deferred: Vec<usize>,
     carry: Vec<usize>,
@@ -713,6 +713,7 @@ enum LastUnit {
 /// entry of the same table on push - a table's rows are
 /// contiguous on a page because the keepNext chain never
 /// crosses a table.
+#[derive(Clone)]
 enum Placed {
     Line(PageLine),
     Table(PageTable),
@@ -1660,6 +1661,18 @@ fn titles_before_table(
         split = first;
     }
     (split < current.len()).then_some(split)
+}
+
+/// The page as it stood where a chain of `w:keepNext` rows opened
+/// (law L-ROWCHAIN): a chain that does not fit goes back to it and
+/// moves whole.
+struct RowChain {
+    start: usize,
+    page: usize,
+    column: u32,
+    current: Vec<Placed>,
+    notes: NoteState,
+    last: Option<LastUnit>,
 }
 
 /// T28u law L-B: remove the opening table's placed rows from the
@@ -5273,6 +5286,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 let mut page_only_header = false;
 
                 let mut titles: Option<(usize, usize)> = None;
+                let mut chain: Option<RowChain> = None;
+                // A chain moves once: longer than a page, it splits
+                // on the next one.
+                let mut chain_moved: Option<usize> = None;
                 while ri < table.rows.len() {
                     // ADV1: the stint's left tracks the column
                     // cursor - the threading advances it mid-table,
@@ -5316,6 +5333,22 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         Some(h) => (h, true, &[][..]),
                         None => (ri, false, resume.as_deref().unwrap_or(&[])),
                     };
+                    if !header_copy && (ri == 0 || !table.rows[ri - 1].keep_with_next) {
+                        chain = (table.rows[ri].keep_with_next
+                            && resume.is_none()
+                            && current.len() > column.start
+                            && !page_only_header
+                            && chain_moved != Some(ri)
+                            && !(ri == 0 && titles_moved == Some(ti)))
+                        .then(|| RowChain {
+                            start: ri,
+                            page: pages.len(),
+                            column: column.current,
+                            current: current.clone(),
+                            notes: notes.clone(),
+                            last,
+                        });
+                    }
                     // LARGE (law L-SPLIT-CONT): the `usize::MAX`
                     // cursor is the EMPTY-SLOT continuation pass -
                     // the row re-anchors, places no line and
@@ -5966,7 +5999,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // cantSplit row that would split moves whole
                     // even without a declaration (the natural-box
                     // reading of the m4cantsp law).
-                    let cant_split_row = table.rows[active].cant_split;
+                    let cant_split_row =
+                        table.rows[active].cant_split || table.rows[active].keep_with_next;
                     let exact_row = table.rows[active]
                         .tr_height
                         .is_some_and(|tr| tr.rule == HeightRule::Exact);
@@ -5979,6 +6013,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && current.len() > column.start
                         && !page_only_header
                     {
+                        if !header_copy
+                            && let Some(chain) = chain
+                                .take()
+                                .filter(|c| c.page == pages.len() && c.column == column.current)
+                        {
+                            ri = chain.start;
+                            current = chain.current;
+                            notes = chain.notes;
+                            last = chain.last;
+                            table_started = ri > 0;
+                            chain_moved = Some(ri);
+                        }
                         // T28u law L-B: when only the leading
                         // `tblHeader` run placed (the walk cursor
                         // still inside the run) and the table opened
@@ -6041,13 +6087,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         open_b = None;
                         y_page_anchor = None;
                         if keep_move {
+                            let moved_row = ri;
                             ri = 0;
                             table_started = false;
                             header_queue.clear();
                             page_only_header = false;
                             // C1: the guard state (the declared-box
                             // twin of the whole-move path).
-                            keep_move_row = Some(active);
+                            keep_move_row = Some(moved_row);
                         }
                         continue;
                     }
@@ -6450,6 +6497,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // (the progress rule would have
                             // placed the first line otherwise);
                             // the row re-opens on the next page.
+                            if !header_copy
+                                && let Some(chain) = chain
+                                    .take()
+                                    .filter(|c| c.page == pages.len() && c.column == column.current)
+                            {
+                                ri = chain.start;
+                                current = chain.current;
+                                notes = chain.notes;
+                                last = chain.last;
+                                table_started = ri > 0;
+                                chain_moved = Some(ri);
+                            }
                             // T28u law L-B: the header-keep move
                             // (see the declared-box branch).
                             let area_top =
@@ -6504,6 +6563,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             open_b = None;
                             y_page_anchor = None;
                             if keep_move {
+                                let moved_row = ri;
                                 ri = 0;
                                 table_started = false;
                                 header_queue.clear();
@@ -6513,7 +6573,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // retract; a second consecutive
                                 // whole-move of the same row will
                                 // not retract again.
-                                keep_move_row = Some(active);
+                                keep_move_row = Some(moved_row);
                             }
                             // `ri` unchanged (no keep move): the
                             // row restarts from its top at the
