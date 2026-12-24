@@ -11,7 +11,9 @@
 - L'altezza della riga è quella dell'immagine più alta; `w:jc` sposta la fila intera.
 - `distL` e `distR` non occupano spazio.
 
-**Lacune dichiarate:** uno spazio fra due immagini non occupa la sua larghezza; un'immagine che segue del testo
+- In intestazione e piè di pagina gli spazi fra due immagini occupano la loro larghezza (L4-074: 68 spazi tra i due loghi).
+
+**Lacune dichiarate:** nel corpo uno spazio fra due immagini non occupa la sua larghezza; un'immagine che segue del testo
 resta su una riga propria.
 
 Test: `image_row.rs`. Casi reali: L5-202, L5-203, L5-208, L5-231 (da D ad A), L4-074, L6-234.
