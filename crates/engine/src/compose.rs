@@ -4481,7 +4481,8 @@ pub(crate) fn compose_document(
                         thread.width_tw,
                         resolved
                             .tabs
-                            .is_empty()
+                            .iter()
+                            .all(|stop| stop.alignment == TabAlignment::Left)
                             .then(|| filo(&document.sections[section_index]).0),
                         &mut table,
                     )?
@@ -14636,8 +14637,8 @@ fn tab_segment(
     first_box: Option<&FirstLineBox>,
     cont_left_tw: i32,
     cont_width_tw: i32,
-    // L-TABROW: the page's text-area width when the paragraph reads the
-    // default grid, `None` where a tab never opens a line of its own.
+    // L-TABROW: the page's text-area width when the paragraph has left
+    // stops only (declared or of the default grid), `None` where a tab never opens a line of its own.
     grid_row_tw: Option<i32>,
     table: &mut FontTable,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
@@ -14911,7 +14912,8 @@ fn tab_segment(
         // opens a new line and starts again from there. The paragraph's
         // last tab stays when its stop lies farther from the line's left
         // edge than the text area is wide.
-        if let (Some(area_tw), Some(stop)) = (grid_row_tw, left_stop) {
+        // Past the last declared stop the default grid resumes.
+        if let Some(area_tw) = grid_row_tw {
             let blank = post_chunks.iter().all(|chunk| {
                 chunk.text.trim().is_empty()
                     && chunk.image_slot.is_none()
@@ -14919,7 +14921,12 @@ fn tab_segment(
             });
             let last = group_index + 1 == groups.len()
                 && post_chunks.iter().all(|chunk| chunk.text.is_empty());
-            let reach_tw = margin_left_tw + stop.position.get() - box_left_tw;
+            let stop_x_tw = margin_left_tw
+                + left_stop.map_or_else(
+                    || ((pen_tw - margin_left_tw).div_euclid(720) + 1) * 720,
+                    |stop| stop.position.get(),
+                );
+            let reach_tw = stop_x_tw - box_left_tw;
             let own = walk.pilcrow_metrics_of(tab_chunk.run, table)?;
             if blank && reach_tw >= cur_flow.box_width_tw && !(last && reach_tw > area_tw) {
                 cur_flow.metrics = match mark {
@@ -14952,6 +14959,9 @@ fn tab_segment(
                 continue;
             }
             tab_row = Some(tab_row.map_or(own, |tabs| merge_metrics(tabs, own)));
+            if blank && left_stop.is_none() {
+                pen_pt = f64::from(reach_tw) / 20.0;
+            }
         }
         // The center and right candidates compute ahead of the chain
         // (pure lookups - the original short-circuit order kept them
