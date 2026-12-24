@@ -30,6 +30,10 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 /// The height of one paragraph with a 44 pt mark: a word of 440 tw,
 /// `tabs` tabs, `post`.
 fn height(ppr: &str, tabs: usize, post: &str) -> i32 {
+    height_after("word", ppr, tabs, post)
+}
+
+fn height_after(pre: &str, ppr: &str, tabs: usize, post: &str) -> i32 {
     let dir = TempDir::new("tab-wrap");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let styles = format!(
@@ -42,7 +46,7 @@ fn height(ppr: &str, tabs: usize, post: &str) -> i32 {
     );
     let around = "<w:p><w:r><w:t>body</w:t></w:r></w:p>";
     let middle = format!(
-        r#"<w:p><w:pPr>{ppr}<w:rPr><w:sz w:val="88"/></w:rPr></w:pPr><w:r><w:t>word</w:t>{}{post}</w:r></w:p>"#,
+        r#"<w:p><w:pPr>{ppr}<w:rPr><w:sz w:val="88"/></w:rPr></w:pPr><w:r><w:t>{pre}</w:t>{}{post}</w:r></w:p>"#,
         "<w:tab/>".repeat(tabs)
     );
     let mut spec = DocxSpec::a4(&[]).with_styles(&styles);
@@ -109,4 +113,11 @@ fn the_text_after_the_tabs_follows_them() {
     assert_eq!(height("", 13, CODA), 220);
     assert_eq!(height("", 15, CODA), 220 + 220);
     assert_eq!(height(LEFT, 14, CODA), 220 + 220);
+}
+
+#[test]
+fn a_first_line_of_tabs_is_as_high_as_the_tabs() {
+    assert_eq!(height_after("", "", 13, ""), 880);
+    assert_eq!(height_after("", "", 15, ""), 220 + 880);
+    assert_eq!(height_after("", "", 28, ""), 220 + 220 + 880);
 }
