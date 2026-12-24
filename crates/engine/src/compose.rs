@@ -973,7 +973,8 @@ pub fn assemble_document(
                 // placement below applies it to the cell's lines.
                 let mut vmerge_shifts: HashMap<(usize, usize), i32> = HashMap::new();
                 for row in &fragment.rows {
-                    for (ci, cell) in composed_table.rows[row.row].cells.iter().enumerate() {
+                    let host_row = &composed_table.rows[row.row];
+                    for (ci, cell) in host_row.cells.iter().enumerate() {
                         if cell.v_merge != VMerge::Restart
                             || cell.v_align == docx_model::VAlign::Top
                             || cell.rotated
@@ -1002,8 +1003,7 @@ pub fn assemble_document(
                             let continues = composed_table
                                 .rows
                                 .get(region_row.row)
-                                .and_then(|rows| rows.cells.get(ci))
-                                .is_some_and(|c| c.v_merge == VMerge::Continue);
+                                .is_some_and(|below| row_continues(&host_row.cells, ci, below));
                             if continues {
                                 region_bottom = Some(region_row.top_tw + region_row.height_tw);
                                 last_ri = region_row.row;
@@ -1037,8 +1037,7 @@ pub fn assemble_document(
                             let next_continues = composed_table
                                 .rows
                                 .get(last_ri + 1)
-                                .and_then(|rows| rows.cells.get(ci))
-                                .is_some_and(|c| c.v_merge == VMerge::Continue);
+                                .is_some_and(|below| row_continues(&host_row.cells, ci, below));
                             if next_continues {
                                 cut = true;
                                 closed = true;
@@ -1232,8 +1231,10 @@ pub fn assemble_document(
                                     let continues = composed_table
                                         .rows
                                         .get(region_row.row)
-                                        .and_then(|rows| rows.cells.get(placed.cell))
-                                        .is_some_and(|c| c.v_merge == VMerge::Continue);
+                                        .is_some_and(|below| {
+                                            let host = &composed_table.rows[row.row].cells;
+                                            row_continues(host, placed.cell, below)
+                                        });
                                     if continues {
                                         bottom = Some(region_row.top_tw + region_row.height_tw);
                                     } else {
@@ -1702,7 +1703,7 @@ pub fn assemble_document(
 /// spaces-only runs and zero unreferenced faces on the 128).
 /// Out-of-range references stay untouched: the render's validation
 /// owns that error.
-fn drop_unreferenced_fonts(
+pub(crate) fn drop_unreferenced_fonts(
     pages: &mut [pdf_out::RenderPage],
     fonts: Vec<pdf_out::RenderFont>,
 ) -> Vec<pdf_out::RenderFont> {
@@ -3759,7 +3760,7 @@ pub(crate) fn compose_document(
                             let height_tw = emu_to_twips(image_ref.dimensions.height.get());
                             if let Some(index) = images.intern(
                                 package,
-                                &image_ref.part,
+                                image_ref,
                                 &format!("body[{block_index}]"),
                                 &mut fallback_reasons,
                             )? {
@@ -4074,7 +4075,7 @@ pub(crate) fn compose_document(
                     let first = if number == 0 { first_box } else { None };
                     match images.intern(
                         package,
-                        &image_ref.part,
+                        image_ref,
                         &format!("body[{block_index}]"),
                         &mut fallback_reasons,
                     )? {
@@ -7538,7 +7539,7 @@ fn compose_hf_lines(
                         _ => None,
                     };
                     if let Some((x_tw, v_off, v_page)) = placement {
-                        match images.intern(package, &image_ref.part, name, fallback_reasons)? {
+                        match images.intern(package, image_ref, name, fallback_reasons)? {
                             Some(index) => {
                                 let image = HfFloatingImage {
                                     image_index: index,
@@ -7614,7 +7615,7 @@ fn compose_hf_lines(
                 let height_tw = emu_to_twips(image_ref.dimensions.height.get());
                 match &image_ref.wrap {
                     WrapKind::Inline => {
-                        match images.intern(package, &image_ref.part, name, fallback_reasons)? {
+                        match images.intern(package, image_ref, name, fallback_reasons)? {
                             Some(index) => {
                                 let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
                                 let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
@@ -7648,12 +7649,8 @@ fn compose_hf_lines(
                                     {
                                         break;
                                     }
-                                    let Some(next_index) = images.intern(
-                                        package,
-                                        &next_ref.part,
-                                        name,
-                                        fallback_reasons,
-                                    )?
+                                    let Some(next_index) =
+                                        images.intern(package, next_ref, name, fallback_reasons)?
                                     else {
                                         break;
                                     };
@@ -8179,6 +8176,16 @@ fn table_carries_image(block: &Block) -> bool {
 pub(crate) struct ImageTable {
     by_part: HashMap<String, Option<usize>>,
     images: Vec<RenderImageXObject>,
+    /// The vector figures (law L-FIGURE) and their XObject index:
+    /// they render at [`ImageTable::finish`], where the fonts are.
+    figures: Vec<(usize, Drawing)>,
+}
+
+/// A vector figure waiting for the fonts.
+enum Drawing {
+    Figure(crate::figure::Figure),
+    /// A chart and its drawn size in points: its layout measures text.
+    Chart(Box<crate::chart::Chart>, f64, f64),
 }
 
 impl ImageTable {
@@ -8186,6 +8193,7 @@ impl ImageTable {
         Self {
             by_part: HashMap::new(),
             images: Vec::new(),
+            figures: Vec::new(),
         }
     }
 
@@ -8196,12 +8204,33 @@ impl ImageTable {
     fn intern(
         &mut self,
         package: &Package,
-        part: &str,
+        image_ref: &ImageRef,
         location: &str,
         fallback_reasons: &mut Vec<FallbackReason>,
     ) -> Result<Option<usize>, EngineError> {
+        let part = image_ref.part.as_str();
         if let Some(found) = self.by_part.get(part) {
             return Ok(*found);
+        }
+        if is_chart(package, part) {
+            let points = |emu: i64| emu as f64 / crate::drawing::EMU;
+            let size = image_ref.dimensions;
+            let found = match read_chart(package, part) {
+                Ok(chart) => Some(self.defer(Drawing::Chart(
+                    Box::new(chart),
+                    points(size.width.get()),
+                    points(size.height.get()),
+                ))),
+                Err(reason) => {
+                    fallback_reasons.push(FallbackReason {
+                        feature: Feature::Other(reason),
+                        location: location.to_string(),
+                    });
+                    None
+                }
+            };
+            self.by_part.insert(part.to_string(), found);
+            return Ok(found);
         }
         let found = match package.read_part(part) {
             // A relationship without a part: nothing to draw, the
@@ -8211,6 +8240,9 @@ impl ImageTable {
             Ok(bytes) => crate::image::parse_media(&bytes),
         };
         let found = match found {
+            Ok(crate::image::MediaImage::Figure(figure)) => {
+                Some(self.defer(Drawing::Figure(figure)))
+            }
             Ok(media) => {
                 let index = self.images.len();
                 self.images.push(RenderImageXObject {
@@ -8218,13 +8250,13 @@ impl ImageTable {
                         crate::image::MediaImage::Png(png) => png.width_px,
                         // The form's own geometry is its BBox
                         // (T31h): the pixel fields stay unused.
-                        crate::image::MediaImage::Pdf(_) => 0,
+                        crate::image::MediaImage::Pdf(_) | crate::image::MediaImage::Figure(_) => 0,
                         crate::image::MediaImage::Jpeg(jpeg) => jpeg.width_px,
                         crate::image::MediaImage::Tiff(tiff) => tiff.width_px,
                     },
                     height_px: match &media {
                         crate::image::MediaImage::Png(png) => png.height_px,
-                        crate::image::MediaImage::Pdf(_) => 0,
+                        crate::image::MediaImage::Pdf(_) | crate::image::MediaImage::Figure(_) => 0,
                         crate::image::MediaImage::Jpeg(jpeg) => jpeg.height_px,
                         crate::image::MediaImage::Tiff(tiff) => tiff.height_px,
                     },
@@ -8238,6 +8270,7 @@ impl ImageTable {
                             }
                         },
                         crate::image::MediaImage::Pdf(bytes) => RenderImagePixels::Pdf(bytes),
+                        crate::image::MediaImage::Figure(_) => RenderImagePixels::Pdf(Vec::new()),
                         crate::image::MediaImage::Jpeg(jpeg) => RenderImagePixels::Dct {
                             data: jpeg.data,
                             components: jpeg.components,
@@ -8269,10 +8302,180 @@ impl ImageTable {
         Ok(found)
     }
 
-    /// The finished XObjects, in first-use order.
-    pub(crate) fn finish(self) -> Vec<RenderImageXObject> {
-        self.images
+    /// Reserves the XObject of a vector figure.
+    fn defer(&mut self, drawing: Drawing) -> usize {
+        let index = self.images.len();
+        self.figures.push((index, drawing));
+        self.images.push(RenderImageXObject {
+            width_px: 0,
+            height_px: 0,
+            pixels: RenderImagePixels::Pdf(Vec::new()),
+        });
+        index
     }
+
+    /// The finished XObjects, in first-use order; the vector figures
+    /// render here.
+    pub(crate) fn finish(
+        mut self,
+        store: &FontStore,
+        shaper: &Shaper,
+    ) -> Result<Vec<RenderImageXObject>, EngineError> {
+        for (index, drawing) in &self.figures {
+            let bytes = match drawing {
+                Drawing::Figure(figure) => figure.render(store, shaper)?,
+                Drawing::Chart(chart, width, height) => {
+                    let mut ruler = crate::drawing::Ruler {
+                        store,
+                        shaper,
+                        table: FontTable::new(),
+                    };
+                    chart
+                        .draw(*width, *height, &mut ruler)?
+                        .render(store, shaper)?
+                }
+            };
+            self.images[*index].pixels = RenderImagePixels::Pdf(bytes);
+        }
+        Ok(self.images)
+    }
+}
+
+/// Law L-VMERGE-COLUMN (L3-064): a vertical region continues in the
+/// cell that starts at the same grid column - under a `gridSpan` the
+/// cell index of the two rows differs.
+fn continues_at(cells: impl Iterator<Item = (u32, VMerge)>, column: usize) -> bool {
+    let mut start = 0usize;
+    for (span, v_merge) in cells {
+        if start >= column {
+            return start == column && v_merge == VMerge::Continue;
+        }
+        start += span.max(1) as usize;
+    }
+    false
+}
+
+/// [`cell_height`] with the box each line rule really occupies: the
+/// exact and percent boxes replace the font parts, an atLeast line
+/// carries its extra above the ink.
+fn ruled_cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
+    let mut ruled = cell.clone();
+    for paragraph in &mut ruled.paragraphs {
+        for line in &mut paragraph.flow_lines {
+            let mut metrics = hf_effective_metrics(&paragraph.line_rule, line);
+            if let LineRule::AtLeast { twips } = paragraph.line_rule {
+                let extra = twips - ascent_tw(&metrics) - descent_tw(&metrics);
+                metrics.ascent_pt += f64::from(extra.max(0)) / 20.0;
+            }
+            line.metrics = metrics;
+        }
+    }
+    cell_height(tables, &ruled)
+}
+
+/// Law L-VMERGE-FLOOR: a merged cell taller than the rows it covers
+/// stretches the LAST of them - the rows above keep their pitch, the
+/// row below the region starts under the merged content. The room
+/// travels as an atLeast height; an `exact` last row stays as declared,
+/// and a region that no page could hold keeps the natural rows.
+fn grow_regions(tables: &[ComposedTable], rows: &mut [ComposedTableRow]) {
+    use docx_model::HeightRule;
+    /// Half of the tallest page Word allows (22 in).
+    const MAX_FLOOR_TW: i32 = 15_840;
+    let is_exact =
+        |row: &ComposedTableRow| row.tr_height.is_some_and(|tr| tr.rule == HeightRule::Exact);
+    // The plain content of every row: no continue, no region host.
+    let naturals: Vec<i32> = (0..rows.len())
+        .map(|ri| {
+            let row = &rows[ri];
+            let hosts = |ci: usize| {
+                row.cells[ci].v_merge == VMerge::Restart
+                    && rows
+                        .get(ri + 1)
+                        .is_some_and(|below| row_continues(&row.cells, ci, below))
+            };
+            (0..row.cells.len())
+                .filter(|&ci| row.cells[ci].v_merge != VMerge::Continue && !hosts(ci))
+                .map(|ci| ruled_cell_height(tables, &row.cells[ci]))
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let content = |rows: &[ComposedTableRow], ri: usize| match rows[ri].tr_height {
+        Some(tr) if tr.rule == HeightRule::AtLeast => naturals[ri].max(tr.val.get()),
+        _ => naturals[ri],
+    };
+    let pitch = |rows: &[ComposedTableRow], ri: usize| match rows[ri].tr_height {
+        Some(tr) if tr.rule == HeightRule::Exact => tr.val.get(),
+        _ => {
+            let row = &rows[ri];
+            row.border_top_tw + row.margin_top_tw + content(rows, ri) + row.margin_bottom_tw
+        }
+    };
+    for ri in 0..rows.len() {
+        for ci in 0..rows[ri].cells.len() {
+            let host = &rows[ri].cells[ci];
+            if host.v_merge != VMerge::Restart || host.rotated {
+                continue;
+            }
+            let covered = rows[ri + 1..]
+                .iter()
+                .take_while(|below| row_continues(&rows[ri].cells, ci, below))
+                .count();
+            let last = ri + covered;
+            if covered == 0 || is_exact(&rows[last]) {
+                continue;
+            }
+            let region: i32 = (ri..=last).map(|at| pitch(rows, at)).sum();
+            let room = region
+                - rows[ri].border_top_tw
+                - rows[ri].margin_top_tw
+                - rows[last].margin_bottom_tw;
+            let missing = ruled_cell_height(tables, host) - room;
+            let floor = content(rows, last) + missing;
+            if missing > 0 && floor <= MAX_FLOOR_TW {
+                rows[last].tr_height = Some(docx_model::TrHeight {
+                    val: mantoconvert_units::Twips::new(floor),
+                    rule: HeightRule::AtLeast,
+                });
+            }
+        }
+    }
+}
+
+/// [`continues_at`] for the composed cell `ci` of a row.
+fn row_continues(cells: &[ComposedTableCell], ci: usize, below: &ComposedTableRow) -> bool {
+    let column = cells[..ci].iter().map(|c| c.span.max(1) as usize).sum();
+    continues_at(below.cells.iter().map(|c| (c.span, c.v_merge)), column)
+}
+
+/// Whether a drawing references a chart part (law L-CHART).
+fn is_chart(package: &Package, part: &str) -> bool {
+    if part.starts_with("word/charts/") {
+        return true;
+    }
+    package
+        .parts()
+        .iter()
+        .any(|info| info.name == part && info.content_type.ends_with("drawingml.chart+xml"))
+}
+
+/// Reads one chart with its overlay shapes and the document theme.
+fn read_chart(package: &Package, part: &str) -> Result<crate::chart::Chart, String> {
+    let bytes = package
+        .read_part(part)
+        .map_err(|_| "chart: the part is missing".to_string())?;
+    let theme = package
+        .theme_part()
+        .and_then(|info| package.read_part(&info.name).ok())
+        .map(|bytes| crate::drawing::Theme::parse(&bytes))
+        .unwrap_or_default();
+    let shapes = package.relationships(part).ok().and_then(|list| {
+        list.iter()
+            .filter(|relationship| relationship.target.contains("/drawings/"))
+            .find_map(|relationship| package.read_part(&relationship.target).ok())
+    });
+    crate::chart::Chart::parse(&bytes, shapes.as_deref(), theme)
 }
 
 /// T31o (law L-CELLIMG, the arXiv figure tables): the image services
@@ -9006,11 +9209,10 @@ fn compose_table<'w>(
                 // plain cells' pitch (the probe: uniform 11.6 pt
                 // rows under a two-paragraph host).
                 let vmerge_host = cell.v_merge == VMerge::Restart
-                    && table
-                        .rows
-                        .get(ri + 1)
-                        .and_then(|below| below.cells.get(ci))
-                        .is_some_and(|c| c.v_merge == VMerge::Continue);
+                    && table.rows.get(ri + 1).is_some_and(|below| {
+                        let cells = below.cells.iter().map(|c| (c.grid_span, c.v_merge));
+                        continues_at(cells, start)
+                    });
                 if !vmerge_host {
                     // G3 (laws L-CELL-EXIT-LEAD + L-TBLROW-STACK-bis):
                     // the mirror reads the same per-paragraph S lead
@@ -9157,6 +9359,7 @@ fn compose_table<'w>(
             row.height_tw += agg.margin_top + agg.margin_bottom;
         }
     }
+    grow_regions(tables, &mut rows);
     // T22b: the host-cell geometry of a nested table, in the
     // HOST's border-edge coordinates (the host's grid origin):
     // the content-box left (`start + the cell's own left margin`,
@@ -9373,8 +9576,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                             && composed
                                 .rows
                                 .get(ri + 1)
-                                .and_then(|below| below.cells.get(ci))
-                                .is_some_and(|c| c.v_merge == VMerge::Continue),
+                                .is_some_and(|below| row_continues(&row.cells, ci, below)),
                     })
                     .collect(),
             })
@@ -10070,7 +10272,7 @@ fn compose_cell_paragraph(
                     };
                     let found = ctx.images.table.intern(
                         ctx.images.package,
-                        &image_ref.part,
+                        image_ref,
                         &ctx.images.location,
                         &mut ctx.images.reasons,
                     )?;
@@ -10172,7 +10374,7 @@ fn compose_cell_paragraph(
                     };
                     if let Some(index) = ctx.images.table.intern(
                         ctx.images.package,
-                        &image_ref.part,
+                        image_ref,
                         &ctx.images.location,
                         &mut ctx.images.reasons,
                     )? {
@@ -12180,7 +12382,7 @@ pub(crate) struct FontTable {
 }
 
 impl FontTable {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             by_request: HashMap::new(),
             by_face: HashMap::new(),
@@ -12231,14 +12433,14 @@ impl FontTable {
     }
 
     /// The vertical metrics of the face behind a render font index.
-    fn face_metrics(&self, index: usize) -> FontMetrics {
+    pub(crate) fn face_metrics(&self, index: usize) -> FontMetrics {
         self.metrics[index]
     }
 
     /// Selects and loads the face for one (family, style) request,
     /// creating its render font on first sight. Returns the face
     /// for the shaper and the render font index for placement.
-    fn select(
+    pub(crate) fn select(
         &mut self,
         store: &FontStore,
         family: &str,
@@ -12486,7 +12688,14 @@ impl FontTable {
     /// cluster and the natural width in the 1000-unit glyph space,
     /// floored from the font units (first write wins - the same
     /// glyph always carries the same font data).
-    fn note(&mut self, font: usize, id: u16, cluster: &str, advance_units: i32, units_per_em: u16) {
+    pub(crate) fn note(
+        &mut self,
+        font: usize,
+        id: u16,
+        cluster: &str,
+        advance_units: i32,
+        units_per_em: u16,
+    ) {
         self.builders[font].note(id, cluster);
         let faces = &self.faces;
         self.widths[font]

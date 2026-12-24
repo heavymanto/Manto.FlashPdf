@@ -32,6 +32,9 @@ pdf-out = { path = "../pdf-out" }
 # IDAT (the decode law L2 of TMP\t28\t28e\passo0\). Rust backend
 # (miniz_oxide), already in the workspace lock via zip (ooxml-pkg).
 flate2 = "1.1"
+# ADR-0022 (law L-CHART): the chart parts are XML; the reader the
+# model crates already use.
+quick-xml = "0.42.0"
 
 [dev-dependencies]
 # Test side only (ADR-0003 pattern): builds the tiny in-memory ZIP

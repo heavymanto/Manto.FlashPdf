@@ -864,6 +864,7 @@ dependencies = [
  "mantoconvert-units",
  "ooxml-pkg",
  "pdf-out",
+ "quick-xml 0.42.0",
  "shaping",
  "zip",
 ]

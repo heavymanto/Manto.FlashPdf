@@ -629,3 +629,28 @@ fn inline_without_dist_reads_the_default_wrap_distance() {
         "explicit distR parses verbatim"
     );
 }
+
+/// Law L-CHART: a chart (`c:chart r:id`) references its part the way
+/// a picture references its blip, inline and anchored alike.
+#[test]
+fn a_chart_reference_resolves_like_a_blip() {
+    let as_chart = |drawing: String| {
+        let blip = r#"<a:blip r:embed="rId8"/>"#;
+        assert!(drawing.contains(blip));
+        drawing.replace(
+            blip,
+            r#"<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId8"/>"#,
+        )
+    };
+    for drawing in [
+        as_chart(inline_drawing("rId8", 1_905_000, 952_500)),
+        as_chart(anchor_drawing_wrap_none("rId8")),
+    ] {
+        let document = parse_with_image(&figure_paragraph(&drawing), IMAGE_RELS);
+        let RunContent::Image(image) = &first_paragraph(&document).runs[0].content[0] else {
+            panic!("the chart reads as an image reference");
+        };
+        assert_eq!(image.part, "word/media/image1.png");
+        assert_eq!(image.dimensions.width, Emu::new(1_905_000));
+    }
+}
