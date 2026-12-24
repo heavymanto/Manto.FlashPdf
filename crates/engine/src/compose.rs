@@ -4416,12 +4416,14 @@ pub(crate) fn compose_document(
                 }
                 // Law L-ANCHOR-FIRSTLINE: an anchored shape takes no
                 // line, so the text behind it still opens the
-                // paragraph and owns the first-line box (L5-178).
+                // paragraph and owns the first-line box (L5-178). Law
+                // L-BREAK-FIRSTLINE: so does the text behind a page or
+                // column break that opens the paragraph (L5-227).
                 let number = if segment_list[..number].iter().all(|earlier| {
                     matches!(
                         earlier.image.as_ref().map(|image| &image.wrap),
                         Some(WrapKind::Textbox(shape)) if !shape.position.inline
-                    )
+                    ) || earlier.is_bare_break()
                 }) {
                     0
                 } else {
@@ -13065,6 +13067,22 @@ impl<'a> Segment<'a> {
                     && c.note.is_none()
                     && c.image.is_none()
             })
+    }
+
+    /// L-BREAK-FIRSTLINE: nothing but a page or column break.
+    fn is_bare_break(&self) -> bool {
+        (self.closes_page || self.column_break_after)
+            && !self.after_line_break
+            && self.chunks.iter().all(|c| {
+                c.text.is_empty()
+                    && !c.tab
+                    && c.ptab.is_none()
+                    && c.note.is_none()
+                    && c.image.is_none()
+                    && c.checkbox.is_none()
+            })
+            && self.image.is_none()
+            && self.math.is_none()
     }
 
     /// L-SSIM-077: a segment of bare tabs with no post text (the
