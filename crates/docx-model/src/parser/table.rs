@@ -393,6 +393,21 @@ fn parse_tblppr(
                 right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
                 horz_anchor_absent: true,
             });
+        } else if body_top && vert == Some(VertAnchor::Text) {
+            // Law L-FLOATBESIDE: the engine floats it when the text
+            // has room beside it and keeps it in flow otherwise.
+            table.props.floating = Some(FloatingTableProps {
+                vert_anchor: VertAnchor::Text,
+                horz_anchor: HorzAnchor::AnchorText,
+                tblp_x,
+                tblp_x_spec_center: false,
+                tblp_y: scanner
+                    .attribute_twips(element, "w:tblpY")?
+                    .unwrap_or_default(),
+                left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
+                right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+                horz_anchor_absent: true,
+            });
         }
         return Ok(());
     }

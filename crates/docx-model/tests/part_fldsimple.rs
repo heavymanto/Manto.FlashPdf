@@ -183,11 +183,11 @@ fn tblppr_without_horzanchor_floats_the_body_table() {
     };
     // Errata L-FIX-173-C (scoped): a body `vertAnchor="text"` table
     // with no `horzAnchor` floats at the margin only when `tblpY` is
-    // negative (L5-173 title bar). `tblpY >= 0` stays in flow.
-    assert!(
-        table.props.floating.is_none(),
-        "a body text-anchored tblpPr with tblpY >= 0 and no horzAnchor stays in flow"
-    );
+    // negative (L5-173 title bar). With `tblpY >= 0` it anchors to the
+    // column (law L-FLOATBESIDE): the engine keeps it in flow only when
+    // the text has no room beside it.
+    let floating = table.props.floating.as_ref().expect("the placement");
+    assert_eq!(floating.horz_anchor, docx_model::HorzAnchor::AnchorText);
 }
 
 #[test]
