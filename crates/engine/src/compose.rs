@@ -3635,23 +3635,24 @@ pub(crate) fn compose_document(
                 })
             }
             let has_tabs = paragraph.runs.iter().any(run_has_tab);
-            // The grid fires only when the paragraph DECLARES no stop
-            // at all (a declared center stop keeps the space mirror,
-            // the T18c control).
-            if has_tabs && resolved.tabs.is_empty() {
-                let section = &document.sections[section_index];
-                let filo = section.page.width.get()
-                    - section.page.margins.left.get()
-                    - section.page.margins.right.get();
-                left_stops = (1..)
-                    .map(|k| k * 720)
-                    .take_while(|pos| *pos <= filo + 720)
-                    .map(|pos| TabStop {
-                        position: Twips::new(pos),
-                        alignment: TabAlignment::Left,
-                        leader: None,
-                    })
-                    .collect();
+            // The grid fires when the paragraph DECLARES no stop at all (a
+            // declared center stop keeps the space mirror, the T18c
+            // control) and, law L-TABGRID, past the last declared stop
+            // when all of them are left stops.
+            if has_tabs && left_stops.len() == resolved.tabs.len() {
+                let filo_tw = filo(&document.sections[section_index]).0;
+                let declared = left_stops.iter().map(|stop| stop.position.get()).max();
+                left_stops.extend(
+                    (1..)
+                        .map(|k| k * 720)
+                        .take_while(|pos| *pos <= filo_tw + 720)
+                        .filter(|pos| declared.is_none_or(|last| *pos > last))
+                        .map(|pos| TabStop {
+                            position: Twips::new(pos),
+                            alignment: TabAlignment::Left,
+                            leader: None,
+                        }),
+                );
             }
             // L-TAB-BEHIND (G3 lotto 23, probes `TMP\g3\tabbehind\`):
             // the paragraph's own left indent carries an IMPLICIT left
@@ -14912,8 +14913,7 @@ fn tab_segment(
         // opens a new line and starts again from there. The paragraph's
         // last tab stays when its stop lies farther from the line's left
         // edge than the text area is wide.
-        // Past the last declared stop the default grid resumes.
-        if let Some(area_tw) = grid_row_tw {
+        if let (Some(area_tw), Some(stop)) = (grid_row_tw, left_stop) {
             let blank = post_chunks.iter().all(|chunk| {
                 chunk.text.trim().is_empty()
                     && chunk.image_slot.is_none()
@@ -14921,12 +14921,7 @@ fn tab_segment(
             });
             let last = group_index + 1 == groups.len()
                 && post_chunks.iter().all(|chunk| chunk.text.is_empty());
-            let stop_x_tw = margin_left_tw
-                + left_stop.map_or_else(
-                    || ((pen_tw - margin_left_tw).div_euclid(720) + 1) * 720,
-                    |stop| stop.position.get(),
-                );
-            let reach_tw = stop_x_tw - box_left_tw;
+            let reach_tw = margin_left_tw + stop.position.get() - box_left_tw;
             let own = walk.pilcrow_metrics_of(tab_chunk.run, table)?;
             if blank && reach_tw >= cur_flow.box_width_tw && !(last && reach_tw > area_tw) {
                 cur_flow.metrics = match mark {
@@ -14959,9 +14954,6 @@ fn tab_segment(
                 continue;
             }
             tab_row = Some(tab_row.map_or(own, |tabs| merge_metrics(tabs, own)));
-            if blank && left_stop.is_none() {
-                pen_pt = f64::from(reach_tw) / 20.0;
-            }
         }
         // The center and right candidates compute ahead of the chain
         // (pure lookups - the original short-circuit order kept them
