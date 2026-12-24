@@ -14324,7 +14324,8 @@ enum LaneFit {
 const MIN_LANE_TW: i32 = 300;
 
 /// The least room the host of a square text box takes beside it (law
-/// L-ANCBOX: 200 serves and none does not, nothing measured between).
+/// L-ANCBOX). LibreOffice takes 30: the lower limit waits for the hosts
+/// at the page bottom (R-29, point 4).
 const MIN_BOX_LANE_TW: i32 = 200;
 
 impl FloatLanes {

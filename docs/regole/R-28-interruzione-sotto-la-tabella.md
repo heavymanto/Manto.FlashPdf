@@ -1,0 +1,20 @@
+# R-28 — Interruzione di riga che scende sotto la tabella
+
+> **Stato: ratificata** (24 dic 2026, delega del committente) · 24 dic 2026 — derivata in black-box (DOCX sintetici → LibreOffice 26.8.3.1 → PDF →
+> `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto). Serve per: `docx-model` (`BreakKind`),
+> `engine` (`clear_break.rs`). Sonde: `TMP\confronto\sonde\sonda47.py`, `sonda48.py`, `sonda49.py`.
+
+## L-BRCLEAR
+
+Accanto a una tabella flottante, la riga dopo `<w:br w:clear="all"/>` comincia sotto il fondo della tabella,
+da qualunque lato stia il testo. Se l'interruzione chiude il paragrafo, sotto la tabella va la sua riga vuota.
+
+**Lacune dichiarate** (misurate, non implementate):
+
+- `clear="left"` vale solo se il testo sta alla destra della tabella e a sinistra non c'è spazio;
+  `clear="right"` solo se c'è spazio a sinistra: qui valgono come interruzioni semplici (nessun caso nel corpus);
+- con interlinea `exact` LibreOffice ignora l'interruzione se la riga comincia prima della tabella e la applica
+  se comincia dopo: qui è sempre semplice;
+- restano interi i paragrafi con numerazione, quelli in cornice e quelli dopo un sommario.
+
+Test: `float_beside.rs`. Casi reali: L5-175, L5-179, L5-180, L5-182.
