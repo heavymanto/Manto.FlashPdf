@@ -189,6 +189,9 @@ pub struct TableCondProps {
     /// condition, consumed from firstRow only (the L4-161
     /// DHSCtable measurement).
     pub tbl_header: Option<bool>,
+    /// The condition's `w:pPr/w:keepNext` (law L-CONDKEEP): it
+    /// underlays the paragraph style of the cells it covers.
+    pub keep_next: Option<bool>,
 }
 
 /// The conditional formats of a table style (I-03, DOCX-NEW2 cause
@@ -914,10 +917,22 @@ impl Styles {
     /// on the corpus (documented gap). A list paragraph takes the
     /// same indent as in the body (R-05 par. 4.6 and 4.7).
     pub fn resolve_cell_paragraph(&self, table: &Table, paragraph: &Paragraph) -> ParagraphProps {
+        self.resolve_conditional_paragraph(&TableCondProps::default(), table, paragraph)
+    }
+
+    /// [`resolve_cell_paragraph`](Self::resolve_cell_paragraph) under
+    /// the table-style condition that covers the cell (L-CONDKEEP).
+    pub fn resolve_conditional_paragraph(
+        &self,
+        condition: &TableCondProps,
+        table: &Table,
+        paragraph: &Paragraph,
+    ) -> ParagraphProps {
         let mut base = self.base_paragraph.clone();
         if let Some(entry) = self.table_entry(table.style_id.as_deref()) {
             base.overlay(&entry.para_chain);
         }
+        base.keep_with_next = condition.keep_next.or(base.keep_with_next);
         let paragraph_style = match paragraph.style_id.as_deref() {
             Some(id) => self
                 .entries

@@ -9504,6 +9504,7 @@ fn compose_table<'w>(
                 if col_cond.color.is_some() {
                     cond_run.color = col_cond.color;
                 }
+                cond_run.keep_next = cond_run.keep_next.or(col_cond.keep_next);
                 // G3 (law L-AUTOCONTRAST): the effective background
                 // the render fills - the same precedence the cell's
                 // `shd` field carries below - decides the dark-cell
@@ -10409,7 +10410,9 @@ fn compose_cell_paragraph(
     } else {
         (box_width_tw, width_pt)
     };
-    let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
+    let resolved = ctx
+        .styles
+        .resolve_conditional_paragraph(&ctx.cond_run, table, paragraph);
     // T28l (laws CI1-CI4): a cell paragraph threads through the SAME
     // indent law as the body - the content box minus the left/right
     // indents, the first line in its own firstLine/hanging box (the

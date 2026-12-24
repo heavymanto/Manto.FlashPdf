@@ -491,6 +491,9 @@ impl CascadeTable {
             if theirs.tbl_header.is_some() {
                 mine.tbl_header = theirs.tbl_header;
             }
+            if theirs.keep_next.is_some() {
+                mine.keep_next = theirs.keep_next;
+            }
         }
     }
 }

@@ -633,6 +633,9 @@ fn parse_tblstylepr(
                 "w:trPr" => {
                     parse_cond_trpr(scanner, conditional, kind.as_deref(), element_empty)?;
                 }
+                "w:pPr" => {
+                    parse_cond_ppr(scanner, conditional, kind.as_deref(), element_empty)?;
+                }
                 _ => scanner.skip_content(element_empty)?,
             },
             Event::End(element) if element.name().as_ref() == "w:tblStylePr" => return Ok(()),
@@ -736,6 +739,48 @@ fn parse_cond_trpr(
         };
         slot.tbl_header = Some(flag);
     }
+    Ok(())
+}
+
+/// The `w:pPr` of one conditional block (law L-CONDKEEP):
+/// `w:keepNext`, an ST_OnOff value. Everything else is skipped.
+fn parse_cond_ppr(
+    scanner: &mut Scanner<'_>,
+    conditional: &mut crate::resolver::TableConditional,
+    kind: Option<&str>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    let mut keep_next = None;
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if element.name().as_ref() == "w:keepNext" {
+                    keep_next = Some(on_off(scanner, &element)?);
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(element) if element.name().as_ref() == "w:pPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    let slot = match kind {
+        Some("firstRow") => &mut conditional.first_row,
+        Some("lastRow") => &mut conditional.last_row,
+        Some("firstCol") => &mut conditional.first_col,
+        Some("lastCol") => &mut conditional.last_col,
+        Some("band1Horz") => &mut conditional.band1_horz,
+        Some("band2Horz") => &mut conditional.band2_horz,
+        Some("band1Vert") => &mut conditional.band1_vert,
+        Some("band2Vert") => &mut conditional.band2_vert,
+        _ => return Ok(()),
+    };
+    slot.keep_next = keep_next.or(slot.keep_next);
     Ok(())
 }
 
