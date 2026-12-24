@@ -35,5 +35,7 @@ L5-172 entra in classe B.
 ## 3. Ipotesi smentita
 
 Un paragrafo che contiene solo un'interruzione di pagina e non sta nella pagina **apre una pagina
-vuota anche in LibreOffice** (12 sonde): la pagina in più di L5-183 non nasce da una regola
-sull'interruzione ma da uno scarto verticale precedente.
+vuota anche in LibreOffice** (12 sonde). La pagina in più di L5-183 ha un'altra causa: la tabella
+prima dell'interruzione è **flottante** (`w:tblpPr`, `vertAnchor="text"`). LibreOffice fa scorrere
+accanto alla tabella il paragrafo seguente (y 644 pt, con la tabella che arriva a circa 755); noi lo
+mettiamo sotto, dove non c'è più spazio. Riguarda le tabelle flottanti, non le celle unite.
