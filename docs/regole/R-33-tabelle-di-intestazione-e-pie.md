@@ -9,3 +9,7 @@ I bordi e gli sfondi di una tabella in intestazione o piè di pagina si disegnan
 su ogni pagina che porta quella intestazione o quel piè. Prima si disegnava solo il testo.
 
 Test: `hf_table_borders.rs`. Casi reali: L4-120, L5-209.
+
+## Misurato ma non ancora fatto
+
+Una tabella dentro un riquadro di testo mostra ancora solo il testo, senza bordi né sfondi.
