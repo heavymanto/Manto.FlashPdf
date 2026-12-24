@@ -110,3 +110,69 @@ fn the_row_ends_where_the_line_is_full() {
         [(1953, 0), (5953, 0), (1953, 500), (5953, 500)]
     );
 }
+
+#[test]
+fn the_blanks_between_two_header_images_keep_their_width() {
+    // L4-074: 68 blanks push the second logo to the right. Ten blanks at
+    // 11 pt measure 10 x 55 tw; the ones after the last image count nothing.
+    let dir = TempDir::new("image-row-blanks");
+    dir.write(
+        "Probe.ttf",
+        &ttf(&FaceSpec::probe().with_glyph('\u{a0}', 250)),
+    );
+    let blanks = |count: usize| {
+        format!(
+            concat!(
+                r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/></w:rPr>"#,
+                r#"<w:t xml:space="preserve">{}</w:t></w:r>"#
+            ),
+            " ".repeat(count)
+        )
+    };
+    let mut spec = DocxSpec::a4(&["AB"]).with_sectpr(concat!(
+        r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/>"#,
+        r#"<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2000" w:right="1000""#,
+        r#" w:bottom="1000" w:left="1000" w:header="400" w:footer="400"/></w:sectPr>"#
+    ));
+    spec.hf_parts.push((
+        "word/header1.xml".to_string(),
+        format!(
+            concat!(
+                r#"<w:hdr xmlns:w="{}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#,
+                r#" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing""#,
+                r#" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#,
+                r#" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+                r#"<w:p>{}{}{}{}</w:p></w:hdr>"#
+            ),
+            support::W_NS,
+            image(2000, 900),
+            blanks(10),
+            image(1500, 600),
+            blanks(3)
+        ),
+    ));
+    spec.header_refs.push("header1.xml".to_string());
+    spec.part_rels.push((
+        "word/header1.xml".to_string(),
+        concat!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+            r#"<Relationship Id="rIdMedia1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>"#,
+            r#"</Relationships>"#
+        )
+        .to_string(),
+    ));
+    spec.media = vec![("word/media/image1.png".to_string(), flat_png(2, 2, 2, 200))];
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let lefts: Vec<i32> = composed.document.pages[0]
+        .lines
+        .iter()
+        .flat_map(|line| line.images.iter().map(|image| image.x_tw.get()))
+        .collect();
+    assert_eq!(lefts, [1000, 3550]);
+}
