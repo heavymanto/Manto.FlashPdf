@@ -7924,6 +7924,10 @@ fn compose_hf_lines(
         Some(StackUnit::Line(inner)) => rhythms[inner.0].after_tw.max(0),
         _ => 0,
     };
+    let first_before = match &stack[0] {
+        StackUnit::Line(inner) => rhythms[inner.0].before_tw.max(0),
+        StackUnit::Table(_) => 0,
+    };
     let clamp_tw = match kind {
         // G3 (law L-HEADER-FLOOR, `TMP\g3\l4106-bisect\verbale.md`):
         // the extent bottom also carries the FIRST paragraph's
@@ -7947,10 +7951,6 @@ fn compose_hf_lines(
         // before-shifted header text. A table group reads 0 on both
         // terms (its rhythm carries `before 0`, `Exact 0`).
         HfKind::Header => {
-            let first_before = match &stack[0] {
-                StackUnit::Line(inner) => rhythms[inner.0].before_tw.max(0),
-                StackUnit::Table(_) => 0,
-            };
             let last_extra = match stack.last() {
                 Some(StackUnit::Line(inner)) => match rhythms[inner.0].rule {
                     LineRule::Auto { line } if line >= 240 => {
@@ -7967,7 +7967,9 @@ fn compose_hf_lines(
                 + first_before
                 + last_extra
         }
-        HfKind::Footer => baselines[0] - ascent_tw(first_metrics),
+        // Law L-FOOTER-BEFORE: the footer's extent opens with its first
+        // paragraph's `before` too (the text itself does not move).
+        HfKind::Footer => baselines[0] - ascent_tw(first_metrics) - first_before,
     };
     // T28x-g: the top of each paragraph's first line (its baseline
     // minus the line's ascent), by rhythm index - the V reference of
