@@ -32,7 +32,7 @@ use pdf_out::{
     RenderTextbox, render,
 };
 
-use support::{Emitted, FaceSpec, face_bytes, glyph_id, text_shows, to_unicode, widths};
+use support::{Emitted, FaceSpec, face_bytes, glyph_id, strokes, text_shows, to_unicode, widths};
 
 /// The box face: 'H' advances 330 units at 1000 units per em.
 fn box_face() -> FaceSpec {
@@ -226,4 +226,26 @@ fn the_textbox_text_is_emitted_in_box_space() {
     assert_eq!(box_shows[0].hex.len(), 4, "one 2-byte cid per show");
     assert_eq!(box_shows[0].hex, box_shows[1].hex, "same glyph, same cid");
     assert_ne!(box_shows[0].hex, "0000", "the cid is the remapped one");
+}
+
+#[test]
+fn an_underlined_run_draws_its_stroke_in_box_space() {
+    // L-BOXUNDER (R-29): the page's own underline law, on the box
+    // baseline (51 pt), over the run from 12 pt to 12 + 3.63 + 3.3.
+    let mut document = textbox_document();
+    document.pages[0].textboxes[0].lines[0].runs[0].underline = true;
+    let geometry = pdf_out::underline_geometry(&document.fonts[0], 11.0);
+    let emitted = Emitted::new(render(&document).expect("render must succeed"));
+    let drawn: Vec<_> = emitted
+        .content_streams()
+        .iter()
+        .flat_map(|stream| strokes(stream))
+        .collect();
+    assert_eq!(drawn.len(), 1, "one underlined run, one stroke");
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 0.01, "{a} against {b}");
+    near(drawn[0].width, geometry.thickness_pt);
+    near(drawn[0].points[0].0, 12.0);
+    near(drawn[0].points[1].0, 18.93);
+    near(drawn[0].points[0].1, 51.0 + geometry.offset_pt);
+    near(drawn[0].points[1].1, 51.0 + geometry.offset_pt);
 }
