@@ -4376,15 +4376,12 @@ fn parse_alternate_content(
             // owns the honest reasons for the wraps it cannot serve).
             // G3 (lotto 32, law INLINE-WPS): the `wps:spPr` paint
             // serves the INLINE box (the golden Tekstvak: the white
-            // `lt1` fill `f*` + the 0.5 pt black stroke `S`); the
-            // anchored twin keeps its pre-law unpainted shape - the
-            // measured law's scope (the anchored choices' spPr never
-            // fed the vocabulary, their carriers are not this lot's).
+            // `lt1` fill `f*` + the 0.5 pt black stroke `S`) and the
+            // anchored one (law L-ANCBOX, R-29).
             // G3 (lotto 33): an UNSERVED choice (no txbx, no wrap,
             // not inline - the L5-230 arrows) keeps the honest
             // generic reason on this path; its data still fed the
             // stamp above when a fallback twin won.
-            let inline = wps.position.inline;
             let straight = matches!(
                 wps.prst_geom.as_deref(),
                 Some("straightConnector1" | "line")
@@ -4414,9 +4411,9 @@ fn parse_alternate_content(
                         round_adj: wps.round_adj,
                         ..wps.position
                     },
-                    fill: if inline { wps.fill } else { None },
-                    stroke: if inline { wps.stroke } else { None },
-                    stroke_width_tw: if inline { wps.stroke_width_tw } else { 0 },
+                    fill: wps.fill,
+                    stroke: wps.stroke,
+                    stroke_width_tw: wps.stroke_width_tw,
                     prst_geom: wps.prst_geom,
                 }));
             }

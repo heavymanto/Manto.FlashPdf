@@ -4078,6 +4078,19 @@ pub(crate) fn compose_document(
                                     sections[section_index].text_left_tw,
                                     tight,
                                 ) {
+                                    // L-ANCBOX (R-29): without room at
+                                    // the sides the box wraps like a
+                                    // topAndBottom one.
+                                    Some(region)
+                                        if region.narrow_width_tw < MIN_BOX_LANE_TW
+                                            && textbox.position.v_relative
+                                                == docx_model::TextboxRelative::Text =>
+                                    {
+                                        if let Some(shape) = all_textboxes.last_mut() {
+                                            shape.position.wrap =
+                                                docx_model::AnchorWrap::TopAndBottom;
+                                        }
+                                    }
                                     Some(region) => wrap_bands = Some(region),
                                     None => {
                                         // An axis outside the measured
@@ -14187,7 +14200,8 @@ fn wrap_region_of(
                 "center" => box_left_tw + (box_width_tw - img_width_tw) / 2,
                 _ => return None,
             },
-            PosOrAlign::Offset(h_off) => box_left_tw + h_off,
+            // L-ANCBOX (R-29): from the column, not from the indent.
+            PosOrAlign::Offset(h_off) => *h_off,
         },
     };
     let img_x1 = img_x0 + img_width_tw;
@@ -14308,6 +14322,10 @@ enum LaneFit {
 /// The least room an empty paragraph takes beside a floating table
 /// (measured between 297 and 300, whatever the font size).
 const MIN_LANE_TW: i32 = 300;
+
+/// The least room the host of a square text box takes beside it (law
+/// L-ANCBOX: 200 serves and none does not, nothing measured between).
+const MIN_BOX_LANE_TW: i32 = 200;
 
 impl FloatLanes {
     /// `None` when neither side of the table has room for a line, or the
