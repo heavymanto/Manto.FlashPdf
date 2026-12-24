@@ -13611,7 +13611,7 @@ fn segments_with<'a>(
                 // line only, T18a). T29c: the unit the break opens
                 // carries the marker - no inline graft may cross a
                 // hard line break.
-                RunContent::Break(WordBreak::Line) => {
+                RunContent::Break(WordBreak::Line | WordBreak::LineClear) => {
                     let closed = out.last_mut().expect("the first segment opens the list");
                     closed.break_run = Some(run);
                     out.push(Segment::new(false));
