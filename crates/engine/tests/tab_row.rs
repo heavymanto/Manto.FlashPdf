@@ -34,6 +34,11 @@ fn height(ppr: &str, tabs: usize, post: &str) -> i32 {
 }
 
 fn height_after(pre: &str, ppr: &str, tabs: usize, post: &str) -> i32 {
+    compose(pre, ppr, tabs, post).0
+}
+
+/// The paragraph's height and the x of its last run from the margin.
+fn compose(pre: &str, ppr: &str, tabs: usize, post: &str) -> (i32, i32) {
     let dir = TempDir::new("tab-wrap");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let styles = format!(
@@ -67,7 +72,9 @@ fn height_after(pre: &str, ppr: &str, tabs: usize, post: &str) -> i32 {
     let lines = &composed.document.pages[0].lines;
     let first = lines.first().expect("the first line").baseline_tw.get();
     let last = lines.last().expect("the last line").baseline_tw.get();
-    last - first - 220
+    let word = &lines[lines.len() - 2];
+    let x = word.runs.last().map_or(0, |run| run.x_tw.get());
+    (last - first - 220, x - 1000)
 }
 
 const LEFT: &str = r#"<w:ind w:left="720"/>"#;
@@ -130,4 +137,15 @@ fn the_default_grid_resumes_after_a_declared_stop() {
     assert_eq!(height(stop, 3, ""), 220);
     assert_eq!(height(stop, 14, ""), 6 * 220 + 880);
     assert_eq!(height(stop, 15, ""), 6 * 220 + 880);
+}
+
+#[test]
+fn the_text_past_a_declared_stop_follows_the_default_grid() {
+    let stop = r#"<w:tabs><w:tab w:val="left" w:pos="3000"/></w:tabs>"#;
+    let at = |tabs| compose("word", stop, tabs, "</w:r><w:r><w:t>coda</w:t>");
+    assert_eq!(at(1), (220, 3000));
+    assert_eq!(at(2), (220, 3600));
+    assert_eq!(at(10), (220, 9360));
+    assert_eq!(at(11), (440, 3000));
+    assert_eq!(at(12), (440, 3600));
 }
