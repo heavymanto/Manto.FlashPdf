@@ -205,3 +205,16 @@ fn short_header_keeps_the_body_at_the_margin() {
         pages[1]
     );
 }
+
+#[test]
+fn the_leading_before_moves_the_header_text() {
+    // Law L-HEADER-BEFORE (probes I15-prima/due/tre, LO 26.2.6.3):
+    // the first header line sits below its paragraph's `before` -
+    // 0 + 300 + 176 = 476, not 176. The extent does not change.
+    let dir = TempDir::new("hdr-before");
+    let spaced = page_baselines(&dir, &header(300, 0, 240, "testa"));
+    assert_eq!(spaced[1], vec![476, 1026]);
+    let dir = TempDir::new("hdr-before-tall");
+    let tall = page_baselines(&dir, &header(1000, 0, 240, "testa"));
+    assert_eq!(tall[1], vec![1176, 1396]);
+}
