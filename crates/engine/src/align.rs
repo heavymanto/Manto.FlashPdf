@@ -1302,14 +1302,22 @@ pub fn place_checkboxes(
 /// the 4200-tw figure panels in the 4459-tw cell). A tab-flow image
 /// (`x_offset_tw`) keeps its stop anchor verbatim.
 pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<RenderImage> {
+    // L-IMGROW (R-30): the images in the flow stand side by side.
+    let padded = |image: &LineImage| image.width_tw + image.dist_left_tw + image.dist_right_tw;
+    let row_tw: i32 = line
+        .images
+        .iter()
+        .filter(|image| image.x_offset_tw.is_none())
+        .map(padded)
+        .sum();
+    let mut pen_tw = 0;
     line.images
         .iter()
         .map(|image| {
             let x_tw = match image.x_offset_tw {
                 Some(offset) => box_left_tw + offset,
                 None => {
-                    let padded_tw = image.width_tw + image.dist_left_tw + image.dist_right_tw;
-                    let slack_tw = (box_width_tw - padded_tw).max(0);
+                    let slack_tw = (box_width_tw - row_tw).max(0);
                     let shift_tw = match line.alignment {
                         Alignment::Center => round_twips(f64::from(slack_tw) / 40.0),
                         Alignment::Right => slack_tw,
@@ -1319,7 +1327,9 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                         Alignment::Left | Alignment::Justify => 0,
                         _ => image.dist_left_tw,
                     };
-                    box_left_tw + shift_tw + dist_tw
+                    let x_tw = box_left_tw + shift_tw + pen_tw + dist_tw;
+                    pen_tw += padded(image);
+                    x_tw
                 }
             };
             RenderImage {

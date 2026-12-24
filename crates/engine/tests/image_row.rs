@@ -59,10 +59,7 @@ fn row(alignment: &str, sizes: &[(i32, i32)]) -> Vec<(i32, i32)> {
     spec.extra_body = format!(
         r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="{alignment}"/></w:pPr>{images}</w:p>"#
     );
-    spec.media = vec![(
-        "word/media/image1.png".to_string(),
-        flat_png(2, 2, 2, 200),
-    )];
+    spec.media = vec![("word/media/image1.png".to_string(), flat_png(2, 2, 2, 200))];
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let composed = Engine::new(&EngineOptions {
         fonts: font_config(&dir),

@@ -4282,6 +4282,20 @@ pub(crate) fn compose_document(
                                 first,
                                 &mut table,
                             )?;
+                            // L-IMGROW (R-30): the next image of the
+                            // paragraph joins the line while it fits.
+                            if let Some((line_index, box_width_tw)) = img_graft
+                                && line_index + 1 == flow_lines.len()
+                                && join_image_row(
+                                    &mut flow_lines[line_index],
+                                    &mut placed_lines[line_index],
+                                    &flow,
+                                    &placed,
+                                    box_width_tw,
+                                )
+                            {
+                                continue;
+                            }
                             // G3 (law L-IMGLINE, the p4 probe): the
                             // image line can receive the TEXT that
                             // follows it in the same paragraph - the
@@ -14148,6 +14162,36 @@ fn anchor_position_of_textbox(
         // A textbox carries no image crop.
         src_rect: None,
     }
+}
+
+/// Join the image of `add` to a line of images (law L-IMGROW, R-30):
+/// `false`, with nothing changed, when the widths do not fit the box. The
+/// wrap distances of an inline image take no room in a row.
+fn join_image_row(
+    line_flow: &mut LineFlow,
+    line: &mut ComposedLine,
+    add_flow: &LineFlow,
+    add: &ComposedLine,
+    box_width_tw: i32,
+) -> bool {
+    let width_tw: i32 = line
+        .images
+        .iter()
+        .chain(&add.images)
+        .map(|image| image.width_tw)
+        .sum();
+    if width_tw > box_width_tw {
+        return false;
+    }
+    line.images.extend(add.images.iter().cloned());
+    for image in &mut line.images {
+        image.dist_left_tw = 0;
+        image.dist_right_tw = 0;
+    }
+    line.width_pt = f64::from(width_tw) / 20.0;
+    line_flow.metrics = merge_metrics(line_flow.metrics, add_flow.metrics);
+    line_flow.image_height_tw = line_flow.image_height_tw.max(add_flow.image_height_tw);
+    true
 }
 
 /// The wrap region of an anchor (N2-1 laws L-W1..L-W3,
