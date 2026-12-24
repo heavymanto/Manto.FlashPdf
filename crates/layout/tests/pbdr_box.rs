@@ -131,6 +131,10 @@ fn baselines(page: &Page) -> Vec<i32> {
     page.lines.iter().map(|placed| placed.baseline_tw).collect()
 }
 
+fn pages_of(paragraphs: Vec<ParagraphFlow>) -> Vec<Page> {
+    paginate(&document(paragraphs)).expect("the fixture paginates")
+}
+
 /// The top edge and the left end of every rule.
 fn rules(page: &Page) -> Vec<(i32, i32)> {
     page.rules.iter().map(|r| (r.top_tw, r.x0_tw)).collect()
@@ -139,7 +143,7 @@ fn rules(page: &Page) -> Vec<(i32, i32)> {
 #[test]
 fn a_box_is_drawn_above_and_below() {
     // Room above the first line of the page: space 20 + width 10.
-    let pages = paginate(&document(vec![boxed(0)]));
+    let pages = pages_of(vec![boxed(0)]);
     assert_eq!(baselines(&pages[0]), [1230]);
     assert_eq!(rules(&pages[0]), [(1000, 1000), (1350, 1000)]);
 }
@@ -148,14 +152,14 @@ fn a_box_is_drawn_above_and_below() {
 fn equal_neighbours_share_the_box() {
     let mut third = boxed(0);
     third.border_bottom = border(5, None);
-    let pages = paginate(&document(vec![boxed(0), boxed(0), third]));
+    let pages = pages_of(vec![boxed(0), boxed(0), third]);
     assert_eq!(baselines(&pages[0]), [1230, 1530, 1830]);
     assert_eq!(rules(&pages[0]), [(1000, 1000), (2030, 1000)]);
 }
 
 #[test]
 fn another_indent_or_colour_opens_another_box() {
-    let pages = paginate(&document(vec![boxed(0), boxed(720)]));
+    let pages = pages_of(vec![boxed(0), boxed(720)]);
     assert_eq!(baselines(&pages[0]), [1230, 1590]);
     assert_eq!(
         rules(&pages[0]),
@@ -163,13 +167,13 @@ fn another_indent_or_colour_opens_another_box() {
     );
     let mut red = boxed(0);
     red.border_top = border(1, Some(Color { r: 255, g: 0, b: 0 }));
-    let pages = paginate(&document(vec![boxed(0), red]));
+    let pages = pages_of(vec![boxed(0), red]);
     assert_eq!(baselines(&pages[0]), [1230, 1590]);
 }
 
 #[test]
 fn a_box_closes_and_reopens_at_the_page() {
-    let pages = paginate(&document(vec![boxed(0); 14]));
+    let pages = pages_of(vec![boxed(0); 14]);
     assert_eq!(pages[0].lines.len(), 13);
     assert_eq!(rules(&pages[0]), [(1000, 1000), (4950, 1000)]);
     assert_eq!(baselines(&pages[1]), [1230]);
