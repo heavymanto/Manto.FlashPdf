@@ -28,11 +28,8 @@
 //! side already ratified): the extent bottom carries the first
 //! paragraph's `before` above and the LAST paragraph's auto-line
 //! extra below its last line, `trunc((line - 240) / 240 * single)`,
-//! exactly where `line_advance_tw` puts that extra. The ANCHOR law
-//! L3 is untouched (the header text keeps `w:header + A` - the
-//! golden-measured anchor laws L-HFANCHOR/L-HFTXBX/L-HF-PAGEREL; the
-//! L4-106 header paragraph is empty, zero visible instances of a
-//! before-shifted header text).
+//! exactly where `line_advance_tw` puts that extra. The header text
+//! opens below that `before` (L-HEADER-BEFORE, 24 Dec 2026).
 //!
 //! Fixture arithmetic (probe face at 11 pt: A = 176, D = 44, single
 //! = 220): extent = 0 + 709 + (176 + 44 + 110) + 170 = 1209 tw (the
@@ -189,14 +186,15 @@ fn short_header_keeps_the_body_at_the_margin() {
     // The pin: a header whose extent fits the margin never fires the
     // clamp - extent = 100 + 176 + 44 + 100 + 33 (the `line=276`
     // extra) = 453 < 850, so page 2's body stays at the margin
-    // (1026) and the header text keeps the L3 anchor (0 + 176 = 176):
-    // the law moves the body floor, never the header anchor.
+    // (1026). The header text opens below its own `before` (0 + 100
+    // + 176 = 276): the pin read 176 until probe J15-100-100-276
+    // measured this very case on LO 26.2.6.3 (L-HEADER-BEFORE).
     let dir = TempDir::new("hdr-pin");
     let pages = page_baselines(&dir, &header(100, 100, 276, "hdr"));
     assert_eq!(pages.len(), 2, "the fixture paginates into two pages");
     assert!(
-        pages[1].contains(&176),
-        "the header text keeps the anchor law L3 (0 + 176): {:?}",
+        pages[1].contains(&276),
+        "the header text opens below its before (0 + 100 + 176): {:?}",
         pages[1]
     );
     assert!(
@@ -204,4 +202,17 @@ fn short_header_keeps_the_body_at_the_margin() {
         "a header that fits the margin leaves the body at the margin: {:?}",
         pages[1]
     );
+}
+
+#[test]
+fn the_leading_before_moves_the_header_text() {
+    // Law L-HEADER-BEFORE (probes I15-prima/due/tre, LO 26.2.6.3):
+    // the first header line sits below its paragraph's `before` -
+    // 0 + 300 + 176 = 476, not 176. The extent does not change.
+    let dir = TempDir::new("hdr-before");
+    let spaced = page_baselines(&dir, &header(300, 0, 240, "testa"));
+    assert_eq!(spaced[1], vec![476, 1026]);
+    let dir = TempDir::new("hdr-before-tall");
+    let tall = page_baselines(&dir, &header(1000, 0, 240, "testa"));
+    assert_eq!(tall[1], vec![1176, 1396]);
 }

@@ -2309,23 +2309,24 @@ fn table_border_tw(composed: &ComposedTable) -> i32 {
 }
 
 /// One border side's thickness in twips (T28j law L3): a `single`
-/// sz=4 is 10 tw, `nil` and absence nothing.
+/// sz=4 is 10 tw, `nil` and absence nothing. L-PENTRUNC: 2.5 tw per
+/// eighth of a point, truncated (sz=5 is 12 tw).
 fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
     match border {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {
-            round_twips(border.size_eighths as f64 / 8.0)
+            i32::try_from(u64::from(border.size_eighths) * 5 / 2).unwrap_or(i32::MAX)
         }
         _ => 0,
     }
 }
 
 /// The row-pitch contribution of one border side (L-DOUBLE): the
-/// single's `sz/8`, a `double` carries three pens' worth (`3*sz/8`).
+/// single's `sz/8`, a `double` carries three whole pens.
 /// The pen's own width stays `side_border_tw`.
 fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
     match border {
         Some(b) if b.style == docx_model::BorderStyle::Double => {
-            round_twips(3.0 * b.size_eighths as f64 / 8.0)
+            side_border_tw(border).saturating_mul(3)
         }
         _ => side_border_tw(border),
     }
@@ -7863,10 +7864,16 @@ fn compose_hf_lines(
         StackUnit::Line(inner) => &inner.1.metrics,
         StackUnit::Table(group) => &group.metrics,
     };
+    let first_before = match &stack[0] {
+        StackUnit::Line(inner) => rhythms[inner.0].before_tw.max(0),
+        StackUnit::Table(_) => 0,
+    };
     match kind {
         HfKind::Header => {
             let anchor = page.margins.header.get();
-            baselines[0] = anchor + ascent_tw(first_metrics);
+            // Law L-HEADER-BEFORE: the text opens below the first
+            // paragraph's `before`.
+            baselines[0] = anchor + first_before + ascent_tw(first_metrics);
             for k in 0..steps.len() {
                 baselines[k + 1] = baselines[k] + steps[k];
             }
@@ -7939,17 +7946,10 @@ fn compose_hf_lines(
         // last line, exactly where `line_advance_tw` puts it; the
         // below-single auto box and the atLeast/exact rules keep the
         // footer twin's declared lacuna (extra 0, zero measured
-        // instances). The ANCHOR law L3 is untouched - the header
-        // text keeps `w:header + A`, the golden-measured anchor laws
-        // (L-HFANCHOR/L-HFTXBX/L-HF-PAGEREL) and the L4-106 header
-        // paragraph being empty, zero visible instances of a
-        // before-shifted header text. A table group reads 0 on both
+        // instances). The `before` arrives with the baselines
+        // (L-HEADER-BEFORE). A table group reads 0 on both
         // terms (its rhythm carries `before 0`, `Exact 0`).
         HfKind::Header => {
-            let first_before = match &stack[0] {
-                StackUnit::Line(inner) => rhythms[inner.0].before_tw.max(0),
-                StackUnit::Table(_) => 0,
-            };
             let last_extra = match stack.last() {
                 Some(StackUnit::Line(inner)) => match rhythms[inner.0].rule {
                     LineRule::Auto { line } if line >= 240 => {
@@ -7960,13 +7960,11 @@ fn compose_hf_lines(
                 },
                 _ => 0,
             };
-            baselines[stack.len() - 1]
-                + descent_tw(last_metrics)
-                + last_after
-                + first_before
-                + last_extra
+            baselines[stack.len() - 1] + descent_tw(last_metrics) + last_after + last_extra
         }
-        HfKind::Footer => baselines[0] - ascent_tw(first_metrics),
+        // Law L-FOOTER-BEFORE: the footer's extent opens with its first
+        // paragraph's `before` too (the text itself does not move).
+        HfKind::Footer => baselines[0] - ascent_tw(first_metrics) - first_before,
     };
     // T28x-g: the top of each paragraph's first line (its baseline
     // minus the line's ascent), by rhythm index - the V reference of
@@ -7979,7 +7977,13 @@ fn compose_hf_lines(
         if let StackUnit::Line(inner) = unit
             && rhythm_top[inner.0].is_none()
         {
-            rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics));
+            // The first header paragraph's floats keep the header
+            // anchor (L-HFANCHOR), above its `before`.
+            let lead = match kind {
+                HfKind::Header if j == 0 => first_before,
+                _ => 0,
+            };
+            rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics) - lead);
         }
     }
     // G3 (law L-ANCHOR-TXBX, errata of the L-HFTXBX reading): the
@@ -9486,7 +9490,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         .map(|row| {
             row.cells
                 .iter()
-                .map(|cell| side_border_tw(&cell.borders.top))
+                .map(|cell| side_pitch_tw(&cell.borders.top))
                 .max()
                 .unwrap_or(0)
         })
@@ -14550,6 +14554,20 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
     }
 }
 
+/// Law L-TABMARK: the first text of a line that opened with tabs
+/// REPLACES the paragraph mark's metrics instead of joining them - the
+/// mark gives the height only to a line without text. A line an image
+/// already grew keeps the mark (the T30e signature shape).
+fn merge_ink(mark: &mut Option<LineMetrics>, line: LineMetrics, ink: LineMetrics) -> LineMetrics {
+    match mark.take() {
+        Some(mark) if mark == line => LineMetrics {
+            ambient_ascent_pt: 0.0,
+            ..ink
+        },
+        _ => merge_metrics(line, ink),
+    }
+}
+
 /// The tab path of T18c (campaign «50 uguali», cause C3 of the T18
 /// diagnosis - the signature lines and the price lists; black-box
 /// law in `TMP\t18\t18c\passo0\verbale-passo0.md`, no LibreOffice
@@ -14647,6 +14665,12 @@ fn tab_segment(
     // no breaking space).
     let mut pen_pt = composed.width_pt;
     let mut metrics = flow.metrics;
+    // L-TABMARK: the mark's metrics while no ink shares the line.
+    let mut mark = (composed.glyphs.is_empty()
+        && composed.images.is_empty()
+        && composed.checkboxes.is_empty()
+        && composed.math.is_empty())
+    .then_some(metrics);
     // L-TABIMG-DROP (G3, verbale diag-c7 §2.1 with the passo-0
     // errata, `TMP\g3\tabimg\`): the PRE image rides the line's
     // last pre line - the T30e post law mirrored. The measured
@@ -14741,6 +14765,7 @@ fn tab_segment(
                 .expect("compose_segment returns at least the pilcrow");
             cur_composed.last_line = true;
             cur_flow.metrics = metrics;
+            mark = None;
             box_left_tw = margin_left_tw + cont_box_left;
             pen_pt = width_pt;
             metrics_flushed = true;
@@ -14930,6 +14955,7 @@ fn tab_segment(
                     cur_flow.metrics = line_metrics;
                     cur_composed.width_pt = pen_pt;
                     metrics_flushed = true;
+                    mark = None;
                     moved = true;
                     // The re-serve: the nearest left stop ahead of the
                     // thread box left (the grid's 720 - the golden
@@ -15045,7 +15071,7 @@ fn tab_segment(
                         glyph_index: start,
                         x_offset_tw: stop_rel_tw,
                     });
-                    line_metrics = merge_metrics(line_metrics, first.metrics);
+                    line_metrics = merge_ink(&mut mark, line_metrics, first.metrics);
                     // C3c (G3, law L-STYLETABS - the L4-149 TOC shape):
                     // the pen resumes at the post's INK END. A following
                     // tab in the same paragraph (the toc entry's right
@@ -15165,7 +15191,7 @@ fn tab_segment(
                         glyph_index: start,
                         x_offset_tw: post_start_tw - box_left_tw,
                     });
-                    line_metrics = merge_metrics(line_metrics, line.metrics);
+                    line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                 }
                 // The pen resumes at the post's ink end.
                 pen_pt = f64::from(post_start_tw - box_left_tw) / 20.0 + post_width_pt;
@@ -15179,7 +15205,7 @@ fn tab_segment(
                         glyph_index: start,
                         x_offset_tw: pen_tw - box_left_tw,
                     });
-                    line_metrics = merge_metrics(line_metrics, line.metrics);
+                    line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                 }
             }
         } else {
@@ -15249,7 +15275,7 @@ fn tab_segment(
                                 x_offset_pt: 0.0,
                             });
                         }
-                        line_metrics = merge_metrics(line_metrics, dot_line.metrics);
+                        line_metrics = merge_ink(&mut mark, line_metrics, dot_line.metrics);
                     }
                     // The post, right-aligned with its right edge at
                     // the stop.
@@ -15259,7 +15285,7 @@ fn tab_segment(
                             glyph_index: start,
                             x_offset_tw: post_start_tw - box_left_tw,
                         });
-                        line_metrics = merge_metrics(line_metrics, line.metrics);
+                        line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                     }
                     // The pen resumes at the stop - the post's right
                     // edge.
@@ -15285,7 +15311,7 @@ fn tab_segment(
                                 glyph_index: start,
                                 x_offset_tw: stop_x_tw - box_left_tw,
                             });
-                            line_metrics = merge_metrics(line_metrics, line.metrics);
+                            line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                             pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0 + post_width_pt;
                         } else {
                             pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
@@ -15301,7 +15327,7 @@ fn tab_segment(
                                 glyph_index: start,
                                 x_offset_tw: pen_tw - box_left_tw,
                             });
-                            line_metrics = merge_metrics(line_metrics, line.metrics);
+                            line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
                         }
                         for chunk in post_chunks {
                             if let Some((index, width_tw, height_tw)) = chunk.image_slot {

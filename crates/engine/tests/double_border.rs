@@ -235,7 +235,7 @@ fn a_double_boundary_draws_both_pens() {
     // The exterior sites read the same law: a one-row table whose
     // cell declares the top AND bottom double draws two pens at
     // the top exterior (1173/1193) and two at the closing
-    // (1403/1423), both spanning the exterior width [607, 4617].
+    // (1423/1443), both spanning the exterior width [607, 4617].
     let ext_dir = TempDir::new("dbl-exterior");
     let ext_body = table(
         &[2000, 2000],
@@ -253,10 +253,15 @@ fn a_double_boundary_draws_both_pens() {
         vec![
             (607, 4617, 1173, 10),
             (607, 4617, 1193, 10),
-            (607, 4617, 1403, 10),
-            (607, 4617, 1423, 10)
+            (607, 4617, 1423, 10),
+            (607, 4617, 1443, 10)
         ]
     );
+    // L-DOUBLE at the ENTRY (R-18 family, probes F-*: a double sz=4
+    // top opens the table 30 tw above the first line, not 10): the
+    // first row and the closing move by the same +20 tw. The closing
+    // was pinned at 1403/1423 before the entry was measured.
+    assert_eq!(baselines(&ext), vec![896, 1379, 1379]);
 }
 
 #[test]
@@ -313,4 +318,32 @@ fn coincident_borders_keep_the_stronger_dedup() {
         ]
     );
     assert_eq!(baselines(&thick), vec![896, 1359, 1359, 1599, 1599]);
+}
+
+#[test]
+fn an_odd_border_size_truncates_to_whole_twips() {
+    // L-PENTRUNC (19 probes G-*, sz 1 to 24): one pen is 2.5 tw per
+    // eighth, TRUNCATED - sz=5 takes 12 tw, not 13 - and a double is
+    // three truncated pens (36). The error added up row by row.
+    let dir = TempDir::new("pen-trunc");
+    let pitch = |style: &str, size: u32| {
+        let side = |name: &str| {
+            format!(r#"<w:{name} w:val="{style}" w:sz="{size}" w:space="0" w:color="auto"/>"#)
+        };
+        let borders = format!(
+            "<w:tcBorders>{}{}</w:tcBorders>",
+            side("top"),
+            side("bottom")
+        );
+        let line = |text: &str| row(&cell_pr(&para(text), &borders));
+        let composed = fixture(&dir, &table(&[4000], &(line("alpha") + &line("gamma"))));
+        let baselines = baselines(&composed);
+        baselines[2] - baselines[1] - 220
+    };
+    assert_eq!(pitch("single", 4), 10);
+    assert_eq!(pitch("single", 5), 12);
+    assert_eq!(pitch("single", 7), 17);
+    assert_eq!(pitch("single", 8), 20);
+    assert_eq!(pitch("double", 5), 36);
+    assert_eq!(pitch("double", 8), 60);
 }
