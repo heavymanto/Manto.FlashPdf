@@ -851,6 +851,49 @@ fn border_top_tw(border: Option<&BorderBottom>) -> i32 {
     }
 }
 
+/// Whether two paragraphs stand in one border box (law L-PBDRBOX,
+/// R-26): neighbours in the flow, the same borders - the space apart -
+/// and the same extents. The box then has no rule and no room between
+/// them. The extents come from the lines: a one-line paragraph with a
+/// `firstLine` indent reads narrower than its box (declared gap).
+fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
+    let (a, b) = (&doc.paragraphs[prev], &doc.paragraphs[next]);
+    let ink = |border: &Option<BorderBottom>| {
+        border
+            .as_ref()
+            .filter(|side| side.style != BorderStyle::Nil)
+            .map(|side| (side.style.clone(), side.width_eighths, side.color))
+    };
+    let (top, bottom) = (ink(&a.border_top), ink(&a.border_bottom));
+    if (top.is_none() && bottom.is_none())
+        || top != ink(&b.border_top)
+        || bottom != ink(&b.border_bottom)
+        || a.section != b.section
+        || a.out_of_flow
+        || b.out_of_flow
+    {
+        return false;
+    }
+    let extents = |para: &ParagraphFlow| {
+        let left = para.lines.iter().map(|line| line.box_left_tw).min();
+        let right = para
+            .lines
+            .iter()
+            .map(|line| line.box_left_tw + line.box_width_tw)
+            .max();
+        (left, right)
+    };
+    extents(a) == extents(b)
+        && if doc.blocks.is_empty() {
+            next == prev + 1
+        } else {
+            doc.blocks.windows(2).any(|pair| {
+                matches!(pair, [FlowBlock::Paragraph(p), FlowBlock::Paragraph(n)]
+                    if *p == prev && *n == next)
+            })
+        }
+}
+
 /// The effective vertical metrics of a line (R-02 section 4.7
 /// errata, task T12a): under `exact { twips: N }` the line box is
 /// N tall with the baseline at 80% - `a = round(0.8 * N)` and
@@ -1125,8 +1168,12 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             } else {
                 after.max(before)
             }
-            + border_bottom_tw(prev_para.border_bottom.as_ref())
-            + border_top_tw(next_para.border_top.as_ref())
+            + if shares_box(doc, prev.0, next.0) {
+                0
+            } else {
+                border_bottom_tw(prev_para.border_bottom.as_ref())
+                    + border_top_tw(next_para.border_top.as_ref())
+            }
     }
 }
 
@@ -1570,25 +1617,46 @@ fn block_fits_fresh_page(
 /// declared gap of the ratified law).
 fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
     let mut rules = Vec::new();
-    for placed in lines {
+    // L-PBDRBOX: the rules open and close a box, not its paragraphs;
+    // a box cut by the page or the column closes and opens again.
+    let joined = |above: Option<&PageLine>, below: Option<&PageLine>| {
+        above.zip(below).is_some_and(|(above, below)| {
+            above.baseline_tw < below.baseline_tw
+                && shares_box(doc, above.paragraph, below.paragraph)
+        })
+    };
+    for (index, placed) in lines.iter().enumerate() {
         let para = &doc.paragraphs[placed.paragraph];
-        if placed.line != para.lines.len() - 1 {
-            continue;
-        }
-        let Some(border) = para.border_bottom.as_ref() else {
-            continue;
+        let line = &para.lines[placed.line];
+        let eff = effective_metrics(&para.line_rule, line);
+        let mut rule = |border: &BorderBottom, top_tw: i32| {
+            rules.push(PageRule {
+                x0_tw: placed.box_tw.x0_tw,
+                x1_tw: placed.box_tw.x0_tw + placed.box_tw.width_tw,
+                top_tw,
+                thickness_tw: round_twips(border.width_eighths as f64 / 8.0),
+                color: border.color,
+            });
         };
-        if border.style == BorderStyle::Nil {
-            continue;
+        let before = index.checked_sub(1).and_then(|i| lines.get(i));
+        if let Some(border) = para.border_top.as_ref()
+            && border.style != BorderStyle::Nil
+            && placed.line == 0
+            && !joined(before, Some(placed))
+        {
+            let box_top = placed.baseline_tw
+                - ascent_tw(&eff)
+                - at_least_shift_tw(&para.line_rule, &line.metrics);
+            rule(border, box_top - border_top_tw(Some(border)));
         }
-        let eff = effective_metrics(&para.line_rule, &para.lines[placed.line]);
-        rules.push(PageRule {
-            x0_tw: placed.box_tw.x0_tw,
-            x1_tw: placed.box_tw.x0_tw + placed.box_tw.width_tw,
-            top_tw: placed.baseline_tw + descent_tw(&eff) + round_twips(border.space_pt as f64),
-            thickness_tw: round_twips(border.width_eighths as f64 / 8.0),
-            color: border.color,
-        });
+        if let Some(border) = para.border_bottom.as_ref()
+            && border.style != BorderStyle::Nil
+            && placed.line == para.lines.len() - 1
+            && !joined(Some(placed), lines.get(index + 1))
+        {
+            let space = round_twips(border.space_pt as f64);
+            rule(border, placed.baseline_tw + descent_tw(&eff) + space);
+        }
     }
     rules
 }
@@ -4152,6 +4220,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let mut baseline = top
                                 + ascent_tw(&eff)
                                 + at_least_shift_tw(&para.line_rule, &line.metrics);
+                            // L-PBDRBOX: the top border takes its
+                            // room at the top of a page too.
+                            if li == 0 {
+                                baseline += border_top_tw(para.border_top.as_ref());
+                            }
                             // L-DIAG-201 (leading-break before) is REVERTED pending the
                             // L5-186/L5-205 discriminant: LO keeps the before on a
                             // leading page break that closes a non-empty page (L5-205,
