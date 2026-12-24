@@ -222,6 +222,40 @@ pub fn postscript_name(family: &str, subfamily: &str) -> String {
     }
 }
 
+/// The explicit column breaks of a paragraph: those before any other
+/// content, and all of them.
+fn column_breaks(paragraph: &Paragraph) -> (usize, usize) {
+    let contents = paragraph.runs.iter().flat_map(|run| &run.content);
+    let is_break = |content: &&RunContent| matches!(content, RunContent::Break(WordBreak::Column));
+    let leading = contents.clone().take_while(is_break).count();
+    (leading, contents.filter(is_break).count())
+}
+
+/// Where the tab behind a list number lands (law L-NUMSTOP): the first
+/// stop at or past the end of the number, among `left` - a stop of the
+/// hanging geometry only, a `w:firstLine` has none - the level's own
+/// stop and the left stops of the paragraph; past all of them the
+/// default grid serves.
+fn number_tab_stop_tw(
+    resolved: &ParagraphProps,
+    marker_end: i32,
+    left: i32,
+    level_stop: Option<i32>,
+    grid_tw: i32,
+) -> i32 {
+    let hanging = resolved.indent.is_none_or(|ind| ind.first_line.is_none());
+    resolved
+        .tabs
+        .iter()
+        .filter(|tab| tab.alignment == docx_model::TabAlignment::Left)
+        .map(|tab| tab.position.get())
+        .chain(level_stop)
+        .chain(hanging.then_some(left))
+        .filter(|stop| *stop >= marker_end)
+        .min()
+        .unwrap_or_else(|| ((marker_end + grid_tw - 1) / grid_tw).max(1) * grid_tw)
+}
+
 /// The width of one glyph in the 1000-unit glyph space (I-07
 /// amendment, T22g): the natural advance in font units scaled by
 /// the units-per-em, FLOORED - the /W law of the golden master
@@ -3048,6 +3082,8 @@ pub(crate) fn compose_document(
         // N2-1 stage B: the region never crosses a section (the
         // flow cursor resets with the section frame).
         wrap_bands = None;
+        // L-COLWRAP: the column the explicit breaks lead to.
+        let mut column = 0usize;
         for (block_index, block) in section.body.iter().enumerate() {
             let Block::Paragraph(paragraph) = block else {
                 // N2-1 stage B: a table block closes the region
@@ -3348,7 +3384,15 @@ pub(crate) fn compose_document(
                     line_rule(resolved.line_spacing),
                 );
             }
-            let (wrap_tw, wrap_pt) = wrap_widths[section_index];
+            let (leading, breaks) = column_breaks(paragraph);
+            let own_widths = &sections[section_index].column_widths_tw;
+            let (wrap_tw, wrap_pt) = if own_widths.is_empty() {
+                wrap_widths[section_index]
+            } else {
+                let width = own_widths[(column + leading) % own_widths.len()];
+                (width, f64::from(width) / 20.0)
+            };
+            column += breaks;
             let thread = thread(&resolved, wrap_tw, wrap_pt);
             // T18a (I-08 amendment, ratifica differita): the
             // first-line box applies unless the numbering is
@@ -3525,91 +3569,15 @@ pub(crate) fn compose_document(
                 // never see a zero step.
                 let dts = document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
                 let pen = match numbering_suffix {
-                    NumberSuffix::Space => marker_end + marker.space_tw,
-                    NumberSuffix::Nothing => marker_end,
+                    NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
+                    NumberSuffix::Nothing => marker_end.max(left),
                     NumberSuffix::Tab => {
-                        // L-NUMTAB-STOP (diag-130, probes Q/R under
-                        // `TMP\diag-130\probe\`): the level's
-                        // `w:tab w:val="num"` stop is the tab stop
-                        // of the numbering. Measured: a stop strictly
-                        // past the pen end and strictly below the
-                        // left filo owns the text (720 < 864 -> 720);
-                        // a stop above the filo is inert (1200 with
-                        // filo 864 -> the filo); a pen past the stop
-                        // falls to the grid law below.
-                        match numbering_tab_stop {
-                            Some(stop) if stop > marker_end && stop < left => stop,
-                            _ => {
-                                // A firstLine level has NO implicit stop - the
-                                // marker zone IS the first line, so the text
-                                // lands on the grid (goldens L2-16 k=2, L4-69
-                                // every level). A hanging level keeps the
-                                // implicit stop at `left` with the measured
-                                // tolerance: the text stays there while the
-                                // pen is inside the FIRST GRID CELL past it -
-                                // the marker's tail overlaps the text (golden
-                                // ai-06: "100.Teschl," renders as one word,
-                                // the pen 772 past `left` 720, the stop past
-                                // it 1440); past the cell the text jumps to
-                                // the first grid stop past the pen (probe
-                                // `probe_c13c_window.py`: pen 760 past the
-                                // 708 cell edge -> 1416).
-                                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
-                                    let k = (marker_end + dts - 1) / dts;
-                                    k.max(1) * dts
-                                } else if paragraph
-                                    .props
-                                    .indent
-                                    .is_some_and(|ind| ind.hanging.is_some())
-                                {
-                                    // L-NUMTAB-LEVEL (G3, the errata of
-                                    // L-NUMTAB - the L4-090 bisect verbale and
-                                    // the re-measured matrix
-                                    // `TMP\g3\numtab-level\`): a DIRECT
-                                    // `w:hanging` spec (the presence alone -
-                                    // the value is inert, `w:firstLine` rides
-                                    // the grid branch above) removes the
-                                    // implicit-stop tolerance. The text keeps
-                                    // `left` only while the pen end is still
-                                    // before it (L4-084: pen 145 < left 567 ->
-                                    // text 567, never the level left 720);
-                                    // past it the FIRST GRID STOP owns the
-                                    // target (L4-090: pen 163 past left 0 ->
-                                    // 720; L4-089: the level left is 786 and
-                                    // the golden text sits at the grid 720 -
-                                    // the level left is not a stop).
-                                    if marker_end < left {
-                                        left
-                                    } else {
-                                        let k = (marker_end + dts - 1) / dts;
-                                        k.max(1) * dts
-                                    }
-                                } else {
-                                    let cell = (left / dts + 1) * dts;
-                                    if marker_end < cell {
-                                        left
-                                    } else {
-                                        let k = (marker_end + dts - 1) / dts;
-                                        k.max(1) * dts
-                                    }
-                                }
-                            }
-                        }
+                        number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
                     }
                 };
-                // The pen never leaves the thread box (a stop past
-                // the right edge or a glued hanging marker clamp to
-                // the box; declared edge, zero measured instances).
-                let pen = match numbering_tab_stop {
-                    Some(stop)
-                        if matches!(numbering_suffix, NumberSuffix::Tab)
-                            && stop > marker_end
-                            && stop < left =>
-                    {
-                        stop
-                    }
-                    _ => pen.clamp(left, left + thread.width_tw),
-                };
+                // The pen never leaves the thread box (declared edge, zero
+                // measured instances).
+                let pen = pen.min(left + thread.width_tw);
                 let first_width_tw = thread.width_tw - (pen - left);
                 numbering_first = Some(FirstLineBox {
                     left_tw: pen,
@@ -3834,6 +3802,21 @@ pub(crate) fn compose_document(
                 segment_list.pop();
             }
 
+            // L-COLDEEP: a column break that opens the paragraph leaves no
+            // line of its own - it ends the paragraph before.
+            if segment_list.len() > 1
+                && segment_list[0].column_break_after
+                && segment_list[0].is_bare_break()
+                && matches!(blocks.last(), Some(FlowBlock::Paragraph(p)) if p + 1 == paragraphs.len())
+                && let Some(previous) = paragraphs.last_mut()
+                && previous.section == section_index
+                && let Some(line) = previous.lines.last_mut()
+                && !line.column_break_after
+            {
+                line.column_break_after = true;
+                segment_list.remove(0);
+                segment_list[0].after_line_break = false;
+            }
             let mut flow_lines: Vec<LineFlow> = Vec::new();
             let mut placed_lines: Vec<ComposedLine> = Vec::new();
             // T27c (R-16 Q5): the math reason names already pushed
@@ -9408,16 +9391,18 @@ fn compose_table<'w>(
             column = end;
         }
         let model = &table.rows[ri];
-        let mut margin_top = margins.top.get();
-        let mut margin_bottom = margins.bottom.get();
-        for cell in &model.cells {
-            if let Some(top) = cell.cell_margins.top {
-                margin_top = margin_top.max(top.get());
-            }
-            if let Some(bottom) = cell.cell_margins.bottom {
-                margin_bottom = margin_bottom.max(bottom.get());
-            }
-        }
+        // L-ROWMARGIN: a cell's own margin replaces the table's.
+        let (margin_top, margin_bottom) = model
+            .cells
+            .iter()
+            .map(|cell| {
+                (
+                    cell.cell_margins.top.unwrap_or(margins.top).get(),
+                    cell.cell_margins.bottom.unwrap_or(margins.bottom).get(),
+                )
+            })
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .unwrap_or((margins.top.get(), margins.bottom.get()));
         aggregates.push(RowAggregates {
             border_top_tw,
             cells_top_tw,
@@ -10088,57 +10073,15 @@ fn compose_cell_paragraph(
             .filter(|v| *v > 0)
             .unwrap_or(709) as i32;
         let pen = match numbering_suffix {
-            NumberSuffix::Space => marker_end + marker.space_tw,
-            NumberSuffix::Nothing => marker_end,
+            NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
+            NumberSuffix::Nothing => marker_end.max(left),
             NumberSuffix::Tab => {
-                // A firstLine level has NO implicit stop (the marker
-                // zone IS the first line); a hanging level keeps the
-                // implicit stop at `left` while the pen stays inside
-                // the first grid cell past it (the body law, the
-                // goldens L2-16/L4-69/ai-06).
-                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
-                    let k = (marker_end + dts - 1) / dts;
-                    k.max(1) * dts
-                } else if paragraph
-                    .props
-                    .indent
-                    .is_some_and(|ind| ind.hanging.is_some())
-                {
-                    // L-NUMTAB-LEVEL (G3, the body law mirrored): a
-                    // DIRECT `w:hanging` spec removes the
-                    // implicit-stop tolerance - `left` while the pen
-                    // end is before it, the first grid stop past it
-                    // (L4-084 vs L4-090/L4-089, the re-measured
-                    // matrix `TMP\g3\numtab-level\`).
-                    if marker_end < left {
-                        left
-                    } else {
-                        let k = (marker_end + dts - 1) / dts;
-                        k.max(1) * dts
-                    }
-                } else {
-                    let cell = (left / dts + 1) * dts;
-                    if marker_end < cell {
-                        left
-                    } else {
-                        let k = (marker_end + dts - 1) / dts;
-                        k.max(1) * dts
-                    }
-                }
+                number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
             }
         };
-        // The pen never leaves the thread box (the body law,
-        // declared edge, zero measured instances).
-        let pen = match numbering_tab_stop {
-            Some(stop)
-                if matches!(numbering_suffix, NumberSuffix::Tab)
-                    && stop > marker_end
-                    && stop < left =>
-            {
-                stop
-            }
-            _ => pen.clamp(left, left + thread.width_tw),
-        };
+        // The pen never leaves the thread box (declared edge, zero
+        // measured instances).
+        let pen = pen.min(left + thread.width_tw);
         let first_width_tw = thread.width_tw - (pen - left);
         numbering_first = Some(FirstLineBox {
             left_tw: box_left_tw + pen,
@@ -16334,53 +16277,15 @@ fn compose_textbox_paragraph(
         let marker_end = marker_x_tw + advance;
         let dts = numbering.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
         let pen = match numbering_suffix {
-            NumberSuffix::Space => marker_end + marker.space_tw,
-            NumberSuffix::Nothing => marker_end,
+            NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
+            NumberSuffix::Nothing => marker_end.max(left),
             NumberSuffix::Tab => {
-                // A firstLine level has NO implicit stop (the marker
-                // zone IS the first line); a hanging level keeps the
-                // implicit stop at `left` while the pen stays inside
-                // the first grid cell past it (the body law, the
-                // goldens L2-16/L4-69/ai-06).
-                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
-                    let k = (marker_end + dts - 1) / dts;
-                    k.max(1) * dts
-                } else if para.props.indent.is_some_and(|ind| ind.hanging.is_some()) {
-                    // L-NUMTAB-LEVEL (G3, the body law mirrored): a
-                    // DIRECT `w:hanging` spec removes the
-                    // implicit-stop tolerance - `left` while the pen
-                    // end is before it, the first grid stop past it
-                    // (L4-084 vs L4-090/L4-089, the re-measured
-                    // matrix `TMP\g3\numtab-level\`).
-                    if marker_end < left {
-                        left
-                    } else {
-                        let k = (marker_end + dts - 1) / dts;
-                        k.max(1) * dts
-                    }
-                } else {
-                    let cell = (left / dts + 1) * dts;
-                    if marker_end < cell {
-                        left
-                    } else {
-                        let k = (marker_end + dts - 1) / dts;
-                        k.max(1) * dts
-                    }
-                }
+                number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
             }
         };
-        // The pen never leaves the thread box (the body law,
-        // declared edge, zero measured instances).
-        let pen = match numbering_tab_stop {
-            Some(stop)
-                if matches!(numbering_suffix, NumberSuffix::Tab)
-                    && stop > marker_end
-                    && stop < left =>
-            {
-                stop
-            }
-            _ => pen.clamp(left, left + thread.width_tw),
-        };
+        // The pen never leaves the thread box (declared edge, zero
+        // measured instances).
+        let pen = pen.min(left + thread.width_tw);
         let first_width_tw = thread.width_tw - (pen - left);
         numbering_first = Some(FirstLineBox {
             left_tw: pen,
