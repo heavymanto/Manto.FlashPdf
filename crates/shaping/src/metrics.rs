@@ -46,10 +46,16 @@ fn round_twips(points: f64) -> i32 {
 /// 200.83 with pitches 200/201, the synthetic N=224 intra measures
 /// 193 against its own boundary 192).
 pub fn auto_box_tw(single_tw: i32, line: i32) -> (i32, i32) {
-    let pct = (line as f64 * 100.0 / 240.0).round() as i32;
+    let pct = auto_percent(line);
     let height = ((single_tw as f64) * (pct as f64) / 100.0).trunc() as i32;
     let ascent = (height as f64 * 0.8).floor() as i32;
     (ascent, height - ascent)
+}
+
+/// The percent of the single line an `auto` rule below 240 asks for,
+/// never less than half of it (law L-LINEFLOOR, R-19 par. 6).
+fn auto_percent(line: i32) -> i32 {
+    ((line as f64 * 100.0 / 240.0).round() as i32).max(50)
 }
 
 /// The vertical step between the line `prev` and the line that arrives
@@ -75,7 +81,7 @@ pub fn auto_box_tw(single_tw: i32, line: i32) -> (i32, i32) {
 pub fn line_advance_tw(prev: &LineMetrics, next: &LineMetrics, rule: &LineRule) -> i32 {
     match *rule {
         LineRule::Auto { line } if line < 240 => {
-            let pct = (line as f64 * 100.0 / 240.0).round();
+            let pct = f64::from(auto_percent(line));
             let step = (0.2 * prev.single_tw as f64 + 0.8 * next.single_tw as f64) * pct / 100.0;
             step.round() as i32
         }

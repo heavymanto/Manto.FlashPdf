@@ -1269,13 +1269,19 @@ pub fn place_checkboxes(
         .map(|mark| {
             // The float pen at the atom: the advances of the glyphs
             // before it (the override made the atom's own advance W).
-            let pen_pt: f64 = line
-                .glyphs
+            // L-TABCHECK (R-31): they restart at the last tab stop.
+            let anchor = line
+                .anchors
                 .iter()
-                .take(mark.glyph_index)
-                .map(|glyph| glyph.advance_pt)
-                .sum();
-            let stretch_before: i32 = stretch.iter().take(mark.glyph_index).sum();
+                .filter(|anchor| anchor.glyph_index <= mark.glyph_index)
+                .max_by_key(|anchor| anchor.glyph_index);
+            let from = anchor.map_or(0, |anchor| anchor.glyph_index);
+            let pen_pt: f64 = anchor.map_or(0.0, |anchor| f64::from(anchor.x_offset_tw) / 20.0)
+                + line.glyphs[from..mark.glyph_index]
+                    .iter()
+                    .map(|glyph| glyph.advance_pt)
+                    .sum::<f64>();
+            let stretch_before: i32 = stretch.iter().take(mark.glyph_index).skip(from).sum();
             let x_tw = line_origin + round_twips(pen_pt) + stretch_before + mark.dx_tw;
             RenderCheckBox {
                 x_tw: Twips::new(x_tw),
@@ -1302,14 +1308,22 @@ pub fn place_checkboxes(
 /// the 4200-tw figure panels in the 4459-tw cell). A tab-flow image
 /// (`x_offset_tw`) keeps its stop anchor verbatim.
 pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<RenderImage> {
+    // L-IMGROW (R-30): the images in the flow stand side by side.
+    let padded = |image: &LineImage| image.width_tw + image.dist_left_tw + image.dist_right_tw;
+    let row_tw: i32 = line
+        .images
+        .iter()
+        .filter(|image| image.x_offset_tw.is_none())
+        .map(padded)
+        .sum();
+    let mut pen_tw = 0;
     line.images
         .iter()
         .map(|image| {
             let x_tw = match image.x_offset_tw {
                 Some(offset) => box_left_tw + offset,
                 None => {
-                    let padded_tw = image.width_tw + image.dist_left_tw + image.dist_right_tw;
-                    let slack_tw = (box_width_tw - padded_tw).max(0);
+                    let slack_tw = (box_width_tw - row_tw).max(0);
                     let shift_tw = match line.alignment {
                         Alignment::Center => round_twips(f64::from(slack_tw) / 40.0),
                         Alignment::Right => slack_tw,
@@ -1319,7 +1333,9 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                         Alignment::Left | Alignment::Justify => 0,
                         _ => image.dist_left_tw,
                     };
-                    box_left_tw + shift_tw + dist_tw
+                    let x_tw = box_left_tw + shift_tw + pen_tw + dist_tw;
+                    pen_tw += padded(image);
+                    x_tw
                 }
             };
             RenderImage {

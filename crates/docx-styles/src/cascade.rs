@@ -255,6 +255,9 @@ pub(crate) struct CascadeRun {
     pub ascii: Option<SlotRef>,
     pub font_size: Option<HalfPoints>,
     pub color: Option<Color>,
+    /// `w:color w:val="auto"` (law L-AUTOCOLOR, R-36): a declaration
+    /// that clears the color below it.
+    pub color_auto: bool,
     pub highlight: Option<Color>,
     pub vert_align: Option<VertAlign>,
     /// Character tracking, raw twentieths of a point (T12e, I-03
@@ -307,7 +310,10 @@ impl CascadeRun {
         self.underline = higher.underline.or(self.underline);
         self.ascii = higher.ascii.clone().or(self.ascii.take());
         self.font_size = higher.font_size.or(self.font_size);
-        self.color = higher.color.or(self.color);
+        self.color = higher
+            .color
+            .or(self.color.filter(|_| !higher.color_auto));
+        self.color_auto = higher.color.is_none() && (higher.color_auto || self.color_auto);
         self.highlight = higher.highlight.or(self.highlight);
         self.vert_align = higher.vert_align.or(self.vert_align);
         self.tracking = higher.tracking.or(self.tracking);

@@ -231,3 +231,59 @@ fn checkbox_in_a_cell_survives_the_graft_merge() {
     assert_eq!(mark.top_tw, Twips::new(151));
     assert!(!mark.checked);
 }
+
+#[test]
+fn a_checkbox_after_a_tab_keeps_its_square() {
+    // L-TABCHECK (R-31): AB [tab] [checkbox] CD [tab] [checkbox] EF -
+    // each square sits at its stop plus the inset 25 (L4-079, L4-087).
+    let dir = TempDir::new("formcheck-tab");
+    let tab = r#"<w:r><w:tab/></w:r>"#;
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="4000"/>"#,
+            r#"<w:tab w:val="left" w:pos="6000"/></w:tabs></w:pPr>{}{}{}{}{}{}{}</w:p>"#
+        ),
+        run("AB"),
+        tab,
+        checkbox_field("0"),
+        run("CD"),
+        tab,
+        checkbox_field("1"),
+        run("EF")
+    );
+    let composed = compose(&dir, &body);
+    let line = &composed.document.pages[0].lines[0];
+    let squares: Vec<(i32, bool)> = line
+        .checkboxes
+        .iter()
+        .map(|mark| (mark.x_tw.get(), mark.checked))
+        .collect();
+    assert_eq!(squares, [(4745, false), (6745, true)]);
+    let last = line.runs.last().expect("the last run");
+    assert_eq!(last.x_tw, Twips::new(6940), "EF follows the square");
+}
+
+#[test]
+fn a_checkbox_on_the_wrapped_line_of_a_tab_keeps_its_square() {
+    // The text after the tab wraps: the square follows it to the next
+    // line.
+    let dir = TempDir::new("formcheck-tabwrap");
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="4000"/></w:tabs></w:pPr>"#,
+            r#"{}<w:r><w:tab/></w:r>{}{}</w:p>"#
+        ),
+        run("AB"),
+        run(&"ABCDEF ".repeat(12)),
+        checkbox_field("0"),
+    );
+    let composed = compose(&dir, &body);
+    let squares: Vec<usize> = composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.checkboxes.len())
+        .collect();
+    assert!(squares.len() > 1, "the text wraps: {squares:?}");
+    assert_eq!(squares.iter().sum::<usize>(), 1, "{squares:?}");
+    assert_eq!(squares.last(), Some(&1), "{squares:?}");
+}

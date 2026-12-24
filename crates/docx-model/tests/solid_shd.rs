@@ -158,3 +158,36 @@ fn explicit_solid_color_parses_and_clear_keeps_the_fill_law() {
         "both vals are in the vocabulary: no honest reason"
     );
 }
+
+/// The background of a cell with the given `w:shd` attributes.
+fn shaded(attributes: &str) -> Option<Color> {
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:shd {attributes}/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        features(&document).is_empty(),
+        "{attributes} is in the vocabulary"
+    );
+    first_table(&document).rows[0].cells[0].shd
+}
+
+#[test]
+fn a_shading_pattern_blends_its_color_with_the_fill() {
+    // Law L-SHDPCT (R-35): the pattern becomes a flat color. `auto` is
+    // black for the pattern and white for the fill.
+    let blend = |r: u8, g: u8, b: u8| Some(Color { r, g, b });
+    for (val, color, fill, expected) in [
+        ("pct10", "auto", "FFFFFF", blend(0xE5, 0xE5, 0xE5)),
+        ("pct10", "auto", "auto", blend(0xE5, 0xE5, 0xE5)),
+        ("pct12", "auto", "auto", blend(0xDF, 0xDF, 0xDF)),
+        ("pct25", "000080", "FFFF00", blend(0xBF, 0xBF, 0x20)),
+        ("pct37", "auto", "auto", blend(0x9F, 0x9F, 0x9F)),
+        ("pct62", "auto", "auto", blend(0x5F, 0x5F, 0x5F)),
+        ("pct87", "C0C0C0", "auto", blend(0xC7, 0xC7, 0xC7)),
+        ("horzStripe", "auto", "auto", blend(0xAA, 0xAA, 0xAA)),
+        ("diagCross", "C0C0C0", "auto", blend(0xEA, 0xEA, 0xEA)),
+    ] {
+        let attributes = format!(r#"w:val="{val}" w:color="{color}" w:fill="{fill}""#);
+        assert_eq!(shaded(&attributes), expected, "{attributes}");
+    }
+}

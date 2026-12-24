@@ -31,4 +31,12 @@ Nei colori di sfondo e contorno `lt1`/`bg1` è bianco e `dk1`/`tx1` è nero (val
 all'intero: bianco al 95% = 242, all'85% = 217, nero 65% + 35% = 89 (sonda `sonda59.py`).
 Non coperti: gli altri colori del tema (`accent1`…, `tx2`), `shade`, `tint`, i temi con altri bianco e nero.
 
+## L-BOXUNDER
+
+Il testo sottolineato dentro un riquadro segue la stessa legge del corpo pagina (spessore e distanza arrotondati
+al decimo di punto: Arial 11 → 0,9 e 1,6; Arial 9 → 0,7 e 1,3, misurati su L5-203 e L5-172).
+Test: `pdf-out/tests/textbox.rs`.
+
+**Lacuna:** `anchor="ctr"` (testo centrato in altezza, 24 documenti) richiede un campo nuovo in I-02.
+
 Test: `anchored_box.rs`. Casi reali: L5-182, L5-202, L5-203, L5-229.

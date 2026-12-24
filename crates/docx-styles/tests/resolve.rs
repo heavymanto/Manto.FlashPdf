@@ -990,3 +990,42 @@ fn direct_keep_lines_without_style_resolves_on() {
     );
     assert!(styles.resolve_paragraph(paragraph(&document, 0)).keep_lines);
 }
+
+#[test]
+fn an_automatic_color_clears_the_inherited_one() {
+    // Law L-AUTOCOLOR (R-36): `auto` in a style is a declaration. It
+    // drops the parent's color, and a style above it may set one again.
+    let style = |id: &str, parent: &str, rpr: &str| {
+        format!(
+            r#"<w:style w:type="paragraph" w:styleId="{id}"><w:name w:val="{id}"/><w:basedOn w:val="{parent}"/><w:rPr>{rpr}</w:rPr></w:style>"#
+        )
+    };
+    let styles = base_styles(&format!(
+        "{}{}{}{}",
+        style("Blue", "Normal", r#"<w:color w:val="2F5496"/>"#),
+        style("Auto", "Blue", r#"<w:color w:val="auto"/>"#),
+        style("Child", "Auto", "<w:b/>"),
+        style("Red", "Auto", r#"<w:color w:val="FF0000"/>"#),
+    ));
+    let color = |id: &str| {
+        let (document, styles) = resolve_with(
+            &format!(
+                r#"<w:p><w:pPr><w:pStyle w:val="{id}"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#
+            ),
+            &styles,
+        );
+        let paragraph = paragraph(&document, 0);
+        styles.resolve_run(paragraph, &paragraph.runs[0]).color
+    };
+    assert!(color("Blue").is_some());
+    assert_eq!(color("Auto"), None);
+    assert_eq!(color("Child"), None);
+    assert_eq!(
+        color("Red"),
+        Some(Color {
+            r: 0xFF,
+            g: 0,
+            b: 0
+        })
+    );
+}

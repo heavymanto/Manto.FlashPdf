@@ -807,6 +807,24 @@ struct PageStroke {
     color: Color,
 }
 
+/// Paints the collected strokes, one saved state each.
+fn paint_strokes(content: &mut Content, strokes: Vec<PageStroke>) {
+    for stroke in strokes {
+        content.save_state();
+        content.set_line_width(round4(stroke.width_pt) as f32);
+        // T12b: same floor-safe law as the fill of the owning run.
+        content.set_stroke_rgb(
+            color4(stroke.color.r) as f32,
+            color4(stroke.color.g) as f32,
+            color4(stroke.color.b) as f32,
+        );
+        content.move_to(stroke.from.0 as f32, stroke.from.1 as f32);
+        content.line_to(stroke.to.0 as f32, stroke.to.1 as f32);
+        content.stroke();
+        content.restore_state();
+    }
+}
+
 /// Builds the content stream of one page: per-glyph absolute `Tm`
 /// placement (the MantoFlashPdf emission dialect - no kerning math in the
 /// stream, every glyph carries its own matrix) plus the underline
@@ -1244,6 +1262,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         // sits at `h - b` pt. The run-offset channel carries the
         // line baseline here (stamped by `place_textbox_line`),
         // consumed once by the `RenderLine.baseline_tw` mapping.
+        let mut box_strokes: Vec<PageStroke> = Vec::new();
         content.begin_text();
         for line in &tb.lines {
             let line_baseline = round4(h - line.baseline_tw.to_points());
@@ -1265,9 +1284,23 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     content.show(Str(&cid.to_be_bytes()));
                     x = round4(x + glyph.advance_pt);
                 }
+                // L-BOXUNDER (R-29): the page's underline law, in box
+                // space.
+                if run.underline && !run.glyphs.is_empty() {
+                    let geometry =
+                        underline_geometry(&context.document.fonts[run.font], run.size_pt);
+                    let y = line_baseline + geometry.offset_pt;
+                    box_strokes.push(PageStroke {
+                        width_pt: geometry.thickness_pt,
+                        from: (round4(run.x_tw.to_points()), y),
+                        to: (x, y),
+                        color: run.color,
+                    });
+                }
             }
         }
         content.end_text();
+        paint_strokes(&mut content, box_strokes);
 
         content.restore_state();
     }
@@ -1379,20 +1412,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         }
     }
 
-    for stroke in strokes {
-        content.save_state();
-        content.set_line_width(round4(stroke.width_pt) as f32);
-        // T12b: same floor-safe law as the fill of the owning run.
-        content.set_stroke_rgb(
-            color4(stroke.color.r) as f32,
-            color4(stroke.color.g) as f32,
-            color4(stroke.color.b) as f32,
-        );
-        content.move_to(stroke.from.0 as f32, stroke.from.1 as f32);
-        content.line_to(stroke.to.0 as f32, stroke.to.1 as f32);
-        content.stroke();
-        content.restore_state();
-    }
+    paint_strokes(&mut content, strokes);
 
     // The painted freeforms above the text (G3, lotto 30, law
     // L-VMFREEFORM): LAST in the stream, the measured golden order

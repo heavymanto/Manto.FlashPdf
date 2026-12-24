@@ -192,7 +192,8 @@ fn atleast_overflowing_row_splits_line_granular() {
     // cell-label keeps the lines that fit, the rest continues on
     // the next page). Lines 0 and 1 fit (baselines 4310/4610, +
     // D <= 4990), line 2 (4910 + 100 = 5010) does not: the
-    // fragment carries 2 lines and closes at 4710 (height 610);
+    // fragment carries 2 lines (610) and, below its declared height,
+    // runs down to the page bottom (L-SPLITFLOOR, R-32: height 890);
     // the continuation re-anchors at the page 2 top with the
     // remaining 4 lines (baselines 1210..2110, height 1210).
     let rows: Vec<TableRowFlow> = (0..10)
@@ -209,8 +210,8 @@ fn atleast_overflowing_row_splits_line_granular() {
     assert_eq!(fragment.lines.len(), 2, "the lines that fit stay");
     assert!(fragment.split, "the placed piece is a split fragment");
     assert_eq!(
-        fragment.height_tw, 610,
-        "the fragment closes at the deepest line"
+        fragment.height_tw, 890,
+        "the fragment runs down to the page bottom"
     );
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 10, "the continuation re-opens the row");
@@ -297,9 +298,10 @@ fn atleast_floor_rides_the_fragments() {
     // Law m2bigH: the atLeast floor applies to the row's TOTAL
     // height, distributed over the fragments. The tall row (6
     // lines, atLeast 4500 - box 4510) splits at the same boundary:
-    // fragment 1 carries the 2 fitting lines (height 610), the
-    // continuation inherits the box left (4510 - 610 = 3900) - its
-    // completion extends to 1000 + 3900 = 4900 (the natural 4-line
+    // fragment 1 carries the 2 fitting lines and runs down to the
+    // page bottom (height 890, L-SPLITFLOOR, R-32), the
+    // continuation inherits the box left (4510 - 890 = 3620) - its
+    // completion extends to 1000 + 3620 = 4620 (the natural 4-line
     // stack would end at 2210), and the following row anchors
     // below the floor.
     let rows: Vec<TableRowFlow> = (0..10)
@@ -307,23 +309,39 @@ fn atleast_floor_rides_the_fragments() {
         .chain([row(6, atleast(4500)), row(1, None)])
         .collect();
     let pages = run(&doc(vec![table(rows)]));
-    assert_eq!(pages.len(), 3);
+    assert_eq!(pages.len(), 2);
     let first = &pages[0].tables[0];
     assert_eq!(first.rows.len(), 11);
-    assert_eq!(first.rows[10].height_tw, 610);
+    assert_eq!(first.rows[10].height_tw, 890);
     assert!(first.rows[10].split);
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 10);
     assert_eq!(second.rows[0].lines.len(), 4);
     assert_eq!(
-        second.rows[0].height_tw, 3900,
+        second.rows[0].height_tw, 3620,
         "the continuation fragment carries the floor left"
     );
+    assert_eq!(second.rows[1].row, 11);
     assert_eq!(
-        pages[2].tables[0].rows[0].row, 11,
+        second.rows[1].top_tw, 4620,
         "the trailing row falls below the extended floor"
     );
-    assert_eq!(pages[2].tables[0].rows[0].top_tw, 1000);
+}
+
+#[test]
+fn a_split_fragment_stops_at_its_declared_height() {
+    // L-SPLITFLOOR (R-32): the declared 700 (box 710) ends before the
+    // page bottom, and the rest of the row keeps its own lines only. A
+    // declared height the lines already pass changes nothing.
+    for (declared, height) in [(700, 710), (400, 610)] {
+        let rows: Vec<TableRowFlow> = (0..10)
+            .map(|_| row(1, None))
+            .chain([row(6, atleast(declared)), row(1, None)])
+            .collect();
+        let pages = run(&doc(vec![table(rows)]));
+        assert_eq!(pages[0].tables[0].rows[10].height_tw, height);
+        assert_eq!(pages[1].tables[0].rows[0].height_tw, 1210);
+    }
 }
 
 #[test]

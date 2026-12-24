@@ -1244,6 +1244,8 @@ fn parse_rpr(
                             _ => {
                                 if attribute(scanner, &element, "w:themeColor")?.is_some() {
                                     declaration.color_theme_without_val = true;
+                                } else {
+                                    run.color_auto = true;
                                 }
                             }
                         }
