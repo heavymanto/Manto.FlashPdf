@@ -7932,6 +7932,15 @@ fn compose_hf_lines(
             }
         }
     }
+    // L-LINEFLOOR (R-19 par. 6): a line below single takes its percent
+    // box here too.
+    for unit in &mut stack {
+        if let StackUnit::Line(inner) = unit
+            && matches!(rhythms[inner.0].rule, LineRule::Auto { line } if line < 240)
+        {
+            inner.1.metrics = band_effective(&rhythms[inner.0].rule, &inner.1.metrics);
+        }
+    }
     // L-DIAG-093-B: a framed part paragraph leaves the stack - it
     // takes no line and no step. Its units wait in `framed` for the
     // baselines of the flow, below.
@@ -11065,8 +11074,8 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
 fn box_boundary_step_tw(rule: &LineRule, single_tw: i32) -> i32 {
     match *rule {
         LineRule::Auto { line } if line < 240 => {
-            let pct = (line as f64 * 100.0 / 240.0).round() as i32;
-            ((single_tw as f64) * (pct as f64) / 100.0).trunc() as i32
+            let (ascent_tw, descent_tw) = shaping::auto_box_tw(single_tw, line);
+            ascent_tw + descent_tw
         }
         LineRule::Auto { line } => {
             single_tw + (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
