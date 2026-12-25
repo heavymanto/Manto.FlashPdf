@@ -1703,7 +1703,16 @@ fn parse_pict(
                         // branch parses the paint and consumes the
                         // subtree; the textbox shapes keep their own
                         // frame below.
-                        if let Some(raw_path) = scanner.attribute(element, "path")? {
+                        // L-VMLGROUPINK: a bare rect of a group is ink
+                        // too, on the same channel as its siblings.
+                        let bare_member = element_empty
+                            && element.name().as_ref() == "v:rect"
+                            && matches!(frames.last(), Some(VmlFrame::Group(_)));
+                        let raw_path = match scanner.attribute(element, "path")? {
+                            None if bare_member => Some(UNIT_RECT.to_string()),
+                            path => path,
+                        };
+                        if let Some(raw_path) = raw_path {
                             if let Some(freeform) = parse_painted_shape(
                                 scanner,
                                 context,
@@ -1766,6 +1775,14 @@ fn parse_pict(
                     // lacuna 5 - lot 28: the modeled line keeps the
                     // census signal in the benign skipped channel,
                     // the honest fallback reason is discharged).
+                    "v:line" if matches!(frames.last(), Some(VmlFrame::Group(_))) => {
+                        if let Some(line) = parse_group_line(scanner, element, &frames)? {
+                            run.content.push(RunContent::VmlFreeform(line));
+                            emitted = true;
+                        }
+                        context.note_skipped("v:line");
+                        scanner.skip_content(element_empty)?;
+                    }
                     "v:line" => {
                         let mut position = TextboxPosition::default();
                         if let Some(style) = scanner.attribute(element, "style")? {
@@ -2055,26 +2072,7 @@ fn parse_painted_shape(
             if let Some(v_relative) = g.painted_v_relative {
                 position.v_relative = v_relative;
             }
-            group = Some(VmlGroupTransform {
-                // The mm100-round-trip anchor of the measured golden
-                // (the banner twin: 479.381012 pt -> 9587 tw, the
-                // group at 28.346901 pt -> 567 tw); a style without
-                // readable pt offsets falls back to the plain twips.
-                left_tw: if g.raw_anchor {
-                    vml_anchor_tw(g.raw_left_pt)
-                } else {
-                    g.left_tw
-                },
-                top_tw: if g.raw_anchor {
-                    vml_anchor_tw(g.raw_top_pt)
-                } else {
-                    g.top_tw
-                },
-                origin_x: g.origin_x,
-                origin_y: g.origin_y,
-                scale_x: g.scale_x,
-                scale_y: g.scale_y,
-            });
+            group = Some(g.transform());
         }
         // A painted shape nested inside another shape is outside the
         // measured vocabulary: the honest pict reason stays.
@@ -2440,6 +2438,97 @@ struct GroupFrame {
     /// at the host paragraph's line-box top (568 = 480 + before
     /// 88). The textbox members keep the shared law untouched.
     painted_v_relative: Option<TextboxRelative>,
+}
+
+impl GroupFrame {
+    /// The transform its painted members carry.
+    fn transform(&self) -> VmlGroupTransform {
+        VmlGroupTransform {
+            // The mm100-round-trip anchor of the measured golden
+            // (the banner twin: 479.381012 pt -> 9587 tw, the
+            // group at 28.346901 pt -> 567 tw); a style without
+            // readable pt offsets falls back to the plain twips.
+            left_tw: if self.raw_anchor {
+                vml_anchor_tw(self.raw_left_pt)
+            } else {
+                self.left_tw
+            },
+            top_tw: if self.raw_anchor {
+                vml_anchor_tw(self.raw_top_pt)
+            } else {
+                self.top_tw
+            },
+            origin_x: self.origin_x,
+            origin_y: self.origin_y,
+            scale_x: self.scale_x,
+            scale_y: self.scale_y,
+        }
+    }
+}
+
+/// The outline of a bare `v:rect`, on the default 1000x1000 window.
+const UNIT_RECT: &str = "m0,0l1000,0,1000,1000,0,1000xe";
+
+/// A `v:line` of a group (L-VMLGROUPINK, R-17): `from` and `to` are
+/// points of the group window. A line without length or without a
+/// stroke paints nothing.
+fn parse_group_line(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    frames: &[VmlFrame],
+) -> Result<Option<VmlFreeform>, ModelError> {
+    let Some(VmlFrame::Group(group)) = frames.last() else {
+        return Ok(None);
+    };
+    let point = |raw: Option<String>| raw.as_deref().and_then(vml_pair);
+    let (Some(from), Some(to)) = (
+        point(scanner.attribute(element, "from")?),
+        point(scanner.attribute(element, "to")?),
+    ) else {
+        return Ok(None);
+    };
+    if from == to || !vml_on_off(scanner.attribute(element, "stroked")?.as_deref(), true) {
+        return Ok(None);
+    }
+    let stroke = match scanner.attribute(element, "strokecolor")? {
+        Some(raw) => match parse_vml_paint_color(&raw) {
+            Some(color) => color,
+            None => return Ok(None),
+        },
+        None => Color { r: 0, g: 0, b: 0 },
+    };
+    let (left, top) = (from.0.min(to.0), from.1.min(to.1));
+    // The two points on the default 1000x1000 window of the box.
+    let local = |(x, y): (f64, f64)| {
+        (
+            if x > left { 1000.0 } else { 0.0 },
+            if y > top { 1000.0 } else { 0.0 },
+        )
+    };
+    let position = TextboxPosition {
+        left_tw: left.round() as i32,
+        top_tw: top.round() as i32,
+        width_tw: (from.0 - to.0).abs().round() as i32,
+        height_tw: (from.1 - to.1).abs().round() as i32,
+        h_relative: group.h_relative,
+        v_relative: group.painted_v_relative.unwrap_or(group.v_relative),
+        z_index: group.z_index,
+        ..Default::default()
+    };
+    Ok(Some(VmlFreeform {
+        subpaths: vec![vec![local(from), local(to)]],
+        subpaths_closed: vec![false],
+        fill: None,
+        stroke: Some(stroke),
+        stroke_width_tw: scanner
+            .attribute(element, "strokeweight")?
+            .as_deref()
+            .map_or(5, quantize_vml_weight),
+        coord_origin: (0.0, 0.0),
+        coord_size: (1000.0, 1000.0),
+        position,
+        group: Some(group.transform()),
+    }))
 }
 
 /// One typed shape frame (`v:shape`, `v:rect`, `v:roundrect`): the
