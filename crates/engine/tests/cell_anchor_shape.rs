@@ -197,16 +197,15 @@ fn non_rect_preset_keeps_the_typed_reason() {
     );
 }
 
-/// The unserved-choice control (the L5-230 arrows): a Choice with NO
+/// The unserved-choice control (a preset without an outline): a Choice with NO
 /// txbxContent cannot serve a shape alone, but its preset still
 /// stamps on the winning fallback twin - a non-rect preset keeps
-/// the typed reason even unserved (the ten in-cell arrows of the
-/// management-accounts carrier).
+/// the typed reason even unserved.
 #[test]
 fn unserved_non_rect_choice_keeps_the_typed_reason() {
     // The carrier form minus the Choice's txbx: the paint and the
     // preset stay, the shape cannot serve alone.
-    let body = anchored_shape("downArrow", RECT_PAINT, RECT_FALLBACK).replace(
+    let body = anchored_shape("cube", RECT_PAINT, RECT_FALLBACK).replace(
         concat!(
             r#"<wps:txbx><w:txbxContent><w:p/></w:txbxContent></wps:txbx>"#,
             r#"</wps:wsp></wp:anchor></w:drawing></mc:Choice>"#,
@@ -224,10 +223,30 @@ fn unserved_non_rect_choice_keeps_the_typed_reason() {
     assert!(
         reasons.iter().any(|reason| matches!(
             &reason.feature,
-            Feature::Other(text) if text.contains("wps shape in table cell: downArrow")
+            Feature::Other(text) if text.contains("wps shape in table cell: cube")
         )),
         "the preset stamps even on an unserved choice, got {reasons:?}"
     );
+}
+
+/// L-BLOCKARROW in a cell (the L5-230 arrows): the outline lands on the
+/// seat of the anchored shapes, the content-box left and the line top.
+#[test]
+fn a_block_arrow_paints_inside_its_cell() {
+    let body = anchored_shape("downArrow", RECT_PAINT, RECT_FALLBACK).replace(
+        r#"<wps:txbx><w:txbxContent><w:p/></w:txbxContent></wps:txbx>"#,
+        "",
+    );
+    assert!(!body.contains("<wps:txbx>"));
+    let composed = compose("cellshape-blockarrow", &body);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let page = &composed.document.pages[0];
+    assert!(page.textboxes.is_empty(), "the arrow is no box");
+    assert_eq!(page.freeforms.len(), 1);
+    let arrow = &page.freeforms[0];
+    assert_eq!((arrow.x_tw.get(), arrow.y_tw.get()), (1020, 820));
+    assert_eq!(arrow.subpaths[0].len(), 7);
+    assert!(arrow.fill.is_some() && arrow.stroke.is_some());
 }
 
 /// The paint-stamp control (the causa-3c twin): the fallback twin
