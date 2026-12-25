@@ -1731,6 +1731,51 @@ fn titles_before_table(
     (split < current.len()).then_some(split)
 }
 
+/// Whether a line fits on either side of a floating table: 300 twips
+/// (law L-FLOATBARRIER).
+fn float_leaves_room(table: &TableFlow, frame: &SectionFrame) -> bool {
+    const MIN_LANE_TW: i32 = 300;
+    let Some(float) = table.top_float.filter(|float| !float.x_page) else {
+        return true;
+    };
+    let left_tw = table.left_offset_tw + float.x_tw;
+    let right_tw = left_tw + table.grid.iter().sum::<i32>();
+    left_tw >= MIN_LANE_TW || frame.column_width_tw - right_tw >= MIN_LANE_TW
+}
+
+/// The first line before the floating table `ti` that reaches below its
+/// top (law L-FLOATUP), when it can be placed again: a line with notes
+/// keeps its seat.
+fn lines_under_float(
+    current: &[Placed],
+    doc: &Document,
+    ti: usize,
+    top_tw: i32,
+    column_start: usize,
+) -> Option<usize> {
+    let has_note = |line: &PageLine| {
+        doc.notes
+            .refs
+            .iter()
+            .any(|note| note.paragraph == line.paragraph && note.line == line.line)
+    };
+    let end = current
+        .iter()
+        .position(|item| matches!(item, Placed::Table(table) if table.table == ti))?;
+    let mut split = end;
+    while split > column_start
+        && let Placed::Line(line) = &current[split - 1]
+        && line.box_tw.y0_tw + line.box_tw.height_tw > top_tw
+    {
+        let para = &doc.paragraphs[line.paragraph];
+        if para.section != doc.tables[ti].section || has_note(line) {
+            return None;
+        }
+        split -= 1;
+    }
+    (split < end).then_some(split)
+}
+
 /// The page as it stood where a chain of `w:keepNext` rows opened
 /// (law L-ROWCHAIN): a chain that does not fit goes back to it and
 /// moves whole.
@@ -3889,6 +3934,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     let mut resume_line = 0usize;
     // L-KEEPTBL: the table whose titles already moved - never twice.
     let mut titles_moved: Option<usize> = None;
+    // L-FLOATUP: the raised table already placed, whose lines the walk is
+    // placing again below it.
+    let mut raised_table: Option<usize> = None;
     // C3c (G3, law L-TFPUSH): the departing unit of a top-level
     // float - the barrier the first CONTENT paragraph after the
     // float anchors below (L2-035); the empty paragraphs keep the
@@ -5171,6 +5219,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     None => bi += 1,
                 }
             }
+            FlowBlock::Table(ti) if raised_table == Some(ti) => {
+                raised_table = None;
+                bi += 1;
+            }
             FlowBlock::Table(ti) => {
                 let table = &doc.tables[ti];
                 let frame = &doc.sections[table.section];
@@ -5275,6 +5327,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 let top_float = table.top_float;
                 let pages_before = pages.len();
                 let last_before = last;
+                let column_before = column.current;
 
                 // ADV1 (errata of the T22a degradation, papers of
                 // 26-27 Nov 2026): the table THREADS through the
@@ -6859,6 +6912,31 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             left + table.grid.iter().sum::<i32>()
                         });
                     }
+                }
+                // L-FLOATUP (R-22): the lines a raised table meets go below it.
+                if let Some(split) = float_top_tw
+                    .filter(|_| {
+                        table.top_float.is_some_and(|f| !f.y_page && f.y_tw < 0)
+                            && pages.len() == pages_before
+                            && column.current == column_before
+                            && !float_leaves_room(table, frame)
+                    })
+                    .and_then(|top_tw| lines_under_float(&current, doc, ti, top_tw, column.start))
+                    && let Placed::Line(first) = &current[split]
+                {
+                    let (paragraph, line) = (first.paragraph, first.line);
+                    current.retain({
+                        let mut index = 0;
+                        move |item| {
+                            index += 1;
+                            index <= split || matches!(item, Placed::Table(_))
+                        }
+                    });
+                    last = float_dep.take();
+                    raised_table = Some(ti);
+                    bi = par_block[paragraph];
+                    resume_line = line;
+                    continue;
                 }
                 // L-KEEPTBL: the walk resumes from the first title.
                 if let Some((paragraph, line)) = titles {
