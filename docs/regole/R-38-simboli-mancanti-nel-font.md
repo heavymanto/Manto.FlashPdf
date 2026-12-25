@@ -39,6 +39,7 @@ Sonda `sonda76.py` (107 caratteri di 20 scritture, 4 font di partenza). La stess
 
 Cinese e giapponese vengono da Microsoft YaHei, gli emoji da Segoe UI Emoji, il georgiano da Segoe UI.
 Arabo, ebraico, thai e scritture indiane tengono la scala propria (`CTL_FALLBACK_LADDER`): questi font vi si aggiungono solo in coda.
+Un font simbolico (Wingdings) possiede il carattere U+00xx anche se lo tiene solo in U+F0xx: in quel caso non si cerca altrove (L4-080).
 Restano fuori i caratteri invisibili e l'area a uso privato.
 
 ## Scarti noti
