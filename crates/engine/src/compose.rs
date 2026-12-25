@@ -5164,14 +5164,12 @@ pub(crate) fn compose_document(
         // L-CONTPAGE (R-12): the parts anchor on the page the section keeps.
         let owner = page_owners[section_index];
         let kept = (owner != section_index).then(|| Section {
-            page: document.sections[owner].page.clone(),
+            page: document.sections[owner].page,
             body: Vec::new(),
             headers_footers: section.headers_footers.clone(),
-            columns: section.columns.clone(),
             column_widths: section.column_widths.clone(),
             column_spaces: section.column_spaces.clone(),
             page_borders: section.page_borders.clone(),
-            line_numbering: section.line_numbering.clone(),
             ..*section
         });
         let section = kept.as_ref().unwrap_or(section);

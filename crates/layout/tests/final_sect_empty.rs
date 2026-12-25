@@ -135,11 +135,11 @@ fn document(
     sections: Vec<SectionFrame>,
     paragraphs: Vec<ParagraphFlow>,
     mark_only: Vec<usize>,
-    empty_box_hosts: Vec::new(),
 ) -> Document {
     Document {
         float_push: Vec::new(),
         mark_only,
+        empty_box_hosts: Vec::new(),
         spacing_sum: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
