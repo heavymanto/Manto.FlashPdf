@@ -59,6 +59,9 @@ fn compose(texts: &[&str]) -> Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     dir.write("OpenSymbol.ttf", &symbols("OpenSymbol", "✓"));
     dir.write("Gothic.ttf", &symbols("MS Gothic", "✓☐"));
+    dir.write("YaHei.ttf", &symbols("Microsoft YaHei", "中文"));
+    dir.write("Emoji.ttf", &symbols("Segoe UI Emoji", "\u{1f600}中"));
+    dir.write("Myanmar.ttf", &symbols("Myanmar Text", "\u{1017}"));
     let body: String = texts
         .iter()
         .map(|text| format!(r#"<w:p><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#))
@@ -120,4 +123,24 @@ fn a_borrowed_symbol_leaves_the_line_box_alone() {
     let plain = baselines(&["ab", "ab", "ab"]);
     assert_eq!(baselines(&["a☐", "☐ b", "ab"]), plain);
     assert_eq!(baselines(&["☐", "☐", "ab"]), plain);
+}
+
+#[test]
+fn a_missing_letter_comes_from_the_ladder_too() {
+    for (text, family) in [
+        ("中文", "YaHei"),
+        ("\u{1f600}", "Emoji"),
+        ("\u{1017}", "Myanmar"),
+    ] {
+        let drawn = fonts(&format!("a{text}"));
+        assert_eq!(drawn.len(), 2, "{drawn:?}");
+        assert!(drawn[1].contains(family), "{drawn:?}");
+    }
+}
+
+#[test]
+fn an_invisible_character_borrows_no_font() {
+    for text in ["a\u{200b}b", "a\u{ad}b", "a\u{feff}b"] {
+        assert!(!fonts(text).iter().any(|font| font.contains("Gothic")));
+    }
 }
