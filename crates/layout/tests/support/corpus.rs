@@ -269,6 +269,7 @@ pub fn compose_document(
             };
             blocks.push(FlowBlock::Paragraph(paragraphs.len()));
             paragraphs.push(ParagraphFlow {
+                sides: Default::default(),
                 after_autospacing: None,
                 before_autospacing: None,
                 section: section_index,
