@@ -908,6 +908,7 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
     let borders = sides(a);
     if borders.iter().all(Option::is_none)
         || borders != sides(b)
+        || a.sides.between != b.sides.between
         || a.section != b.section
         || a.out_of_flow
         || b.out_of_flow
@@ -4528,7 +4529,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 + at_least_shift_tw(&para.line_rule, &line.metrics);
                             // L-PBDRBOX: the top border takes its
                             // room at the top of a page too.
-                            if li == 0 {
+                            // Not under a neighbour with `w:between`
+                            // (L-PBDRBETWEEN).
+                            let above = bi.checked_sub(1).map(|above| blocks[above]);
+                            let open = matches!(above, Some(FlowBlock::Paragraph(above))
+                                if para.sides.between && doc.paragraphs[above].sides.between);
+                            if li == 0 && !open {
                                 baseline += border_tw(para.border_top.as_ref());
                             }
                             baseline += kept_before;
