@@ -314,7 +314,8 @@ fn page_group(origin: &str, members: &str) -> Vec<VmlFreeform> {
     )))
 }
 
-const SQUARE: &str = r#"coordsize="100,100" path="m0,0l100,0,100,100xe" fillcolor="#112233" stroked="f""#;
+const SQUARE: &str =
+    r##"coordsize="100,100" path="m0,0l100,0,100,100xe" fillcolor="#112233" stroked="f""##;
 
 #[test]
 fn an_omitted_coordinate_of_the_origin_is_zero() {

@@ -273,3 +273,25 @@ fn a_header_freeform_renders_on_every_page_of_the_section() {
         assert_eq!(page.freeforms[0].y_tw, Twips::new(1134));
     }
 }
+
+#[test]
+fn header_shapes_that_share_a_box_all_render() {
+    // L5-198: the letters of a logo are one shape each, all with the
+    // box and the window of the whole logo (L-VMLNEST).
+    let letter =
+        |path: &str| PAGE_SHAPE.replace("m11347,68l9588,68,9588,777,11347,777,11347,68xe", path);
+    let header = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="{}">{}{}</w:hdr>"#,
+        support::W_NS,
+        letter("m9588,68l9700,68,9700,777xe"),
+        letter("m9900,68l9999,68,9999,777xe"),
+    );
+    let dir = TempDir::new("vmff-hf-letters");
+    let composed = compose(
+        DocxSpec::a4(&["corpo"])
+            .with_styles(&styles())
+            .with_header(&header),
+        &dir,
+    );
+    assert_eq!(composed.document.pages[0].freeforms.len(), 2);
+}
