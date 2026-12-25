@@ -1863,6 +1863,11 @@ fn parse_pict(
                         {
                             parse_vml_inset(&raw, &mut shape.position);
                         }
+                        if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
+                            shape.position.fits_text = scanner
+                                .attribute(element, "style")?
+                                .is_some_and(|style| style.contains("mso-fit-shape-to-text:t"));
+                        }
                         // The subtree stays live (T22f): the
                         // `w:txbxContent` is inside.
                     }
@@ -3331,7 +3336,8 @@ fn parse_wps_choice(
                         let anchor = scanner.attribute(element, "anchor")?;
                         // L-BOXANCHOR: a box that fits its text has no
                         // room to share out.
-                        if !fits_its_text(scanner, element_empty)? {
+                        position.fits_text = fits_its_text(scanner, element_empty)?;
+                        if !position.fits_text {
                             position.text_bottom_anchored = anchor.as_deref() == Some("b");
                             position.text_middle_anchored = anchor.as_deref() == Some("ctr");
                         }
@@ -4575,6 +4581,7 @@ fn parse_alternate_content(
             textbox.position.inset_top_tw = wps.position.inset_top_tw;
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
         }
+        textbox.position.fits_text |= wps.position.fits_text;
         if wps.position.text_middle_anchored {
             textbox.position.text_middle_anchored = true;
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;

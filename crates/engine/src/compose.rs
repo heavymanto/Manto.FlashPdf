@@ -2604,6 +2604,9 @@ pub struct TextboxLine {
     /// The line's box width (the content width for the paragraphs,
     /// the cell box for a table's line).
     pub box_width_tw: i32,
+    /// The top of the line below the box top; a table's line keeps the
+    /// top of its table (L-BOXCLIP).
+    pub top_tw: i32,
 }
 
 /// One inline `wps:wsp` shape collected by the walk (G3, lotto 32,
@@ -11706,14 +11709,20 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
 /// `exact` pins N; the auto multiple folds the single like the box's
 /// own T22f step law (the mkt-10 calibration `276/240 x single`),
 /// the sub-single percent box truncating like `auto_box_tw`.
-fn box_boundary_step_tw(rule: &LineRule, single_tw: i32) -> i32 {
-    match *rule {
+/// L-BOXSTEP (R-29): under the auto multiple the arriving line brings
+/// its own ascent, the one of the departing line stays above.
+fn box_boundary_step_tw(prev: &BoxBoundary, arriving: &LineMetrics) -> i32 {
+    let single_tw = prev.metrics.single_tw;
+    match prev.rule {
         LineRule::Auto { line } if line < 240 => {
             let (ascent_tw, descent_tw) = shaping::auto_box_tw(single_tw, line);
             ascent_tw + descent_tw
         }
         LineRule::Auto { line } => {
-            single_tw + (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+            single_tw
+                + (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+                + ascent_tw(arriving)
+                - ascent_tw(&prev.metrics)
         }
         LineRule::AtLeast { twips } => single_tw.max(twips),
         LineRule::Exact { twips } => twips,
@@ -17381,6 +17390,7 @@ fn compose_textbox(
                 line,
                 box_left_tw: entry.flow.box_left_tw,
                 box_width_tw: entry.flow.box_width_tw.max(1),
+                top_tw: table_top_tw,
             });
         }
         flow_bottom_tw = table_top_tw + height_tw;
@@ -17403,10 +17413,19 @@ fn compose_textbox(
             room.max(0)
         };
         for entry in &mut composed_lines {
+            entry.top_tw += delta;
             for run in &mut entry.line.runs {
                 run.baseline_offset_tw += delta;
             }
         }
+    }
+
+    // L-BOXCLIP (R-29): LibreOffice does not write a line that starts
+    // below the text area of a fixed box.
+    let position = &textbox.position;
+    if !position.fits_text && position.height_tw > 0 && position.rotation_60000 == 0 {
+        let bottom_tw = position.height_tw - position.inset_bottom_tw - corner_tw;
+        composed_lines.retain(|line| line.top_tw < bottom_tw);
     }
 
     for line in &mut composed_lines {
@@ -17880,8 +17899,8 @@ fn compose_textbox_paragraph(
                 } else {
                     before_tw
                 };
-                *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
-                    + after_term.max(before_term);
+                *current_baseline_tw +=
+                    box_boundary_step_tw(&prev, &flow.metrics) + after_term.max(before_term);
             }
             // The box-relative baseline rides the T12d run-offset
             // channel, ADDITIVE - a vert-align run keeps its own
@@ -17896,6 +17915,7 @@ fn compose_textbox_paragraph(
                 line: placed,
                 box_left_tw: flow.box_left_tw,
                 box_width_tw: flow.box_width_tw.max(1),
+                top_tw: *current_baseline_tw - ascent_tw(&flow.metrics),
             });
             landed += 1;
             *flow_bottom_tw = *current_baseline_tw + descent_tw(&flow.metrics);
@@ -17986,8 +18006,8 @@ fn compose_textbox_paragraph(
             } else {
                 before_tw
             };
-            *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
-                + after_term.max(before_term);
+            *current_baseline_tw +=
+                box_boundary_step_tw(&prev, &metrics) + after_term.max(before_term);
         } else if *first_line {
             *current_baseline_tw += ascent_tw(&metrics);
             *first_line = false;

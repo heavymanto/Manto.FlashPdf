@@ -469,6 +469,10 @@ pub struct TextboxPosition {
     /// L-BOXANCHOR (R-29, I-02 amendment): the `anchor="ctr"` twin - the
     /// text stands in the middle of the room between the insets.
     pub text_middle_anchored: bool,
+    /// L-BOXCLIP (R-29, I-02 amendment): the box grows with its text
+    /// (`a:spAutoFit`, VML `mso-fit-shape-to-text:t`); a fixed box hides
+    /// the lines below its bottom.
+    pub fits_text: bool,
     /// L-ROUNDRECT-INSET (I-02 amendment): the `a:gd name="adj"` of a
     /// `roundRect` preset (or `flowChartAlternateProcess`, the same
     /// outline), 16667 when undeclared (ST_GeomGuideFormula `val N`,
