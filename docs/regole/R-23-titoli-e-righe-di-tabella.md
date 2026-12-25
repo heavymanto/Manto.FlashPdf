@@ -1,7 +1,7 @@
 # R-23 — Titoli legati alle tabelle, margini di riga
 
 > **Stato: ratificata** (24 dic 2026, delega del committente) · 24 dic 2026 — derivata in black-box (DOCX sintetici →
-> LibreOffice 26.2.6.3 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
+> LibreOffice 26.8.3.1 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
 > Serve per: `layout` (`document.rs`), `engine` (`compose.rs`). Sonde: `TMP\confronto\sonde\sonda26…31.py`.
 
 ## 1. L-KEEPTBL — il titolo segue la tabella

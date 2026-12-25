@@ -1,7 +1,7 @@
 # R-22 — Righe sopra e sotto le tabelle flottanti, tabelle adiacenti
 
 > **Stato: ratificata** (24 dic 2026, ordine di merge del committente) · 24 dic 2026 — derivata in black-box (DOCX sintetici →
-> LibreOffice 26.2.6.3 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
+> LibreOffice 26.8.3.1 → PDF → `pdftotext -bbox`; nessun sorgente LibreOffice letto né tradotto).
 > Serve per: `layout` (`document.rs`), `engine` (`compose.rs`). Sonde: `TMP\confronto\sonde\sonda22…25.py`.
 
 ## 1. L-FLOATBARRIER — nessuna riga attraversa la tabella

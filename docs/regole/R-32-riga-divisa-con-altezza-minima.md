@@ -16,3 +16,13 @@ Una riga senza altezza minima si comporta come prima. Test: `atsplit.rs`. Caso r
 ## Misurato ma non ancora fatto
 
 Una riga con altezza minima maggiore di una pagina intera, che non si divide: LibreOffice la taglia al fondo della pagina.
+
+## Le due versioni di LibreOffice non concordano
+
+Quando il testo di una riga ci sta e sborda solo lo spazio dopo del paragrafo:
+
+- la **26.8.3.1** (installata, usata per le sonde) porta l'ultima riga di testo sulla pagina dopo (sonde 125, 126, 127);
+- la **26.2.7.3** (quella dei PDF di riferimento) lascia tutto il testo dov'è e taglia lo spazio (L4-163, pagina 1).
+
+Noi teniamo il testo, ma apriamo un pezzo vuoto sulla pagina dopo: va tolto seguendo il riferimento, non la sonda.
+Da fare: serve la 26.2.7.3 per misurare i casi intermedi.

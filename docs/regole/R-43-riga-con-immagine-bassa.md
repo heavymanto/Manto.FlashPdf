@@ -1,7 +1,7 @@
 # R-43 — Altezza della riga con sola immagine
 
 > **Stato: ratificata** (25 dic 2026, delega del committente) · 25 dic 2026 — derivata in black-box (DOCX sintetici →
-> LibreOffice 26.2.6.3 → PDF; nessun sorgente LibreOffice letto né tradotto). Serve per: `engine` (`compose.rs`).
+> LibreOffice 26.8.3.1 → PDF; nessun sorgente LibreOffice letto né tradotto). Serve per: `engine` (`compose.rs`).
 
 ## L-IMGSTRUT
 

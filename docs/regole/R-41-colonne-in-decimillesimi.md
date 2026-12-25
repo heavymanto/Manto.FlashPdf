@@ -1,6 +1,6 @@
 # R-41 · Le colonne di una tabella stanno su decimillesimi della larghezza
 
-Stato: misurata il 25 dicembre 2026 su LibreOffice 26.2.6.3 (sonde 91–93, 96 e 106).
+Stato: misurata il 25 dicembre 2026 su LibreOffice 26.8.3.1 (sonde 91–93, 96 e 106).
 
 ## La regola (L-COLREL)
 
