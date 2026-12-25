@@ -110,6 +110,27 @@ alla sezione che chiude). La sezione successiva inizia secondo `w:type`; assente
 `w:cols` segue R-15 (vince il primo), ma il rendering a colonne multiple resta fuori
 MVP.
 
+#### La pagina di una sezione continua (L-CONTPAGE)
+
+Una sezione `continuous` con lo stesso formato della precedente **resta sulla pagina
+che trova**. Margini alto e basso, distanza dell'intestazione e del piè sono quelli
+della sezione che ha aperto la pagina, anche sulle pagine nuove che la sezione
+continua riempie; quelli scritti nel suo `sectPr` non contano. Una catena di sezioni
+continue tiene la pagina della prima.
+
+Eccezione: se la sezione porta riferimenti propri a intestazioni o piè **e** contiene
+un'interruzione di pagina esplicita (`w:br w:type="page"` o `w:pageBreakBefore`), da
+quell'interruzione valgono i suoi margini e le sue distanze. Senza riferimenti propri
+l'interruzione non cambia nulla, e i riferimenti da soli nemmeno.
+
+Lacuna dichiarata: se il testo di una sezione che cambia pagina supera la pagina già
+prima dell'interruzione, le pagine intermedie usano da subito i margini nuovi. Caso
+non misurato.
+
+Evidenza: `TMP\confronto\sonde\sonda131.py` (24 casi: margini, distanze, `titlePg`,
+colonne) e `sonda133.py` (16 casi: interruzioni × riferimenti), identici in
+LibreOffice 26.2.7.3 e 26.8.3.1. Documenti: L4-161, L4-160, L5-187.
+
 ## 5. Casi limite
 
 - **Prima pagina**: il flusso inizia a `text_top + before(prima ¶) + A` (R-04 D5).

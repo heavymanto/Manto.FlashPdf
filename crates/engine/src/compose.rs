@@ -2987,13 +2987,22 @@ pub(crate) fn compose_document(
     // the page in the golden master. The engine degrades the break
     // kind there; the layout never sees a page-format change on a
     // continuous flow. (The first section's kind is inert.)
-    for (index, frame) in sections.iter_mut().enumerate().skip(1) {
+    // L-CONTPAGE (R-12): the section stays on the page it finds, whose
+    // vertical margins hold on the next pages too.
+    let page_owners = page_owners(document, styles);
+    for index in 1..sections.len() {
+        if sections[index].break_kind != docx_model::SectionBreakKind::Continuous {
+            continue;
+        }
         let page = &document.sections[index].page;
         let previous = &document.sections[index - 1].page;
-        if frame.break_kind == docx_model::SectionBreakKind::Continuous
-            && (page.width != previous.width || page.height != previous.height)
-        {
-            frame.break_kind = docx_model::SectionBreakKind::NextPage;
+        if page.width != previous.width || page.height != previous.height {
+            sections[index].break_kind = docx_model::SectionBreakKind::NextPage;
+        } else {
+            let owner = &sections[page_owners[index]];
+            let (top, bottom) = (owner.text_top_tw, owner.text_bottom_tw);
+            sections[index].text_top_tw = top;
+            sections[index].text_bottom_tw = bottom;
         }
     }
     // T22a: the wrap width of each section's body threads - the
@@ -5132,6 +5141,20 @@ pub(crate) fn compose_document(
     let mut inherited_even_footer: Option<&str> = None;
     for (section_index, section) in document.sections.iter().enumerate() {
         let refs = &section.headers_footers;
+        // L-CONTPAGE (R-12): the parts anchor on the page the section keeps.
+        let owner = page_owners[section_index];
+        let kept = (owner != section_index).then(|| Section {
+            page: document.sections[owner].page.clone(),
+            body: Vec::new(),
+            headers_footers: section.headers_footers.clone(),
+            columns: section.columns.clone(),
+            column_widths: section.column_widths.clone(),
+            column_spaces: section.column_spaces.clone(),
+            page_borders: section.page_borders.clone(),
+            line_numbering: section.line_numbering.clone(),
+            ..*section
+        });
+        let section = kept.as_ref().unwrap_or(section);
         // R-25 (L-FIRSTFOOT): the section that brings the document's
         // first `first` header together with its first default footer,
         // and no default header, shows that footer on the title page
@@ -13479,6 +13502,36 @@ struct Thread {
     width_tw: i32,
     width_pt: f64,
     first: Option<FirstLineBox>,
+}
+
+/// The section whose page every section is laid out on (law L-CONTPAGE,
+/// R-12). A continuous section keeps the page it finds; one that brings
+/// headers or footers of its own turns to its page at a hard page break.
+fn page_owners(document: &Document, styles: &Styles) -> Vec<usize> {
+    let mut owners: Vec<usize> = Vec::with_capacity(document.sections.len());
+    for (index, section) in document.sections.iter().enumerate() {
+        let keeps = index > 0
+            && section.break_kind == docx_model::SectionBreakKind::Continuous
+            && section.page.width == document.sections[index - 1].page.width
+            && section.page.height == document.sections[index - 1].page.height
+            && (section.headers_footers.part_names().is_empty()
+                || !section.body.iter().any(|block| breaks_page(block, styles)));
+        owners.push(if keeps { owners[index - 1] } else { index });
+    }
+    owners
+}
+
+/// Whether a body paragraph opens or closes a page by itself.
+fn breaks_page(block: &Block, styles: &Styles) -> bool {
+    let Block::Paragraph(paragraph) = block else {
+        return false;
+    };
+    let page_break = RunContent::Break(docx_model::BreakKind::Page);
+    styles.resolve_paragraph(paragraph).page_break_before == Some(true)
+        || paragraph
+            .runs
+            .iter()
+            .any(|run| run.content.contains(&page_break))
 }
 
 /// The full text width of a section (the filo): the wrap box of the
