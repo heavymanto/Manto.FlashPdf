@@ -260,3 +260,36 @@ fn footer_wps_bottom_anchor_honours_the_bottom_inset() {
         "bIns 190500 EMU lifts the bottom-anchored baseline by 300 tw"
     );
 }
+
+/// The first baseline of `lines` lines under `anchor`, from the top one.
+fn drop_tw(anchor: &str, lines: usize) -> i32 {
+    let baseline = |rest: &str| {
+        let dir = TempDir::new("hf-txbx-anchor");
+        dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+        let body = format!(
+            r#"<wps:bodyPr lIns="91440" tIns="0" rIns="91440" bIns="0" {rest}</wps:bodyPr>"#
+        );
+        let footer = footer_wps_body("Officialword", 10_234_930, &body, lines);
+        let spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer);
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let engine = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds");
+        first_baseline_tw(&engine.compose(&docx).expect("composes").document.pages[0])
+    };
+    baseline(anchor) - baseline(r#"anchor="t">"#)
+}
+
+#[test]
+fn the_text_stands_in_the_middle_of_its_box() {
+    // L-BOXANCHOR (R-29): 420 tw of box, lines of 220. The text never
+    // starts above the top inset, and a box that fits its text has no room
+    // to share. Probe `sonda148.py`.
+    assert_eq!(drop_tw(r#"anchor="ctr">"#, 1), 100);
+    assert_eq!(drop_tw(r#"anchor="b">"#, 1), 200);
+    assert_eq!(drop_tw(r#"anchor="ctr">"#, 2), 0);
+    assert_eq!(drop_tw(r#"anchor="b">"#, 2), 0);
+    assert_eq!(drop_tw(r#"anchor="ctr"><a:spAutoFit/>"#, 1), 0);
+    assert_eq!(drop_tw(r#"anchor="b"><a:spAutoFit/>"#, 1), 0);
+}
