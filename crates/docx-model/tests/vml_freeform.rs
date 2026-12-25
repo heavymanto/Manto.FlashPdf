@@ -352,3 +352,30 @@ fn a_nested_group_stands_in_its_parent() {
     assert_eq!(shape.position.v_relative, TextboxRelative::Page);
     assert_eq!(shape.position.z_index, -2);
 }
+
+#[test]
+fn the_bare_rects_and_the_lines_of_a_group_paint() {
+    // L5-170 (L-VMLGROUPINK): the page background is a filled rect, the
+    // table rules are lines; a line without length leaves no trace.
+    let shapes = page_group(
+        "100,300",
+        concat!(
+            r##"<v:rect style="position:absolute;left:300;top:700;width:200;height:50" fillcolor="#112233" stroked="f"/>"##,
+            r##"<v:line style="position:absolute" from="700,900" to="200,900" strokecolor="white" strokeweight="1pt"/>"##,
+            r##"<v:line style="position:absolute" from="700,900" to="700,900" strokecolor="white" strokeweight="1pt"/>"##,
+        ),
+    );
+    assert_eq!(shapes.len(), 2);
+    let rect = &shapes[0];
+    assert_eq!(rect.position.left_tw, 300);
+    assert_eq!(rect.position.height_tw, 50);
+    assert_eq!(rect.subpaths[0].len(), 4);
+    assert!(rect.fill.is_some() && rect.stroke.is_none());
+    let line = &shapes[1];
+    assert!(line.fill.is_none() && line.stroke.is_some());
+    assert_eq!((line.position.left_tw, line.position.top_tw), (200, 900));
+    assert_eq!((line.position.width_tw, line.position.height_tw), (500, 0));
+    assert_eq!(line.subpaths, vec![vec![(1000.0, 0.0), (0.0, 0.0)]]);
+    assert_eq!(line.stroke_width_tw, 20);
+    assert_eq!(line.position.z_index, -2);
+}
