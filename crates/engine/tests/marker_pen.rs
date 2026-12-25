@@ -94,6 +94,9 @@ fn styles() -> String {
             r#"</w:docDefaults>"#,
             r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
             r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Listed"><w:name w:val="Listed"/>"#,
+            r#"<w:pPr><w:numPr><w:numId w:val="12"/></w:numPr>"#,
+            r#"<w:ind w:left="1000" w:hanging="700"/></w:pPr></w:style>"#,
             r#"</w:styles>"#,
         ),
         support::W_NS
@@ -225,4 +228,36 @@ fn level_hanging_owns_the_pen_without_a_direct_declaration() {
     );
     assert_eq!(marker.x_tw.get(), 722, "the level hanging zone");
     assert_eq!(text.x_tw.get(), 1442, "the text on the level left");
+}
+
+/// L-LISTIND (R-05 par. 4.7): the style that carries the list owns both
+/// the text and the marker, 1000 and 1000 - 700, over the level's
+/// 720/360 - in the body and in a cell alike.
+#[test]
+fn the_list_style_owns_the_marker_pen() {
+    let listed = concat!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Listed"/></w:pPr>"#,
+        r#"<w:r><w:t>Alpha</w:t></w:r></w:p>"#,
+    );
+    let pens = |name: &str, body: String| {
+        let composed = compose(&TempDir::new(name), body);
+        let line = composed.document.pages[0]
+            .lines
+            .iter()
+            .find(|line| line.runs.len() == 2)
+            .expect("a marker and its text");
+        (line.runs[0].x_tw.get(), line.runs[1].x_tw.get())
+    };
+    assert_eq!(pens("listind-body", listed.to_string()), (1022, 1722));
+    let table = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>"#,
+            r#"<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/>"#,
+            r#"<w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr>"#,
+            r#"<w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl><w:p/>"#,
+        ),
+        listed
+    );
+    assert_eq!(pens("listind-cell", table), (1022, 1722), "in a cell");
 }
