@@ -26,7 +26,7 @@ use support::{DocxSpec, TempDir, docx_bytes, font_config, write_probe_font};
 const LIST: &str = r#"<w:dropDownList><w:listItem w:value="x"/></w:dropDownList>"#;
 const COMBO: &str = "<w:comboBox/>";
 const RUN: &str =
-    concat!(r#"<w:r><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r>"#);
+    r#"<w:r><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r>"#;
 
 /// The size and the color of the only run.
 fn look(tag: &str, body: &str) -> (f64, Color) {
