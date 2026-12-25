@@ -36,7 +36,7 @@
 mod support;
 
 use engine::{Engine, EngineOptions};
-use support::{DocxSpec, TempDir, docx_bytes, font_config, write_probe_font};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf, write_probe_font};
 
 /// docDefaults with the probe family but NO size (the nine-document
 /// shape).
@@ -47,23 +47,6 @@ fn styles_no_size() -> String {
             r#"<w:styles xmlns:w="{}">"#,
             r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
             r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-            r#"</w:rPr></w:rPrDefault></w:docDefaults>"#,
-            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
-            r#"<w:name w:val="Normal"/></w:style>"#,
-            r#"</w:styles>"#,
-        ),
-        support::W_NS
-    )
-}
-
-/// docDefaults with a size but NO family (the two-document shape).
-fn styles_no_family() -> String {
-    format!(
-        concat!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-            r#"<w:styles xmlns:w="{}">"#,
-            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
-            r#"<w:sz w:val="22"/><w:szCs w:val="22"/>"#,
             r#"</w:rPr></w:rPrDefault></w:docDefaults>"#,
             r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
             r#"<w:name w:val="Normal"/></w:style>"#,
@@ -121,17 +104,68 @@ fn missing_size_composes_at_ten_pt() {
     assert!((advance - 5.0).abs() < 1e-9, "advance {advance} != 5.0");
 }
 
-#[test]
-fn missing_family_falls_back_to_theme_minor() {
-    let dir = TempDir::new("ldef-no-family");
+/// The family index and the size of a bare run under `defaults`, next to a
+/// run in Calibri and one in Times New Roman, both real faces here.
+fn defaults(defaults: &str) -> (&'static str, f64) {
+    let dir = TempDir::new("ldef-absent");
     write_probe_font(&dir);
+    for (file, family) in [("c.ttf", "Calibri"), ("t.ttf", "Times New Roman")] {
+        dir.write(
+            file,
+            &ttf(&FaceSpec {
+                family: family.to_string(),
+                ..FaceSpec::probe()
+            }),
+        );
+    }
+    let styles = format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}">{}<w:style w:type="paragraph" w:default="1""#,
+            r#" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>"#
+        ),
+        support::W_NS,
+        defaults
+    );
+    let named = |family: &str| {
+        format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="{family}"/></w:rPr><w:t>A</w:t></w:r></w:p>"#
+        )
+    };
+    let body = bare_paragraph("A") + &named("Calibri") + &named("Times New Roman");
     let spec = DocxSpec::a4(&[])
-        .with_extra_body(&bare_paragraph("AB"))
-        .with_styles(&styles_no_family())
+        .with_extra_body(&body)
+        .with_styles(&styles)
         .with_theme(&theme_minor_probe());
-    let (size_pt, advance) = first_run(&dir, &spec);
-    // The size still comes from docDefaults (11 pt); the family is
-    // the theme minor latin (the probe face: 5.5 pt letters).
-    assert!((size_pt - 11.0).abs() < 1e-9, "size {size_pt} != 11");
-    assert!((advance - 5.5).abs() < 1e-9, "advance {advance} != 5.5");
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    let (bare, calibri, times) = (&lines[0].runs[0], &lines[1].runs[0], &lines[2].runs[0]);
+    let family = match bare.font {
+        font if font == calibri.font => "Calibri",
+        font if font == times.font => "Times New Roman",
+        _ => "other",
+    };
+    (family, bare.size_pt)
+}
+
+#[test]
+fn a_document_without_run_defaults_starts_from_calibri_eleven() {
+    // L-NODEFAULTS (R-04): no `w:rPrDefault` at all is not an empty one,
+    // and the theme names neither. Probes `sonda153.py`, `sonda154.py`.
+    for absent in [
+        "",
+        "<w:docDefaults/>",
+        "<w:docDefaults><w:pPrDefault/></w:docDefaults>",
+    ] {
+        assert_eq!(defaults(absent), ("Calibri", 11.0), "{absent}");
+    }
+    for empty in ["<w:rPrDefault/>", "<w:rPrDefault><w:rPr/></w:rPrDefault>"] {
+        let declared = format!("<w:docDefaults>{empty}</w:docDefaults>");
+        assert_eq!(defaults(&declared), ("Times New Roman", 10.0), "{empty}");
+    }
 }
