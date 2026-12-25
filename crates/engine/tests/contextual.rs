@@ -119,3 +119,27 @@ fn same_style_without_the_flag_keeps_the_boundary() {
     let body = styled_paragraph("Other", "Alpha beta") + &styled_paragraph("Other", "Gamma delta");
     assert_eq!(baselines(&dir, body), vec![896, 1156]);
 }
+
+#[test]
+fn a_contextual_paragraph_drops_its_own_before() {
+    // L-CTXOWN (R-04): the flag of the paragraph above does not count for
+    // the before of the one below. Probe `sonda145.py`.
+    let dir = TempDir::new("ctx-own");
+    write_probe_font(&dir);
+    let pair = |above: &str, below: &str| {
+        let one = |own: &str, spacing: &str, text: &str| {
+            styled_paragraph("Other", text)
+                .replace(r#"<w:spacing w:after="40"/>"#, &format!("{spacing}{own}"))
+        };
+        let body = one(above, r#"<w:spacing w:after="40"/>"#, "Alpha")
+            + &one(below, r#"<w:spacing w:before="200"/>"#, "Beta");
+        let lines = baselines(&dir, body);
+        lines[1] - lines[0] - 220
+    };
+    let on = "<w:contextualSpacing/>";
+    assert_eq!(pair("", ""), 200);
+    assert_eq!(pair("", on), 40);
+    assert_eq!(pair(r#"<w:contextualSpacing w:val="0"/>"#, on), 40);
+    assert_eq!(pair(on, ""), 200);
+    assert_eq!(pair(on, on), 0);
+}
