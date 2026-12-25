@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details. You should have
+// received a copy of the GNU Affero General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+
+//! The document grid (`w:docGrid w:type="lines"`, law L-GRIDBOX, R-37):
+//! a line takes whole grid cells with its text centered in them, in the
+//! body and in the table cells alike.
+
+mod support;
+
+use engine::{Engine, EngineOptions};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+const RPR: &str = concat!(
+    r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+    r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#
+);
+
+/// The fixture styles: docDefaults give the default run the probe
+/// face at 11 pt and zero the paragraph spacing (line 240 auto).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// Three paragraphs under the given `w:spacing` attributes.
+fn paras(spacing: &str) -> String {
+    ["AB", "CD", "EF"]
+        .iter()
+        .map(|text| {
+            format!(
+                r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" {spacing}/></w:pPr><w:r>{RPR}<w:t>{text}</w:t></w:r></w:p>"#
+            )
+        })
+        .collect()
+}
+
+fn cell(content: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr>"#,
+            r#"<w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl><w:p/>"#
+        ),
+        content
+    )
+}
+
+/// The first three baselines below the 1000 top margin, on a 312 grid.
+fn baselines(name: &str, body: &str) -> Vec<i32> {
+    let dir = TempDir::new(name);
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles())
+        .with_sectpr(concat!(
+            r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+            r#"<w:pgMar w:top="1000" w:right="720" w:bottom="720" w:left="720""#,
+            r#" w:header="200" w:footer="200" w:gutter="0"/>"#,
+            r#"<w:docGrid w:type="lines" w:linePitch="312"/></w:sectPr>"#
+        ));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    composed.document.pages[0]
+        .lines
+        .iter()
+        .filter(|line| !line.runs.is_empty())
+        .map(|line| line.baseline_tw.get() - 1000)
+        .take(3)
+        .collect()
+}
+
+#[test]
+fn a_line_sits_in_the_middle_of_its_grid_cells() {
+    // The line is 220 tall, its baseline 176 below its top: a 312 cell
+    // leaves 46 above and below.
+    for (spacing, expected) in [
+        ("", [222, 534, 846]),
+        // The multiple adds its share of the line, not of the cell.
+        (
+            r#"w:line="480" w:lineRule="auto""#,
+            [222, 222 + 532, 222 + 2 * 532],
+        ),
+        // A minimum taller than the cells takes their place.
+        (
+            r#"w:line="400" w:lineRule="atLeast""#,
+            [266, 266 + 400, 266 + 2 * 400],
+        ),
+        (r#"w:line="200" w:lineRule="atLeast""#, [222, 534, 846]),
+    ] {
+        let text = paras(spacing);
+        assert_eq!(baselines("docgrid-body", &text), expected, "body {spacing}");
+        assert_eq!(
+            baselines("docgrid-cell", &cell(&text)),
+            expected,
+            "cell {spacing}"
+        );
+    }
+}
