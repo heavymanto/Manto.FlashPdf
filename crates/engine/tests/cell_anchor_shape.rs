@@ -249,6 +249,33 @@ fn a_block_arrow_paints_inside_its_cell() {
     assert!(arrow.fill.is_some() && arrow.stroke.is_some());
 }
 
+/// L5-230: inside a cell the margin is the cell's own, on both axes,
+/// and the drawing never crosses the right edge of the content.
+#[test]
+fn a_margin_relative_arrow_reads_its_cell() {
+    let seat = |tag: &str, offset: &str| {
+        let body = anchored_shape("downArrow", RECT_PAINT, RECT_FALLBACK)
+            .replace(
+                r#"<wps:txbx><w:txbxContent><w:p/></w:txbxContent></wps:txbx>"#,
+                "",
+            )
+            .replace(r#"relativeFrom="column""#, r#"relativeFrom="margin""#)
+            .replace(r#"relativeFrom="paragraph""#, r#"relativeFrom="margin""#)
+            .replace("190500", offset)
+            .replace(
+                r#"<w:p><w:r><w:t>Host line"#,
+                r#"<w:p/><w:p><w:r><w:t>Host line"#,
+            );
+        let composed = compose(tag, &body);
+        let arrow = &composed.document.pages[0].freeforms[0];
+        (arrow.x_tw.get(), arrow.y_tw.get())
+    };
+    // The host is the second paragraph, the seat the top of the cell.
+    assert_eq!(seat("cellshape-margin", "190500"), (1020, 820));
+    // 6000 tw of room, 2000 tw of arrow.
+    assert_eq!(seat("cellshape-clamp", "3810000"), (4720, 820));
+}
+
 /// The paint-stamp control (the causa-3c twin): the fallback twin
 /// carries no paint and the Choice's paint owns the box - the
 /// anchor-only run keeps the twin's own unpainted shape when the
