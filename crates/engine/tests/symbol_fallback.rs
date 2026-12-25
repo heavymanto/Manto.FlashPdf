@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! A symbol the run's font does not carry comes from the first font of the
+//! measured ladder that does (law L-SYMFALL, R-38): LibreOffice probe
+//! `TMP\confronto\sonde\sonda75.py`, carriers L4-093 and L4-106. The line
+//! keeps the box of the run's own font.
+
+mod support;
+
+use engine::{Composed, Engine, EngineOptions};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// A tall face carrying only `symbols`.
+fn symbols(family: &str, symbols: &str) -> Vec<u8> {
+    let mut face = FaceSpec {
+        family: family.to_string(),
+        subfamily: "Regular".to_string(),
+        units_per_em: 1000,
+        hhea: (2000, -900, 0),
+        glyphs: Vec::new(),
+        kern_pairs: Vec::new(),
+        inks: Vec::new(),
+        postscript_name: None,
+    };
+    for symbol in symbols.chars() {
+        face = face.with_glyph(symbol, 700);
+    }
+    ttf(&face)
+}
+
+fn compose(texts: &[&str]) -> Composed {
+    let dir = TempDir::new("symbol-fallback");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("OpenSymbol.ttf", &symbols("OpenSymbol", "✓"));
+    dir.write("Gothic.ttf", &symbols("MS Gothic", "✓☐"));
+    let body: String = texts
+        .iter()
+        .map(|text| format!(r#"<w:p><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#))
+        .collect();
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(
+            &DocxSpec::a4(&[])
+                .with_extra_body(&body)
+                .with_styles(&styles()),
+        ),
+    );
+    Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes")
+}
+
+/// The fonts that draw the first line.
+fn fonts(text: &str) -> Vec<String> {
+    let composed = compose(&[text]);
+    composed.document.pages[0].lines[0]
+        .runs
+        .iter()
+        .filter(|run| !run.glyphs.is_empty())
+        .map(|run| composed.document.fonts[run.font].name.clone())
+        .collect()
+}
+
+#[test]
+fn a_missing_symbol_comes_from_the_first_font_that_has_it() {
+    let own = fonts("ab").remove(0);
+    let drawn = fonts("a✓b");
+    assert_eq!(
+        (drawn[0].as_str(), drawn[2].as_str()),
+        (own.as_str(), own.as_str())
+    );
+    assert!(drawn[1].starts_with("OpenSymbol"), "{drawn:?}");
+    let drawn = fonts("☐");
+    assert!(drawn[0].contains("Gothic"), "{drawn:?}");
+}
+
+#[test]
+fn a_symbol_no_font_has_stays_with_the_run() {
+    assert_eq!(fonts("a★"), fonts("ab"));
+}
+
+#[test]
+fn a_borrowed_symbol_leaves_the_line_box_alone() {
+    let baselines = |texts: &[&str]| -> Vec<i32> {
+        compose(texts).document.pages[0]
+            .lines
+            .iter()
+            .map(|line| line.baseline_tw.get())
+            .collect()
+    };
+    let plain = baselines(&["ab", "ab", "ab"]);
+    assert_eq!(baselines(&["a☐", "☐ b", "ab"]), plain);
+    assert_eq!(baselines(&["☐", "☐", "ab"]), plain);
+}
