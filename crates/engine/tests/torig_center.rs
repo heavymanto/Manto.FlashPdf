@@ -267,10 +267,10 @@ fn fitting_center_replaces_the_indent_anchor() {
 fn center_replaces_the_anchor_in_mode_15() {
     // The law is mode-independent (the c15 sonda rows: 934/1607
     // identical to mode 14): at compatibilityMode 15 the centered
-    // border still ignores the declared tblInd. G3 errata (law
-    // L-FILETTO-INSET, `TMP\g3\tblind-direct\verbale-passo0.md`):
-    // the mode-15 TEXT pads max(f, f/2 + cm) past the border - the
-    // sz-4 fixture filetto adds the +5.
+    // border still ignores the declared tblInd, and the text pads
+    // the bare cell margin past it: the half rule of L-FILETTO-INSET
+    // belongs to the anchor the alignment replaces (measured in
+    // LibreOffice in both modes, sonda114).
     let composed = compose(
         "torig-center-m15",
         &tblpr(None, 11800, Some("center"), Some(-432)),
@@ -282,7 +282,7 @@ fn center_replaces_the_anchor_in_mode_15() {
         220,
         "mode 15 does not resurrect the indent under center"
     );
-    assert_eq!(text_x(&composed), 220 + CM + 5 + BIAS);
+    assert_eq!(text_x(&composed), 220 + CM + BIAS);
 }
 
 #[test]

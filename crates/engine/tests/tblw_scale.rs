@@ -224,10 +224,10 @@ fn the_scaled_room_cuts_the_word_the_grid_kept_whole() {
 fn the_eleven_column_replica_pins_the_quantization() {
     // The L4-148 Encamped replica (verbale `scale-out.txt`): grid
     // [516, 1072, 1560, 1660, 650, 716, 1260, 1350, 716, 1431,
-    // 1296] sum 12227, tblW 12096. The rounded cumulative
-    // boundaries are [510, 1571, 3114, 4756, 5400, 6108, 7354,
-    // 8690, 9398, 10814, 12096] (the cum_round column of the
-    // probe, within the +/-3 tw LibreOffice quantization), so the
+    // 1296] sum 12227, tblW 12096. The cumulative
+    // boundaries are [510, 1571, 3114, 4756, 5399, 6107, 7354,
+    // 8689, 9398, 10813, 12096] (R-41; the same table measured in
+    // LibreOffice to the twip, sonda114), so the
     // text of column k sits at 612 + (the boundary BEFORE it) +
     // 110 and the filetto ends at 612 + 12096 + 5. (Fixture
     // corrections, both mine: the first draft listed the boundary
@@ -246,7 +246,7 @@ fn the_eleven_column_replica_pins_the_quantization() {
     assert_eq!(
         line_xs(&composed),
         vec![
-            722, 1232, 2293, 3836, 5478, 6122, 6830, 8076, 9412, 10120, 11536
+            722, 1232, 2293, 3836, 5478, 6121, 6829, 8076, 9411, 10120, 11535
         ],
         "the scaled 11-column boundaries"
     );

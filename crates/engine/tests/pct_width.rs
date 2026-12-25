@@ -226,10 +226,11 @@ fn a_pct_over_one_hundred_caps_at_the_filo() {
 
 #[test]
 fn the_pct_floors_to_whole_percent() {
-    // W1: 4929 and 4900 both floor to 98% - W = round(98 x 10466 /
-    // 100) = 10257, boundary_1 = round(4000 x 10257 / 10000) = 4103:
-    // AAAA at 722, BBBB at 612 + 4103 + 110 = 4825, the filetto
-    // ends at 612 + 10257 + 5 = 10874. The two declarations render
+    // W1: 4929 and 4900 both floor to 98% - W = floor(98 x 10466 /
+    // 100) = 10256, boundary_1 = floor(4000 x 10256 / 10000) = 4102
+    // (R-41; the same table measured in LibreOffice, sonda113):
+    // AAAA at 722, BBBB at 612 + 4102 + 110 = 4824, the filetto
+    // ends at 612 + 10256 + 5 = 10873. The two declarations render
     // identically.
     let mut seen = Vec::new();
     for raw in ["4929", "4900"] {
@@ -243,12 +244,12 @@ fn the_pct_floors_to_whole_percent() {
         let composed = fixture(&dir, &body);
         assert_eq!(
             line_xs(&composed),
-            vec![722, 4825],
+            vec![722, 4824],
             "pct {raw}: the 98% columns"
         );
         assert_eq!(
             first_horizontal(&composed),
-            (607, 10874),
+            (607, 10873),
             "pct {raw}: the 98% width"
         );
         seen.push(composed.decision);
@@ -288,10 +289,9 @@ fn a_pct_tcw_is_inert_under_fixed_layout() {
 fn tblind_shifts_a_pct_table_without_shrinking_its_base() {
     // W5 (the DDS1 geometry, pct 98% + tblInd 150): the border edge
     // moves to 720 + 150 - 108 = 762, the width stays 98% of the
-    // FULL filo (10257): AAAA at 762 + 110 = 872, BBBB at 762 +
-    // 4103 + 110 = 4975, the filetto ends at 762 + 10257 + 5 = 11024.
-    // (Fixture correction: the first draft expected 4875 - an
-    // arithmetic slip, 762 + 4103 is 4865, plus 110 is 4975.)
+    // FULL filo (10256): AAAA at 762 + 110 = 872, BBBB at 762 +
+    // 4102 + 110 = 4974, the filetto ends at 762 + 10256 + 5 = 11023
+    // (R-41, sonda113).
     let dir = TempDir::new("pct-ind");
     let body = table(
         r#"w:w="4900" w:type="pct""#,
@@ -302,12 +302,12 @@ fn tblind_shifts_a_pct_table_without_shrinking_its_base() {
     let composed = fixture(&dir, &body);
     assert_eq!(
         line_xs(&composed),
-        vec![872, 4975],
+        vec![872, 4974],
         "the shifted 98% columns"
     );
     assert_eq!(
         first_horizontal(&composed),
-        (757, 11024),
+        (757, 11023),
         "the shifted width"
     );
     assert_eq!(composed.decision, FallbackDecision::Convert);

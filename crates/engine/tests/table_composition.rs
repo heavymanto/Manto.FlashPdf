@@ -211,7 +211,8 @@ fn cell_shapes_at_the_column_minus_216_box() {
     // table's left border, 216 tw narrower than the column. The
     // 8-word text (195.25 pt) wraps to two lines in the 4000 tw
     // column (189.2 pt) and would fit in the raw column - the box
-    // is what breaks.
+    // is what breaks. The boundary stands on 3999: 5714 ten-thousandths
+    // of 7000 (R-41, the same table measured in LibreOffice, sonda113).
     let dir = TempDir::new("cell-box");
     let body = table(
         &[4000, 3000],
@@ -226,12 +227,12 @@ fn cell_shapes_at_the_column_minus_216_box() {
     assert!(!paragraph.lines[0].glyphs.is_empty(), "the text shaped");
     for line in &paragraph.flow_lines {
         assert_eq!(line.box_left_tw, 108);
-        assert_eq!(line.box_width_tw, 3784);
+        assert_eq!(line.box_width_tw, 3783);
     }
     let second = &the_cell(&composed, 0, 1).paragraphs[0];
     assert_eq!(second.flow_lines.len(), 1);
-    assert_eq!(second.flow_lines[0].box_left_tw, 4108);
-    assert_eq!(second.flow_lines[0].box_width_tw, 2784);
+    assert_eq!(second.flow_lines[0].box_left_tw, 4107);
+    assert_eq!(second.flow_lines[0].box_width_tw, 2785);
 }
 
 #[test]
