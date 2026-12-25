@@ -67,6 +67,7 @@ fn every_run_and_border_variant_is_part_of_the_vocabulary() {
         BreakKind::Column,
     ];
     let underlines = [
+        UnderlineStyle::None,
         UnderlineStyle::Single,
         UnderlineStyle::Double,
         UnderlineStyle::Dotted,

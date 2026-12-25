@@ -290,6 +290,7 @@ impl Shaper {
                 box_nominal: run.box_size_pt.is_some(),
                 descent_pt,
                 single_tw,
+                italic: face.is_italic(),
                 units_per_em: u16::try_from(face.units_per_em()).unwrap_or(1000),
                 // T30c (the letter 013749590's sz-23 highlighted
                 // space): a run whose entire text is ASCII spaces
@@ -488,6 +489,7 @@ impl Shaper {
             glyphs,
             prefix,
             byte_monotonic,
+            italic_room: false,
         })
     }
 

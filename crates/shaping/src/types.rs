@@ -160,9 +160,20 @@ pub struct ShapedText {
     /// an RTL run breaks it; the finders fall back to a linear
     /// scan (the proper bidi mapping is the C2 assembly law).
     pub(crate) byte_monotonic: bool,
+    /// Whether an italic line end keeps its room (law L-SLANTFIT).
+    pub(crate) italic_room: bool,
 }
 
 impl ShapedText {
+    /// Whether a line that ends in italic keeps a twelfth of the
+    /// letter's natural line height free (I-05 amendment, law
+    /// L-SLANTFIT, R-03): LibreOffice does from compatibility mode 15
+    /// on. Off by default.
+    pub fn with_italic_room(mut self, keep: bool) -> Self {
+        self.italic_room = keep;
+        self
+    }
+
     /// The number of shaped glyphs (I-05 amendment, T22g, ratifica
     /// differita): the policy gates read the decomposition and
     /// ligature counts as their observable.
@@ -254,6 +265,8 @@ pub(crate) struct RunInfo {
     pub(crate) descent_pt: f64,
     /// R-02 par. 4.4: `round((asc + gap - desc) / upem * size * 20)`.
     pub(crate) single_tw: i32,
+    /// Whether the run's face is italic (law L-SLANTFIT, R-03).
+    pub(crate) italic: bool,
     /// Units per em of the run's face (T22g): the denominator of
     /// the unit -> twip conversion of the placement law.
     pub(crate) units_per_em: u16,

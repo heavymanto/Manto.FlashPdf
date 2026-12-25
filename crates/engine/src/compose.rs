@@ -3555,6 +3555,7 @@ pub(crate) fn compose_document(
                 in_cell: false,
                 // L-NBSPGLUE (re-diagnosis): the document's mode gate.
                 glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
+                italic_room: document.compatibility_mode.is_some_and(|mode| mode >= 15),
             };
 
             // T16c/T28i: the numbering of this paragraph - the
@@ -5179,6 +5180,7 @@ pub(crate) fn compose_document(
             &mut style_keys,
             &mut fallback_reasons,
             glue_modern,
+            cell_compression,
         )?);
     }
     let mut endnote_flows: Vec<NoteFlow> = Vec::with_capacity(endnote_drafts.len());
@@ -5196,6 +5198,7 @@ pub(crate) fn compose_document(
             &mut style_keys,
             &mut fallback_reasons,
             glue_modern,
+            cell_compression,
         )?);
     }
 
@@ -6456,6 +6459,8 @@ fn compose_note_flow(
     // gate, threaded from the body walk (the notes share the
     // document's mode).
     glue_modern: bool,
+    // L-SLANTFIT: the explicit >= 15 gate.
+    italic_room: bool,
 ) -> Result<NoteFlow, EngineError> {
     let location = format!("{kind_name}s[{}]", draft.id);
     for original in draft.paragraphs {
@@ -6523,6 +6528,7 @@ fn compose_note_flow(
             dark_cell: false,
             in_cell: false,
             glue_modern,
+            italic_room,
         };
 
         let mut flow_lines: Vec<LineFlow> = Vec::new();
@@ -7765,6 +7771,7 @@ fn compose_hf_lines(
             // L-NBSPGLUE (re-diagnosis): the part's paragraphs share
             // the document's compatibility-mode gate.
             glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
+            italic_room: document.compatibility_mode.is_some_and(|mode| mode >= 15),
         };
 
         // T27b: a math zone in a part does not compose (the T27a
@@ -8188,7 +8195,7 @@ fn compose_hf_lines(
             let shaped = if shape_runs.is_empty() {
                 None
             } else {
-                Some(shaper.shape_no_break(&shape_runs, &blank_blocked, &no_break)?)
+                Some(walk.shape(&shape_runs, &blank_blocked, &no_break)?)
             };
             match &shaped {
                 None => {
@@ -10515,6 +10522,7 @@ fn compose_cell_paragraph(
         in_cell: true,
         // L-NBSPGLUE (re-diagnosis): the document's mode gate.
         glue_modern: ctx.glue_modern,
+        italic_room: ctx.cell_compression,
     };
 
     let fonts = &mut *ctx.fonts;
@@ -11679,9 +11687,31 @@ struct Walk<'a> {
     /// mode (< 15, the L4-121 mode-14 A/B) keeps the whole machine
     /// off: no break, no ghost, the tail invisible.
     glue_modern: bool,
+    /// L-SLANTFIT (R-03): an explicit compatibility mode of 15 or more -
+    /// a line that ends in italic keeps its room.
+    italic_room: bool,
+}
+
+/// Whether the run draws an underline: `none` is declared off (R-01 D8).
+fn draws_underline(props: &RunProps) -> bool {
+    !matches!(
+        props.underline,
+        None | Some(docx_model::UnderlineStyle::None)
+    )
 }
 
 impl Walk<'_> {
+    /// Shapes the runs of a segment whose lines break at a real width.
+    fn shape(
+        &self,
+        runs: &[ShapeRun],
+        blank_blocked: &[bool],
+        no_break: &[bool],
+    ) -> Result<ShapedText, EngineError> {
+        let shaped = self.shaper.shape_no_break(runs, blank_blocked, no_break)?;
+        Ok(shaped.with_italic_room(self.italic_room))
+    }
+
     /// L-NBSPGLUE (re-diagnosis): the paragraph-end tail machine's
     /// regime for this paragraph - the full law on a modern
     /// left-aligned paragraph, `BreakOnly` on a justified one (the
@@ -12129,7 +12159,7 @@ impl Walk<'_> {
                             font: font_index,
                             size_pt: segment_size,
                             color: revision.map_or(self.run_fill(&props), |mark| mark.color),
-                            underline: props.underline.is_some(),
+                            underline: draws_underline(&props),
                             highlight: highlight_color(props.highlight),
                             baseline_offset_tw: placement
                                 .map_or(raise_tw, |placed| placed.baseline_offset_tw),
@@ -12182,7 +12212,7 @@ impl Walk<'_> {
                     font: font_index,
                     size_pt: run_size_pt,
                     color: revision.map_or(self.run_fill(&props), |mark| mark.color),
-                    underline: props.underline.is_some(),
+                    underline: draws_underline(&props),
                     highlight: highlight_color(props.highlight),
                     baseline_offset_tw: placement
                         .map_or(raise_tw, |placed| placed.baseline_offset_tw),
@@ -12232,7 +12262,7 @@ impl Walk<'_> {
                 font: font_index,
                 size_pt: run_size_pt,
                 color: self.run_fill(&props),
-                underline: props.underline.is_some(),
+                underline: draws_underline(&props),
                 highlight: highlight_color(props.highlight),
                 baseline_offset_tw: placement.map_or(raise_tw, |placed| placed.baseline_offset_tw),
                 units_per_em: table.face_metrics(font_index).units_per_em,
@@ -15365,7 +15395,7 @@ impl FloatLanes {
                 cursor.land(eff);
                 continue;
             }
-            let shaped = walk.shaper.shape_no_break(&runs, &blocked, &no_break)?;
+            let shaped = walk.shape(&runs, &blocked, &no_break)?;
             for line in shaped.break_lines(walk.width_pt) {
                 let eff = band_effective(&cursor.curr_rule, &line.metrics);
                 meets |= cursor.intersects(cursor.landing(&eff), &eff);
@@ -15664,10 +15694,7 @@ fn compose_segment_bands(
     let Some(shaped) = (if shape_runs.is_empty() {
         None
     } else {
-        Some(
-            walk.shaper
-                .shape_no_break(&shape_runs, &blank_blocked, &no_break)?,
-        )
+        Some(walk.shape(&shape_runs, &blank_blocked, &no_break)?)
     }) else {
         let (flow, placed) = walk.pilcrow(table)?;
         let eff = band_effective(&bands.curr_rule, &flow.metrics);
@@ -15781,10 +15808,7 @@ fn compose_segment(
     let shaped = if shape_runs.is_empty() {
         None
     } else {
-        Some(
-            walk.shaper
-                .shape_no_break(&shape_runs, &blank_blocked, &no_break)?,
-        )
+        Some(walk.shape(&shape_runs, &blank_blocked, &no_break)?)
     };
     let mut pairs: Vec<(LineFlow, ComposedLine)> = Vec::new();
     match &shaped {
@@ -16141,11 +16165,7 @@ fn tab_segment(
             walk.runs(post_chunks, table)?;
         let mut post: Option<(ShapedText, shaping::Line)> = None;
         if !post_shape_runs.is_empty() {
-            let shaped = walk.shaper.shape_no_break(
-                &post_shape_runs,
-                &post_blank_blocked,
-                &post_no_break,
-            )?;
+            let shaped = walk.shape(&post_shape_runs, &post_blank_blocked, &post_no_break)?;
             let broken = shaped
                 .break_lines(f64::INFINITY)
                 .into_iter()
@@ -17074,6 +17094,7 @@ fn compose_textbox(
                     &mut box_first_line,
                     &mut box_numbering,
                     glue_modern,
+                    cell_compression,
                     textbox.fill.is_some_and(background_is_dark),
                 )?;
                 // L-TXBX-MARK: the honest reasons of the box's
@@ -17250,6 +17271,8 @@ fn compose_textbox_paragraph(
     numbering: &mut CellNumbering<'_>,
     // L-NBSPGLUE (re-diagnosis): the document's modern-mode gate.
     glue_modern: bool,
+    // L-SLANTFIT: the explicit >= 15 gate.
+    italic_room: bool,
     // L-AUTOCONTRAST: the box is dark, its text without color is white.
     dark_box: bool,
 ) -> Result<(), EngineError> {
@@ -17287,6 +17310,7 @@ fn compose_textbox_paragraph(
         dark_cell: dark_box,
         in_cell: false,
         glue_modern,
+        italic_room,
     };
 
     // L-TXBX-MARK (G3, the A4 half of L-TXBX-PAR): the numbering of

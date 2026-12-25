@@ -70,8 +70,8 @@ pub enum StyleNote {
     /// no `w:val`, no color (I-02 amendment 12 Nov 2026, D7
     /// mirrored on the border).
     BorderColorThemeWithoutVal,
-    /// A style underline declared as `none`: conflates with "not
-    /// declared" (D8, `UnderlineStyle` has no off variant).
+    /// A style underline declared as `none`: it clears the line of the
+    /// styles below (D8).
     UnderlineNone,
     /// The package has no `word/styles.xml`: the resolution works
     /// on direct properties only (I-03; extension ratified

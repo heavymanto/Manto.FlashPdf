@@ -1254,10 +1254,8 @@ pub(crate) fn parse_rpr(
                             Some("dotted") => run.props.underline = Some(UnderlineStyle::Dotted),
                             Some("dashed") => run.props.underline = Some(UnderlineStyle::Dashed),
                             Some("wavy") => run.props.underline = Some(UnderlineStyle::Wavy),
-                            // R-01 D8: "none" conflates with "not
-                            // declared" (the vocabulary has no off
-                            // variant) - deliberately not counted.
-                            Some("none") => {}
+                            // R-01 D8: declared off, not undeclared.
+                            Some("none") => run.props.underline = Some(UnderlineStyle::None),
                             // Other ST values stay undeclared:
                             // counted, never silent (R-01 D9).
                             _ => context.note_skipped("w:u"),

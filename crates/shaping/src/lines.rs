@@ -242,6 +242,21 @@ impl ShapedText {
         )
     }
 
+    /// The room the glyphs `[start, end)` keep free after an italic last
+    /// letter (law L-SLANTFIT, R-03): a twelfth of its natural line
+    /// height, in whole twips.
+    fn italic_room_pt(&self, start: usize, end: usize) -> f64 {
+        if !self.italic_room || end <= start {
+            return 0.0;
+        }
+        let last = &self.runs[self.glyphs[end - 1].run];
+        if last.italic {
+            f64::from(last.single_tw / 12) / 20.0
+        } else {
+            0.0
+        }
+    }
+
     /// How far the glyphs `[start, end)` may exceed the line they close
     /// (law L-WIDEFIT, R-03): up to a twip when they are wider than
     /// 0.577 em on average, nothing otherwise.
@@ -311,7 +326,7 @@ impl ShapedText {
             // trailing space glyphs hang and never count (R-03
             // amendment, the general form of L-TRAILSPACE-C).
             let end = self.text_end(start, total);
-            let rest_pt = self.prefix[end] - self.prefix[start];
+            let rest_pt = self.prefix[end] - self.prefix[start] + self.italic_room_pt(start, end);
             if rest_pt <= width_pt + self.wide_fit_pt(start, end) {
                 lines.push(self.line(start, total, close_kind, false));
                 break;
@@ -517,7 +532,7 @@ impl ShapedText {
                         width_pt,
                         compression,
                     );
-                    if piece > width_pt + budget {
+                    if piece + self.italic_room_pt(start, hang_end) > width_pt + budget {
                         continue;
                     }
                     let next = self.first_glyph_at_or_after(opportunity.pos);

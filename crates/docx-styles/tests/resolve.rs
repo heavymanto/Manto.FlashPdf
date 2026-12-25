@@ -842,9 +842,9 @@ fn font_slot_divergence_is_noted() {
 }
 
 #[test]
-fn underline_none_is_noted_and_undeclared() {
-    // R-01 D8: u val="none" conflates with "not declared"; the
-    // style-level declaration is noted by the resolver.
+fn underline_none_is_noted_and_declared_off() {
+    // R-01 D8: u val="none" is declared off; the style-level
+    // declaration is noted by the resolver.
     let extra = concat!(
         r#"<w:style w:type="character" w:styleId="Quiet">"#,
         r#"<w:name w:val="Quiet"/><w:rPr><w:u w:val="none"/></w:rPr></w:style>"#,
@@ -854,7 +854,7 @@ fn underline_none_is_noted_and_undeclared() {
         &base_styles(extra),
     );
     let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
-    assert_eq!(run.underline, None);
+    assert_eq!(run.underline, Some(UnderlineStyle::None));
     assert!(has_note(styles.report(), &StyleNote::UnderlineNone));
 }
 

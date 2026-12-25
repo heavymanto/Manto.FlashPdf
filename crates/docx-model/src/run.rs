@@ -343,6 +343,8 @@ pub enum BreakKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum UnderlineStyle {
+    /// Declared off: clears the line a style draws (R-01 D8).
+    None,
     Single,
     Double,
     Dotted,

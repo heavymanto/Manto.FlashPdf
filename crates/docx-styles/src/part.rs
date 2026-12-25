@@ -1293,9 +1293,12 @@ fn parse_rpr(
                             Some("dotted") => run.underline = Some(UnderlineStyle::Dotted),
                             Some("dashed") => run.underline = Some(UnderlineStyle::Dashed),
                             Some("wavy") => run.underline = Some(UnderlineStyle::Wavy),
-                            // D8: conflates with "not declared";
-                            // noted at the style level.
-                            Some("none") => declaration.underline_none = true,
+                            // D8: declared off, noted at the style
+                            // level.
+                            Some("none") => {
+                                run.underline = Some(UnderlineStyle::None);
+                                declaration.underline_none = true;
+                            }
                             _ => drop_one(
                                 &mut declaration.dropped,
                                 Property::Other("w:u".to_owned()),
