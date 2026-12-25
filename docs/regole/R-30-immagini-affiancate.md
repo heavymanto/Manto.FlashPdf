@@ -25,7 +25,7 @@ Se non entra apre una riga propria.
 - Riferimento: L4-086 pagina 5, icona a 126,15 pt e base a 253,3 (noi 126,15 e 253,35); L4-087 pagina 4.
 - Valgono solo gli allineamenti a sinistra e giustificato; centrato, a destra e corpo del documento non sono misurati.
 
-**Lacune dichiarate:** nel corpo uno spazio fra due immagini non occupa la sua larghezza; un'immagine che segue del testo
+**Lacune dichiarate:** nel corpo uno spazio fra due immagini non occupa la sua larghezza e un'immagine che segue del testo
 resta su una riga propria.
 
 Test: `image_row.rs`. Casi reali: L5-202, L5-203, L5-208, L5-231 (da D ad A), L4-074, L6-234.
