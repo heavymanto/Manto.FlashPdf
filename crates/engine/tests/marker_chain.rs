@@ -201,3 +201,41 @@ fn the_marker_inherits_the_mark_size() {
         fonts[marker.font].name
     );
 }
+
+#[test]
+fn the_level_styles_the_marker_over_the_mark() {
+    // L-MARKSTYLE (probe `TMP\\confronto\\sonde\\sonda134.py`): bold and
+    // color of the level win over the paragraph mark, which fills the rest.
+    let marker = |level: &str, mark: &str| {
+        let dir = TempDir::new("marker-chain-level");
+        dir.write("Probe.ttf", &ttf(&probe_face()));
+        let bold = FaceSpec {
+            subfamily: "Bold".to_string(),
+            ..probe_face()
+        };
+        dir.write("ProbeBold.ttf", &ttf(&bold));
+        let level = format!(r#"<w:lvlText w:val="%1."/><w:rPr>{level}</w:rPr>"#);
+        let spec = DocxSpec::a4(&[])
+            .with_extra_body(&numbered(17, mark, "Alpha"))
+            .with_styles(&styles())
+            .with_numbering(&numbering().replace(r#"<w:lvlText w:val="%1."/>"#, &level));
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let composed = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds")
+        .compose(&docx)
+        .expect("the fixture composes");
+        let run = &composed.document.pages[0].lines[0].runs[0];
+        let ink = [run.color.r, run.color.g, run.color.b].map(|v| (v * 255.0).round() as u8);
+        (composed.document.fonts[run.font].name.contains("Bold"), ink)
+    };
+    let red = r#"<w:color w:val="FF0000"/>"#;
+    let blue = r#"<w:color w:val="0000FF"/>"#;
+    let auto = r#"<w:color w:val="auto"/>"#;
+    assert_eq!(marker(red, blue), (false, [255, 0, 0]));
+    assert_eq!(marker("", blue), (false, [0, 0, 255]));
+    assert_eq!(marker(auto, blue), (false, [0, 0, 0]));
+    assert_eq!(marker("<w:b/>", blue), (true, [0, 0, 255]));
+    assert_eq!(marker(r#"<w:b w:val="0"/>"#, "<w:b/>"), (false, [0, 0, 0]));
+}
