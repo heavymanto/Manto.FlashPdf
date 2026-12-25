@@ -39,9 +39,24 @@ Test: `engine/tests/para_box.rs`.
 
 **Lacune dichiarate:** bordi laterali e sfondo valgono nel corpo del documento, non dentro note, celle,
 riquadri di testo e testatine; un paragrafo **tagliato** dalla pagina non si chiude in fondo e non riapre il bordo
-alto (LibreOffice sì, e il bordo occupa spazio); `w:between` non è letto e i suoi paragrafi si uniscono
-senza linea in mezzo; un
+alto (LibreOffice sì, e il bordo occupa spazio); per `w:between` vedi L-PBDRBETWEEN; un
 bordo `nil` con `w:space` occupa spazio in LibreOffice, da noi no; il bordo inferiore non conta nella
 capienza della pagina.
 
 Test: `pbdr_box.rs`. Casi reali: L1-018, L4-136, L4-111, L4-089, L4-090, L4-094.
+
+## L-PBDRBETWEEN — `w:between` dichiarato (26 dicembre 2026)
+
+Vale quando `w:between` è scritto, anche `nil` o `none`:
+
+1. fra due vicini che lo dichiarano entrambi resta solo la `w:space` del bordo inferiore di chi sta sopra, senza
+   spessore, anche se i bordi dei due sono diversi o tutti nulli; il bordo alto non occupa spazio, nemmeno in cima
+   alla pagina;
+2. se lo dichiara uno solo dei due, i riquadri sono separati.
+
+Evidenza: `sonda168.py`, `sonda168b.py`. Documenti: L4-089, L4-090 (da C a B). Test: `engine/tests/para_box.rs`.
+
+**Scelta diversa dal riferimento, voluta:** accanto a un vicino senza bordi LibreOffice non disegna le linee alta e
+bassa del riquadro; il documento le dichiara e da noi si vedono.
+**Lacune:** un `w:between` vero (`single`…) non si disegna e il suo spazio non si conta; quello scritto in uno
+stile non è letto.

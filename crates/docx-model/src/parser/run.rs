@@ -2092,19 +2092,19 @@ fn parse_painted_shape(
     // The coordinate window (the VML defaults 0,0 and 1000x1000).
     let mut coord_origin = (0.0f64, 0.0f64);
     let mut coord_size = (1000.0f64, 1000.0f64);
-    if let Some(raw) = scanner.attribute(element, "coordorigin")? {
-        if let Some((x, y)) = vml_pair(&raw) {
-            coord_origin = (x, y);
-        }
+    if let Some(raw) = scanner.attribute(element, "coordorigin")?
+        && let Some((x, y)) = vml_pair(&raw)
+    {
+        coord_origin = (x, y);
     }
-    if let Some(raw) = scanner.attribute(element, "coordsize")? {
-        if let Some((x, y)) = vml_pair(&raw) {
-            if x > 0.0 {
-                coord_size.0 = x;
-            }
-            if y > 0.0 {
-                coord_size.1 = y;
-            }
+    if let Some(raw) = scanner.attribute(element, "coordsize")?
+        && let Some((x, y)) = vml_pair(&raw)
+    {
+        if x > 0.0 {
+            coord_size.0 = x;
+        }
+        if y > 0.0 {
+            coord_size.1 = y;
         }
     }
     // The paint: `filled`/`stroked` default TRUE (the 198 L5-227
@@ -2654,25 +2654,25 @@ fn open_group_frame(
         Some(VmlFrame::Shape(_)) => {}
     }
     let (mut coord_x, mut coord_y) = (1000.0f64, 1000.0f64);
-    if let Some(raw) = scanner.attribute(element, "coordsize")? {
-        if let Some((x, y)) = vml_pair(&raw) {
-            if x > 0.0 {
-                coord_x = x;
-            }
-            if y > 0.0 {
-                coord_y = y;
-            }
+    if let Some(raw) = scanner.attribute(element, "coordsize")?
+        && let Some((x, y)) = vml_pair(&raw)
+    {
+        if x > 0.0 {
+            coord_x = x;
+        }
+        if y > 0.0 {
+            coord_y = y;
         }
     }
     // G3 (lotto 30, law L-VMFREEFORM): the group's coordinate window
     // origin (the VML default 0,0) and the RAW anchor offsets - the
     // painted members read both.
     let (mut origin_x, mut origin_y) = (0.0f64, 0.0f64);
-    if let Some(raw) = scanner.attribute(element, "coordorigin")? {
-        if let Some((x, y)) = vml_pair(&raw) {
-            origin_x = x;
-            origin_y = y;
-        }
+    if let Some(raw) = scanner.attribute(element, "coordorigin")?
+        && let Some((x, y)) = vml_pair(&raw)
+    {
+        origin_x = x;
+        origin_y = y;
     }
     let (raw_left_pt, raw_top_pt, raw_anchor) = match &style {
         Some(style) => match (
