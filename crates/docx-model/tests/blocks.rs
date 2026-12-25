@@ -143,6 +143,7 @@ fn run_carries_formatting() {
             }),
             vert_align: Some(VertAlign::Subscript),
             position: None,
+            position_base: None,
             color_auto: false,
             tracking: None,
             kern: None,

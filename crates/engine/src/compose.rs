@@ -348,13 +348,15 @@ pub fn vert_align_run(
 
 /// The baseline offset of a `w:position` in half points (law L-POSITION,
 /// R-04): the position is a whole percentage of the body size, and the
-/// shift is that share of the run's line height, cut to the twip.
-fn raise_tw(position: Option<i32>, size_pt: f64, hhea: VMetrics, units_per_em: u16) -> i32 {
-    let steps = f64::from(position.unwrap_or(0));
-    if size_pt <= 0.0 {
+/// shift is that share of the run's line height, cut to the twip. A
+/// position of the style counts on the size of the style.
+fn raise_tw(props: &RunProps, size_pt: f64, hhea: VMetrics, units_per_em: u16) -> i32 {
+    let steps = f64::from(props.position.unwrap_or(0));
+    let base_pt = props.position_base.map_or(size_pt, |size| size.to_points());
+    if base_pt <= 0.0 {
         return 0;
     }
-    let percent = (steps.abs() * 50.0 / size_pt).round();
+    let percent = (steps.abs() * 50.0 / base_pt).round();
     let units = f64::from(hhea.ascender) + f64::from(hhea.line_gap) - f64::from(hhea.descender);
     let height_tw = (units / f64::from(units_per_em) * size_pt * 20.0).round();
     (percent * height_tw / 100.0 * steps.signum()).trunc() as i32
@@ -12206,8 +12208,7 @@ impl Walk<'_> {
                 // L-POSITION (R-04): `w:position` wins over it and moves
                 // the line box too.
                 let metrics = table.face_metrics(font_index);
-                let raise_tw =
-                    raise_tw(props.position, size_pt, metrics.hhea, metrics.units_per_em);
+                let raise_tw = raise_tw(&props, size_pt, metrics.hhea, metrics.units_per_em);
                 let placement = props
                     .vert_align
                     .filter(|_| raise_tw == 0)
@@ -12365,7 +12366,7 @@ impl Walk<'_> {
             props.italic.unwrap_or(false),
         )?;
         let metrics = table.face_metrics(font_index);
-        let raise_tw = raise_tw(props.position, size_pt, metrics.hhea, metrics.units_per_em);
+        let raise_tw = raise_tw(&props, size_pt, metrics.hhea, metrics.units_per_em);
         let placement = props
             .vert_align
             .filter(|_| raise_tw == 0)
@@ -12863,7 +12864,7 @@ impl Walk<'_> {
         )?;
         let metrics = table.face_metrics(font);
         let raise_tw = raise_tw(
-            self.style_lowering(),
+            &self.style_lowering(),
             size_pt,
             metrics.hhea,
             metrics.units_per_em,
@@ -12898,9 +12899,10 @@ impl Walk<'_> {
     /// The `w:position` the paragraph style gives to its mark and to its
     /// numbering marker (L-POSITION): a negative one only. The mark's own
     /// never counts.
-    fn style_lowering(&self) -> Option<i32> {
-        let props = self.styles.resolve_run(self.paragraph, &Run::default());
-        props.position.filter(|steps| *steps < 0)
+    fn style_lowering(&self) -> RunProps {
+        let mut props = self.styles.resolve_run(self.paragraph, &Run::default());
+        props.position = props.position.filter(|steps| *steps < 0);
+        props
     }
 
     /// The line box of one glyph of `face`.
@@ -13041,12 +13043,16 @@ impl Walk<'_> {
         };
         let borrowed = !std::sync::Arc::ptr_eq(&own_face.bytes, &face.bytes);
         let metrics = table.face_metrics(font_index);
-        let raise_tw = raise_tw(
-            self.style_lowering(),
-            size_pt,
-            metrics.hhea,
-            metrics.units_per_em,
-        );
+        let raise_tw = if level.marker_on_baseline {
+            0
+        } else {
+            raise_tw(
+                &self.style_lowering(),
+                size_pt,
+                metrics.hhea,
+                metrics.units_per_em,
+            )
+        };
         let scale = shaping::text_scale(&face, size_pt, props.text_scale.unwrap_or(100));
         let shaped = self.shaper.shape(&[ShapeRun {
             text,

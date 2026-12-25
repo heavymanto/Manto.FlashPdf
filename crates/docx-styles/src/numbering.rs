@@ -217,6 +217,9 @@ pub struct NumberingLevel {
     pub marker_italic: Option<bool>,
     /// `Some(None)` = `auto`.
     pub marker_color: Option<Option<docx_model::Color>>,
+    /// The level `w:rPr` declares `w:vertAlign` (L-POSITION, I-03
+    /// amendment): the marker ignores the lowering of the paragraph style.
+    pub marker_on_baseline: bool,
 }
 
 /// The `w:suff` separator of a numbering level (DOCX-NEW causa 13,
@@ -488,6 +491,7 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
         marker_font: None,
         marker_size: None,
         marker_bold: None,
+        marker_on_baseline: false,
         marker_italic: None,
         marker_color: None,
     };
@@ -634,6 +638,10 @@ fn parse_level_rpr(
                 } else {
                     level.marker_italic = Some(on);
                 }
+                scanner.skip_content(self_empty)?;
+            }
+            "w:vertAlign" => {
+                level.marker_on_baseline = true;
                 scanner.skip_content(self_empty)?;
             }
             "w:color" => {

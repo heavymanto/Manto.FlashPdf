@@ -100,6 +100,9 @@ pub struct RunProps {
     /// `w:position` (I-02 amendment, law L-POSITION): half points above
     /// the baseline, negative below it. It wins over `vert_align`.
     pub position: Option<i32>,
+    /// The size of the style that declares `position` (I-02 amendment,
+    /// L-POSITION): the shift is a share of it. `None` = the run's own.
+    pub position_base: Option<HalfPoints>,
     /// Character tracking (T12e, I-02 amendment ratified 13 Nov
     /// 2026): raw `w:rPr/w:spacing` value in twentieths of a point
     /// (tracking per glyph = val/20 pt, independent of the body

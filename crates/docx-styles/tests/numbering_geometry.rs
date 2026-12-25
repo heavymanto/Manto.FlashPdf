@@ -237,6 +237,7 @@ fn numbering_instance_exposes_the_parsed_levels() {
             marker_font: None,
             marker_size: None,
             marker_bold: None,
+            marker_on_baseline: false,
             marker_italic: None,
             marker_color: None,
         }

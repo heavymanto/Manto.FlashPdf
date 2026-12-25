@@ -281,6 +281,8 @@ pub(crate) struct CascadeRun {
     pub vert_align: Option<VertAlign>,
     /// `w:position` in half points (law L-POSITION).
     pub position: Option<i32>,
+    /// The size where `position` was declared (law L-POSITION).
+    pub position_base: Option<HalfPoints>,
     /// Character tracking, raw twentieths of a point (T12e, I-03
     /// amendment 13 Nov 2026).
     pub tracking: Option<i32>,
@@ -335,7 +337,10 @@ impl CascadeRun {
         self.color_auto = higher.color.is_none() && (higher.color_auto || self.color_auto);
         self.highlight = higher.highlight.or(self.highlight);
         self.vert_align = higher.vert_align.or(self.vert_align);
-        self.position = higher.position.or(self.position);
+        if higher.position.is_some() {
+            self.position = higher.position;
+            self.position_base = higher.position_base;
+        }
         self.tracking = higher.tracking.or(self.tracking);
         self.kern = higher.kern.or(self.kern);
         self.caps = higher.caps.or(self.caps);
@@ -387,6 +392,10 @@ impl CascadeRun {
             highlight: direct.highlight.or(self.highlight),
             vert_align: direct.vert_align.or(self.vert_align),
             position: direct.position.or(self.position),
+            position_base: match direct.position {
+                Some(_) => direct.position_base,
+                None => self.position_base,
+            },
             tracking: direct.tracking.or(self.tracking),
             kern: direct.kern.or(self.kern),
             caps: direct.caps.or(self.caps),

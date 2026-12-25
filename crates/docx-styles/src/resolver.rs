@@ -370,6 +370,13 @@ impl Styles {
                 para_chain.overlay(&styles[index].declaration.paragraph);
                 overlay_list_indent(&mut list_indent, &styles[index].declaration.paragraph);
                 run_chain.overlay(&styles[index].declaration.run);
+                // L-POSITION (R-04): a paragraph style's position is a
+                // share of the size the style has at that point.
+                if style.style_type == StyleType::Paragraph
+                    && styles[index].declaration.run.position.is_some()
+                {
+                    run_chain.position_base = run_chain.font_size.or(defaults.run.font_size);
+                }
                 table_chain.overlay(&styles[index].declaration.table);
             }
             let mut para_merge = defaults.paragraph.clone();
