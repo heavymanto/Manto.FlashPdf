@@ -842,6 +842,31 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     let mut content = Content::new();
     let mut strokes: Vec<PageStroke> = Vec::new();
 
+    // L-BEHIND (R-17): what lies behind the text paints before
+    // everything else, so it never covers a cell fill or a letter.
+    for image in &page.anchored_images {
+        if image.floating && image.behind_doc {
+            emit_image(
+                &mut content,
+                image,
+                &ylaw,
+                height,
+                image.y_tw.to_points() + image.height_tw.to_points(),
+                form_scale(context, image),
+            );
+        }
+    }
+
+    // The painted freeforms with a negative z-index (G3, lotto 30,
+    // law L-VMFREEFORM): behind the document text, the anchored
+    // images' channel (the placement of the two L5-170 carriers is
+    // the declared lacuna of the verbale §5.2).
+    for freeform in &page.freeforms {
+        if freeform.behind_text {
+            paint_freeform(&mut content, freeform, &ylaw, height);
+        }
+    }
+
     // The table cell fills (I-07 amendment, T17e): one exact
     // rectangle per `w:shd` cell, in its own saved state so the
     // fill color never leaks into the text. Emitted before the
@@ -1149,31 +1174,6 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 content.fill_nonzero();
                 content.restore_state();
             }
-        }
-    }
-
-    // The floating (anchored) images with behind_doc=true:
-    // drawn BEFORE the text (Z-order: behind document).
-    for image in &page.anchored_images {
-        if image.floating && image.behind_doc {
-            emit_image(
-                &mut content,
-                image,
-                &ylaw,
-                height,
-                image.y_tw.to_points() + image.height_tw.to_points(),
-                form_scale(context, image),
-            );
-        }
-    }
-
-    // The painted freeforms with a negative z-index (G3, lotto 30,
-    // law L-VMFREEFORM): behind the document text, the anchored
-    // images' channel (the placement of the two L5-170 carriers is
-    // the declared lacuna of the verbale §5.2).
-    for freeform in &page.freeforms {
-        if freeform.behind_text {
-            paint_freeform(&mut content, freeform, &ylaw, height);
         }
     }
 
