@@ -9,7 +9,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 The layout release: tables, text boxes, headers and page breaks sit
 where LibreOffice puts them. On the bench of 244 real-world documents
-178 now look right (same words, lines and pictures in place), 228 have
+180 now look right (same words, lines and pictures in place), 228 have
 the same page count as LibreOffice and 226 keep at least 99% of the
 words.
 
@@ -43,11 +43,15 @@ Packages for Windows and Linux; macOS stays at v0.9.25 for now.
   of a paragraph keeps the paragraph mark on the new page.
 - Paragraph side borders and fills take their measured room.
 - The text of a shape can sit in the middle of its box.
+- In documents of recent Word versions a line that ends in italic wraps
+  where the reference wraps it.
 
 ### Fixed
 
 - An automatic colour, in a style or on the text itself, clears the
   inherited one, and turns white on a dark box.
+- Text that switches the underline of its style off is no longer
+  underlined.
 - A document that declares no default font starts from Calibri 11.
 - Neighbouring paragraphs with the same borders share one box.
 - A checkbox after a tab keeps its square.
