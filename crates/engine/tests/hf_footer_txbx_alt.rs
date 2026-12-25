@@ -294,3 +294,28 @@ fn the_text_stands_in_the_middle_of_its_box() {
     assert_eq!(drop_tw(r#"anchor="ctr"><a:spAutoFit/>"#, 1), 0);
     assert_eq!(drop_tw(r#"anchor="b"><a:spAutoFit/>"#, 1), 0);
 }
+
+/// The red channel of the text of a box filled with `fill`.
+fn ink(fill: &str) -> f64 {
+    let dir = TempDir::new("hf-txbx-ink");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let solid =
+        format!(r#"</a:prstGeom><a:solidFill><a:srgbClr val="{fill}"/></a:solidFill></wps:spPr>"#);
+    let footer = footer_wps("Officialword", 10_234_930).replace("</a:prstGeom></wps:spPr>", &solid);
+    let spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let runs = &composed.document.pages[0].textboxes[0].lines[0].runs;
+    runs[0].color.r
+}
+
+#[test]
+fn a_text_without_colour_turns_white_on_a_dark_box() {
+    // L-AUTOCONTRAST in a box: the threshold of the cells (`sonda150.py`).
+    assert_eq!(ink("9E9E9E"), 1.0);
+    assert_eq!(ink("9F9F9F"), 0.0);
+}
