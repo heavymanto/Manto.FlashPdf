@@ -14353,7 +14353,7 @@ fn collect_connector(
         width_tw: width,
         height_tw: height,
     };
-    let seat = |end: &Option<(Vec<(i32, i32)>, (i32, i32))>, bare| match end {
+    let seat = |end: &Option<LineEndInk>, bare| match end {
         Some((_, joint)) => *joint,
         None => bare,
     };
@@ -14363,6 +14363,9 @@ fn collect_connector(
         out.push(part(outline, Some(ink), None, 0));
     }
 }
+
+/// The outline of a line end and the point where its line stops.
+type LineEndInk = (Vec<(i32, i32)>, (i32, i32));
 
 /// L-LINEEND (R-29, `sonda164.py`): the filled outline of a line end
 /// that points at `tip` coming from `tail`, and the point where the
@@ -14374,7 +14377,7 @@ fn line_end(
     tip: (f64, f64),
     tail: (f64, f64),
     thickness_tw: f64,
-) -> Option<(Vec<(i32, i32)>, (i32, i32))> {
+) -> Option<LineEndInk> {
     use docx_model::{LineEndShape, LineEndSize};
     let end = end?;
     let run = (tip.0 - tail.0, tip.1 - tail.1);
