@@ -83,6 +83,9 @@ pub(crate) struct Theme {
     /// ink (4F81BD, the standard Office scheme). `None` when the
     /// scheme, the slot or the value is absent.
     accent1: Option<[u8; 3]>,
+    /// The `a:lnStyleLst/a:ln/@w` widths, in EMU, in list order
+    /// (L-LINEEND): what `a:lnRef/@idx` counts, from 1.
+    line_widths: Vec<i64>,
 }
 
 impl Theme {
@@ -125,6 +128,9 @@ impl Theme {
                         // walk through untouched.
                         "a:clrScheme" => {
                             theme.read_clr_scheme(&mut scanner, empty)?;
+                        }
+                        "a:lnStyleLst" => {
+                            theme.read_line_styles(&mut scanner, empty)?;
                         }
                         // Everything else (`a:theme`, `a:themeElements`,
                         // `a:fontScheme`, the per-script `a:font`
@@ -255,6 +261,39 @@ impl Theme {
             }
         }
         Ok(())
+    }
+
+    /// The widths of the theme lines, until the list's `End`. A line
+    /// without a width is the 9525 EMU of the schema default.
+    fn read_line_styles(
+        &mut self,
+        scanner: &mut Scanner<'_>,
+        empty: bool,
+    ) -> Result<(), StylesError> {
+        if empty {
+            return Ok(());
+        }
+        loop {
+            match scanner.next()? {
+                Event::Start(element) | Event::Empty(element)
+                    if element.name().as_ref() == "a:ln" =>
+                {
+                    let width = attribute(scanner, &element, "w")?;
+                    let width = width.and_then(|raw| raw.trim().parse().ok());
+                    self.line_widths.push(width.unwrap_or(9_525));
+                }
+                Event::End(element) if element.name().as_ref() == "a:lnStyleLst" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The width of the 1-based theme line `index`, in EMU.
+    pub(crate) fn line_width(&self, index: u32) -> Option<i64> {
+        let slot = usize::try_from(index).ok()?.checked_sub(1)?;
+        self.line_widths.get(slot).copied()
     }
 
     /// The accent1 colour of the parsed theme, if the scheme

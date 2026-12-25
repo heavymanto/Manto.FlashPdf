@@ -610,7 +610,7 @@ fn cell_anchor_textboxes(
                 fill: shape.fill.map(|color| fill_color(Some(color))),
                 stroke: shape.stroke.map(|color| fill_color(Some(color))),
                 stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
-                corner_radius_tw: mantoconvert_units::Twips::new(0),
+                corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(&shape.position)),
                 lines: Vec::new(),
             });
         }
@@ -1458,7 +1458,7 @@ pub fn assemble_document(
                         fill: tb.fill.map(|c| fill_color(Some(c))),
                         stroke: tb.stroke.map(|c| fill_color(Some(c))),
                         stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
-                        corner_radius_tw: mantoconvert_units::Twips::new(0),
+                        corner_radius_tw: mantoconvert_units::Twips::new(tb.corner_radius_tw),
                         lines,
                     });
                 }
@@ -1596,7 +1596,9 @@ pub fn assemble_document(
                                 b: c.b as f64 / 255.0,
                             }),
                             stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
-                            corner_radius_tw: mantoconvert_units::Twips::new(0),
+                            corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(
+                                &tb.position,
+                            )),
                             lines,
                         }
                     })
@@ -1668,7 +1670,9 @@ pub fn assemble_document(
                                     stroke_width_tw: mantoconvert_units::Twips::new(
                                         tb.stroke_width_tw,
                                     ),
-                                    corner_radius_tw: mantoconvert_units::Twips::new(0),
+                                    corner_radius_tw: mantoconvert_units::Twips::new(
+                                        tb.corner_radius_tw,
+                                    ),
                                     lines,
                                 }
                             })
@@ -2603,6 +2607,8 @@ pub struct InlineTextbox {
     pub stroke: Option<docx_model::Color>,
     /// The `a:ln` stroke width in twips.
     pub stroke_width_tw: i32,
+    /// The radius of the round corners, in twips (L-ROUNDBOX).
+    pub corner_radius_tw: i32,
     /// The shape's left content inset (the content lines place in box
     /// space, the floating textbox law).
     pub inset_left_tw: i32,
@@ -3862,7 +3868,7 @@ pub(crate) fn compose_document(
                 &paragraph.runs,
                 paragraphs.len(),
                 section_index,
-                styles.theme_accent1(),
+                styles,
                 // G3 (law L-VML-M28): the host's resolved left
                 // indent - a Text-relative freeform rides the host
                 // pen (the inline groups of L5-227).
@@ -4130,6 +4136,7 @@ pub(crate) fn compose_document(
                                 fill: textbox.fill,
                                 stroke: textbox.stroke,
                                 stroke_width_tw: textbox.stroke_width_tw,
+                                corner_radius_tw: corner_radius_tw(&textbox.position),
                                 inset_left_tw: textbox.position.inset_left_tw,
                                 lines: textbox_composed_lines,
                             });
@@ -5785,6 +5792,8 @@ pub struct HfPartTextbox {
     pub stroke: Option<docx_model::Color>,
     /// Border stroke width, in twips.
     pub stroke_width_tw: i32,
+    /// The radius of the round corners, in twips (L-ROUNDBOX).
+    pub corner_radius_tw: i32,
     /// The text insets the placement reads (the box lines place in
     /// box space, like the body's).
     pub inset_left_tw: i32,
@@ -7873,6 +7882,7 @@ fn compose_hf_lines(
                         fill: textbox.fill,
                         stroke: textbox.stroke,
                         stroke_width_tw: textbox.stroke_width_tw,
+                        corner_radius_tw: corner_radius_tw(&textbox.position),
                         inset_left_tw: textbox.position.inset_left_tw,
                         inset_right_tw: textbox.position.inset_right_tw,
                         lines,
@@ -14096,7 +14106,7 @@ fn collect_freeforms(
     runs: &[docx_model::Run],
     paragraph_index: usize,
     section_index: usize,
-    accent1: Option<[u8; 3]>,
+    styles: &Styles,
     host_indent_tw: i32,
     out: &mut Vec<layout::Freeform>,
 ) {
@@ -14124,7 +14134,7 @@ fn collect_freeforms(
                         &hyperlink.runs,
                         paragraph_index,
                         section_index,
-                        accent1,
+                        styles,
                         host_indent_tw,
                         out,
                     );
@@ -14134,7 +14144,7 @@ fn collect_freeforms(
                         connector,
                         paragraph_index,
                         section_index,
-                        accent1,
+                        styles,
                         host_indent_tw,
                         out,
                     );
@@ -14185,7 +14195,7 @@ fn collect_connector(
     connector: &docx_model::Connector,
     paragraph_index: usize,
     section_index: usize,
-    accent1: Option<[u8; 3]>,
+    styles: &Styles,
     host_indent_tw: i32,
     out: &mut Vec<layout::Freeform>,
 ) {
@@ -14201,7 +14211,9 @@ fn collect_connector(
         .and_then(parse_hex_color)
         .or_else(|| {
             if connector.style_scheme.as_deref() == Some("accent1") {
-                accent1.map(|[r, g, b]| docx_model::Color { r, g, b })
+                styles
+                    .theme_accent1()
+                    .map(|[r, g, b]| docx_model::Color { r, g, b })
             } else {
                 None
             }
@@ -14213,62 +14225,131 @@ fn collect_connector(
     let stroke_width_tw = if connector.stroke_width_tw > 0 {
         connector.stroke_width_tw
     } else if connector.style_scheme.is_some() {
-        LNREF_LANE_TW
+        connector
+            .style_line
+            .and_then(|index| styles.theme_line_width(index))
+            .and_then(|emu| i32::try_from(emu / 635).ok())
+            .unwrap_or(LNREF_LANE_TW)
     } else {
         connector.stroke_width_tw
     };
     let width = connector.position.width_tw;
     let height = connector.position.height_tw;
-    let segment = layout::Freeform {
+    // L-LINEEND: the flips choose the diagonal and its direction.
+    let across = |flip: bool, size: i32| if flip { (size, 0) } else { (0, size) };
+    let (from_x, to_x) = across(connector.flip_h, width);
+    let (from_y, to_y) = across(connector.flip_v, height);
+    let start = (f64::from(from_x), f64::from(from_y));
+    let stop = (f64::from(to_x), f64::from(to_y));
+    let thickness = f64::from(stroke_width_tw);
+    let first = line_end(connector.start, start, stop, thickness);
+    let last = line_end(connector.end, stop, start, thickness);
+    let part = |points: Vec<(i32, i32)>,
+                fill,
+                stroke: Option<docx_model::Color>,
+                stroke_width_tw| layout::Freeform {
         position: connector.position.clone(),
         paragraph_index,
         section_index,
         host_indent_tw,
-        subpaths: vec![vec![(0, 0), (width, height)]],
-        subpaths_closed: vec![false],
-        fill: None,
-        stroke: Some(ink),
+        subpaths: vec![points],
+        subpaths_closed: vec![stroke.is_none()],
+        fill,
+        stroke,
         stroke_width_tw,
         x_tw: 0,
         y_tw: 0,
         width_tw: width,
         height_tw: height,
     };
-    out.push(segment);
-    if connector.head_triangle {
-        let half = HEAD_BASE_TW / 2;
-        let (tip_x, tip_y) = (width, height);
-        let head = layout::Freeform {
-            position: connector.position.clone(),
-            paragraph_index,
-            section_index,
-            host_indent_tw,
-            subpaths: vec![vec![
-                (tip_x - half, tip_y),
-                (tip_x + half, tip_y),
-                (tip_x, tip_y),
-            ]],
-            subpaths_closed: vec![true],
-            fill: Some(ink),
-            stroke: None,
-            stroke_width_tw: 0,
-            x_tw: 0,
-            y_tw: 0,
-            width_tw: width,
-            height_tw: height,
-        };
-        out.push(head);
+    let seat = |end: &Option<(Vec<(i32, i32)>, (i32, i32))>, bare| match end {
+        Some((_, joint)) => *joint,
+        None => bare,
+    };
+    let line = vec![seat(&first, (from_x, from_y)), seat(&last, (to_x, to_y))];
+    out.push(part(line, None, Some(ink), stroke_width_tw));
+    for (outline, _) in [first, last].into_iter().flatten() {
+        out.push(part(outline, Some(ink), None, 0));
     }
 }
 
-/// The triangle head base of a connector, twips: the measured 5.9 pt
-/// (verbale round 2), 118 tw.
-const HEAD_BASE_TW: i32 = 118;
+/// L-LINEEND (R-29, `sonda164.py`): the filled outline of a line end
+/// that points at `tip` coming from `tail`, and the point where the
+/// line stops inside it. Medium is 3 line widths, small 2, large 5; a
+/// line under 1.98 pt counts as that. A triangle ends at the tip, a
+/// diamond and an oval are centered on it.
+fn line_end(
+    end: Option<docx_model::LineEnd>,
+    tip: (f64, f64),
+    tail: (f64, f64),
+    thickness_tw: f64,
+) -> Option<(Vec<(i32, i32)>, (i32, i32))> {
+    use docx_model::{LineEndShape, LineEndSize};
+    let end = end?;
+    let run = (tip.0 - tail.0, tip.1 - tail.1);
+    let whole = run.0.hypot(run.1);
+    if whole <= 0.0 {
+        return None;
+    }
+    let ahead = (run.0 / whole, run.1 / whole);
+    let scale = |size| {
+        let factor = match size {
+            LineEndSize::Small => 2.0,
+            LineEndSize::Medium => 3.0,
+            LineEndSize::Large => 5.0,
+        };
+        factor * thickness_tw.max(THIN_LINE_TW)
+    };
+    let (length, half) = (scale(end.length), scale(end.width) / 2.0);
+    // `back` along the line from the tip, `side` across it.
+    let at = |back: f64, side: f64| {
+        (
+            (tip.0 - ahead.0 * back - ahead.1 * side).round() as i32,
+            (tip.1 - ahead.1 * back + ahead.0 * side).round() as i32,
+        )
+    };
+    let middle = length / 2.0;
+    let (outline, joint) = match end.shape {
+        LineEndShape::Triangle => (
+            vec![at(0.0, 0.0), at(length, half), at(length, -half)],
+            length * 14.0 / 15.0,
+        ),
+        LineEndShape::Stealth => (
+            vec![
+                at(0.0, 0.0),
+                at(length, half),
+                at(length * 0.6, 0.0),
+                at(length, -half),
+            ],
+            length * 0.54,
+        ),
+        LineEndShape::Diamond => (
+            vec![
+                at(middle, 0.0),
+                at(0.0, half),
+                at(-middle, 0.0),
+                at(0.0, -half),
+            ],
+            length * 0.43,
+        ),
+        LineEndShape::Oval => (
+            (0..12)
+                .map(|step| {
+                    let angle = f64::from(step) * std::f64::consts::TAU / 12.0;
+                    at(middle * angle.cos(), half * angle.sin())
+                })
+                .collect(),
+            length * 0.43,
+        ),
+    };
+    Some((outline, at(joint.min(whole), 0.0)))
+}
 
-/// The lnRef lane width of a connector, twips (G3 law
-/// L-CONNECTOR-INK): the measured 2.5 pt body of the L5-201
-/// carriers - the idx-2 lane the bare `a:ln` of a styled connector
-/// draws at (verbale round 2, converging at 150/300/600 dpi).
+/// The thinnest line a line end is scaled on, twips (0.7 mm).
+const THIN_LINE_TW: f64 = 39.685;
+
+/// The width of a styled connector whose theme declares no line
+/// styles, twips.
 const LNREF_LANE_TW: i32 = 50;
 
 /// Parse a six-digit `RRGGBB` hex colour verbatim (the `a:ln`
@@ -16984,12 +17065,19 @@ struct BoxBoundary {
 /// L5-196 minimal as `r * (1 - sqrt(1/2))`, `r = min(w,h) * adj / 100000`.
 /// The rect preset (no adj) keeps the zero inset.
 fn corner_inset_tw(position: &docx_model::TextboxPosition) -> i32 {
-    let Some(adj) = position.round_adj else {
-        return 0;
-    };
+    (corner_radius(position) * (1.0 - 0.5_f64.sqrt())).round() as i32
+}
+
+/// L-ROUNDBOX (R-29): the corner radius of a round box, in twips: the
+/// adj share of the short side, at most half of it; 0 for a rect.
+fn corner_radius(position: &docx_model::TextboxPosition) -> f64 {
+    let adj = position.round_adj.unwrap_or(0).min(50_000);
     let short = position.width_tw.min(position.height_tw).max(0) as f64;
-    let radius = short * f64::from(adj) / 100_000.0;
-    (radius * (1.0 - 0.5_f64.sqrt())).round() as i32
+    short * f64::from(adj) / 100_000.0
+}
+
+fn corner_radius_tw(position: &docx_model::TextboxPosition) -> i32 {
+    corner_radius(position).round() as i32
 }
 
 #[allow(clippy::too_many_arguments)]

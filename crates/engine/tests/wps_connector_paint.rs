@@ -285,12 +285,9 @@ fn a_connector_draws_both_its_ends() {
     let drawn = drawn("wpsconn-both", &level(ends));
     assert_eq!(drawn.len(), 3);
     // The diamond is centered on the very end of the line.
-    assert!(
-        drawn
-            .iter()
-            .any(|shape| shape[..] == [(-60, 0), (0, 60), (60, 0), (0, -60)]),
-        "{drawn:?}"
-    );
+    let mut diamond = drawn[1].clone();
+    diamond.sort_unstable();
+    assert_eq!(diamond, [(-60, 0), (0, -60), (0, 60), (60, 0)]);
 }
 
 #[test]

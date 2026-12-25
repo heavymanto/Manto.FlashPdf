@@ -23,10 +23,10 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
-    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, PositionalTab,
-    PtabAlignment, PtabRelative, Run, RunContent, Textbox, TextboxPosition, TextboxRelative,
-    ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlLine, VmlStroke,
-    WpgLine,
+    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, LineEnd, LineEndShape,
+    LineEndSize, PositionalTab, PtabAlignment, PtabRelative, Run, RunContent, Textbox,
+    TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform,
+    VmlGroupTransform, VmlLine, VmlStroke, WpgLine,
 };
 use crate::{
     AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, RelativeFrom, WrapKind,
@@ -2802,8 +2802,12 @@ struct WpsChoice {
     prst_geom: Option<String>,
     /// The `a:gd name="adj"` of a roundRect preset (L-ROUNDRECT-INSET).
     round_adj: Option<u32>,
-    /// The `a:ln/a:tailEnd` triangle head (L-CONNECTOR-MAP2).
-    head_triangle: bool,
+    /// The `a:headEnd` and the `a:tailEnd` of the line (L-LINEEND).
+    line_start: Option<LineEnd>,
+    line_end: Option<LineEnd>,
+    /// The `a:xfrm/@flipH` and `@flipV` of the shape.
+    flip_h: bool,
+    flip_v: bool,
     /// Whether the `a:ln` colour was explicit (a parsed
     /// `a:solidFill`) or the black Word default (G3 law
     /// L-CONNECTOR-INK: under an lnRef the default defers to the
@@ -2813,6 +2817,8 @@ struct WpsChoice {
     /// L-CONNECTOR-INK): `None` without the style block or the
     /// reference (the explicit `a:ln` paint keeps winning).
     style_scheme: Option<String>,
+    /// The `wps:style/a:lnRef/@idx` (L-LINEEND).
+    style_line: Option<u32>,
     /// Whether the Choice can SERVE a shape alone (G3 lotto 33): the
     /// historical condition - a txbxContent, a wrap or the inline
     /// form. The Choice data now collects REGARDLESS (a painted
@@ -2821,6 +2827,33 @@ struct WpsChoice {
     /// typed reason), but only a served choice becomes a Textbox on
     /// the no-fallback path.
     served: bool,
+}
+
+/// One `a:headEnd` or `a:tailEnd` (L-LINEEND). `none` and the open
+/// `arrow`, which no document of the corpus carries, answer `None`.
+fn read_line_end(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+) -> Result<Option<LineEnd>, ModelError> {
+    let shape = match scanner.attribute(element, "type")?.as_deref() {
+        Some("triangle") => LineEndShape::Triangle,
+        Some("stealth") => LineEndShape::Stealth,
+        Some("diamond") => LineEndShape::Diamond,
+        Some("oval") => LineEndShape::Oval,
+        _ => return Ok(None),
+    };
+    let size = |name: &str| -> Result<LineEndSize, ModelError> {
+        Ok(match scanner.attribute(element, name)?.as_deref() {
+            Some("sm") => LineEndSize::Small,
+            Some("lg") => LineEndSize::Large,
+            _ => LineEndSize::Medium,
+        })
+    };
+    Ok(Some(LineEnd {
+        shape,
+        width: size("w")?,
+        length: size("len")?,
+    }))
 }
 
 /// Read the text content of one element (the `wp:posOffset` body).
@@ -2913,7 +2946,11 @@ fn parse_wps_choice(
     let mut prst_geom: Option<String> = None;
     let mut round_adj: Option<u32> = None;
     // The `a:ln/a:tailEnd` triangle of the shape (L-CONNECTOR-MAP2).
-    let mut head_triangle = false;
+    let mut line_start: Option<LineEnd> = None;
+    let mut line_end: Option<LineEnd> = None;
+    let mut flip_h = false;
+    let mut flip_v = false;
+    let mut style_line: Option<u32> = None;
     // Whether the `a:ln` colour was EXPLICIT (a parsed `a:solidFill`
     // child) or the black Word default the bare element carries (G3
     // law L-CONNECTOR-INK: under an lnRef the default never reaches
@@ -3279,6 +3316,11 @@ fn parse_wps_choice(
                                             if let Some(raw) = scanner.attribute(element, "rot")? {
                                                 rotation_60000 = raw.parse::<i64>().unwrap_or(0);
                                             }
+                                            let on = |raw: Option<String>| {
+                                                matches!(raw.as_deref(), Some("1" | "true"))
+                                            };
+                                            flip_h = on(scanner.attribute(element, "flipH")?);
+                                            flip_v = on(scanner.attribute(element, "flipV")?);
                                         }
                                         // G3 (lotto 33, law L-ANCSHAPE-CELL):
                                         // the preset geometry, verbatim
@@ -3361,11 +3403,17 @@ fn parse_wps_choice(
                                                                     scanner
                                                                         .skip_content(ln_empty)?;
                                                                 }
+                                                                "a:headEnd" => {
+                                                                    line_start = read_line_end(
+                                                                        scanner, element,
+                                                                    )?;
+                                                                    scanner
+                                                                        .skip_content(ln_empty)?;
+                                                                }
                                                                 "a:tailEnd" => {
-                                                                    head_triangle = scanner
-                                                                        .attribute(element, "type")?
-                                                                        .as_deref()
-                                                                        == Some("triangle");
+                                                                    line_end = read_line_end(
+                                                                        scanner, element,
+                                                                    )?;
                                                                     scanner
                                                                         .skip_content(ln_empty)?;
                                                                 }
@@ -3418,6 +3466,9 @@ fn parse_wps_choice(
                                 match event {
                                     Event::Start(ref element) | Event::Empty(ref element) => {
                                         if element.name().as_ref() == "a:lnRef" && !ref_empty {
+                                            style_line = scanner
+                                                .attribute(element, "idx")?
+                                                .and_then(|idx| idx.trim().parse().ok());
                                             let ref_depth = scanner.depth;
                                             loop {
                                                 let event = scanner.next()?;
@@ -3528,6 +3579,12 @@ fn parse_wps_choice(
             || inline_shape
             || matches!(prst_geom.as_deref(), Some("straightConnector1" | "line"));
         position.wrap = wrap;
+        // L-ROUNDBOX: only these presets have the round outline.
+        let round_adj = match prst_geom.as_deref() {
+            Some("roundRect") => Some(round_adj.unwrap_or(16_667)),
+            Some("flowChartAlternateProcess") => Some(16_667),
+            _ => None,
+        };
         *choice = Some(WpsChoice {
             position,
             paragraphs,
@@ -3537,9 +3594,13 @@ fn parse_wps_choice(
             stroke_width_tw,
             prst_geom,
             round_adj,
-            head_triangle,
+            line_start,
+            line_end,
+            flip_h,
+            flip_v,
             stroke_explicit,
             style_scheme,
+            style_line,
             served,
         });
     }
@@ -4514,8 +4575,15 @@ fn parse_alternate_content(
                             .map(|color| format!("{:02X}{:02X}{:02X}", color.r, color.g, color.b))
                     },
                     stroke_width_tw: wps.stroke_width_tw,
-                    head_triangle: wps.head_triangle,
+                    head_triangle: wps
+                        .line_end
+                        .is_some_and(|end| end.shape == LineEndShape::Triangle),
                     style_scheme: wps.style_scheme,
+                    style_line: wps.style_line,
+                    flip_h: wps.flip_h,
+                    flip_v: wps.flip_v,
+                    start: wps.line_start,
+                    end: wps.line_end,
                 }));
             } else {
                 run.content.push(RunContent::Textbox(Textbox {

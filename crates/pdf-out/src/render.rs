@@ -1236,7 +1236,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 color4(fill.g) as f32,
                 color4(fill.b) as f32,
             );
-            content.rect(0.0, 0.0, w as f32, h as f32);
+            box_path(&mut content, w, h, tb.corner_radius_tw.to_points());
             content.fill_nonzero();
         }
 
@@ -1250,7 +1250,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     color4(stroke.b) as f32,
                 );
                 content.set_line_width(thickness as f32);
-                content.rect(0.0, 0.0, w as f32, h as f32);
+                box_path(&mut content, w, h, tb.corner_radius_tw.to_points());
                 content.stroke();
             }
         }
@@ -1486,6 +1486,54 @@ fn emit_freeform_subpath(
         } else {
             content.line_to(x as f32, y as f32);
         }
+    }
+    content.close_path();
+}
+
+/// The outline of a text box at the origin: a rect, or with a radius
+/// the four sides joined by quarter circles (L-ROUNDBOX, R-29).
+fn box_path(content: &mut Content, width: f64, height: f64, radius: f64) {
+    let radius = radius.min(width / 2.0).min(height / 2.0);
+    if radius <= 0.0 {
+        content.rect(0.0, 0.0, width as f32, height as f32);
+        return;
+    }
+    // The control points of the cubic closest to a quarter circle.
+    let pull = radius * (1.0 - 0.552_284_75);
+    let at = |x: f64, y: f64| (round4(x) as f32, round4(y) as f32);
+    let (right, top) = (width - radius, height - radius);
+    let start = at(radius, 0.0);
+    content.move_to(start.0, start.1);
+    for (side, first, second, corner_end) in [
+        (
+            at(right, 0.0),
+            at(width - pull, 0.0),
+            at(width, pull),
+            at(width, radius),
+        ),
+        (
+            at(width, top),
+            at(width, height - pull),
+            at(width - pull, height),
+            at(right, height),
+        ),
+        (
+            at(radius, height),
+            at(pull, height),
+            at(0.0, height - pull),
+            at(0.0, top),
+        ),
+        (at(0.0, radius), at(0.0, pull), at(pull, 0.0), start),
+    ] {
+        content.line_to(side.0, side.1);
+        content.cubic_to(
+            first.0,
+            first.1,
+            second.0,
+            second.1,
+            corner_end.0,
+            corner_end.1,
+        );
     }
     content.close_path();
 }

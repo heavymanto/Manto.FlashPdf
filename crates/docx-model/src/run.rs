@@ -470,7 +470,8 @@ pub struct TextboxPosition {
     /// text stands in the middle of the room between the insets.
     pub text_middle_anchored: bool,
     /// L-ROUNDRECT-INSET (I-02 amendment): the `a:gd name="adj"` of a
-    /// `roundRect` preset, verbatim (ST_GeomGuideFormula `val N`,
+    /// `roundRect` preset (or `flowChartAlternateProcess`, the same
+    /// outline), 16667 when undeclared (ST_GeomGuideFormula `val N`,
     /// 100000 = half the short side). `None` = the rect reading (no
     /// corner inset) and every other preset.
     pub round_adj: Option<u32>,
@@ -583,6 +584,44 @@ pub struct Connector {
     /// `accent1`). The theme resolves the name downstream; the
     /// explicit `a:ln` paint, when present, keeps winning.
     pub style_scheme: Option<String>,
+    /// The `wps:style/a:lnRef/@idx`: which line of the theme gives the
+    /// width the `a:ln` does not declare (L-LINEEND, 1-based).
+    pub style_line: Option<u32>,
+    /// `a:xfrm/@flipH` and `@flipV`: the diagonal the line runs along.
+    pub flip_h: bool,
+    pub flip_v: bool,
+    /// The `a:headEnd`, drawn where the line starts.
+    pub start: Option<LineEnd>,
+    /// The `a:tailEnd`, drawn where the line stops.
+    pub end: Option<LineEnd>,
+}
+
+/// The ornament at one end of a line (L-LINEEND).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineEnd {
+    pub shape: LineEndShape,
+    /// Across the line (`@w`).
+    pub width: LineEndSize,
+    /// Along the line (`@len`).
+    pub length: LineEndSize,
+}
+
+/// The served `ST_LineEndType` values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEndShape {
+    Triangle,
+    Stealth,
+    Diamond,
+    Oval,
+}
+
+/// `ST_LineEndWidth` and `ST_LineEndLength`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineEndSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
 }
 
 /// A plain stroked `v:line` (L-VLINE-EMIT): the painted filet, emitted

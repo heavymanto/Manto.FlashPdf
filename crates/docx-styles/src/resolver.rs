@@ -592,6 +592,12 @@ impl Styles {
         self.theme.accent1()
     }
 
+    /// The width in EMU of the theme line an `a:lnRef/@idx` names
+    /// (L-LINEEND, 1-based); `None` when the theme has no such line.
+    pub fn theme_line_width(&self, index: u32) -> Option<i64> {
+        self.theme.line_width(index)
+    }
+
     /// Whether any style or the docDefaults declares a THEME ascii
     /// slot (G3 L-FONTTABLE (b)): with run-level theme references
     /// this is the document-level half of the theme-usage test (the

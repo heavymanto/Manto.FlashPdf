@@ -269,5 +269,5 @@ fn a_round_box_draws_four_arcs_and_no_rect() {
     assert_eq!(arcs, 8, "four corners filled, four stroked");
     assert!(!content.contains("200 66 re"), "no square corner is left");
     // The box is 200 x 66 pt, the radius 10 pt.
-    assert!(content.contains("190 66 l"), "{content}");
+    assert!(content.contains("\n10 66 l"), "{content}");
 }
