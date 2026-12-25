@@ -186,3 +186,18 @@ fn c_the_box_carries_its_corner_radius() {
     assert_eq!(corner_radius("rect", None), 0);
     assert_eq!(corner_radius("plaque", Some(16667)), 0);
 }
+
+#[test]
+fn d_the_corner_insets_the_sides_too() {
+    // `sonda164.py`: 7.2 + r * (1 - sqrt(1/2)) pt from the box left.
+    let first_x = |prst: &str, adj: Option<u32>| {
+        let body = round_box(prst, adj).replace(r#"w:val="center""#, r#"w:val="left""#);
+        let composed = compose_body("roundrect-sides", &body);
+        let line = &composed.document.pages[0].textboxes[0].lines[0];
+        line.runs[0].x_tw.get()
+    };
+    assert_eq!(
+        first_x("roundRect", Some(16667)),
+        first_x("rect", None) + corner_inset_tw(16667)
+    );
+}
