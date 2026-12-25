@@ -3157,6 +3157,26 @@ pub(crate) fn compose_document(
                         styles,
                         legacy_cellmar,
                     );
+                    // R-40: the page break around the opening cell.
+                    let after_break = block_index > 0
+                        && matches!(section.body[block_index - 1], Block::Paragraph(_));
+                    let last_line = paragraphs
+                        .last_mut()
+                        .filter(|_| after_break)
+                        .and_then(|above| above.lines.last_mut());
+                    let mut opened = None;
+                    if let Some(line) = last_line {
+                        if line.page_break_after {
+                            opened = without_opening_space(docx_table);
+                        } else if docx_table.props.floating.is_none()
+                            && opening_paragraph(docx_table).is_some_and(|first| {
+                                styles.resolve_paragraph(first).page_break_before == Some(true)
+                            })
+                        {
+                            line.page_break_after = true;
+                        }
+                    }
+                    let docx_table = opened.as_ref().unwrap_or(docx_table);
                     // Without room beside it the table is an ordinary
                     // float of the margin frame (law L-FLOATWIDE).
                     let in_flow;
@@ -4936,6 +4956,18 @@ pub(crate) fn compose_document(
             if !para_carries_content {
                 mark_only.push(paragraphs.len());
             }
+            // L-BREAKSPACE (R-40): from mode 15 the paragraph's own page
+            // break leaves none of its space.
+            let page_break_before =
+                resolved.page_break_before.unwrap_or(false) || leading_break_skipped;
+            let space_dropped = page_break_before && !legacy_cellmar && block_index > 0;
+            let spacing_before_tw = resolved
+                .spacing_before
+                .filter(|_| !space_dropped)
+                .map_or(0, |space| space.get());
+            let before_autospacing = resolved
+                .before_autospacing
+                .filter(|_| !space_dropped && !resolved.before_declared_directly);
             let para_flow = if flow_lines.is_empty() {
                 // Safety net: every paragraph must have at least one line
                 // (pilcrow) even if all segments were skipped.
@@ -4944,7 +4976,7 @@ pub(crate) fn compose_document(
                 placed_lines.push(placed);
                 ParagraphFlow {
                     section: section_index,
-                    spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
+                    spacing_before_tw,
                     spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
                     line_rule: line_rule(resolved.line_spacing),
                     keep_with_next: resolved.keep_with_next,
@@ -4958,9 +4990,7 @@ pub(crate) fn compose_document(
                     // presence drives the same-list drop, Some(true)
                     // drives the HTML constant.
                     after_autospacing: resolved.after_autospacing,
-                    before_autospacing: resolved
-                        .before_autospacing
-                        .filter(|_| !resolved.before_declared_directly),
+                    before_autospacing,
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: drawn_rule(&resolved.border_bottom),
                     border_top: drawn_rule(&resolved.border_top),
@@ -4971,15 +5001,14 @@ pub(crate) fn compose_document(
                     // (direct or through the style chain); G3 (law
                     // L-BRSEG): a skipped leading break segment rides
                     // the same flag.
-                    page_break_before: resolved.page_break_before.unwrap_or(false)
-                        || leading_break_skipped,
+                    page_break_before,
                     begins_with_page_break: leading_break_skipped,
                     lines: flow_lines,
                 }
             } else {
                 ParagraphFlow {
                     section: section_index,
-                    spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
+                    spacing_before_tw,
                     spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
                     line_rule: line_rule(resolved.line_spacing),
                     keep_with_next: resolved.keep_with_next,
@@ -4993,9 +5022,7 @@ pub(crate) fn compose_document(
                     // presence drives the same-list drop, Some(true)
                     // drives the HTML constant.
                     after_autospacing: resolved.after_autospacing,
-                    before_autospacing: resolved
-                        .before_autospacing
-                        .filter(|_| !resolved.before_declared_directly),
+                    before_autospacing,
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: drawn_rule(&resolved.border_bottom),
                     border_top: drawn_rule(&resolved.border_top),
@@ -5006,8 +5033,7 @@ pub(crate) fn compose_document(
                     // (direct or through the style chain); G3 (law
                     // L-BRSEG): a skipped leading break segment rides
                     // the same flag.
-                    page_break_before: resolved.page_break_before.unwrap_or(false)
-                        || leading_break_skipped,
+                    page_break_before,
                     begins_with_page_break: leading_break_skipped,
                     lines: flow_lines,
                 }
@@ -14142,6 +14168,8 @@ fn segments_with<'a>(
                             no_break_hyphen: false,
                         });
                 }
+                // L-CELLBREAK (R-40): a cell knows no page break.
+                RunContent::Break(WordBreak::Page) if in_cell => {}
                 RunContent::Break(WordBreak::Page) => {
                     out.last_mut()
                         .expect("the first segment opens the list")
@@ -14851,6 +14879,27 @@ fn has_side_room(
     let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
     let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
     left_tw - left_gap_tw >= MIN_LANE_TW || column_tw - right_tw - right_gap_tw >= MIN_LANE_TW
+}
+
+/// The first paragraph of the table's first cell.
+fn opening_paragraph(table: &Table) -> Option<&Paragraph> {
+    match table.rows.first()?.cells.first()?.content.first()? {
+        Block::Paragraph(paragraph) => Some(paragraph),
+        _ => None,
+    }
+}
+
+/// The table a page break precedes: its opening paragraph has no space
+/// before (R-40, law L-BREAKTABLE). `None` when it opens on no paragraph.
+fn without_opening_space(table: &Table) -> Option<Table> {
+    opening_paragraph(table)?;
+    let mut table = table.clone();
+    if let Some(Block::Paragraph(first)) = table.rows[0].cells[0].content.first_mut() {
+        first.props.spacing_before = Some(Twips::new(0));
+        first.props.before_autospacing = None;
+        first.props.before_declared_directly = true;
+    }
+    Some(table)
 }
 
 /// Whether a body table floats without declaring `w:horzAnchor`.

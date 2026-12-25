@@ -632,15 +632,10 @@ fn after_a_hard_break_the_next_line_starts_at_text_top() {
 }
 
 #[test]
-fn before_after_a_break_that_opens_its_own_paragraph_is_suppressed() {
-    // L-DIAG-173/201 (errata R-12 D4) REVERTED: the blanket "LO keeps
-    // the before" law regressed L5-186 (LO suppresses it there,
-    // -0.046 SSIM) while fixing L5-205 (LO keeps it, +0.032): the
-    // discriminant is unfound (hypothesis: LO keeps the before only
-    // when the break closes a page with content). Until the scoped
-    // re-landing (patch preserved in
-    // TMP\diag-173\green-attempt-full.patch) the law is suppression:
-    // the first line of the new page sits at the natural top (1200).
+fn before_after_a_break_that_opens_its_own_paragraph_survives() {
+    // Law L-BREAKSPACE (R-40), the discriminant L-DIAG-173/201 missed:
+    // what survives is the part of the `before` the paragraph above
+    // does not already cover with its `after` (none here: 1200 + 500).
     let closing = para(lines(body(), 1));
     let flow = ParagraphFlow {
         after_autospacing: None,
@@ -652,7 +647,7 @@ fn before_after_a_break_that_opens_its_own_paragraph_is_suppressed() {
     };
     let pages = run(&document(vec![closing, flow]));
     assert_eq!(pages.len(), 2);
-    assert_eq!(baselines(&pages[1]), vec![1200]);
+    assert_eq!(baselines(&pages[1]), vec![1700]);
 }
 
 #[test]

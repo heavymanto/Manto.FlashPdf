@@ -1068,6 +1068,93 @@ fn boundary_font_step(
     }
 }
 
+/// The spacing terms two consecutive paragraphs put at their boundary:
+/// the `after` of the first and the `before` of the second.
+fn boundary_terms_tw(
+    doc: &Document,
+    prev_para: &ParagraphFlow,
+    next_para: &ParagraphFlow,
+) -> (i32, i32) {
+    // R-04 section 4.1 errata (T16a) + G3 (law L-CTX-BEFORE,
+    // batch 16, `TMP\g3\consentement\verbale.md` sections 3-5):
+    // `w:contextualSpacing` suppresses the spacing terms at a
+    // same-style boundary - the `after` of A when A carries the
+    // flag (own-flag, probes C/D confirmed by mutC), the
+    // `before` of B only when BOTH A and B carry it (AND
+    // semantics: the real L5-178 form applies the before=465 of
+    // its empty [90]/[92] paragraphs because their predecessors
+    // carry the explicit w:val="0"; mutC pins the symmetric
+    // side). The original T16a probe F sampled the before term
+    // only with both flags on. The extra, the border and the
+    // max-vs-sum rule are untouched.
+    let same_style = prev_para.style_key == next_para.style_key;
+    // G3 (law L-LISTSPACING, ERRATA of batch 10,
+    // `TMP\g3\lsp-errata\verbale-passo0.md`): two adjacent
+    // paragraphs of the same EFFECTIVE list drop a spacing term
+    // only when the term's OWNING paragraph carries an effective
+    // autospacing attribute - the implicit list-continuity
+    // contextualSpacing exists only in the auto mode, and it is
+    // per-term (the b160 matrix cell: afterAutospacing with a
+    // declared before=160 keeps max(0, 160) = 160). The value of
+    // the attribute is inert: LibreOffice ignores it, "0"
+    // activates the mode too (auto0-both == auto1-both intra);
+    // toward a NON-list neighbour the declared value survives
+    // (the exit measurement). Without the attribute the terms
+    // apply normally even between same-numId paragraphs (L4-096:
+    // LO applies after=160, our old engine sat at the after=0
+    // position). A separate predicate from T16a's same_style on
+    // purpose: the list law is relation-owned (both terms die
+    // regardless of flags and styles only in the auto mode), the
+    // T16a flag owns only its own term; the two suppressions OR
+    // together.
+    let same_list = matches!(
+        (prev_para.num_id, next_para.num_id),
+        (Some(id), Some(other)) if id == other && id != 0
+    );
+    let after = if (same_list && prev_para.after_autospacing.is_some())
+        || (same_style && prev_para.contextual_spacing)
+    {
+        0
+    } else {
+        autospacing_term_tw(doc, prev_para.after_autospacing, prev_para.spacing_after_tw)
+    };
+    let before = if (same_list && next_para.before_autospacing.is_some())
+        || (same_style && prev_para.contextual_spacing && next_para.contextual_spacing)
+    {
+        0
+    } else {
+        autospacing_term_tw(
+            doc,
+            next_para.before_autospacing,
+            next_para.spacing_before_tw,
+        )
+    };
+    (after, before)
+}
+
+/// What the terms become (law L-SPACINGSUM).
+fn boundary_gap_tw(doc: &Document, (after, before): (i32, i32)) -> i32 {
+    if doc.spacing_sum {
+        after + before
+    } else {
+        after.max(before)
+    }
+}
+
+/// The space a paragraph with its own page break keeps at the top of the
+/// page it opens (R-40, law L-BREAKSPACE): what its `before` adds to the
+/// `after` that stays behind.
+fn kept_before_tw(doc: &Document, last: Option<LastUnit>, para: &ParagraphFlow) -> i32 {
+    match last {
+        Some(LastUnit::Para { paragraph, .. }) => {
+            let terms = boundary_terms_tw(doc, &doc.paragraphs[paragraph], para);
+            boundary_gap_tw(doc, terms) - terms.0
+        }
+        Some(_) => autospacing_term_tw(doc, para.before_autospacing, para.spacing_before_tw),
+        None => 0,
+    }
+}
+
 /// The vertical step between two consecutive lines of a run
 /// (R-02 within a paragraph, R-04 section 4.1 errata across the
 /// boundary: the extra and the border belong to the departing
@@ -1085,60 +1172,7 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             None => shaping::line_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule),
         }
     } else {
-        // R-04 section 4.1 errata (T16a) + G3 (law L-CTX-BEFORE,
-        // batch 16, `TMP\g3\consentement\verbale.md` sections 3-5):
-        // `w:contextualSpacing` suppresses the spacing terms at a
-        // same-style boundary - the `after` of A when A carries the
-        // flag (own-flag, probes C/D confirmed by mutC), the
-        // `before` of B only when BOTH A and B carry it (AND
-        // semantics: the real L5-178 form applies the before=465 of
-        // its empty [90]/[92] paragraphs because their predecessors
-        // carry the explicit w:val="0"; mutC pins the symmetric
-        // side). The original T16a probe F sampled the before term
-        // only with both flags on. The extra, the border and the
-        // max-vs-sum rule are untouched.
-        let same_style = prev_para.style_key == next_para.style_key;
-        // G3 (law L-LISTSPACING, ERRATA of batch 10,
-        // `TMP\g3\lsp-errata\verbale-passo0.md`): two adjacent
-        // paragraphs of the same EFFECTIVE list drop a spacing term
-        // only when the term's OWNING paragraph carries an effective
-        // autospacing attribute - the implicit list-continuity
-        // contextualSpacing exists only in the auto mode, and it is
-        // per-term (the b160 matrix cell: afterAutospacing with a
-        // declared before=160 keeps max(0, 160) = 160). The value of
-        // the attribute is inert: LibreOffice ignores it, "0"
-        // activates the mode too (auto0-both == auto1-both intra);
-        // toward a NON-list neighbour the declared value survives
-        // (the exit measurement). Without the attribute the terms
-        // apply normally even between same-numId paragraphs (L4-096:
-        // LO applies after=160, our old engine sat at the after=0
-        // position). A separate predicate from T16a's same_style on
-        // purpose: the list law is relation-owned (both terms die
-        // regardless of flags and styles only in the auto mode), the
-        // T16a flag owns only its own term; the two suppressions OR
-        // together.
-        let same_list = matches!(
-            (prev_para.num_id, next_para.num_id),
-            (Some(id), Some(other)) if id == other && id != 0
-        );
-        let after = if (same_list && prev_para.after_autospacing.is_some())
-            || (same_style && prev_para.contextual_spacing)
-        {
-            0
-        } else {
-            autospacing_term_tw(doc, prev_para.after_autospacing, prev_para.spacing_after_tw)
-        };
-        let before = if (same_list && next_para.before_autospacing.is_some())
-            || (same_style && prev_para.contextual_spacing && next_para.contextual_spacing)
-        {
-            0
-        } else {
-            autospacing_term_tw(
-                doc,
-                next_para.before_autospacing,
-                next_para.spacing_before_tw,
-            )
-        };
+        let terms = boundary_terms_tw(doc, prev_para, next_para);
         // G3 (law L-ATLEAST-ANCHOR): the boundary composition reads
         // the stride boxes - the departing box ends `extra - shift`
         // below the ink (the shift moved the ink to its box bottom)
@@ -1156,11 +1190,7 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             // sums the two spacing terms instead of taking the max
             // (R-04 D1 without the flag; the L4-160 pitch probes:
             // after=284 + before=120 = 404 tw with it, 284 without).
-            + if doc.spacing_sum {
-                after + before
-            } else {
-                after.max(before)
-            }
+            + boundary_gap_tw(doc, terms)
             + if shares_box(doc, prev.0, next.0) {
                 0
             } else {
@@ -4120,7 +4150,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // already fresh: the document start, or a page
                     // a break just closed - the flag must not open
                     // an empty leading page.
+                    let mut kept_before = 0;
                     if li == 0 && para.page_break_before && last.is_some() {
+                        kept_before = kept_before_tw(doc, last, para);
                         close_page(
                             &mut pages,
                             &mut current,
@@ -4273,14 +4305,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             if li == 0 {
                                 baseline += border_tw(para.border_top.as_ref());
                             }
-                            // L-DIAG-201 (leading-break before) is REVERTED pending the
-                            // L5-186/L5-205 discriminant: LO keeps the before on a
-                            // leading page break that closes a non-empty page (L5-205,
-                            // +12pt) but suppresses it on L5-186 (-0.046 SSIM when we
-                            // keep it). The law patch is preserved in
-                            // TMP\diag-173\green-attempt-full.patch for the scoped
-                            // re-landing (hypothesis: the before survives only when the
-                            // break closes a page with content).
+                            baseline += kept_before;
                             if at_document_start || section_page_top {
                                 // G3 (law L-AUTOSPACE,
                                 // `TMP\g3\autospace\verbale-passo0.md`
