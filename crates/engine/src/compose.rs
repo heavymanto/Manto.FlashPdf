@@ -2343,13 +2343,42 @@ fn table_border_tw(composed: &ComposedTable) -> i32 {
     side_border_tw(&composed.resolution.borders.top)
 }
 
+/// The pen of a border style, in eighths of a point (law L-BSTYLE, R-19
+/// par. 7): a `thick` one is twice the declared size, a `dashSmallGap` one
+/// at least a point.
+fn pen_eighths(style: &docx_model::BorderStyle, eighths: u32) -> u32 {
+    match style {
+        docx_model::BorderStyle::Other(name) if name == "thick" => eighths.saturating_mul(2),
+        docx_model::BorderStyle::Other(name) if name == "dashSmallGap" => eighths.max(8),
+        _ => eighths,
+    }
+}
+
+/// Whether `style` draws two lines a line apart (law L-BSTYLE).
+fn is_double(style: &docx_model::BorderStyle) -> bool {
+    matches!(style, docx_model::BorderStyle::Double)
+        || matches!(style, docx_model::BorderStyle::Other(name) if name == "triple")
+}
+
+/// A paragraph rule with the pen its style draws (law L-BSTYLE).
+fn drawn_rule(border: &Option<BorderBottom>) -> Option<BorderBottom> {
+    let mut border = border.clone()?;
+    let eighths = pen_eighths(&border.style, u32::from(border.width_eighths));
+    border.width_eighths = u8::try_from(eighths).unwrap_or(u8::MAX);
+    if is_double(&border.style) {
+        border.style = docx_model::BorderStyle::Double;
+    }
+    Some(border)
+}
+
 /// One border side's thickness in twips (T28j law L3): a `single`
 /// sz=4 is 10 tw, `nil` and absence nothing. L-PENTRUNC: 2.5 tw per
 /// eighth of a point, truncated (sz=5 is 12 tw).
 fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
     match border {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {
-            i32::try_from(u64::from(border.size_eighths) * 5 / 2).unwrap_or(i32::MAX)
+            let eighths = pen_eighths(&border.style, border.size_eighths);
+            i32::try_from(u64::from(eighths) * 5 / 2).unwrap_or(i32::MAX)
         }
         _ => 0,
     }
@@ -2360,9 +2389,7 @@ fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
 /// The pen's own width stays `side_border_tw`.
 fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
     match border {
-        Some(b) if b.style == docx_model::BorderStyle::Double => {
-            side_border_tw(border).saturating_mul(3)
-        }
+        Some(b) if is_double(&b.style) => side_border_tw(border).saturating_mul(3),
         _ => side_border_tw(border),
     }
 }
@@ -2401,13 +2428,14 @@ fn stronger(
     a: &Option<docx_model::Border>,
     b: &Option<docx_model::Border>,
 ) -> Option<docx_model::Border> {
-    let is_double = |border: &Option<docx_model::Border>| matches!(border, Some(b) if b.style == docx_model::BorderStyle::Double);
+    let double =
+        |border: &Option<docx_model::Border>| border.as_ref().is_some_and(|b| is_double(&b.style));
     match (side_border_tw(a), side_border_tw(b)) {
         (0, 0) => None,
         (ta, tb) if tb > ta => b.clone(),
         (ta, tb) if ta > tb => a.clone(),
         _ => {
-            if is_double(b) && !is_double(a) {
+            if double(b) && !double(a) {
                 b.clone()
             } else {
                 a.clone()
@@ -2442,10 +2470,7 @@ impl ColumnBorder {
     fn of(border: &Option<docx_model::Border>) -> ColumnBorder {
         ColumnBorder {
             thickness_tw: side_border_tw(border),
-            double: matches!(
-                border,
-                Some(b) if b.style == docx_model::BorderStyle::Double
-            ),
+            double: border.as_ref().is_some_and(|b| is_double(&b.style)),
             color: border_color(border),
         }
     }
@@ -3395,21 +3420,7 @@ pub(crate) fn compose_document(
                 bands.begin_paragraph(
                     resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
                     resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
-                    resolved
-                        .border_bottom
-                        .as_ref()
-                        .map(|border| {
-                            // The layout's border_bottom_tw law:
-                            // space + sz/8 pt, `nil` suppressed.
-                            if border.style == docx_model::BorderStyle::Nil {
-                                0
-                            } else {
-                                round_twips(
-                                    border.space_pt as f64 + border.width_eighths as f64 / 8.0,
-                                )
-                            }
-                        })
-                        .unwrap_or(0),
+                    border_bottom_tw(drawn_rule(&resolved.border_bottom).as_ref()),
                     line_rule(resolved.line_spacing),
                 );
             }
@@ -4951,8 +4962,8 @@ pub(crate) fn compose_document(
                         .before_autospacing
                         .filter(|_| !resolved.before_declared_directly),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
-                    border_bottom: resolved.border_bottom.clone(),
-                    border_top: resolved.border_top.clone(),
+                    border_bottom: drawn_rule(&resolved.border_bottom),
+                    border_top: drawn_rule(&resolved.border_top),
                     out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
                     frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
@@ -4986,8 +4997,8 @@ pub(crate) fn compose_document(
                         .before_autospacing
                         .filter(|_| !resolved.before_declared_directly),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
-                    border_bottom: resolved.border_bottom.clone(),
-                    border_top: resolved.border_top.clone(),
+                    border_bottom: drawn_rule(&resolved.border_bottom),
+                    border_top: drawn_rule(&resolved.border_top),
                     out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
                     frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
@@ -6448,8 +6459,8 @@ fn compose_note_flow(
                 .before_autospacing
                 .filter(|_| !resolved.before_declared_directly),
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
-            border_bottom: resolved.border_bottom.clone(),
-            border_top: resolved.border_top.clone(),
+            border_bottom: drawn_rule(&resolved.border_bottom),
+            border_top: drawn_rule(&resolved.border_top),
             out_of_flow: false,
             frame_at: None,
             mark_revision: cloned.mark_revision,
@@ -7497,8 +7508,8 @@ fn compose_hf_lines(
             rule: line_rule(resolved.line_spacing),
             after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
             before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
-            border: resolved.border_bottom.clone(),
-            border_top: resolved.border_top.clone(),
+            border: drawn_rule(&resolved.border_bottom),
+            border_top: drawn_rule(&resolved.border_top),
             frame: resolved
                 .frame
                 .clone()
@@ -8260,11 +8271,15 @@ fn compose_hf_lines(
                 let (rhythm, flow, line) = *inner;
                 let mut rules = Vec::new();
                 let mut rule = |border: &BorderBottom, top_tw: i32| {
-                    rules.push(HfRule {
-                        top_tw,
-                        thickness_tw: round_twips(border.width_eighths as f64 / 8.0),
-                        color: border.color,
-                    });
+                    let thickness_tw = round_twips(border.width_eighths as f64 / 8.0);
+                    let second = is_double(&border.style).then_some(top_tw + 2 * thickness_tw);
+                    for top_tw in std::iter::once(top_tw).chain(second) {
+                        rules.push(HfRule {
+                            top_tw,
+                            thickness_tw,
+                            color: border.color,
+                        });
+                    }
                 };
                 if let Some(border) = rhythms[rhythm].border_top.as_ref().filter(|_| leads[j] > 0) {
                     rule(border, baselines[j] - ascent_tw(&flow.metrics) - leads[j]);
@@ -11068,7 +11083,7 @@ fn compose_cell_paragraph(
         line_rule: rule,
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
-        border_bottom: resolved.border_bottom.clone(),
+        border_bottom: drawn_rule(&resolved.border_bottom),
         ink_exceed_tw,
         flow_lines,
         lines: placed_lines,
@@ -11389,7 +11404,8 @@ fn exit_lead_tw(rule: &LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
 fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
     match border {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {
-            round_twips(border.space_pt as f64 + border.width_eighths as f64 / 8.0)
+            let pens = if is_double(&border.style) { 3.0 } else { 1.0 };
+            round_twips(border.space_pt as f64 + pens * border.width_eighths as f64 / 8.0)
         }
         _ => 0,
     }

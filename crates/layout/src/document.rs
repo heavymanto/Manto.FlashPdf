@@ -827,27 +827,20 @@ fn descent_tw(metrics: &LineMetrics) -> i32 {
     round_twips(metrics.descent_pt)
 }
 
-/// The bottom-border term of the boundary step (R-04 section 4.1
-/// errata): `space + width/8` points; absence and `Nil`
-/// contribute nothing.
-fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
+/// The room of a paragraph rule (R-04 section 4.1 errata; L-BSTYLE, R-19
+/// par. 7): `space + width/8` points, three widths for a double; absence
+/// and `Nil` contribute nothing.
+fn border_tw(border: Option<&BorderBottom>) -> i32 {
     match border {
         Some(border) if border.style != BorderStyle::Nil => {
-            round_twips(border.space_pt as f64 + border.width_eighths as f64 / 8.0)
+            let pens = if border.style == BorderStyle::Double {
+                3.0
+            } else {
+                1.0
+            };
+            round_twips(border.space_pt as f64 + pens * border.width_eighths as f64 / 8.0)
         }
         _ => 0,
-    }
-}
-
-/// The top-border term of the arriving paragraph (L-SSIM-136-P41,
-/// law L-BORDERTOP; L-EXIT-TOPBORDER for the double style): single
-/// is `space + width/8`, double is `space + 3*width/8` above the line.
-fn border_top_tw(border: Option<&BorderBottom>) -> i32 {
-    match border {
-        Some(border) if border.style == BorderStyle::Double => {
-            round_twips(border.space_pt as f64 + 3.0 * border.width_eighths as f64 / 8.0)
-        }
-        _ => border_bottom_tw(border),
     }
 }
 
@@ -1171,8 +1164,8 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             + if shares_box(doc, prev.0, next.0) {
                 0
             } else {
-                border_bottom_tw(prev_para.border_bottom.as_ref())
-                    + border_top_tw(next_para.border_top.as_ref())
+                border_tw(prev_para.border_bottom.as_ref())
+                    + border_tw(next_para.border_top.as_ref())
             }
     }
 }
@@ -1219,7 +1212,7 @@ fn cell_step(
             )
             - at_least_shift_tw(&prev_para.line_rule, &prev_line.metrics)
             + after.max(before)
-            + border_bottom_tw(prev_para.border_bottom.as_ref())
+            + border_tw(prev_para.border_bottom.as_ref())
     }
 }
 
@@ -1630,13 +1623,20 @@ fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
         let line = &para.lines[placed.line];
         let eff = effective_metrics(&para.line_rule, line);
         let mut rule = |border: &BorderBottom, top_tw: i32| {
-            rules.push(PageRule {
+            let thickness_tw = round_twips(border.width_eighths as f64 / 8.0);
+            let first = PageRule {
                 x0_tw: placed.box_tw.x0_tw,
                 x1_tw: placed.box_tw.x0_tw + placed.box_tw.width_tw,
                 top_tw,
-                thickness_tw: round_twips(border.width_eighths as f64 / 8.0),
+                thickness_tw,
                 color: border.color,
+            };
+            let second = (border.style == BorderStyle::Double).then(|| PageRule {
+                top_tw: top_tw + 2 * thickness_tw,
+                ..first.clone()
             });
+            rules.push(first);
+            rules.extend(second);
         };
         let before = index.checked_sub(1).and_then(|i| lines.get(i));
         if let Some(border) = para.border_top.as_ref()
@@ -1647,7 +1647,7 @@ fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
             let box_top = placed.baseline_tw
                 - ascent_tw(&eff)
                 - at_least_shift_tw(&para.line_rule, &line.metrics);
-            rule(border, box_top - border_top_tw(Some(border)));
+            rule(border, box_top - border_tw(Some(border)));
         }
         if let Some(border) = para.border_bottom.as_ref()
             && border.style != BorderStyle::Nil
@@ -2527,7 +2527,7 @@ fn place_row_lines(
                             // rhythm).
                             pb + descent_tw(&prev_eff)
                                 + prev_para.spacing_after_tw.max(0)
-                                + border_bottom_tw(prev_para.border_bottom.as_ref())
+                                + border_tw(prev_para.border_bottom.as_ref())
                         }
                         // Adjacent tables share one stroke.
                         (None, Some(CellAnchor::TableFootprint(fp))) => fp,
@@ -4271,7 +4271,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // L-PBDRBOX: the top border takes its
                             // room at the top of a page too.
                             if li == 0 {
-                                baseline += border_top_tw(para.border_top.as_ref());
+                                baseline += border_tw(para.border_top.as_ref());
                             }
                             // L-DIAG-201 (leading-break before) is REVERTED pending the
                             // L5-186/L5-205 discriminant: LO keeps the before on a
@@ -4451,7 +4451,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 + doc.tables[table].rows[row].margin_bottom_tw
                                 + slack_tw
                                 + trailing_after
-                                + border_top_tw(para.border_top.as_ref());
+                                + border_tw(para.border_top.as_ref());
                             baseline_tw + step
                         }
                     };
@@ -5554,7 +5554,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                             para.spacing_after_tw,
                                         )
                                         .max(0)
-                                        + border_bottom_tw(para.border_bottom.as_ref())
+                                        + border_tw(para.border_bottom.as_ref())
                                 }
                                 Some(LastUnit::Cell {
                                     table: dt,
