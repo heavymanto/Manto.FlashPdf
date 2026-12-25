@@ -23,11 +23,27 @@ Se il font del testo non ha il simbolo richiesto, il simbolo viene dal **primo**
 - **L'altezza della riga non cambia**: vale sempre il font del testo, anche se la riga contiene solo il simbolo.
 - Un font della scala non installato si salta. Se nessuno possiede il simbolo, resta il font del testo.
 
-La legge vale per i blocchi misurati: U+2070–U+2BFF, U+3300–U+33FF e U+FFFD. Vale anche per i simboli degli elenchi.
+La legge vale anche per i simboli degli elenchi.
 
 Casi reali: L4-093 (88 caselle ☐ sparite), L4-106 (✓), L4-090 (◻ negli elenchi).
+
+## L-GLYPHFALL — anche le lettere
+
+Sonda `sonda76.py` (107 caratteri di 20 scritture, 4 font di partenza). La stessa scala serve ogni carattere mancante, non solo i simboli. Dopo i nove font si aggiungono, per le scritture che quelli non coprono:
+
+- coreano: Malgun Gothic Semilight, poi Malgun Gothic
+- etiope: Ebrima
+- khmer, lao: Leelawadee UI
+- birmano: Myanmar Text
+- scritture indiane: Nirmala UI
+
+Cinese e giapponese vengono da Microsoft YaHei, gli emoji da Segoe UI Emoji, il georgiano da Segoe UI.
+Arabo, ebraico, thai e scritture indiane tengono la scala propria (`CTL_FALLBACK_LADDER`): questi font vi si aggiungono solo in coda.
+Restano fuori i caratteri invisibili e l'area a uso privato.
 
 ## Scarti noti
 
 - Con un font di partenza assente, «㎡» viene da MS UI Gothic e «♪» da Segoe UI Variable.
-- Gli emoji oltre U+FFFF non sono stati misurati.
+- Tra testo latino e testo cinese o giapponese LibreOffice aggiunge il 20% del corpo per lato: non riprodotto.
+- LibreOffice disegna gli emoji a colori, noi in nero.
+- Per thai e hindi LibreOffice preferisce Microsoft Sans Serif e Nirmala UI, noi Tahoma e Arial Unicode MS.
