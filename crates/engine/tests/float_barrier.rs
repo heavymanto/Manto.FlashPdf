@@ -204,3 +204,15 @@ fn a_raised_table_with_room_beside_it_moves_no_line() {
     let table = format!("{one}{}", float(8000, -21, 6));
     assert_eq!(rows(table, &text(0))[0], 400);
 }
+
+/// Law L-FLOATWIDE (`TMP\confronto\sonde\sonda83.py`): without
+/// `w:horzAnchor` a table that leaves no room beside it is the same
+/// float as one anchored to the margin.
+#[test]
+fn a_wide_table_without_an_anchor_obeys_its_offset() {
+    let bare = |y| float(9906, y, 6).replace(r#" w:horzAnchor="margin""#, "");
+    assert_eq!(rows(bare(1), &text(0)), [2801, 3201]);
+    assert_eq!(rows(bare(92), &text(0)), [2892, 3292]);
+    assert_eq!(rows(bare(400), &text(0)), [400, 3200]);
+    assert_eq!(rows(bare(900), &text(1)), [800, 3700]);
+}
