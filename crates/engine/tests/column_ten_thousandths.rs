@@ -26,6 +26,9 @@ mod support;
 use engine::{Engine, EngineOptions};
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
+/// The width the grid sums to, declared.
+const FIXED_9000: &str = r#"<w:tblW w:w="9000" w:type="dxa"/>"#;
+
 /// Where the text of every column starts, from the first one.
 fn columns(name: &str, width: &str, grid: &[i32]) -> Vec<i32> {
     let cols: String = grid
@@ -67,7 +70,7 @@ fn columns(name: &str, width: &str, grid: &[i32]) -> Vec<i32> {
 fn a_boundary_stands_on_a_ten_thousandth_of_the_table() {
     let grid = [1264, 3736, 4000];
     // 1264 / 9000 is 1404.4 of 10000: back at 1263.6.
-    assert_eq!(columns("colrel-9000", "", &grid), [0, 1263, 5000]);
+    assert_eq!(columns("colrel-9000", FIXED_9000, &grid), [0, 1263, 5000]);
     // On a 10000 twips table every twip is a boundary.
     let grid = [1264, 3736, 5000];
     assert_eq!(columns("colrel-10000", "", &grid), [0, 1264, 5000]);
@@ -89,4 +92,16 @@ fn a_percent_width_rounds_down() {
     // 5556 ten-thousandths, 3488.6 of 6279.
     let width = r#"<w:tblW w:w="3000" w:type="pct"/>"#;
     assert_eq!(columns("colrel-pct", width, &[5000, 4000]), [0, 3488]);
+}
+
+#[test]
+fn an_automatic_width_goes_through_the_hundredths_of_a_millimetre() {
+    // 7712 twips are 13603.1 hundredths: up to 13604, back at 7712.5,
+    // 7713 (the L4-152 grid). 7714 are 13606.6: up and back at 7714.
+    let grid = [3396, 650, 3666];
+    assert_eq!(columns("colrel-auto-up", "", &grid), [0, 3396, 4046]);
+    let fixed = r#"<w:tblW w:w="7712" w:type="dxa"/>"#;
+    assert_eq!(columns("colrel-auto-fix", fixed, &grid), [0, 3396, 4045]);
+    let grid = [3396, 650, 3668];
+    assert_eq!(columns("colrel-auto-even", "", &grid), [0, 3396, 4045]);
 }
