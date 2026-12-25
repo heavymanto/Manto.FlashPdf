@@ -18,6 +18,16 @@ lasciano 300 twip liberi su nessun lato** (R-21, §1).
 Se invece c'è spazio a lato, i paragrafi vuoti restano al posto naturale: è il caso della lettera
 013749590, che non contraddice la legge.
 
+## 1 bis. L-FLOATUP — la tabella alzata sposta sotto le righe che incontra
+
+Con `tblpY` negativo la tabella sale sopra il proprio punto di ancoraggio (sonda `s73`, 18 casi; L4-112).
+
+- La tabella resta dove cade: la posizione si calcola con le righe precedenti ancora al loro posto.
+- Ogni riga precedente il cui fondo supera il bordo superiore scende sotto la tabella, **anche se vuota**. Un paragrafo può dividersi, e conserva il proprio `spacing before`.
+- Una riga che tocca soltanto il bordo resta sopra. Se c'è spazio a lato non si sposta nulla.
+
+Se il lato ha tra 300 twip e 300 più `leftFromText`/`rightFromText`, le righe restano ancora sopra: lacuna.
+
 ## 2. L-FLOATLEAD — la prima riga sotto conserva l'interlinea
 
 Con `lineRule="auto"` e `line > 240`, la prima riga sotto una tabella **flottante** aggiunge
@@ -36,6 +46,5 @@ Test: `float_barrier.rs`, `adjacent_tables.rs`. Casi reali: L5-186, L4-169, L2-0
 
 - Tabelle ancorate alla **pagina** (`vertAnchor="page"`): la regola «resta sopra se entra» non vale; il testo va
   sempre sotto (caso reale L4-142).
-- `tblpY` negativo: LibreOffice alza la tabella e sposta sotto anche il paragrafo che la precede.
 - `lineRule="atLeast"`: sotto una tabella flottante LibreOffice ignora il minimo sulla prima riga.
 - Tabelle senza `w:horzAnchor` e senza spazio ai lati: restano nel flusso e il loro `tblpY` è ignorato.
