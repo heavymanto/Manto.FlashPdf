@@ -21,11 +21,6 @@
 //! LibreOffice keeps it (DIAG-200 golden L5-205 p2: title at top-down
 //! 97,6 pt; the suppressing reading gives 85,6 pt). Hermetic fixtures
 //! on the standard frame of `paginate.rs`, no faces, no I/O. Fast lane.
-//!
-//! RED stage: the leading break reaches the paginator as a paragraph
-//! with `page_break_before` set and its `before` carried intact. The
-//! current paginator suppresses the `before` at page top, so the first
-//! line sits at the natural text top (1200) instead of 1440.
 
 use layout::{Document, LineFlow, Notes, Page, ParagraphFlow, SectionFrame, paginate};
 use shaping::{LineMetrics, LineRule};
@@ -115,23 +110,18 @@ fn baselines(page: &Page) -> Vec<i32> {
     page.lines.iter().map(|l| l.baseline_tw).collect()
 }
 
-/// REVERTED LAW (L-DIAG-201, reverted same day): the leading break
-/// does NOT keep the paragraph's own `before` unconditionally. The
-/// blanket law regressed L5-186 (LO suppresses the before there,
-/// -0.046 SSIM) while it fixed L5-205 (LO keeps it, +0.032): the
-/// discriminant is unfound (hypothesis: LO keeps the before only when
-/// the break closes a page with content). Until the scoped re-landing
-/// the law is suppression: the first line of the new page sits at the
-/// natural text top (1200), matching the pre-law behavior of both
-/// documents' worse-but-known side. The law patch is preserved in
-/// TMP\diag-173\green-attempt-full.patch.
+/// The discriminant is the `after` of the paragraph before (R-40,
+/// L-BREAKSPACE): the new page keeps only what the `before` adds to it.
+/// L5-205 has none before the break, L5-186 has as much. From mode 15
+/// the engine feeds no `before` at all.
 #[test]
-fn leading_break_before_is_suppressed_pending_the_discriminant() {
-    let pages = paginate(&document(vec![
-        para(vec![line()], 0, false),
-        para(vec![line()], 240, true),
-    ]))
-    .expect("paginate");
-    assert_eq!(pages.len(), 2);
-    assert_eq!(baselines(&pages[1]), vec![1200]);
+fn a_leading_break_keeps_the_space_it_adds() {
+    for (after, first_line) in [(0, 1440), (100, 1340), (240, 1200), (300, 1200)] {
+        let mut above = para(vec![line()], 0, false);
+        above.spacing_after_tw = after;
+        let pages =
+            paginate(&document(vec![above, para(vec![line()], 240, true)])).expect("paginate");
+        assert_eq!(pages.len(), 2);
+        assert_eq!(baselines(&pages[1]), vec![first_line], "after {after}");
+    }
 }
