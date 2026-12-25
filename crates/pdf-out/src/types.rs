@@ -146,6 +146,8 @@ pub struct RenderTextbox {
     pub stroke: Option<Color>,
     /// Border stroke width in twips.
     pub stroke_width_tw: Twips,
+    /// The radius of the round corners, in twips; 0 is a plain rect.
+    pub corner_radius_tw: Twips,
     /// The text lines inside the textbox, already positioned
     /// relative to the textbox box (x_tw, y_tw are relative to
     /// the textbox top-left).

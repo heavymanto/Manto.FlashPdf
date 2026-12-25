@@ -162,3 +162,27 @@ fn b_adj_zero_is_the_rect_reading() {
     let composed = compose_body("roundrect-adj0", &body);
     assert_eq!(first_baseline(&composed), TINS_TW + ASCENT_11PT_TW);
 }
+
+fn corner_radius(prst: &str, adj: Option<u32>) -> i32 {
+    let composed = compose_body("roundrect-radius", &round_box(prst, adj));
+    composed.document.pages[0].textboxes[0]
+        .corner_radius_tw
+        .get()
+}
+
+#[test]
+fn c_the_box_carries_its_corner_radius() {
+    // L-ROUNDBOX: adj over the short side, at most half of it, and
+    // 16667 when the shape declares none.
+    let short = HEIGHT_EMU.min(WIDTH_EMU) as f64 / 635.0;
+    let radius = |share: f64| (short * share).round() as i32;
+    assert_eq!(corner_radius("roundRect", Some(10000)), radius(0.1));
+    assert_eq!(corner_radius("roundRect", Some(90000)), radius(0.5));
+    assert_eq!(corner_radius("roundRect", None), radius(0.16667));
+    assert_eq!(
+        corner_radius("flowChartAlternateProcess", None),
+        radius(0.16667)
+    );
+    assert_eq!(corner_radius("rect", None), 0);
+    assert_eq!(corner_radius("plaque", Some(16667)), 0);
+}

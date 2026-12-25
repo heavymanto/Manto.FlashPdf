@@ -230,3 +230,98 @@ fn a_lnref_connector_paints_in_the_theme_accent1_at_the_lane_width() {
     let fill = head.fill.expect("theme accent1 fill");
     assert_eq!((fill.r * 255.0).round() as u8, 0x4F);
 }
+
+/// Every freeform of the one connector `shape`, as twip points.
+fn drawn(tag: &str, shape: &str) -> Vec<Vec<(i32, i32)>> {
+    let composed = compose(body_with(shape), &TempDir::new(tag));
+    composed.document.pages[0]
+        .freeforms
+        .iter()
+        .map(|f| {
+            f.subpaths[0]
+                .iter()
+                .map(|p| (p.0.get(), p.1.get()))
+                .collect()
+        })
+        .collect()
+}
+
+/// The connector above, 100 pt wide and 1 pt thick, with these ends.
+fn level(ends: &str) -> String {
+    CONNECTOR_WSP
+        .replace(r#"cx="0" cy="317500""#, r#"cx="1270000" cy="0""#)
+        .replace(r#"w="32512""#, r#"w="25400""#)
+        .replace(r#"<a:tailEnd type="triangle"/>"#, ends)
+}
+
+#[test]
+fn a_triangle_is_three_line_widths_long_and_wide() {
+    // L-LINEEND: 2 pt line, 6 pt head; the line stops inside it.
+    let drawn = drawn("wpsconn-size", &level(r#"<a:tailEnd type="triangle"/>"#));
+    assert_eq!(drawn[0], [(0, 0), (1888, 0)]);
+    assert_eq!(drawn[1], [(2000, 0), (1880, 60), (1880, -60)]);
+}
+
+#[test]
+fn a_line_end_scales_with_its_width_and_length() {
+    let ends = r#"<a:tailEnd type="triangle" w="sm" len="lg"/>"#;
+    let drawn = drawn("wpsconn-scale", &level(ends));
+    assert_eq!(drawn[1], [(2000, 0), (1800, 40), (1800, -40)]);
+}
+
+#[test]
+fn a_thin_line_keeps_a_readable_head() {
+    // Below 1.98 pt the head no longer shrinks with the line.
+    let thin = level(r#"<a:tailEnd type="triangle"/>"#).replace(r#"w="25400""#, r#"w="6350""#);
+    assert_eq!(
+        drawn("wpsconn-thin", &thin)[1],
+        [(2000, 0), (1881, 60), (1881, -60)]
+    );
+}
+
+#[test]
+fn a_connector_draws_both_its_ends() {
+    let ends = r#"<a:headEnd type="diamond"/><a:tailEnd type="triangle"/>"#;
+    let drawn = drawn("wpsconn-both", &level(ends));
+    assert_eq!(drawn.len(), 3);
+    // The diamond is centered on the very end of the line.
+    assert!(
+        drawn
+            .iter()
+            .any(|shape| shape[..] == [(-60, 0), (0, 60), (60, 0), (0, -60)]),
+        "{drawn:?}"
+    );
+}
+
+#[test]
+fn a_flipped_connector_runs_along_the_other_diagonal() {
+    let diagonal = level("").replace(r#"cx="1270000" cy="0""#, r#"cx="1270000" cy="635000""#);
+    for (flip, line) in [
+        ("", [(0, 0), (2000, 1000)]),
+        (r#" flipV="1""#, [(0, 1000), (2000, 0)]),
+        (r#" flipH="1""#, [(2000, 0), (0, 1000)]),
+    ] {
+        let shape = diagonal.replace("<a:xfrm>", &format!("<a:xfrm{flip}>"));
+        assert_eq!(drawn("wpsconn-flip", &shape)[0], line, "{flip}");
+    }
+}
+
+#[test]
+fn a_line_reference_takes_the_width_of_the_theme() {
+    // L5-201: idx="2" of a theme whose second line is 2 pt wide.
+    let lines = concat!(
+        r#"</a:clrScheme><a:fmtScheme name="Office"><a:lnStyleLst>"#,
+        r#"<a:ln w="9525"/><a:ln w="25400"><a:prstDash val="solid"/></a:ln>"#,
+        r#"</a:lnStyleLst></a:fmtScheme>"#,
+    );
+    let theme = CARRIER_THEME.replace("</a:clrScheme>", lines);
+    let spec = body_with(CONNECTOR_LNREF_WSP).with_theme(&theme);
+    let composed = compose(spec, &TempDir::new("wpsconn-themewidth"));
+    let widths: Vec<_> = composed.document.pages[0]
+        .freeforms
+        .iter()
+        .filter(|f| f.stroke.is_some())
+        .map(|f| f.stroke_width_tw.get())
+        .collect();
+    assert_eq!(widths, [40]);
+}

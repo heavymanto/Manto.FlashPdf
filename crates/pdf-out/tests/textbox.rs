@@ -92,6 +92,7 @@ fn textbox_document() -> RenderDocument {
                 }),
                 stroke: None,
                 stroke_width_tw: Twips::new(0),
+                corner_radius_tw: Twips::new(0),
                 lines: vec![RenderLine {
                     rotated: false,
                     math: Vec::new(),
@@ -248,4 +249,25 @@ fn an_underlined_run_draws_its_stroke_in_box_space() {
     near(drawn[0].points[1].0, 18.93);
     near(drawn[0].points[0].1, 51.0 + geometry.offset_pt);
     near(drawn[0].points[1].1, 51.0 + geometry.offset_pt);
+}
+
+#[test]
+fn a_round_box_draws_four_arcs_and_no_rect() {
+    // L-ROUNDBOX (R-29): fill and stroke follow the same round path.
+    let mut document = textbox_document();
+    let textbox = &mut document.pages[0].textboxes[0];
+    textbox.stroke = textbox.fill;
+    textbox.stroke_width_tw = Twips::new(20);
+    textbox.corner_radius_tw = Twips::new(200);
+    let emitted = Emitted::new(render(&document).expect("render must succeed"));
+    let streams = emitted.content_streams();
+    let content: String = streams
+        .iter()
+        .map(|stream| String::from_utf8_lossy(stream).into_owned())
+        .collect();
+    let arcs = content.lines().filter(|line| line.ends_with(" c")).count();
+    assert_eq!(arcs, 8, "four corners filled, four stroked");
+    assert!(!content.contains("200 66 re"), "no square corner is left");
+    // The box is 200 x 66 pt, the radius 10 pt.
+    assert!(content.contains("190 66 l"), "{content}");
 }

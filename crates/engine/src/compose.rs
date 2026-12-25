@@ -610,6 +610,7 @@ fn cell_anchor_textboxes(
                 fill: shape.fill.map(|color| fill_color(Some(color))),
                 stroke: shape.stroke.map(|color| fill_color(Some(color))),
                 stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
+                corner_radius_tw: mantoconvert_units::Twips::new(0),
                 lines: Vec::new(),
             });
         }
@@ -1457,6 +1458,7 @@ pub fn assemble_document(
                         fill: tb.fill.map(|c| fill_color(Some(c))),
                         stroke: tb.stroke.map(|c| fill_color(Some(c))),
                         stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
+                        corner_radius_tw: mantoconvert_units::Twips::new(0),
                         lines,
                     });
                 }
@@ -1594,6 +1596,7 @@ pub fn assemble_document(
                                 b: c.b as f64 / 255.0,
                             }),
                             stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
+                            corner_radius_tw: mantoconvert_units::Twips::new(0),
                             lines,
                         }
                     })
@@ -1665,6 +1668,7 @@ pub fn assemble_document(
                                     stroke_width_tw: mantoconvert_units::Twips::new(
                                         tb.stroke_width_tw,
                                     ),
+                                    corner_radius_tw: mantoconvert_units::Twips::new(0),
                                     lines,
                                 }
                             })
