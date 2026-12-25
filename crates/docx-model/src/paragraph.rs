@@ -148,6 +148,9 @@ pub struct ParagraphProps {
     pub border_left: Option<Box<BorderBottom>>,
     /// Right paragraph border (`w:pBdr/w:right`), same contract.
     pub border_right: Option<Box<BorderBottom>>,
+    /// The paragraph itself declares `w:pBdr/w:between`, whatever its value
+    /// (law L-PBDRBETWEEN, R-26, I-02 amendment). The rule is not drawn.
+    pub border_between: bool,
     /// The fill behind the paragraph (`w:shd`, law L-PARASHD, R-26).
     /// `None` = inherit.
     pub shading: Option<ParagraphFill>,

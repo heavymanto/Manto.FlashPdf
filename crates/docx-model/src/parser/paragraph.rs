@@ -423,6 +423,7 @@ fn parse_ppr(
                         props.props.border_top = sides.top;
                         props.props.border_left = sides.left.map(Box::new);
                         props.props.border_right = sides.right.map(Box::new);
+                        props.props.border_between = sides.between;
                     }
                     // L-PARASHD (R-26): the fill of the paragraph, one
                     // colour for the whole pattern like a run's.
@@ -524,6 +525,7 @@ struct PbdrSides {
     top: Option<BorderBottom>,
     left: Option<BorderBottom>,
     right: Option<BorderBottom>,
+    between: bool,
 }
 
 fn parse_pbdr(
@@ -535,6 +537,7 @@ fn parse_pbdr(
     let mut top = None;
     let mut left = None;
     let mut right = None;
+    let mut between = false;
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -576,6 +579,7 @@ fn parse_pbdr(
                             scanner.skip_content(empty)?;
                         }
                         "w:between" => {
+                            between = true;
                             context.note_skipped("w:pBdr/w:between");
                             scanner.skip_content(empty)?;
                         }
@@ -600,6 +604,7 @@ fn parse_pbdr(
         top,
         left,
         right,
+        between,
     })
 }
 

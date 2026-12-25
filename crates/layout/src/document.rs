@@ -877,6 +877,9 @@ pub struct BoxSides {
     pub left: Option<BorderBottom>,
     /// The right border.
     pub right: Option<BorderBottom>,
+    /// `w:between` is declared (law L-PBDRBETWEEN, R-26): the paragraph
+    /// keeps the room of its bottom border inside the box.
+    pub between: bool,
     /// The fill behind the box.
     pub fill: Option<Color>,
 }
@@ -922,6 +925,16 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
         (left, right)
     };
     extents(a) == extents(b) && follows(doc, prev, next)
+}
+
+/// L-PBDRBETWEEN (R-26): two neighbours that both declare `w:between` leave
+/// only the `w:space` of the upper one's bottom border, even when their
+/// borders differ.
+fn between_room_tw(para: &ParagraphFlow) -> i32 {
+    para.border_bottom
+        .as_ref()
+        .filter(|side| side.style != BorderStyle::Nil)
+        .map_or(0, |side| round_twips(f64::from(side.space_pt)))
 }
 
 /// Whether the two paragraphs are neighbours in the flow.
@@ -1264,7 +1277,9 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             // (R-04 D1 without the flag; the L4-160 pitch probes:
             // after=284 + before=120 = 404 tw with it, 284 without).
             + boundary_gap_tw(doc, terms)
-            + if shares_box(doc, prev.0, next.0) {
+            + if prev_para.sides.between && next_para.sides.between {
+                between_room_tw(prev_para)
+            } else if shares_box(doc, prev.0, next.0) {
                 0
             } else {
                 border_tw(prev_para.border_bottom.as_ref())

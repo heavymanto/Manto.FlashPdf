@@ -189,3 +189,17 @@ fn a_declared_between_leaves_the_bottom_room_inside_the_box() {
     let open = boxed().replace(r#"<w:bottom w:val="single""#, r#"<w:bottom w:val="nil""#);
     assert_eq!(step(&with(open, nil)), 220);
 }
+
+#[test]
+fn a_neighbour_with_between_takes_the_room_of_the_outer_rules() {
+    // L-PBDRBETWEEN (`sonda168b.py`): the paragraphs around the box have no
+    // border but declare `w:between`: no room above, 4 pt below. The rules
+    // are still drawn.
+    let nil = r#"<w:between w:val="nil"/>"#;
+    let plain = format!("<w:pBdr>{nil}</w:pBdr>");
+    let boxed = boxed().replace("</w:pBdr>", &format!("{nil}</w:pBdr>"));
+    let page = &compose(&[&plain, &boxed, &plain]).pages[0];
+    let tops = [1, 2, 3].map(|index| page.lines[index].baseline_tw.get());
+    assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [220, 220 + 80]);
+    assert_eq!(page.rules.len(), 4);
+}

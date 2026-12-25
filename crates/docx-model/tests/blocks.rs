@@ -42,6 +42,7 @@ fn paragraph_carries_style_props_and_tabs() {
             border_top: None,
             border_left: None,
             border_right: None,
+            border_between: false,
             shading: None,
             after_autospacing: None,
             before_autospacing: None,
