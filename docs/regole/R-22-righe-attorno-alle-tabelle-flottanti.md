@@ -28,6 +28,11 @@ Con `tblpY` negativo la tabella sale sopra il proprio punto di ancoraggio (sonda
 
 Se il lato ha tra 300 twip e 300 più `leftFromText`/`rightFromText`, le righe restano ancora sopra: lacuna.
 
+## 1 ter. L-FLOATWIDE — senza `w:horzAnchor` e senza spazio ai lati
+
+È una flottante ancorata al margine: valgono `tblpX`, `tblpY` e tutte le leggi di questa pagina (sonda `s83`, 12 casi; casi
+reali L4-104, L5-214). Prima restava nel flusso e `tblpX`/`tblpY` erano ignorati. Se c'è spazio a lato vale R-21.
+
 ## 2. L-FLOATLEAD — la prima riga sotto conserva l'interlinea
 
 Con `lineRule="auto"` e `line > 240`, la prima riga sotto una tabella **flottante** aggiunge
@@ -40,11 +45,10 @@ Con `lineRule="auto"` e `line > 240`, la prima riga sotto una tabella **flottant
 - Una riga di altezza **esatta** inferiore al proprio testo conta per l'altezza dichiarata, anche per il
   paragrafo che segue.
 
-Test: `float_barrier.rs`, `adjacent_tables.rs`. Casi reali: L5-186, L4-169, L2-019, L2-020.
+Test: `float_barrier.rs` (anche L-FLOATWIDE), `adjacent_tables.rs`. Casi reali: L5-186, L4-169, L2-019, L2-020.
 
 ## Lacune dichiarate
 
 - Tabelle ancorate alla **pagina** (`vertAnchor="page"`): la regola «resta sopra se entra» non vale; il testo va
   sempre sotto (caso reale L4-142).
 - `lineRule="atLeast"`: sotto una tabella flottante LibreOffice ignora il minimo sulla prima riga.
-- Tabelle senza `w:horzAnchor` e senza spazio ai lati: restano nel flusso e il loro `tblpY` è ignorato.

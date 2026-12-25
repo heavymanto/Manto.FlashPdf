@@ -24,8 +24,7 @@ Sia `h` metà dello spessore del **bordo sinistro della prima cella della prima 
 - Il testo sta a `max(margine sinistro della cella, h)` dal centro del filetto. `h` è quello della tabella: il bordo
   delle altre celle non sposta il loro testo.
 - Una flottante ignora `w:jc`.
-- Una flottante senza `w:horzAnchor` che resta nel testo perché non ha posto accanto sta dove starebbe la flottante:
-  `tblpX − h`, e in modalità ≤ 14 anche meno il margine sinistro della prima cella.
+- Una flottante senza `w:horzAnchor` e senza posto accanto segue la riga delle flottanti (L-FLOATWIDE, R-22).
 
 ## Errata
 
