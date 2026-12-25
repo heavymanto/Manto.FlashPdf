@@ -1263,6 +1263,16 @@ fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // R-35 (law L-RUNSHD): the fill of a run paints like
+                    // its highlight, which wins when both are there.
+                    "w:shd" => {
+                        if run.highlight.is_none() {
+                            run.highlight = attribute(scanner, &element, "w:fill")?
+                                .as_deref()
+                                .and_then(rgb);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     "w:vertAlign" => {
                         match attribute(scanner, &element, "w:val")?.as_deref() {
                             Some("superscript") => run.vert_align = Some(VertAlign::Superscript),

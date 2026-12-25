@@ -1098,7 +1098,7 @@ fn parse_tcmar(
 
 /// The ink of a shading pattern in thousandths (law L-SHDPCT, R-35):
 /// `None` for the values that are no pattern.
-fn pattern_permille(val: &str) -> Option<u32> {
+pub(crate) fn pattern_permille(val: &str) -> Option<u32> {
     if val.ends_with("Stripe") || val.ends_with("Cross") {
         return Some(333);
     }
@@ -1111,7 +1111,7 @@ fn pattern_permille(val: &str) -> Option<u32> {
 }
 
 /// `ink` over `paper`, each channel rounded down.
-fn blend(ink: Color, paper: Color, permille: u32) -> Color {
+pub(crate) fn blend(ink: Color, paper: Color, permille: u32) -> Color {
     let channel = |ink: u8, paper: u8| {
         let sum = u32::from(ink) * permille + u32::from(paper) * (1000 - permille);
         u8::try_from(sum / 1000).unwrap_or(u8::MAX)

@@ -1354,6 +1354,18 @@ pub(crate) fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // R-35 (law L-RUNSHD): the fill of a run paints like
+                    // its highlight, which wins when both are there.
+                    "w:shd" => {
+                        let val = scanner.attribute(&element, "w:val")?;
+                        let ink = scanner.attribute(&element, "w:color")?;
+                        let paper = scanner.attribute(&element, "w:fill")?;
+                        if run.props.highlight.is_none() {
+                            run.props.highlight =
+                                run_shading(val.as_deref(), ink.as_deref(), paper.as_deref());
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     "w:vertAlign" => {
                         match scanner.attribute(&element, "w:val")?.as_deref() {
                             Some("superscript") => {
@@ -1481,6 +1493,25 @@ pub(crate) fn rgb(value: &str) -> Option<Color> {
         g: byte(2..4)?,
         b: byte(4..6)?,
     })
+}
+
+/// The uniform color a run shading paints (R-35, law L-RUNSHD); `None`
+/// for a plain `auto`.
+fn run_shading(val: Option<&str>, ink: Option<&str>, paper: Option<&str>) -> Option<Color> {
+    let ink = ink.and_then(rgb).unwrap_or(Color { r: 0, g: 0, b: 0 });
+    let paper = paper.and_then(rgb);
+    match val {
+        Some("solid") => Some(ink),
+        Some(pattern) if let Some(permille) = super::table::pattern_permille(pattern) => {
+            let white = Color {
+                r: 255,
+                g: 255,
+                b: 255,
+            };
+            Some(super::table::blend(ink, paper.unwrap_or(white), permille))
+        }
+        _ => paper,
+    }
 }
 
 /// The fixed Word palette behind ST_HighlightColor names (R-01

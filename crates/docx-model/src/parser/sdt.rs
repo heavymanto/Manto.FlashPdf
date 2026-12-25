@@ -40,6 +40,10 @@
 //! it the same way. A pending edge that reaches a `w:tbl` is
 //! dropped - a block sdt around a table stays fully transparent (a
 //! declared lacuna, zero carriers in the park census).
+//!
+//! R-42 (law L-CHOICEBLOCK): a drop-down or a combo box around whole
+//! paragraphs keeps none of the properties of its runs, so their
+//! `w:rPr` goes with the shell.
 
 use std::borrow::Cow;
 
@@ -49,6 +53,19 @@ use quick_xml::{
 };
 
 use crate::error::ModelError;
+
+/// What the strip has to know of an open control (R-42).
+#[derive(Default)]
+struct Control {
+    choice: bool,
+    block: bool,
+}
+
+impl Control {
+    fn strips_runs(&self) -> bool {
+        self.choice && self.block
+    }
+}
 
 /// Remove the `w:sdt` shells from one part's XML, injecting the
 /// boundary markers of L-SDT-ROOM. A part with no wrapper returns
@@ -65,6 +82,11 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
     // The sdt shell edges seen but not yet flushed into the run
     // stream (`true` = an opening tag, `false` = a closing one).
     let mut pending: Vec<bool> = Vec::new();
+    // R-42: one entry per open control - whether it is a choice, and
+    // whether it holds whole paragraphs.
+    let mut controls: Vec<Control> = Vec::new();
+    let mut content_opens = false;
+    let mut run_opens = false;
     let position =
         |reader: &Reader<&[u8]>| usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX);
     let error = |position: usize| ModelError::XmlInvalid {
@@ -102,6 +124,27 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
         let event = reader
             .read_event()
             .map_err(|_| error(position(&reader).saturating_sub(1)))?;
+        if let quick_xml::events::Event::Start(element) | quick_xml::events::Event::Empty(element) =
+            &event
+        {
+            let name = element.name();
+            if dropped > 0 {
+                if matches!(name.as_ref(), "w:dropDownList" | "w:comboBox")
+                    && let Some(control) = controls.last_mut()
+                {
+                    control.choice = true;
+                }
+            } else {
+                if content_opens
+                    && name.as_ref() == "w:p"
+                    && let Some(control) = controls.last_mut()
+                {
+                    control.block = true;
+                }
+                content_opens = name.as_ref() == "w:sdtContent";
+            }
+        }
+        let run_opened = std::mem::take(&mut run_opens);
         match &event {
             quick_xml::events::Event::Start(element) => {
                 if dropped > 0 {
@@ -110,7 +153,13 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
                 }
                 match element.name().as_ref() {
                     // The shell edge: recorded, the tag goes.
-                    "w:sdt" => pending.push(true),
+                    "w:sdt" => {
+                        pending.push(true);
+                        controls.push(Control::default());
+                    }
+                    "w:rPr" if run_opened && controls.iter().any(Control::strips_runs) => {
+                        dropped = 1;
+                    }
                     // The transparent inner shell: the tag goes, no
                     // edge of its own.
                     "w:sdtContent" => {}
@@ -121,6 +170,7 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
                     // of the run they precede.
                     "w:r" => {
                         flush(&mut writer, &mut pending)?;
+                        run_opens = true;
                         writer
                             .write_event(event)
                             .map_err(|_| error(position(&reader)))?;
@@ -169,6 +219,7 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
                 }
                 if element.name().as_ref() == "w:sdt" {
                     pending.push(false);
+                    controls.pop();
                     continue;
                 }
                 if element.name().as_ref() == "w:sdtContent" {
