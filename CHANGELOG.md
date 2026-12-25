@@ -5,6 +5,47 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.27] - 2026-12-25
+
+The layout release: tables, text boxes, headers and page breaks sit
+where LibreOffice puts them. On the bench of 244 real-world documents
+176 now look right (same words, lines and pictures in place), 228 have
+the same page count as LibreOffice and 226 keep at least 99% of the
+words.
+
+Packages for Windows and Linux; macOS stays at v0.9.25 for now.
+
+### Added
+
+- **Symbols the font lacks** are drawn from the next font that has them,
+  instead of an empty square.
+- **Borders and fills**: header and footer tables paint theirs, shading
+  patterns paint their blended colour, run shading paints, and thick,
+  triple and narrow double borders follow the measured widths.
+- Theme colours with a luminance change, underlined text inside a text
+  box, and list numbers with the bold, italic and colour of their level.
+
+### Changed
+
+- **Text beside anchored boxes and floating tables**: the first line
+  decides whether the text fits next to the box or goes below it, and an
+  empty paragraph stays on the page of its box.
+- **Tables**: tab stops work inside cells, split rows keep their margins
+  and borders, column widths and automatic widths round like the
+  reference, and rows chained by the table style stay together.
+- **Page breaks**: a continuous section keeps the size and margins of the
+  page it finds, and the space a break does not cover is kept.
+- **Pictures**: inline images stand side by side, also in headers, and an
+  image after the text of a cell stays on its line.
+- Automatic spacing in lists, page grids, line spacing below single and
+  the text scale follow the measured rules.
+
+### Fixed
+
+- An automatic colour in a style clears the inherited one.
+- Neighbouring paragraphs with the same borders share one box.
+- A checkbox after a tab keeps its square.
+
 ## [0.9.26] - 2026-12-24
 
 The fidelity release: two and a half weeks of measuring real
