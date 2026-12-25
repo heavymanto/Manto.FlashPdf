@@ -137,6 +137,31 @@ comportamento della `before` a inizio pagina è governato da R-12 D4 (soppressa)
 `w:before`/`w:after` sono twips; il layout calcola in twips interi (`round_twips`,
 R-06). Il confine fra paragrafi è un numero intero di twip.
 
+### 4.7 Lo spazio automatico (L-AUTOSPACE)
+
+Un `w:beforeAutospacing`/`w:afterAutospacing` attivo mette 280 twip (100 con `w:doNotUseHTMLParagraphAutoSpacing`) al posto
+del valore dichiarato; l'evidenza è nei commenti di `layout::document`. Fra due voci dello stesso elenco vale il par. 4.8.
+
+### 4.8 Due voci dello stesso elenco (L-LISTAUTO, 25 dic 2026)
+
+> Ratificata (delega permanente del committente del 24 dic 2026). Sonde black-box `TMP\confronto\sonde\sonda107.py` …
+> `sonda111.py`: 1035 coppie, nessun errore. Test: `list_autospacing.rs`.
+
+«Elenco» è il `w:numId` effettivo. Decide la voce **di sopra**, e conta se l'attributo automatico **c'è**, non se è acceso:
+
+1. Se la voce di sopra dichiara di persona almeno uno dei due attributi, valgono solo i suoi; altrimenti valgono quelli del
+   suo stile.
+2. Il suo `after` si annulla se fra quelli validi c'è `afterAutospacing`.
+3. Il `before` della voce di sotto si annulla se fra quelli validi c'è `beforeAutospacing` **e** le due voci hanno lo stesso
+   stile. Resta comunque se viene da uno stile senza attributo.
+4. Il `before` della voce di sotto si annulla sempre se lei stessa dichiara `beforeAutospacing="1"`.
+
+Poi vale il solito massimo fra i due termini. Casi reali: la prima voce di `L4-137` dichiara solo `beforeAutospacing="0"`,
+quindi l'`afterAutospacing` dello stile smette di valere e i 280 twip restano; l'ultima voce di `L1-012` ha un altro stile e
+conserva il suo `before`.
+
+Non misurato: un attributo spento (`="0"`) scritto nello stile, trattato come presente.
+
 ## 5. Casi limite
 
 - **after e before entrambi assenti**: spazio = 0, le righe di confine si toccano
@@ -149,7 +174,7 @@ R-06). Il confine fra paragrafi è un numero intero di twip.
 
 ## 6. Non copre (fuori MVP / lacune dichiarate)
 
-- `contextualSpacing`, `beforeAutospacing`/`afterAutospacing`: **zero occorrenze nel
+- (nota storica, superata dai par. 4.7 e 4.8) `contextualSpacing`, `beforeAutospacing`/`afterAutospacing`: **zero occorrenze nel
   corpus** (censimento 78 documenti) → non modellati.
 - Spaziatura fra ¶ dentro tabelle o attorno a floating: fuori dal perimetro
   dell'MVP.

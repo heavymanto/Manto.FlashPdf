@@ -1155,6 +1155,31 @@ fn kept_before_tw(doc: &Document, last: Option<LastUnit>, para: &ParagraphFlow) 
     }
 }
 
+/// The space the first paragraph of a new section keeps at the top of its
+/// page (R-40, law L-BREAKSPACE): the same as after its own page break,
+/// but the empty section mark below a table takes nothing away. An
+/// automatic space stays out (L-AUTOSPACE).
+fn section_before_tw(
+    doc: &Document,
+    done: &[FlowBlock],
+    last: Option<LastUnit>,
+    para: &ParagraphFlow,
+) -> i32 {
+    if para.before_autospacing == Some(true) {
+        return if doc.spacing_sum {
+            AUTOSPACING_FLAG_TW
+        } else {
+            0
+        };
+    }
+    let bare_mark = matches!(done, [.., FlowBlock::Table(_), FlowBlock::Paragraph(mark)]
+        if doc.mark_only.contains(mark));
+    match last {
+        Some(_) if !bare_mark => kept_before_tw(doc, last, para),
+        _ => para.spacing_before_tw,
+    }
+}
+
 /// The vertical step between two consecutive lines of a run
 /// (R-02 within a paragraph, R-04 section 4.1 errata across the
 /// boundary: the extra and the border belong to the departing
@@ -3851,6 +3876,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // first paragraph's before (LibreOffice honours it there; a
     // natural or explicit break suppresses it, R-12 D4).
     let mut section_page_top = false;
+    // L-BREAKSPACE (R-40): the space its first paragraph keeps there.
+    let mut section_before = 0;
     // T20a, law L5: the page under construction is the first
     // page of `current_section` - the clamp lifts there under
     // `title_page` (law L2). True at the start (section 0's
@@ -4117,6 +4144,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // carries the new section's style.
                             page_section = current_section;
                             first_page_of_section = true;
+                            section_before = section_before_tw(doc, &blocks[..bi], last, para);
                             last = None;
                             section_page_top = true;
                         }
@@ -4321,6 +4349,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // 100 tw flag constant instead
                                 // (`compat.txt`, +5.0 measured).
                                 baseline += match para.before_autospacing {
+                                    _ if section_page_top => section_before,
                                     Some(true) => {
                                         if doc.spacing_sum {
                                             AUTOSPACING_FLAG_TW

@@ -3077,6 +3077,7 @@ pub(crate) fn compose_document(
     // table takes it (the empty ones flow under the overlay,
     // 013749590).
     let mut float_push: Vec<usize> = Vec::new();
+    let mut list_auto: Option<ListAuto> = None;
     let mut pending_float_push = false;
     // L-FLOATBARRIER: the float leaves no room beside itself, so the
     // empty paragraphs behind it go below as well.
@@ -5038,6 +5039,19 @@ pub(crate) fn compose_document(
                     lines: flow_lines,
                 }
             };
+            let mut para_flow = para_flow;
+            let html_space_tw = if document.do_not_use_html_paragraph_auto_spacing {
+                100
+            } else {
+                280
+            };
+            list_auto = Some(settle_list_autospacing(
+                &mut para_flow,
+                &paragraph.props,
+                &resolved,
+                html_space_tw,
+                paragraphs.last().zip(list_auto),
+            ));
             paragraphs.push(para_flow);
             lines.push(placed_lines);
             // T22d: collect anchored images from this paragraph
@@ -9719,6 +9733,58 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     let width = (eff * i64::from(available) / 100).min(i64::from(available));
     // W3: proportional boundaries.
     scale_grid_to(grid, width)
+}
+
+/// The automatic spacing terms a list item brings to its lower boundary
+/// (R-04 par. 4.8, law L-LISTAUTO).
+#[derive(Debug, Clone, Copy)]
+struct ListAuto {
+    before: bool,
+    after: bool,
+}
+
+/// Decides which spacing terms die between two items of one list (R-04
+/// par. 4.8, law L-LISTAUTO). The upper item rules: its automatic
+/// attributes count where it declares one itself, else in its style. Its
+/// `after` dies with an automatic after, the next `before` with an
+/// automatic before when the two share the style. `layout` drops a term whose attribute is present, so
+/// a kept one goes there as a plain declared space.
+fn settle_list_autospacing(
+    flow: &mut ParagraphFlow,
+    direct: &ParagraphProps,
+    resolved: &ParagraphProps,
+    html_space_tw: i32,
+    previous: Option<(&ParagraphFlow, ListAuto)>,
+) -> ListAuto {
+    let source = if direct.before_autospacing.is_some() || direct.after_autospacing.is_some() {
+        direct
+    } else {
+        resolved
+    };
+    let own = ListAuto {
+        before: source.before_autospacing.is_some(),
+        after: source.after_autospacing.is_some(),
+    };
+    let Some(list) = flow.num_id.filter(|id| *id != 0) else {
+        return own;
+    };
+    if !own.after && flow.after_autospacing.take() == Some(true) && direct.spacing_after.is_none() {
+        flow.spacing_after_tw = html_space_tw;
+    }
+    if let Some((upper, auto)) = previous
+        && upper.num_id == Some(list)
+        && upper.section == flow.section
+    {
+        let declared = direct.spacing_before.is_some() || resolved.before_autospacing.is_some();
+        if (auto.before && declared && upper.style_key == flow.style_key)
+            || direct.before_autospacing == Some(true)
+        {
+            flow.before_autospacing.get_or_insert(false);
+        } else if flow.before_autospacing.take() == Some(true) {
+            flow.spacing_before_tw = html_space_tw;
+        }
+    }
+    own
 }
 
 /// The width of a table that declares none (law L-COLREL, R-41): the

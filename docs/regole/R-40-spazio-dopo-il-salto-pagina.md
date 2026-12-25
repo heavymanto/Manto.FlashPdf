@@ -12,7 +12,10 @@ Vale per `w:pageBreakBefore` e per il salto (`w:br w:type="page"`) in testa allo
   resta tutto il `before`.
 - Modalità ≥ 15: non resta nulla.
 - Se il salto sta in un paragrafo **precedente**, non resta nulla in nessuna modalità.
-- All'inizio di una sezione il `before` resta sempre, come prima.
+
+All'inizio di una sezione che apre una pagina, in **ogni** modalità, resta `max(0, before − after del paragrafo precedente)`,
+con le stesse eccezioni di un confine normale (`w:contextualSpacing`). Se il paragrafo che porta il `w:sectPr` è vuoto e segue
+una tabella non toglie nulla: resta tutto il `before` (sonda 112, 160 inizi di sezione).
 
 Risolve l'enigma lasciato aperto da L-DIAG-201 (ritirata perché L5-205 conserva lo spazio e L5-186 no): sono entrambi in
 modalità 14, li distingue lo spazio `after` del paragrafo precedente.
@@ -33,5 +36,6 @@ Un `w:br w:type="page"` in una cella non esiste: non chiude la pagina e non va a
 
 ## Lacune dichiarate
 
+- Sezione continua il cui primo paragrafo porta `w:pageBreakBefore`, dopo un paragrafo vuoto: il nostro `before` resta intero.
 - `w:splitPgBreakAndParaMark` nelle impostazioni: il salto lascia una riga vuota in cima alla pagina nuova (L3-067). Serve un
   campo nuovo nel modello (I-02).
