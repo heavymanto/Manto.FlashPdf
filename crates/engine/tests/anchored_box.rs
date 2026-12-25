@@ -195,3 +195,45 @@ fn a_text_goes_below_a_box_without_room_for_a_word() {
     let body = |host: &str| par("", WORD) + &par("", &(text_box(0, 9664) + host)) + &par("", WORD);
     assert_eq!(last_top(&compose(&body(WORD))), 400 + 88 + 1440 + 72 + 400);
 }
+
+#[test]
+fn the_effect_extent_widens_the_wrap_distance() {
+    // L-BOXEFFECT (`sonda166c.py`): 19050 EMU at the bottom are 30 tw.
+    let host = |effect: &str| {
+        let shape =
+            text_box(0, 9906).replace("<wp:wrapSquare", &format!("{effect}<wp:wrapSquare"));
+        last_top(&compose(&(par("", WORD) + &par("", &(shape + WORD)))))
+    };
+    let below = host("");
+    assert_eq!(below, 400 + 88 + 1440 + 72);
+    assert_eq!(
+        host(r#"<wp:effectExtent l="0" t="0" r="28575" b="19050"/>"#),
+        below + 30
+    );
+}
+
+#[test]
+fn an_empty_paragraph_near_the_box_goes_below_with_its_space() {
+    // L-BOXPREV (`sonda166f.py`): the box starts 88 - 72 = 16 tw below the
+    // empty paragraph; its space after reaches the box even when
+    // contextualSpacing takes it out of the text.
+    let host = |after: u32, content: &str| {
+        let space = |after: u32| {
+            format!(
+                concat!(
+                    r#"<w:p><w:pPr><w:spacing w:before="0" w:after="{}" w:line="400" w:lineRule="exact"/>"#,
+                    r#"<w:contextualSpacing/></w:pPr>{}</w:p>"#
+                ),
+                after, "{}"
+            )
+        };
+        let before = space(after).replacen("{}", content, 1);
+        let anchor = format!("<w:r>{}{WORD}</w:r>", text_box(0, 9906));
+        let body = par("", WORD) + &before + &space(0).replacen("{}", &anchor, 1);
+        last_top(&compose(&body))
+    };
+    let below = 400 + 400 + 88 + 1440 + 72;
+    assert_eq!(host(0, ""), below);
+    assert_eq!(host(160, ""), below + 400);
+    assert_eq!(host(160, "<w:r><w:t>word</w:t></w:r>"), below);
+}
