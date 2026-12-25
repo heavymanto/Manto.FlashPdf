@@ -91,6 +91,10 @@ pub struct Document {
     /// (R-04 D1 without it). `from_parts` defaults it off; the
     /// parser sets it after reading the settings part.
     pub do_not_use_html_paragraph_auto_spacing: bool,
+    /// Whether `w:splitPgBreakAndParaMark` is switched on (law
+    /// L-SPLITBREAK, R-40): the mark after a closing page break keeps
+    /// its line on the new page.
+    pub split_page_break: bool,
     /// The tracked-change authors in order of FIRST APPEARANCE
     /// (DOCX-NEW causa 19, law L-PALETTE): the palette color of a
     /// revision mark is decided by the author's index here - the
@@ -131,6 +135,7 @@ impl Document {
             compatibility_mode: None,
             default_tab_stop: None,
             do_not_use_html_paragraph_auto_spacing: false,
+            split_page_break: false,
             revision_authors: Vec::new(),
             font_table: Vec::new(),
         }

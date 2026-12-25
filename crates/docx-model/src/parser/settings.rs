@@ -64,6 +64,16 @@ pub(crate) fn even_and_odd_headers(package: &Package) -> bool {
 /// discipline of [`even_and_odd_headers`]: a missing part, an
 /// unreadable one or broken XML leave the flag off.
 pub(crate) fn do_not_use_html_paragraph_auto_spacing(package: &Package) -> bool {
+    switched_on(package, "w:doNotUseHTMLParagraphAutoSpacing")
+}
+
+/// Whether `w:splitPgBreakAndParaMark` is switched on (L-SPLITBREAK).
+pub(crate) fn split_page_break(package: &Package) -> bool {
+    switched_on(package, "w:splitPgBreakAndParaMark")
+}
+
+/// The first `name` switch of the settings part (ST_OnOff).
+fn switched_on(package: &Package, name: &str) -> bool {
     let Some(info) = package.settings_part() else {
         return false;
     };
@@ -77,7 +87,7 @@ pub(crate) fn do_not_use_html_paragraph_auto_spacing(package: &Package) -> bool 
     loop {
         match scanner.next() {
             Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
-                if element.name().as_ref() == "w:doNotUseHTMLParagraphAutoSpacing" {
+                if element.name().as_ref() == name {
                     return on_off(&scanner, &element).unwrap_or(false);
                 }
             }

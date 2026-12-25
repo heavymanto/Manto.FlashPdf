@@ -312,6 +312,7 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     document.compatibility_mode = settings::compatibility_mode(package);
     document.do_not_use_html_paragraph_auto_spacing =
         settings::do_not_use_html_paragraph_auto_spacing(package);
+    document.split_page_break = settings::split_page_break(package);
     // DOCX-NEW causa 13 (law L-NUMTAB): the default tab grid step.
     document.default_tab_stop = settings::default_tab_stop(package);
     // DOCX-NEW causa 19 (L-PALETTE): the tracked-change author

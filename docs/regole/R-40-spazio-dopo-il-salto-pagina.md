@@ -34,8 +34,17 @@ Coperto quando la tabella segue un paragrafo.
 
 Un `w:br w:type="page"` in una cella non esiste: non chiude la pagina e non va a capo.
 
+## L-SPLITBREAK — `w:splitPgBreakAndParaMark`
+
+Se il paragrafo finisce con un salto pagina, il suo segno di paragrafo di norma non occupa spazio. Con l'impostazione accesa
+resta come riga vuota in cima alla pagina nuova, alta quanto il carattere del segno, e porta con sé lo spazio `after`. In fondo
+al documento apre quindi una pagina in più. Il salto in testa o in mezzo al testo non cambia. Vale in ogni modalità
+(`sonda152.py`, 56 casi). Caso reale: L3-067.
+
+## L-TWOBREAKS — due salti di fila
+
+Due salti pagina consecutivi nello stesso paragrafo aprono una sola pagina; in due paragrafi diversi ne aprono due.
+
 ## Lacune dichiarate
 
 - Sezione continua il cui primo paragrafo porta `w:pageBreakBefore`, dopo un paragrafo vuoto: il nostro `before` resta intero.
-- `w:splitPgBreakAndParaMark` nelle impostazioni: il salto lascia una riga vuota in cima alla pagina nuova (L3-067). Serve un
-  campo nuovo nel modello (I-02).

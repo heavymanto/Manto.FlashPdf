@@ -3919,8 +3919,10 @@ pub(crate) fn compose_document(
             // next page, so it is dropped (the close already sits on
             // the unit before it). A trailing unit a hard LINE break
             // opens is NOT dropped: the reference renders the empty
-            // closing line (T18b).
-            if segment_list.len() > 1
+            // closing line (T18b). L-SPLITBREAK (R-40): the document can
+            // ask for that line.
+            if !document.split_page_break
+                && segment_list.len() > 1
                 && segment_list
                     .last()
                     .is_some_and(|segment| segment.chunks.is_empty() && segment.after_page_break)
@@ -13982,6 +13984,11 @@ impl<'a> Segment<'a> {
             })
     }
 
+    /// Nothing was put in the unit yet.
+    fn is_empty(&self) -> bool {
+        self.chunks.is_empty() && self.image.is_none() && self.math.is_none()
+    }
+
     /// L-BREAK-FIRSTLINE: nothing but a page or column break.
     fn is_bare_break(&self) -> bool {
         (self.closes_page || self.column_break_after)
@@ -14446,10 +14453,12 @@ fn segments_with<'a>(
                 // L-CELLBREAK (R-40): a cell knows no page break.
                 RunContent::Break(WordBreak::Page) if in_cell => {}
                 RunContent::Break(WordBreak::Page) => {
-                    out.last_mut()
-                        .expect("the first segment opens the list")
-                        .closes_page = true;
-                    out.push(Segment::new(true));
+                    let closed = out.last_mut().expect("the first segment opens the list");
+                    // L-TWOBREAKS (R-40): breaks in a row open one page.
+                    if !(closed.after_page_break && closed.is_empty()) {
+                        closed.closes_page = true;
+                        out.push(Segment::new(true));
+                    }
                 }
                 // T18b: a textWrapping break closes the line - the
                 // next unit breaks and boxes at the thread (the
