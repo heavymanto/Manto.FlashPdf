@@ -2,7 +2,7 @@
 
 > **Stato: ratificata** (delega permanente del committente del 24 dic 2026) · 25 dic 2026 — derivata in
 > black-box (DOCX sintetici → LibreOffice → PDF → misura; nessun sorgente LibreOffice letto né tradotto).
-> Sonde: `TMP\confronto\sonde\sonda78.py` … `sonda81.py`. Test: `half_pen.rs`.
+> Sonde: `TMP\confronto\sonde\sonda78.py` … `sonda84.py`. Test: `half_pen.rs`.
 
 ## L-HALFPEN
 
@@ -14,7 +14,7 @@ Sia `h` metà dello spessore del **bordo sinistro della prima cella della prima 
 |---|---|
 | nel testo, modalità ≥ 15 | `+h` |
 | nel testo, modalità ≤ 14 o assente, senza rientro risolto | `−h` |
-| nel testo, modalità ≤ 14 o assente, con rientro (diretto o da stile) | 0 |
+| nel testo, modalità ≤ 14 o assente, con rientro (diretto o da stile) | `−max(0, h − margine)`: il testo sta esattamente al rientro (`sonda84.py`) |
 | centrata o a destra (`w:jc`) | 0 |
 | flottante di primo livello, ogni modalità | `−h` |
 | flottante centrata (`tblpXSpec="center"`) | 0 |

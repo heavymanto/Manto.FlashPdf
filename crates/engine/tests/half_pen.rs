@@ -157,6 +157,18 @@ fn a_declared_indent_keeps_the_legacy_table_in_place() {
 }
 
 #[test]
+fn a_declared_indent_places_the_legacy_text() {
+    // `sonda84.py`: the text stands at the indent, the border steps
+    // back by the margin or by half the pen, the larger.
+    let probe = Probe {
+        props: r#"<w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="117" w:type="dxa"/>"#,
+        margin: 0,
+        first_cell: "",
+    };
+    check("indent-thin", &probe, [(14, 102, 117), (15, 132, 147)]);
+}
+
+#[test]
 fn the_text_never_stands_on_a_thick_border() {
     let probe = Probe {
         props: WIDTH,
