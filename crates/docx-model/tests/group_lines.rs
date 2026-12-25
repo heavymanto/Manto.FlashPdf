@@ -95,7 +95,11 @@ fn lines_couple() -> String {
 }
 
 fn parse_lines() -> Document {
-    let body = format!(r#"<w:p><w:r>{}</w:r></w:p>"#, lines_couple());
+    parse_couple(&lines_couple())
+}
+
+fn parse_couple(couple: &str) -> Document {
+    let body = format!(r#"<w:p><w:r>{couple}</w:r></w:p>"#);
     let document = common::wrap_body(&body);
     let entries: Vec<(&str, &[u8])> = vec![
         ("[Content_Types].xml", common::CONTENT_TYPES.as_bytes()),
@@ -151,4 +155,30 @@ fn a_line_member_keeps_its_stroke_width_in_twips() {
     let lines = first_paragraph_lines(&document);
     // a:ln w=7239 EMU / 635 = 11.4 tw.
     assert_eq!(lines[0].stroke_width_tw, 11);
+}
+
+#[test]
+fn a_member_whose_line_is_off_draws_no_line() {
+    // L5-170 (L-VMLGROUPINK): Word keeps the colour of a line that is
+    // off in the `hiddenLine` extension.
+    let off = lines_couple()
+        .replace(
+            r#"<a:ln w="7239"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>"#,
+            "<a:ln><a:noFill/></a:ln>",
+        )
+        .replace("hiddenFill", "hiddenLine");
+    assert!(first_paragraph_lines(&parse_couple(&off)).is_empty());
+}
+
+#[test]
+fn the_extensions_do_not_colour_the_line() {
+    let hidden = lines_couple().replace(
+        r#"</a:solidFill></a:ln><a:extLst>"#,
+        r#"</a:solidFill><a:extLst><a:ext uri="x"><a:srgbClr val="FF0000"/></a:ext></a:extLst></a:ln><a:extLst>"#,
+    );
+    let document = parse_couple(&hidden);
+    assert_eq!(
+        first_paragraph_lines(&document)[0].stroke_hex.as_deref(),
+        Some("000000")
+    );
 }
