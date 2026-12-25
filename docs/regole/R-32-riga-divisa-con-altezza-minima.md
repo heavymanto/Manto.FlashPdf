@@ -17,6 +17,16 @@ Una riga senza altezza minima si comporta come prima. Test: `atsplit.rs`. Caso r
 
 Una riga con altezza minima maggiore di una pagina intera, che non si divide: LibreOffice la taglia al fondo della pagina.
 
+## L-SPLITMARGIN — il margine inferiore resta sulla prima pagina
+
+Il pezzo di riga che resta sulla pagina finisce con il **margine inferiore della cella** (il più grande della riga, di tabella
+o di cella, anche se è di un'altra cella). Una riga di testo resta quindi solo se sotto di lei ci stanno anche il margine e il filetto.
+Con un'altezza minima ancora da consumare il pezzo arriva comunque a fondo pagina.
+
+- Sonda 129: 126 casi su 126 (margine 0, 85, 200 twip; margine di tabella, della cella, dell'altra cella; altezza minima 0, 113, 1300).
+- Riferimenti: L5-232 pagina 3 (margine 100), L4-161 pagina 9 (margine 85), L4-101 pagina 1 (margine 113).
+- In una riga con una cella vuota, lo sforamento dovuto al solo margine taglia tutte le celle alla stessa altezza (L4-101).
+
 ## Le due versioni di LibreOffice non concordano
 
 Quando il testo di una riga ci sta e sborda solo lo spazio dopo del paragrafo:

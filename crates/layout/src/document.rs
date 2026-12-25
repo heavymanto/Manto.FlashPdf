@@ -2504,8 +2504,12 @@ fn place_row_lines(
                                 };
                             }
                             remaining.push((ci, cb, cl));
-                            let after_driven =
-                                row.has_empty_cell && baseline + descent_tw(&eff) <= bottom;
+                            // L-SPLITMARGIN (R-32): a line that only the
+                            // bottom cell margin pushes off is a
+                            // geometric failure (the real L4-101).
+                            let after_driven = row.has_empty_cell
+                                && baseline + descent_tw(&eff) <= bottom
+                                && fit_bottom_line > bottom + row.margin_bottom_tw;
                             if after_driven {
                                 for ci2 in ci + 1..row.cells.len() {
                                     remaining.push((ci2, 0, 0));
@@ -6119,10 +6123,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // A repeated header copy places at an
                         // unlimited bottom: identical internal
                         // geometry, never a fragment (law L5).
+                        // L-SPLITMARGIN (R-32): the piece a split
+                        // leaves on the page ends with the bottom
+                        // cell margin, so the lines leave room for it.
                         if header_copy {
                             i32::MAX
                         } else {
-                            row_fit_bottom
+                            row_fit_bottom - table.rows[active].margin_bottom_tw
                         },
                         current.len() == column.start || page_only_header,
                         cursor,
@@ -6852,7 +6859,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &mut placement.lines,
                                 &residual,
                             );
-                            let natural = placement.content_bottom - b;
+                            let natural =
+                                placement.content_bottom + table.rows[active].margin_bottom_tw - b;
                             let floor = resume_box.or(split_floor);
                             let height = floor.map_or(natural, |floor| {
                                 natural.max(floor.min(row_fit_bottom - b))

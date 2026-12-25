@@ -409,3 +409,27 @@ fn a_split_row_keeps_its_bottom_margin_on_the_page() {
     // A declared height still runs the piece down to the page bottom.
     assert_eq!(first_piece(300, atleast(1300)), (1, 890, 5));
 }
+
+#[test]
+fn a_margin_overflow_cuts_every_cell_even_beside_an_empty_one() {
+    // L-SPLITMARGIN on a row with an empty cell (the real L4-101): line
+    // 1 of the first cell, with its spacing after, fits the page but not
+    // the margin. The row is cut across; the later cell keeps its line.
+    let mut tall = row(2, None);
+    tall.margin_bottom_tw = 200;
+    tall.has_empty_cell = true;
+    tall.cells[0].paragraphs[0].spacing_after_tw = 100;
+    let mut later = tall.cells[0].clone();
+    later.paragraphs = vec![cell_para(1)];
+    tall.cells.push(later);
+    let rows = (0..10).map(|_| row(1, None)).chain([tall]).collect();
+    let mut table = table(rows);
+    table.grid = vec![3000, 3000];
+    let pages = run(&doc(vec![table]));
+    let cells: Vec<usize> = pages[0].tables[0].rows[10]
+        .lines
+        .iter()
+        .map(|line| line.cell)
+        .collect();
+    assert_eq!(cells, [0, 1], "one line of each cell stays");
+}
