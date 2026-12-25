@@ -2805,6 +2805,9 @@ struct WpsChoice {
     /// The `a:headEnd` and the `a:tailEnd` of the line (L-LINEEND).
     line_start: Option<LineEnd>,
     line_end: Option<LineEnd>,
+    /// The outline of a textless, unrotated block arrow that floats
+    /// free of the text (L-BLOCKARROW).
+    block_arrow: Option<Vec<(f64, f64)>>,
     /// The `a:xfrm/@flipH` and `@flipV` of the shape.
     flip_h: bool,
     flip_v: bool,
@@ -2827,6 +2830,53 @@ struct WpsChoice {
     /// typed reason), but only a served choice becomes a Textbox on
     /// the no-fallback path.
     served: bool,
+}
+
+/// The outline of a block arrow in its box (L-BLOCKARROW, R-29): the
+/// shaft is `adj1` of the box across the arrow, the head `adj2` of the
+/// short side along it. `None` for any other preset.
+fn block_arrow(
+    preset: &str,
+    [shaft, head]: [f64; 2],
+    (width, height): (f64, f64),
+    (flip_h, flip_v): (bool, bool),
+) -> Option<Vec<(f64, f64)>> {
+    let (upright, backward) = match preset {
+        "downArrow" => (true, false),
+        "upArrow" => (true, true),
+        "rightArrow" => (false, false),
+        "leftArrow" => (false, true),
+        _ => return None,
+    };
+    let (across, along) = if upright {
+        (width, height)
+    } else {
+        (height, width)
+    };
+    let edge = across * (1.0 - shaft.min(100_000.0) / 100_000.0) / 2.0;
+    let neck = along - (width.min(height) * head / 100_000.0).min(along);
+    let outline = [
+        (0.0, neck),
+        (edge, neck),
+        (edge, 0.0),
+        (across - edge, 0.0),
+        (across - edge, neck),
+        (across, neck),
+        (across / 2.0, along),
+    ];
+    let place = |(side, ahead): (f64, f64)| {
+        let ahead = if backward { along - ahead } else { ahead };
+        let (x, y) = if upright {
+            (side, ahead)
+        } else {
+            (ahead, side)
+        };
+        (
+            if flip_h { width - x } else { x },
+            if flip_v { height - y } else { y },
+        )
+    };
+    Some(outline.into_iter().map(place).collect())
 }
 
 /// One `a:headEnd` or `a:tailEnd` (L-LINEEND). `none` and the open
@@ -2945,6 +2995,8 @@ fn parse_wps_choice(
     // The `a:prstGeom/@prst` of the shape (G3 lotto 33).
     let mut prst_geom: Option<String> = None;
     let mut round_adj: Option<u32> = None;
+    // The `adj1` and `adj2` guides of a block arrow (L-BLOCKARROW).
+    let mut arrow_adj = [50_000.0; 2];
     // The `a:ln/a:tailEnd` triangle of the shape (L-CONNECTOR-MAP2).
     let mut line_start: Option<LineEnd> = None;
     let mut line_end: Option<LineEnd> = None;
@@ -3334,14 +3386,22 @@ fn parse_wps_choice(
                                         // `a:gd` children carry the corner adj.
                                         "a:avLst" => {}
                                         "a:gd" => {
-                                            if scanner.attribute(element, "name")?.as_deref()
-                                                == Some("adj")
-                                            {
-                                                round_adj = scanner
-                                                    .attribute(element, "fmla")?
-                                                    .as_deref()
-                                                    .and_then(|f| f.strip_prefix("val "))
-                                                    .and_then(|v| v.trim().parse::<u32>().ok());
+                                            let guide = scanner
+                                                .attribute(element, "fmla")?
+                                                .as_deref()
+                                                .and_then(|f| f.strip_prefix("val "))
+                                                .and_then(|v| v.trim().parse::<u32>().ok());
+                                            match scanner.attribute(element, "name")?.as_deref() {
+                                                Some("adj") => round_adj = guide,
+                                                Some("adj1") => {
+                                                    arrow_adj[0] =
+                                                        guide.map_or(50_000.0, f64::from);
+                                                }
+                                                Some("adj2") => {
+                                                    arrow_adj[1] =
+                                                        guide.map_or(50_000.0, f64::from);
+                                                }
+                                                _ => {}
                                             }
                                         }
                                         // The shape fill: `lt1` is
@@ -3585,8 +3645,18 @@ fn parse_wps_choice(
             Some("flowChartAlternateProcess") => Some(16_667),
             _ => None,
         };
+        let free = !inline_shape && position.wrap == AnchorWrap::None && rotation_60000 == 0;
+        let block_arrow = prst_geom
+            .as_deref()
+            .filter(|_| free && paragraphs.is_empty() && blocks.is_empty())
+            .and_then(|preset| {
+                let size = (f64::from(position.width_tw), f64::from(position.height_tw));
+                block_arrow(preset, arrow_adj, size, (flip_h, flip_v))
+            });
+        let served = served || block_arrow.is_some();
         *choice = Some(WpsChoice {
             position,
+            block_arrow,
             paragraphs,
             blocks,
             fill,
@@ -4382,7 +4452,7 @@ fn parse_alternate_content(
                             // the group pics flip it).
                             || choice
                                 .as_ref()
-                                .is_some_and(|c| c.position.inline)
+                                .is_some_and(|c| c.position.inline || c.block_arrow.is_some())
                             // G3 (law L-CONNECTOR-AC): a Choice
                             // carrying a TEXTLESS straight connector
                             // wins over the fallback - the golden's
@@ -4561,7 +4631,22 @@ fn parse_alternate_content(
                 wps.prst_geom.as_deref(),
                 Some("straightConnector1" | "line")
             );
-            if straight && wps.paragraphs.is_empty() && wps.blocks.is_empty() {
+            if let Some(outline) = wps.block_arrow {
+                // The painted freeform channel serves the outline, its
+                // coordinate window being the box itself.
+                let size = |twips: i32| f64::from(twips.max(1));
+                run.content.push(RunContent::VmlFreeform(VmlFreeform {
+                    subpaths: vec![outline],
+                    subpaths_closed: vec![true],
+                    fill: wps.fill,
+                    stroke: wps.stroke,
+                    stroke_width_tw: wps.stroke_width_tw,
+                    coord_origin: (0.0, 0.0),
+                    coord_size: (size(wps.position.width_tw), size(wps.position.height_tw)),
+                    position: wps.position,
+                    group: None,
+                }));
+            } else if straight && wps.paragraphs.is_empty() && wps.blocks.is_empty() {
                 run.content.push(RunContent::Connector(Connector {
                     position: wps.position,
                     // G3 (law L-CONNECTOR-INK): under an lnRef the
