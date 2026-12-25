@@ -85,3 +85,72 @@ fn the_position_wins_over_the_superscript() {
     let both = format!(r#"{UP}<w:vertAlign w:val="superscript"/>"#);
     assert_eq!(lines("", &both), lines("", UP));
 }
+
+/// Three numbered paragraphs whose style (20 pt) lowers the text by 6 half
+/// points; the text and the mark are 11 pt. The baselines from the first
+/// one, and the offsets of the marker and of the text.
+fn lowered_by_style(level: &str) -> ([i32; 3], [i32; 2]) {
+    let dir = TempDir::new("style-position");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let size = r#"<w:rPr><w:sz w:val="22"/></w:rPr>"#;
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:pStyle w:val="Low"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/>"#,
+            r#"</w:numPr>{0}</w:pPr><w:r>{0}<w:t>AB</w:t></w:r></w:p>"#
+        ),
+        size
+    )
+    .repeat(3);
+    let styles = format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}"><w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/>"#,
+            r#"</w:rPr></w:rPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Low"><w:name w:val="Low"/>"#,
+            r#"<w:rPr>{}<w:sz w:val="40"/></w:rPr></w:style></w:styles>"#
+        ),
+        support::W_NS,
+        DOWN
+    );
+    let numbering = format!(
+        concat!(
+            r#"<w:numbering xmlns:w="{}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">"#,
+            r#"<w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="A"/><w:lvlJc w:val="left"/>"#,
+            r#"<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr>{}</w:rPr></w:lvl></w:abstractNum>"#,
+            r#"<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#
+        ),
+        support::W_NS,
+        level
+    );
+    let spec = DocxSpec::a4(&[])
+        .with_styles(&styles)
+        .with_numbering(&numbering)
+        .with_extra_body(&body);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    let tops = [0, 1, 2].map(|index| lines[index].baseline_tw.get());
+    let runs = &lines[1].runs;
+    let offsets = [&runs[0], runs.last().expect("the text")];
+    (
+        tops.map(|top| top - tops[0]),
+        offsets.map(|run| run.baseline_offset_tw.get()),
+    )
+}
+
+#[test]
+fn a_style_position_is_a_share_of_the_style_size() {
+    // `sonda167.py`: 6 over 40 are 15%, of the 220 tw line of the text.
+    assert_eq!(lowered_by_style(""), ([0, 253, 506], [-33, -33]));
+}
+
+#[test]
+fn a_level_with_its_own_alignment_leaves_the_marker_on_the_baseline() {
+    let level = r#"<w:vertAlign w:val="baseline"/>"#;
+    assert_eq!(lowered_by_style(level), ([0, 253, 506], [0, -33]));
+}
