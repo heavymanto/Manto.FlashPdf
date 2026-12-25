@@ -47,3 +47,23 @@ Test: `pdf-out/tests/textbox.rs`.
 **Lacuna:** L5-173: il testo centrato resta 4,4 pt più in alto in LibreOffice, come se seguisse un paragrafo vuoto; causa non trovata (`s149`, 25 varianti).
 
 Test: `anchored_box.rs`. Casi reali: L5-182, L5-202, L5-203, L5-229.
+
+## L-ROUNDBOX, L-LINEEND, L-BLOCKARROW (25 dic 2026, sonda `sonda164.py`)
+
+**Angoli tondi.** `roundRect` e `flowChartAlternateProcess`: raggio = `adj` / 100000 del lato corto, al massimo metà
+(`adj` assente = 16667). Sfondo e contorno seguono lo stesso tracciato. Il testo rientra di `r × (1 − √½)` su tutti i
+lati, quindi va a capo prima (L5-196: da 34,6% a 100% di righe uguali).
+
+**Estremità delle linee** (`a:headEnd`, `a:tailEnd`). Lunghezza e larghezza sono 2, 3 o 5 volte lo spessore (`sm`, `med`,
+`lg`); sotto 1,98 pt lo spessore conta 1,98. Il triangolo finisce sull'estremo e la linea si ferma ai 14/15 della
+punta; rombo e ovale sono centrati sull'estremo. `flipH` e `flipV` scelgono la diagonale. Senza `a:ln/@w` lo spessore
+è quello della linea `a:lnRef/@idx` del tema: L5-201 è a 2 pt; i 2,5 pt fissi di prima comprendevano l'ombra.
+
+**Frecce a blocco** (`downArrow`, `upArrow`, `leftArrow`, `rightArrow`, senza testo e senza rotazione): asta larga `adj1`
+del lato trasversale, punta lunga `adj2` del lato corto, entrambi 50000 se assenti. Misurata `downArrow` (L5-196); le altre
+tre sono la stessa forma girata, come nella definizione ECMA-376.
+
+**Lacune dichiarate:** punta aperta `arrow` (nessun caso nel corpus), ombre, ordine di sovrapposizione
+`relativeHeight` tra riquadri (L5-196), riquadri ruotati e `bentConnector3` (L5-204), connettori nelle celle (L5-213).
+
+Test: `wps_connector_paint.rs`, `roundrect_inset.rs`, `pdf-out/tests/textbox.rs`.
