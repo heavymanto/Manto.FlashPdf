@@ -383,7 +383,24 @@ impl ShapedText {
                 }
                 if opportunity.hyphen {
                     let piece = self.prefix[carrier + 1] - self.prefix[start];
-                    if piece > width_pt {
+                    // L-HYPHENSQUEEZE: the piece leans on the same
+                    // budget of a space break. A structural division
+                    // keeps the natural width (not measured).
+                    let overfull = piece > width_pt;
+                    if overfull
+                        && (opportunity.structural
+                            || piece
+                                > width_pt
+                                    + self.space_budget(
+                                        &opportunities,
+                                        index,
+                                        start,
+                                        start_byte,
+                                        carrier + 1,
+                                        width_pt,
+                                        compression,
+                                    ))
+                    {
                         continue;
                     }
                     // L-HYPHEN-CELL / L-EN-DASH: a structural
@@ -405,7 +422,12 @@ impl ShapedText {
                     }
                     if opportunity.structural || self.hyphen_eligible(opportunity, width_pt - piece)
                     {
-                        chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision, false));
+                        chosen = Some((
+                            carrier + 1,
+                            carrier + 1,
+                            BreakKind::HyphenDivision,
+                            overfull,
+                        ));
                         break;
                     }
                 } else if opportunity.punct {
@@ -864,18 +886,23 @@ impl ShapedText {
                 // Everything further left belongs to closed lines.
                 break;
             }
-            if prev.hyphen || prev.punct {
+            if prev.punct || prev.structural {
                 continue;
             }
             let at = self.first_glyph_at_or_after(prev.pos);
             if at == 0 {
                 continue;
             }
-            let prev_carrier = at - 1;
+            // L-HYPHENSQUEEZE: a hyphen stays on its line, and it is
+            // an alternative only when the division would be taken.
+            let prev_carrier = if prev.hyphen { at } else { at - 1 };
             if prev_carrier <= start {
                 continue;
             }
             let stretch = width_pt - (self.prefix[prev_carrier] - self.prefix[start]);
+            if prev.hyphen && (stretch < 0.0 || !self.hyphen_eligible(prev, stretch)) {
+                continue;
+            }
             budget = budget.min(K_JUSTIFY_MID_STRETCH * stretch);
             break;
         }
