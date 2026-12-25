@@ -24,8 +24,9 @@
 //! at the end.
 
 use docx_model::{
-    Alignment, BorderBottom, Color, Indent, LineSpacing, NumberingRef, ParagraphProps, RunProps,
-    TabAlignment, TabStop, TableBorders, ThemeFontKind, UnderlineStyle, VertAlign,
+    Alignment, BorderBottom, Color, Indent, LineSpacing, NumberingRef, ParagraphFill,
+    ParagraphProps, RunProps, TabAlignment, TabStop, TableBorders, ThemeFontKind, UnderlineStyle,
+    VertAlign,
 };
 use mantoconvert_units::{HalfPoints, Twips};
 
@@ -109,6 +110,12 @@ pub(crate) struct CascadeParagraph {
     pub border_bottom: Option<BorderBottom>,
     /// Top paragraph border (L-BORDERTOP): same precedence as the bottom.
     pub border_top: Option<BorderBottom>,
+    /// The side borders (law L-PBDRSIDE, R-26): same precedence.
+    pub border_left: Option<BorderBottom>,
+    pub border_right: Option<BorderBottom>,
+    /// The paragraph fill (law L-PARASHD, R-26): `Clear` is a value and
+    /// suppresses a lower colour.
+    pub shading: Option<ParagraphFill>,
     /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
     /// verbale-passo0.md`): `w:beforeAutospacing` declared at this
     /// level. `Some` = present (the value is inert for the boundary,
@@ -151,6 +158,9 @@ impl CascadeParagraph {
         self.outline_lvl = higher.outline_lvl.or(self.outline_lvl);
         self.border_bottom = higher.border_bottom.clone().or(self.border_bottom.take());
         self.border_top = higher.border_top.clone().or(self.border_top.take());
+        self.border_left = higher.border_left.clone().or(self.border_left.take());
+        self.border_right = higher.border_right.clone().or(self.border_right.take());
+        self.shading = higher.shading.or(self.shading);
         self.before_autospacing = higher.before_autospacing.or(self.before_autospacing);
         self.after_autospacing = higher.after_autospacing.or(self.after_autospacing);
         merge_tabs(&mut self.tabs, &higher.tabs);
@@ -233,6 +243,15 @@ impl CascadeParagraph {
                 .border_top
                 .clone()
                 .or_else(|| self.border_top.clone()),
+            border_left: direct
+                .border_left
+                .clone()
+                .or_else(|| self.border_left.clone()),
+            border_right: direct
+                .border_right
+                .clone()
+                .or_else(|| self.border_right.clone()),
+            shading: direct.shading.or(self.shading),
             // ERRATA L-LISTSPACING: the direct declaration wins, an
             // absent attribute inherits - and the merged PRESENCE is
             // the payload (LibreOffice ignores the value: a direct

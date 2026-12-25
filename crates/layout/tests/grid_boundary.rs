@@ -53,6 +53,7 @@ fn one_line_paragraph() -> ParagraphFlow {
         widow_control: false,
         border_bottom: None,
         border_top: None,
+        sides: Default::default(),
         out_of_flow: false,
         frame_at: None,
         mark_revision: false,

@@ -36,6 +36,10 @@ pub struct Page {
     /// 12 Nov 2026): one per bordered paragraph that ends here,
     /// in reading order. Pure output: never concurs to the fit.
     pub rules: Vec<PageRule>,
+    /// The paragraph fills of the page (law L-PARASHD, R-26), in
+    /// reading order: the band `top_tw .. top_tw + thickness_tw`,
+    /// painted under the text. Pure output, like the rules.
+    pub fills: Vec<PageRule>,
     /// The placed table rows of the page (I-06 amendment, T17d),
     /// grouped per table in reading order. The strokes themselves
     /// are T17e render output: this carries only the geometry

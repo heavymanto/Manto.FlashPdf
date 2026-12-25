@@ -143,6 +143,14 @@ pub struct ParagraphProps {
     /// L-BORDERTOP, I-02 amendment pending ratification): feeds the
     /// arriving-side term of the paragraph boundary. `None` = inherit.
     pub border_top: Option<BorderBottom>,
+    /// Left paragraph border (`w:pBdr/w:left`, law L-PBDRSIDE, R-26):
+    /// drawing only, the text keeps its place. `None` = inherit.
+    pub border_left: Option<BorderBottom>,
+    /// Right paragraph border (`w:pBdr/w:right`), same contract.
+    pub border_right: Option<BorderBottom>,
+    /// The fill behind the paragraph (`w:shd`, law L-PARASHD, R-26).
+    /// `None` = inherit.
+    pub shading: Option<ParagraphFill>,
     /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
     /// verbale-passo0.md`): `w:beforeAutospacing` declared on this
     /// paragraph's `w:spacing`. `Some` means PRESENT - the value is
@@ -223,6 +231,15 @@ pub struct BorderBottom {
     /// `w:themeColor` leave it undeclared. `None` means the Word
     /// default (black) at drawing time.
     pub color: Option<Color>,
+}
+
+/// The fill a `w:shd` declares for a paragraph (law L-PARASHD, R-26).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParagraphFill {
+    /// A plain `auto`: no fill, whatever the style says.
+    Clear,
+    /// The colour the pattern gives as a whole.
+    Solid(Color),
 }
 
 /// Reference to a list numbering definition (I-02 decision 9):

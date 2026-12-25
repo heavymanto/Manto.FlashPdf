@@ -80,6 +80,7 @@ fn para(lines: Vec<LineFlow>, before_tw: i32, page_break_before: bool) -> Paragr
         widow_control: false,
         border_bottom: None,
         border_top: None,
+        sides: Default::default(),
         out_of_flow: false,
         frame_at: None,
         mark_revision: false,

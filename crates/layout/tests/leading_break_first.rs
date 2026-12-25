@@ -81,6 +81,7 @@ fn para(lines: Vec<LineFlow>, page_break_before: bool, begins: bool) -> Paragrap
         widow_control: false,
         border_bottom: None,
         border_top: None,
+        sides: Default::default(),
         out_of_flow: false,
         frame_at: None,
         mark_revision: false,

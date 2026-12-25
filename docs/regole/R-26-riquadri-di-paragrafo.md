@@ -15,9 +15,32 @@
 3. In cima alla pagina il bordo superiore occupa comunque il suo spazio.
 4. Un riquadro tagliato dalla pagina si chiude in fondo e si riapre in cima alla successiva.
 
-**Lacune dichiarate:** i lati sinistro e destro non si disegnano e non allargano le linee (serve portarli
-negli stili risolti: interfaccia da concordare); `w:between` non è letto e i suoi paragrafi si uniscono
-senza linea in mezzo; un paragrafo di una sola riga con `w:firstLine` risulta più stretto del suo riquadro; un
+## L-PBDRSIDE — i lati (25 dicembre 2026)
+
+1. Il lato sinistro sta fuori dal testo: dal limite sinistro del paragrafo a `w:space` c'è vuoto, poi il filo. Il
+   lato destro è simmetrico. Il testo non si sposta e non va a capo prima.
+2. Il limite sinistro è il minore tra rientro e prima riga, anche se il paragrafo ha una riga sola.
+3. I fili vanno dal bordo esterno alto al bordo esterno basso; dentro uno stesso riquadro non si interrompono,
+   nemmeno nello spazio fra i paragrafi. Se ci sono i lati, le linee alta e bassa arrivano al loro bordo esterno.
+4. Per stare nello stesso riquadro devono essere uguali anche i lati.
+
+## L-PARASHD — lo sfondo (25 dicembre 2026)
+
+1. Lo sfondo copre il riquadro fino al bordo esterno dei fili. `before` e `after` restano scoperti.
+2. Se il paragrafo sopra ha lo stesso colore, il sotto riempie anche lo spazio fra i due, a qualsiasi rientro.
+   Con colori diversi lo spazio resta bianco, anche nello stesso riquadro.
+3. Un lato solo, senza linea alta o bassa e senza un vicino di riquadro, non allarga lo sfondo.
+4. Lo sfondo si disegna prima di tutto il resto. Un `fill` automatico diretto toglie quello dello stile;
+   `w:val="nil"` no.
+5. Il testo di colore automatico è bianco su un fondo scuro, con la stessa soglia delle celle (L-AUTOCONTRAST).
+
+Evidenza: `sonda140.py` (63 casi), `sonda141.py` (23 coppie), `sonda142.py` (tagli di pagina), 17 colori.
+Test: `engine/tests/para_box.rs`.
+
+**Lacune dichiarate:** bordi laterali e sfondo valgono nel corpo del documento, non dentro note, celle,
+riquadri di testo e testatine; un paragrafo **tagliato** dalla pagina non si chiude in fondo e non riapre il bordo
+alto (LibreOffice sì, e il bordo occupa spazio); `w:between` non è letto e i suoi paragrafi si uniscono
+senza linea in mezzo; un
 bordo `nil` con `w:space` occupa spazio in LibreOffice, da noi no; il bordo inferiore non conta nella
 capienza della pagina.
 

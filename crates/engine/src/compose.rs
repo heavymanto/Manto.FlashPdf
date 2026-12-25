@@ -40,8 +40,9 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
     Document, Feature, FootnoteNumRestart, HeaderFooterPart, ImageRef, LineSpacing, MathZone,
-    NoteKind, Paragraph, ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent, RunProps,
-    Section, TabAlignment, TabStop, Table, TableCell, TableWidth, VMerge, VertAlign, WrapKind,
+    NoteKind, Paragraph, ParagraphFill, ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent,
+    RunProps, Section, TabAlignment, TabStop, Table, TableCell, TableWidth, VMerge, VertAlign,
+    WrapKind,
 };
 use docx_styles::{NumberSuffix, NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
@@ -1359,6 +1360,25 @@ pub fn assemble_document(
             };
             let mut rules: Vec<RenderRule> = page.rules.iter().map(to_render_rule).collect();
             rules.extend(hf_rules);
+            // L-PARASHD (R-26): the paragraph fills paint first of all,
+            // like the fill of a cell.
+            if !page.fills.is_empty() {
+                let fills = page.fills.iter().map(|fill| RenderFill {
+                    x0_tw: Twips::new(fill.x0_tw),
+                    y0_tw: Twips::new(fill.top_tw),
+                    x1_tw: Twips::new(fill.x1_tw),
+                    y1_tw: Twips::new(fill.top_tw + fill.thickness_tw),
+                    color: fill_color(fill.color),
+                });
+                rendered_tables.insert(
+                    0,
+                    RenderTable {
+                        fills: fills.collect(),
+                        horizontals: Vec::new(),
+                        verticals: Vec::new(),
+                    },
+                );
+            }
             // T21b (laws L3/L4): the separator bands of the note
             // areas ride the same rule channel as the pBdr strokes
             // - a 10-twip black band is a rule like any other. The
@@ -2376,6 +2396,26 @@ fn is_double(style: &docx_model::BorderStyle) -> bool {
 }
 
 /// A paragraph rule with the pen its style draws (law L-BSTYLE).
+/// The sides and the fill of a paragraph box (R-26, laws L-PBDRSIDE and
+/// L-PARASHD).
+fn box_sides(resolved: &ParagraphProps) -> layout::BoxSides {
+    let indent = resolved.indent.unwrap_or_default();
+    let first = match (indent.first_line, indent.hanging) {
+        (Some(first_line), _) => first_line.get(),
+        (None, hanging) => -hanging.map_or(0, |tw| tw.get()),
+    };
+    let fill = match resolved.shading {
+        Some(ParagraphFill::Solid(color)) => Some(color),
+        Some(ParagraphFill::Clear) | None => None,
+    };
+    layout::BoxSides {
+        left_tw: Some(indent.left.map_or(0, |tw| tw.get()) + first.min(0)),
+        left: drawn_rule(&resolved.border_left),
+        right: drawn_rule(&resolved.border_right),
+        fill,
+    }
+}
+
 fn drawn_rule(border: &Option<BorderBottom>) -> Option<BorderBottom> {
     let mut border = border.clone()?;
     let eighths = pen_eighths(&border.style, u32::from(border.width_eighths));
@@ -3511,7 +3551,7 @@ pub(crate) fn compose_document(
                 justify_compression: resolved.alignment == Some(Alignment::Justify)
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
                 cond_run: Default::default(),
-                dark_cell: false,
+                dark_cell: box_sides(&resolved).fill.is_some_and(background_is_dark),
                 in_cell: false,
                 // L-NBSPGLUE (re-diagnosis): the document's mode gate.
                 glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
@@ -5048,6 +5088,7 @@ pub(crate) fn compose_document(
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: drawn_rule(&resolved.border_bottom),
                     border_top: drawn_rule(&resolved.border_top),
+                    sides: box_sides(&resolved),
                     out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
                     frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
@@ -5080,6 +5121,7 @@ pub(crate) fn compose_document(
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: drawn_rule(&resolved.border_bottom),
                     border_top: drawn_rule(&resolved.border_top),
+                    sides: box_sides(&resolved),
                     out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
                     frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
@@ -6567,6 +6609,7 @@ fn compose_note_flow(
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: drawn_rule(&resolved.border_bottom),
             border_top: drawn_rule(&resolved.border_top),
+            sides: box_sides(&resolved),
             out_of_flow: false,
             frame_at: None,
             mark_revision: cloned.mark_revision,

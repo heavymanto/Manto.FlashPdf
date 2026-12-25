@@ -143,6 +143,7 @@ fn para(border_top: Option<BorderBottom>) -> ParagraphFlow {
         widow_control: true,
         border_bottom: None,
         border_top,
+        sides: Default::default(),
         out_of_flow: false,
         frame_at: None,
         mark_revision: false,

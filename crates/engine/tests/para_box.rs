@@ -10,7 +10,7 @@
 
 //! L-PBDRSIDE and L-PARASHD (R-26): the side borders and the fill of a
 //! paragraph. LibreOffice probes `TMP\\confronto\\sonde\\sonda140.py`,
-//! `sonda141.py`, `sonda142.py`.
+//! `sonda141.py`, `sonda142.py`, `sonda143.py`.
 
 mod support;
 
@@ -21,9 +21,8 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 /// the top of the second paragraph's room.
 type Rect = (i32, i32, i32, i32);
 
-/// The upright rules and the fills of the page: one plain paragraph, then
-/// one per `ppr`. Every line is 220 tw tall, 176 above the baseline.
-fn drawn(pprs: &[&str]) -> (Vec<Rect>, Vec<Rect>) {
+/// One plain paragraph, then one per `ppr`.
+fn compose(pprs: &[&str]) -> pdf_out::RenderDocument {
     let dir = TempDir::new("para-box");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let mut body = String::from("<w:p><w:r><w:t>AB</w:t></w:r></w:p>");
@@ -46,14 +45,22 @@ fn drawn(pprs: &[&str]) -> (Vec<Rect>, Vec<Rect>) {
         .with_styles(&styles)
         .with_extra_body(&body);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
-    let composed = Engine::new(&EngineOptions {
+    Engine::new(&EngineOptions {
         fonts: font_config(&dir),
     })
     .expect("the hermetic engine builds")
     .compose(&docx)
-    .expect("the fixture composes");
-    let page = &composed.document.pages[0];
-    let left = page.lines[0].runs[0].x_tw.get();
+    .expect("the fixture composes")
+    .document
+}
+
+/// The upright rules and the fills of the page: one plain paragraph, then
+/// one per `ppr`. Every line is 220 tw tall, 176 above the baseline.
+fn drawn(pprs: &[&str]) -> (Vec<Rect>, Vec<Rect>) {
+    let document = compose(pprs);
+    let page = &document.pages[0];
+    // The pen starts 2 tw inside the text left.
+    let left = page.lines[0].runs[0].x_tw.get() - 2;
     let right = page.width_tw.get() - left;
     let top = page.lines[0].baseline_tw.get() + 44;
     let rect = |x0: i32, y0: i32, x1: i32, y1: i32| (x0 - left, y0 - top, x1 - right, y1 - top);
@@ -149,6 +156,15 @@ fn the_box_starts_at_the_indent_not_at_the_first_line() {
     let hanging = r#"<w:ind w:left="900" w:hanging="400"/>"#;
     let (_, fills) = drawn(&[&format!("{GREY}{hanging}")]);
     assert_eq!(fills, [(500, 0, 0, 220)]);
+}
+
+#[test]
+fn automatic_text_turns_white_on_a_dark_fill() {
+    let ink = |fill: &str| {
+        let shd = format!(r#"<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>"#);
+        compose(&[&shd]).pages[0].lines[1].runs[0].color.r
+    };
+    assert_eq!((ink("0F124A"), ink("E0E0E0")), (1.0, 0.0));
 }
 
 #[test]

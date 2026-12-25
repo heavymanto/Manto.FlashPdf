@@ -357,10 +357,9 @@ fn pbdr_top_is_parsed() {
 }
 
 #[test]
-fn pbdr_sides_other_than_bottom_are_counted() {
-    // Only `bottom` is modeled (I-02 amendment): the other sides
-    // stay out of MVP and are counted under their qualified names,
-    // never silent (R-01 D9).
+fn pbdr_side_borders_are_parsed() {
+    // L-PBDRSIDE (R-26, I-02 amendment of 25 Dec 2026): the left and
+    // right sides are modeled like the bottom and nothing is counted.
     let document = parse_body(
         r#"<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="1"/><w:left w:val="single" w:sz="4" w:space="1"/><w:bottom w:val="double" w:sz="4" w:space="0"/><w:right w:val="single" w:sz="4" w:space="1"/></w:pBdr></w:pPr></w:p>"#,
     );
@@ -374,8 +373,16 @@ fn pbdr_sides_other_than_bottom_are_counted() {
         })
     );
     assert_eq!(skipped_count(&document, "w:pBdr/w:top"), None);
-    assert_eq!(skipped_count(&document, "w:pBdr/w:left"), Some(1));
-    assert_eq!(skipped_count(&document, "w:pBdr/w:right"), Some(1));
+    let side = Some(BorderBottom {
+        style: BorderStyle::Single,
+        width_eighths: 4,
+        space_pt: 1,
+        color: None,
+    });
+    assert_eq!(paragraph(&document, 0).props.border_left, side);
+    assert_eq!(paragraph(&document, 0).props.border_right, side);
+    assert_eq!(skipped_count(&document, "w:pBdr/w:left"), None);
+    assert_eq!(skipped_count(&document, "w:pBdr/w:right"), None);
     assert_eq!(skipped_count(&document, "w:pBdr"), None);
 }
 

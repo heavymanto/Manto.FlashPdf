@@ -19,7 +19,7 @@
 //! properties, broken lines, tables as flow blocks (T17d) - and
 //! `paginate`, the pure function that turns it into pages.
 
-use docx_model::{BorderBottom, BorderStyle, HeightRule, TrHeight, VAlign};
+use docx_model::{BorderBottom, BorderStyle, Color, HeightRule, TrHeight, VAlign};
 use shaping::LineMetrics;
 
 use crate::error::LayoutError;
@@ -372,6 +372,9 @@ pub struct ParagraphFlow {
     /// The paragraph top border (L-SSIM-136-P41, law L-BORDERTOP):
     /// the arriving-side term of the boundary, same contract.
     pub border_top: Option<BorderBottom>,
+    /// The side borders and the fill (laws L-PBDRSIDE and L-PARASHD,
+    /// R-26): drawing only, except that one box needs equal sides.
+    pub sides: BoxSides,
     /// Out-of-flow frame (L-DIAG-210, I-06 additive): a paragraph
     /// whose frame is `notBeside` with PAGE anchors is taken out of
     /// the flow - it reserves no height and its lines sit at the
@@ -858,6 +861,21 @@ fn border_tw(border: Option<&BorderBottom>) -> i32 {
     }
 }
 
+/// The sides and the fill of a paragraph box (I-06 amendment, laws
+/// L-PBDRSIDE and L-PARASHD, R-26).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BoxSides {
+    /// The left edge of the box from the column left: the smaller of the
+    /// indent and the first line. `None` reads it from the lines.
+    pub left_tw: Option<i32>,
+    /// The left border.
+    pub left: Option<BorderBottom>,
+    /// The right border.
+    pub right: Option<BorderBottom>,
+    /// The fill behind the box.
+    pub fill: Option<Color>,
+}
+
 /// Whether two paragraphs stand in one border box (law L-PBDRBOX,
 /// R-26): neighbours in the flow, the same borders - the space apart -
 /// and the same extents. The box then has no rule and no room between
@@ -871,10 +889,17 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
             .filter(|side| side.style != BorderStyle::Nil)
             .map(|side| (side.style.clone(), side.width_eighths, side.color))
     };
-    let (top, bottom) = (ink(&a.border_top), ink(&a.border_bottom));
-    if (top.is_none() && bottom.is_none())
-        || top != ink(&b.border_top)
-        || bottom != ink(&b.border_bottom)
+    let sides = |para: &ParagraphFlow| {
+        [
+            ink(&para.border_top),
+            ink(&para.border_bottom),
+            ink(&para.sides.left),
+            ink(&para.sides.right),
+        ]
+    };
+    let borders = sides(a);
+    if borders.iter().all(Option::is_none)
+        || borders != sides(b)
         || a.section != b.section
         || a.out_of_flow
         || b.out_of_flow
@@ -882,7 +907,8 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
         return false;
     }
     let extents = |para: &ParagraphFlow| {
-        let left = para.lines.iter().map(|line| line.box_left_tw).min();
+        let lines = para.lines.iter().map(|line| line.box_left_tw).min();
+        let left = para.sides.left_tw.or(lines);
         let right = para
             .lines
             .iter()
@@ -890,15 +916,19 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
             .max();
         (left, right)
     };
-    extents(a) == extents(b)
-        && if doc.blocks.is_empty() {
-            next == prev + 1
-        } else {
-            doc.blocks.windows(2).any(|pair| {
-                matches!(pair, [FlowBlock::Paragraph(p), FlowBlock::Paragraph(n)]
+    extents(a) == extents(b) && follows(doc, prev, next)
+}
+
+/// Whether the two paragraphs are neighbours in the flow.
+fn follows(doc: &Document, prev: usize, next: usize) -> bool {
+    if doc.blocks.is_empty() {
+        next == prev + 1
+    } else {
+        doc.blocks.windows(2).any(|pair| {
+            matches!(pair, [FlowBlock::Paragraph(p), FlowBlock::Paragraph(n)]
                     if *p == prev && *n == next)
-            })
-        }
+        })
+    }
 }
 
 /// The effective vertical metrics of a line (R-02 section 4.7
@@ -1677,7 +1707,7 @@ fn block_fits_fresh_page(
 /// downward, extents = the line box of that last line (the R-05
 /// thread; a single-line firstLine indent narrows the box, a
 /// declared gap of the ratified law).
-fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
+fn page_rules(doc: &Document, lines: &[PageLine]) -> (Vec<PageRule>, Vec<PageRule>) {
     let mut rules = Vec::new();
     // L-PBDRBOX: the rules open and close a box, not its paragraphs;
     // a box cut by the page or the column closes and opens again.
@@ -1693,9 +1723,10 @@ fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
         let eff = effective_metrics(&para.line_rule, line);
         let mut rule = |border: &BorderBottom, top_tw: i32| {
             let thickness_tw = round_twips(border.width_eighths as f64 / 8.0);
+            let (x0_tw, x1_tw) = box_edges(para, placed);
             let first = PageRule {
-                x0_tw: placed.box_tw.x0_tw,
-                x1_tw: placed.box_tw.x0_tw + placed.box_tw.width_tw,
+                x0_tw: x0_tw - border_tw(para.sides.left.as_ref()),
+                x1_tw: x1_tw + border_tw(para.sides.right.as_ref()),
                 top_tw,
                 thickness_tw,
                 color: border.color,
@@ -1727,7 +1758,134 @@ fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
             rule(border, placed.baseline_tw + descent_tw(&eff) + space);
         }
     }
-    rules
+    let mut fills = Vec::new();
+    let mut above: Option<BoxPart> = None;
+    let mut start = 0;
+    while start < lines.len() {
+        let first = &lines[start];
+        let mut end = start + 1;
+        while lines.get(end).is_some_and(|line| {
+            line.paragraph == first.paragraph && line.baseline_tw > lines[end - 1].baseline_tw
+        }) {
+            end += 1;
+        }
+        let part = box_part(doc, lines, start, end, joined);
+        let para = &doc.paragraphs[first.paragraph];
+        let (x0_tw, x1_tw) = box_edges(para, first);
+        let (left, right) = (
+            border_tw(para.sides.left.as_ref()),
+            border_tw(para.sides.right.as_ref()),
+        );
+        // The room between two paragraphs of one box, or of one fill,
+        // belongs to the lower one.
+        let above_bottom = above
+            .as_ref()
+            .filter(|above| above.bottom_tw <= part.top_tw)
+            .filter(|above| {
+                let same_fill = para.sides.fill.is_some()
+                    && doc.paragraphs[above.paragraph].sides.fill == para.sides.fill;
+                part.joined_above || same_fill && follows(doc, above.paragraph, first.paragraph)
+            })
+            .map_or(part.top_tw, |above| above.bottom_tw);
+        for (border, x0_tw) in [
+            (&para.sides.left, x0_tw - left),
+            (&para.sides.right, x1_tw + right - pen_tw(&para.sides.right)),
+        ] {
+            let Some(border) = border.as_ref().filter(|_| border_tw(border.as_ref()) > 0) else {
+                continue;
+            };
+            let top_tw = if part.joined_above {
+                above_bottom
+            } else {
+                part.top_tw
+            };
+            rules.push(PageRule {
+                x0_tw,
+                x1_tw: x0_tw + pen_tw(&Some(border.clone())),
+                top_tw,
+                thickness_tw: part.bottom_tw - top_tw,
+                color: border.color,
+            });
+        }
+        if let Some(color) = para.sides.fill {
+            // A side alone, with no rule above or below, stays out of it.
+            let framed = part.joined_above
+                || part.joined_below
+                || border_tw(para.border_top.as_ref()) + border_tw(para.border_bottom.as_ref()) > 0;
+            fills.push(PageRule {
+                x0_tw: x0_tw - if framed { left } else { 0 },
+                x1_tw: x1_tw + if framed { right } else { 0 },
+                top_tw: above_bottom,
+                thickness_tw: part.bottom_tw - above_bottom,
+                color: Some(color),
+            });
+        }
+        above = Some(part);
+        start = end;
+    }
+    (rules, fills)
+}
+
+/// The part of a paragraph box one page or column holds (R-26).
+struct BoxPart {
+    paragraph: usize,
+    top_tw: i32,
+    bottom_tw: i32,
+    joined_above: bool,
+    joined_below: bool,
+}
+
+/// The part the placed lines `start..end` of one paragraph make, its
+/// horizontal rules included.
+fn box_part(
+    doc: &Document,
+    lines: &[PageLine],
+    start: usize,
+    end: usize,
+    joined: impl Fn(Option<&PageLine>, Option<&PageLine>) -> bool,
+) -> BoxPart {
+    let (first, last) = (&lines[start], &lines[end - 1]);
+    let para = &doc.paragraphs[first.paragraph];
+    let before = start.checked_sub(1).and_then(|index| lines.get(index));
+    let joined_above = joined(before, Some(first));
+    let joined_below = joined(Some(last), lines.get(end));
+    let line = &para.lines[first.line];
+    let mut top_tw = first.baseline_tw
+        - ascent_tw(&effective_metrics(&para.line_rule, line))
+        - at_least_shift_tw(&para.line_rule, &line.metrics);
+    if first.line == 0 && !joined_above {
+        top_tw -= border_tw(para.border_top.as_ref());
+    }
+    let line = &para.lines[last.line];
+    let mut bottom_tw = last.baseline_tw + descent_tw(&effective_metrics(&para.line_rule, line));
+    if last.line == para.lines.len() - 1 && !joined_below {
+        bottom_tw += border_tw(para.border_bottom.as_ref());
+    }
+    BoxPart {
+        paragraph: first.paragraph,
+        top_tw,
+        bottom_tw,
+        joined_above,
+        joined_below,
+    }
+}
+
+/// The edges of the paragraph box in the page, its sides excluded.
+fn box_edges(para: &ParagraphFlow, placed: &PageLine) -> (i32, i32) {
+    let column_left = placed.box_tw.x0_tw - para.lines[placed.line].box_left_tw;
+    (
+        para.sides
+            .left_tw
+            .map_or(placed.box_tw.x0_tw, |left| column_left + left),
+        placed.box_tw.x0_tw + placed.box_tw.width_tw,
+    )
+}
+
+/// The ink of one side, without its room.
+fn pen_tw(border: &Option<BorderBottom>) -> i32 {
+    border.as_ref().map_or(0, |side| {
+        border_tw(Some(side)) - round_twips(side.space_pt as f64)
+    })
 }
 
 /// Appends one row fragment to the page under construction,
@@ -1935,7 +2093,7 @@ fn close_page(
             },
         }
     }
-    let rules = page_rules(doc, &lines);
+    let (rules, fills) = page_rules(doc, &lines);
     let frame = &doc.sections[section];
     let (_, area_bottom) = effective_area(frame, page_first, page_number);
     // T31l (law L-NOTECONT): each column renders the notes its own
@@ -2030,6 +2188,7 @@ fn close_page(
         section,
         lines,
         rules,
+        fills,
         tables,
         footnotes,
         footnote_separators,
@@ -4221,6 +4380,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             section: current_section,
                             lines: Vec::new(),
                             rules: Vec::new(),
+                            fills: Vec::new(),
                             tables: Vec::new(),
                             footnotes: Vec::new(),
                             footnote_separators: Vec::new(),
@@ -7231,6 +7391,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             section,
             lines: Vec::new(),
             rules: Vec::new(),
+            fills: Vec::new(),
             tables: Vec::new(),
             footnotes,
             footnote_separators,
@@ -7277,6 +7438,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 section: s,
                 lines: Vec::new(),
                 rules: Vec::new(),
+                fills: Vec::new(),
                 tables: Vec::new(),
                 footnotes: Vec::new(),
                 footnote_separators: Vec::new(),

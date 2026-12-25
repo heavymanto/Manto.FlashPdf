@@ -23,14 +23,14 @@ use crate::error::ModelError;
 use crate::math::MathZone;
 use crate::paragraph::{
     Alignment, BorderBottom, FrameProps, Indent, LineSpacing, NumberingRef, Paragraph,
-    ParagraphProps, TabAlignment, TabLeader, TabStop,
+    ParagraphFill, ParagraphProps, TabAlignment, TabLeader, TabStop,
 };
 use crate::run::{FieldRef, Hyperlink, Revision, RevisionKind, Run, RunContent};
 use crate::table::BorderStyle;
 use crate::unsupported::Feature;
 
 use super::math::parse_math_zone;
-use super::run::{FieldState, parse_run, rgb};
+use super::run::{FieldState, parse_run, rgb, run_shading};
 use super::section::SectionProps;
 use super::{
     ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off,
@@ -418,9 +418,26 @@ fn parse_ppr(
                         props.props.numbering = parse_numpr(scanner, context, empty)?;
                     }
                     "w:pBdr" => {
-                        let (bottom, top) = parse_pbdr(scanner, context, empty)?;
-                        props.props.border_bottom = bottom;
-                        props.props.border_top = top;
+                        let sides = parse_pbdr(scanner, context, empty)?;
+                        props.props.border_bottom = sides.bottom;
+                        props.props.border_top = sides.top;
+                        props.props.border_left = sides.left;
+                        props.props.border_right = sides.right;
+                    }
+                    // L-PARASHD (R-26): the fill of the paragraph, one
+                    // colour for the whole pattern like a run's.
+                    "w:shd" => {
+                        let val = scanner.attribute(&element, "w:val")?;
+                        let ink = scanner.attribute(&element, "w:color")?;
+                        let paper = scanner.attribute(&element, "w:fill")?;
+                        // A `nil` pattern declares nothing.
+                        if val.as_deref() != Some("nil") {
+                            let color =
+                                run_shading(val.as_deref(), ink.as_deref(), paper.as_deref());
+                            props.props.shading =
+                                Some(color.map_or(ParagraphFill::Clear, ParagraphFill::Solid));
+                        }
+                        scanner.skip_content(empty)?;
                     }
                     // I-02 amendment (T28m, law M1): the
                     // paragraph-mark rPr parses with the run parser
@@ -502,13 +519,22 @@ fn parse_frame_pr(
     Ok(Some(frame))
 }
 
+struct PbdrSides {
+    bottom: Option<BorderBottom>,
+    top: Option<BorderBottom>,
+    left: Option<BorderBottom>,
+    right: Option<BorderBottom>,
+}
+
 fn parse_pbdr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
-) -> Result<(Option<BorderBottom>, Option<BorderBottom>), ModelError> {
+) -> Result<PbdrSides, ModelError> {
     let mut bottom = None;
     let mut top = None;
+    let mut left = None;
+    let mut right = None;
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -536,11 +562,17 @@ fn parse_pbdr(
                             scanner.skip_content(empty)?;
                         }
                         "w:left" => {
-                            context.note_skipped("w:pBdr/w:left");
+                            left = parse_border_bottom(scanner, &element, context)?;
+                            if left.is_none() {
+                                context.note_skipped("w:pBdr/w:left");
+                            }
                             scanner.skip_content(empty)?;
                         }
                         "w:right" => {
-                            context.note_skipped("w:pBdr/w:right");
+                            right = parse_border_bottom(scanner, &element, context)?;
+                            if right.is_none() {
+                                context.note_skipped("w:pBdr/w:right");
+                            }
                             scanner.skip_content(empty)?;
                         }
                         "w:between" => {
@@ -563,7 +595,12 @@ fn parse_pbdr(
             }
         }
     }
-    Ok((bottom, top))
+    Ok(PbdrSides {
+        bottom,
+        top,
+        left,
+        right,
+    })
 }
 
 /// Parse one `w:bottom` side (I-02 amendment): `w:val` (style),

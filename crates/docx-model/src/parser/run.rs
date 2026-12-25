@@ -1505,7 +1505,11 @@ pub(crate) fn rgb(value: &str) -> Option<Color> {
 
 /// The uniform color a run shading paints (R-35, law L-RUNSHD); `None`
 /// for a plain `auto`.
-fn run_shading(val: Option<&str>, ink: Option<&str>, paper: Option<&str>) -> Option<Color> {
+pub(super) fn run_shading(
+    val: Option<&str>,
+    ink: Option<&str>,
+    paper: Option<&str>,
+) -> Option<Color> {
     let ink = ink.and_then(rgb).unwrap_or(Color { r: 0, g: 0, b: 0 });
     let paper = paper.and_then(rgb);
     match val {

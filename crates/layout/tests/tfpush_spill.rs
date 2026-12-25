@@ -176,6 +176,7 @@ fn flow_para() -> ParagraphFlow {
         widow_control: true,
         border_bottom: None,
         border_top: None,
+        sides: Default::default(),
         out_of_flow: false,
         frame_at: None,
         mark_revision: false,

@@ -29,8 +29,8 @@ use crate::xml::{
     Scanner, attribute, attribute_i32, attribute_twips, attribute_u32, on_off, on_off_attribute,
 };
 use docx_model::{
-    Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, TabAlignment, TabLeader,
-    TabStop, ThemeFontKind, UnderlineStyle, VertAlign,
+    Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, ParagraphFill, TabAlignment,
+    TabLeader, TabStop, ThemeFontKind, UnderlineStyle, VertAlign,
 };
 use mantoconvert_units::{HalfPoints, Twips};
 
@@ -416,6 +416,16 @@ fn parse_ppr(
                             empty,
                         )?;
                     }
+                    // L-PARASHD (R-26): the fill of the paragraph.
+                    "w:shd" => {
+                        paragraph.shading = Some(
+                            attribute(scanner, &element, "w:fill")?
+                                .as_deref()
+                                .and_then(rgb)
+                                .map_or(ParagraphFill::Clear, ParagraphFill::Solid),
+                        );
+                        scanner.skip_content(empty)?;
+                    }
                     "w:outlineLvl" => {
                         // T31s: the outline level joins the cascade -
                         // the chapter classification the note-numbering
@@ -512,7 +522,33 @@ fn parse_pbdr(
                     }
                     scanner.skip_content(empty)?;
                 }
-                "w:left" | "w:right" | "w:between" => {
+                "w:left" => {
+                    if let Some(border) = parse_border_bottom(
+                        scanner,
+                        &element,
+                        dropped,
+                        border_color_theme_without_val,
+                    )? {
+                        paragraph.border_left = Some(border);
+                    } else {
+                        drop_one(dropped, Property::ParagraphBorder);
+                    }
+                    scanner.skip_content(empty)?;
+                }
+                "w:right" => {
+                    if let Some(border) = parse_border_bottom(
+                        scanner,
+                        &element,
+                        dropped,
+                        border_color_theme_without_val,
+                    )? {
+                        paragraph.border_right = Some(border);
+                    } else {
+                        drop_one(dropped, Property::ParagraphBorder);
+                    }
+                    scanner.skip_content(empty)?;
+                }
+                "w:between" => {
                     drop_one(dropped, Property::ParagraphBorder);
                     scanner.skip_content(empty)?;
                 }
