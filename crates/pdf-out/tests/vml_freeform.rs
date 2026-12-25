@@ -362,3 +362,57 @@ fn multi_subpath_shapes_stroke_once_per_subpath() {
         "one full state per subpath"
     );
 }
+
+/// Where the first painted shape and the first text object start.
+fn paint_and_text(behind_text: bool) -> (usize, usize) {
+    let mut freeform = banner();
+    freeform.behind_text = behind_text;
+    let emitted = Emitted::new(render(&document(freeform)).expect("render must succeed"));
+    let stream = String::from_utf8_lossy(&emitted.content_streams()[0]).into_owned();
+    let start = |operator: &str| {
+        let found = stream.lines().position(|line| line == operator);
+        found.expect("the operator is in the stream")
+    };
+    (start("f*"), start("BT"))
+}
+
+/// L-BEHIND (R-17): a shape behind the text never covers it.
+#[test]
+fn a_shape_behind_the_text_paints_first() {
+    let (shape, text) = paint_and_text(true);
+    assert!(shape < text, "shape at {shape}, text at {text}");
+}
+
+#[test]
+fn a_shape_over_the_text_paints_last() {
+    let (shape, text) = paint_and_text(false);
+    assert!(shape > text, "shape at {shape}, text at {text}");
+}
+
+#[test]
+fn an_image_behind_the_text_paints_first() {
+    for behind_doc in [true, false] {
+        let mut document = document(banner());
+        document.pages[0].freeforms.clear();
+        document.pages[0].anchored_images = vec![pdf_out::RenderImage {
+            image: 0,
+            x_tw: Twips::new(567),
+            y_tw: Twips::new(567),
+            width_tw: Twips::new(1000),
+            height_tw: Twips::new(1000),
+            floating: true,
+            behind_doc,
+            crop: None,
+        }];
+        document.images = vec![pdf_out::RenderImageXObject {
+            width_px: 2,
+            height_px: 1,
+            pixels: pdf_out::RenderImagePixels::PassthroughIdat(vec![0; 8]),
+        }];
+        let emitted = Emitted::new(render(&document).expect("render must succeed"));
+        let stream = String::from_utf8_lossy(&emitted.content_streams()[0]).into_owned();
+        let image = stream.find(" Do").expect("the image is drawn");
+        let text = stream.find("BT\n").expect("the text is drawn");
+        assert_eq!(image < text, behind_doc, "image at {image}, text at {text}");
+    }
+}
