@@ -19,6 +19,16 @@ Sonde `s69` e `s70` (35 casi l'una).
 
 **Non riprodotto:** con interlinea sotto il singolo o `exact` LibreOffice sposta o taglia l'immagine stessa.
 
+## Filetti di paragrafo (L-HFRULE)
+
+Sonda `s71` (24 casi) e documenti L4-105, L4-112, L5-172.
+
+- Il bordo superiore occupa `distanza + spessore` sopra il testo, quello inferiore altrettanto sotto: spostano il testo, il corpo e l'altezza dell'intestazione.
+- Il filetto sta sul bordo esterno di quello spazio, dopo lo spazio prima del paragrafo.
+- Bordi uguali di paragrafi vicini si uniscono: resta un solo filetto.
+
+**Errata:** la lettura fatta su L4-088 metteva il filetto superiore sotto il testo. Le misure di allora leggevano l'asse verticale al contrario.
+
 ## Misurato ma non ancora fatto
 
 Una tabella dentro un riquadro di testo mostra ancora solo il testo, senza bordi né sfondi.
