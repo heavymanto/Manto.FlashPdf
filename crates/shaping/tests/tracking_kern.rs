@@ -72,6 +72,7 @@ fn shape_one(spec: &FaceSpec, text: &str, kern: bool, tracking_pt: f64) -> shapi
             tracking_pt,
             scale_percent: 100,
             advance_tw: None,
+            raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
         }])
@@ -200,6 +201,7 @@ fn kern_across_runs_stays_per_run() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
             },
@@ -211,6 +213,7 @@ fn kern_across_runs_stays_per_run() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
             },

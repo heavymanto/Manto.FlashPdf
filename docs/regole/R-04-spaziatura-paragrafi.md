@@ -231,3 +231,23 @@ ancore, repliche pBdr. **15/15 confini e 25/25 passi intra-¶ esatti (≤ 0,02 p
 Conferma incrociata sul corpus (probe_boundary.py): Subtitle→body 25,60 ✓, Heading1→body
 16,50 ✓, Title→body 36,95 = 31,95 + 5,00 del bordo ✓, Title→Subtitle 38,15 ✓, body→body
 24,80 ✓ — tutti esatti con la formula emendata.
+
+## L-POSITION — testo alzato e abbassato (`w:position`, 25 dicembre 2026)
+
+Con `p` mezzi punti e corpo `s` in mezzi punti:
+
+- percentuale `q = round(100 · |p| / s)`, intera, metà verso l'alto;
+- spostamento `d = trunc(q · h / 100)` twip, dove `h` è l'altezza di riga del carattere (`hhea`: ascendente +
+  interlinea − discendente, al corpo `s`). Non c'è limite al 100%;
+- verso l'alto la riga cresce di `d` sopra la linea di base, verso il basso di `d` sotto. Interlinea multipla e
+  `atLeast` si applicano alla riga cresciuta; con `exact` la riga non cresce e il testo si sposta soltanto;
+- il corpo non cambia. `w:position` vince su `w:vertAlign`;
+- il valore negativo dello **stile di paragrafo** vale anche per il paragrafo vuoto e per il numero d'elenco. Quello
+  scritto nel segno di paragrafo non conta per un paragrafo vuoto.
+
+Evidenza (LibreOffice 26.2.7.3): `sonda137.py` (165 casi), `sonda138.py` (66 casi, 8 caratteri), `sonda139.py`.
+Documento: L3-065. Test: `engine/tests/run_position.rs`.
+
+**Lacune** (nessun caso nel corpus, salvo la seconda): il valore positivo scritto nello stile, che LibreOffice
+rende come un apice senza far crescere la riga; il valore del segno di paragrafo, che LibreOffice dà anche alle
+prime parole; il valore scritto nel livello dell'elenco.

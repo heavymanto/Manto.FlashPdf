@@ -345,6 +345,20 @@ pub fn vert_align_run(
     }
 }
 
+/// The baseline offset of a `w:position` in half points (law L-POSITION,
+/// R-04): the position is a whole percentage of the body size, and the
+/// shift is that share of the run's line height, cut to the twip.
+fn raise_tw(position: Option<i32>, size_pt: f64, hhea: VMetrics, units_per_em: u16) -> i32 {
+    let steps = f64::from(position.unwrap_or(0));
+    if size_pt <= 0.0 {
+        return 0;
+    }
+    let percent = (steps.abs() * 50.0 / size_pt).round();
+    let units = f64::from(hhea.ascender) + f64::from(hhea.line_gap) - f64::from(hhea.descender);
+    let height_tw = (units / f64::from(units_per_em) * size_pt * 20.0).round();
+    (percent * height_tw / 100.0 * steps.signum()).trunc() as i32
+}
+
 /// Assembles the render document (I-07) from the paginator output
 /// (I-06): every page takes the size of its section, every placed
 /// line its composed glyphs through the `w:jc` law. Pages only
@@ -479,6 +493,7 @@ fn line_number_run(
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }])?;
@@ -11830,6 +11845,7 @@ impl Walk<'_> {
                     tracking_pt: 0.0,
                     scale_percent: 100,
                     advance_tw: Some(line_height_tw),
+                    raise_tw: 0,
                     box_size_pt: None,
                     space_advance_em: None,
                 });
@@ -11978,10 +11994,15 @@ impl Walk<'_> {
                 // The vertAlign law (T12d): the reduced size shapes the
                 // glyphs and widths, the offset shifts the baseline at
                 // emission. The line box is untouched by construction.
-                let placement = props.vert_align.map(|kind| {
-                    let metrics = table.face_metrics(font_index);
-                    vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
-                });
+                // L-POSITION (R-04): `w:position` wins over it and moves
+                // the line box too.
+                let metrics = table.face_metrics(font_index);
+                let raise_tw =
+                    raise_tw(props.position, size_pt, metrics.hhea, metrics.units_per_em);
+                let placement = props
+                    .vert_align
+                    .filter(|_| raise_tw == 0)
+                    .map(|kind| vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind));
                 let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
                 // T12e (K1/T1): the kern consumption is boolean on
                 // val > 0 (the golden ignores the ECMA half-point
@@ -12029,6 +12050,7 @@ impl Walk<'_> {
                             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                             scale_percent: props.text_scale.unwrap_or(100),
                             advance_tw: None,
+                            raise_tw,
                             box_size_pt: Some(if borrowed { 0.0 } else { run_size_pt }),
                             space_advance_em: None,
                         });
@@ -12047,7 +12069,7 @@ impl Walk<'_> {
                             underline: props.underline.is_some(),
                             highlight: highlight_color(props.highlight),
                             baseline_offset_tw: placement
-                                .map_or(0, |placed| placed.baseline_offset_tw),
+                                .map_or(raise_tw, |placed| placed.baseline_offset_tw),
                             units_per_em: table.face_metrics(font_index).units_per_em,
                             tracking_tw: props.tracking.unwrap_or(0),
                             revision,
@@ -12084,6 +12106,7 @@ impl Walk<'_> {
                     tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                     scale_percent: props.text_scale.unwrap_or(100),
                     advance_tw: anchor.then_some(0),
+                    raise_tw,
                     box_size_pt: if borrowed {
                         Some(0.0)
                     } else {
@@ -12098,7 +12121,8 @@ impl Walk<'_> {
                     color: revision.map_or(self.run_fill(&props), |mark| mark.color),
                     underline: props.underline.is_some(),
                     highlight: highlight_color(props.highlight),
-                    baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
+                    baseline_offset_tw: placement
+                        .map_or(raise_tw, |placed| placed.baseline_offset_tw),
                     units_per_em: table.face_metrics(font_index).units_per_em,
                     tracking_tw: props.tracking.unwrap_or(0),
                     revision,
@@ -12131,10 +12155,12 @@ impl Walk<'_> {
             props.bold.unwrap_or(false),
             props.italic.unwrap_or(false),
         )?;
-        let placement = props.vert_align.map(|kind| {
-            let metrics = table.face_metrics(font_index);
-            vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
-        });
+        let metrics = table.face_metrics(font_index);
+        let raise_tw = raise_tw(props.position, size_pt, metrics.hhea, metrics.units_per_em);
+        let placement = props
+            .vert_align
+            .filter(|_| raise_tw == 0)
+            .map(|kind| vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind));
         let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
         let scale = shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
         Ok((
@@ -12145,7 +12171,7 @@ impl Walk<'_> {
                 color: self.run_fill(&props),
                 underline: props.underline.is_some(),
                 highlight: highlight_color(props.highlight),
-                baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
+                baseline_offset_tw: placement.map_or(raise_tw, |placed| placed.baseline_offset_tw),
                 units_per_em: table.face_metrics(font_index).units_per_em,
                 tracking_tw: props.tracking.unwrap_or(0),
                 // The tab leader never carries a tracked change (the
@@ -12620,12 +12646,19 @@ impl Walk<'_> {
         let props = self.styles.resolve_run(self.paragraph, probe);
         let family = ldef_family(&props, self.styles);
         let size_pt = ldef_size(&props);
-        let (face, _) = table.select(
+        let (face, font) = table.select(
             self.store,
             &family,
             props.bold.unwrap_or(false),
             props.italic.unwrap_or(false),
         )?;
+        let metrics = table.face_metrics(font);
+        let raise_tw = raise_tw(
+            self.style_lowering(),
+            size_pt,
+            metrics.hhea,
+            metrics.units_per_em,
+        );
         let shaped = self.shaper.shape(&[ShapeRun {
             text: "x".to_string(),
             face,
@@ -12639,6 +12672,7 @@ impl Walk<'_> {
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
+            raise_tw,
             box_size_pt: None,
             space_advance_em: None,
         }])?;
@@ -12650,6 +12684,14 @@ impl Walk<'_> {
             .ok_or_else(|| {
                 EngineError::Incoherent("the pilcrow probe glyph produced no line".to_string())
             })
+    }
+
+    /// The `w:position` the paragraph style gives to its mark and to its
+    /// numbering marker (L-POSITION): a negative one only. The mark's own
+    /// never counts.
+    fn style_lowering(&self) -> Option<i32> {
+        let props = self.styles.resolve_run(self.paragraph, &Run::default());
+        props.position.filter(|steps| *steps < 0)
     }
 
     /// The line box of one glyph of `face`.
@@ -12666,6 +12708,7 @@ impl Walk<'_> {
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
         }])?;
@@ -12788,6 +12831,13 @@ impl Walk<'_> {
             _ => (face, font_index),
         };
         let borrowed = !std::sync::Arc::ptr_eq(&own_face.bytes, &face.bytes);
+        let metrics = table.face_metrics(font_index);
+        let raise_tw = raise_tw(
+            self.style_lowering(),
+            size_pt,
+            metrics.hhea,
+            metrics.units_per_em,
+        );
         let scale = shaping::text_scale(&face, size_pt, props.text_scale.unwrap_or(100));
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
@@ -12802,6 +12852,7 @@ impl Walk<'_> {
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
+            raise_tw,
             box_size_pt: None,
             space_advance_em: None,
         }])?;
@@ -12832,7 +12883,7 @@ impl Walk<'_> {
             // never highlights - no corpus or campaign carrier, the
             // honest lacuna of the marker walk.
             highlight: None,
-            baseline_offset_tw: 0,
+            baseline_offset_tw: raise_tw,
             units_per_em: marker_upem,
             tracking_tw: 0,
             // The synthetic marker never carries a tracked change.
@@ -12888,6 +12939,7 @@ impl Walk<'_> {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
             }])?;
@@ -15965,6 +16017,7 @@ fn tab_segment(
                     tracking_pt: 0.0,
                     scale_percent: 100,
                     advance_tw: None,
+                    raise_tw: 0,
                     box_size_pt: None,
                     space_advance_em: None,
                 }],
@@ -15984,6 +16037,7 @@ fn tab_segment(
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
         }])?;
@@ -17399,6 +17453,7 @@ fn compose_textbox_paragraph(
                 tracking_pt: 0.0,
                 scale_percent: props.text_scale.unwrap_or(100),
                 advance_tw: None,
+                raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
             }])?;
@@ -17611,6 +17666,7 @@ fn compose_textbox_paragraph(
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
             advance_tw: None,
+            raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
         }])?;

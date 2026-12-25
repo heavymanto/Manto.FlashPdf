@@ -72,6 +72,7 @@ fn run(text: &str) -> ShapeRun {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }
@@ -88,6 +89,7 @@ fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }];
@@ -206,6 +208,7 @@ fn no_break_hyphen_wins_over_the_numeric_context() {
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
         })

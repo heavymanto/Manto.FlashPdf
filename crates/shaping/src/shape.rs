@@ -201,7 +201,9 @@ impl Shaper {
             let gap = f64::from(face.line_gap());
             let size = run.size_pt;
             let box_size = run.box_size_pt.unwrap_or(size);
-            let ascent_pt = (ascender + gap) / upem * box_size;
+            // L-POSITION: the shift joins the side it moves to.
+            let raise_pt = f64::from(run.raise_tw) / 20.0;
+            let ascent_pt = (ascender + gap) / upem * box_size + raise_pt.max(0.0);
             let ambient_ascent_pt = if run.box_size_pt.is_some() {
                 f64::NEG_INFINITY
             } else {
@@ -222,9 +224,11 @@ impl Shaper {
                 u16::try_from(face.units_per_em()).unwrap_or(1000),
                 box_size,
             );
-            let descent_pt = -descender / upem * box_size + f64::from(bump) * 0.05;
-            let single_tw =
-                ((ascender + gap - descender) / upem * box_size * 20.0).round() as i32 + bump;
+            let descent_pt =
+                -descender / upem * box_size + f64::from(bump) * 0.05 + (-raise_pt).max(0.0);
+            let single_tw = ((ascender + gap - descender) / upem * box_size * 20.0).round() as i32
+                + bump
+                + run.raise_tw.abs();
 
             // Segment properties from the content itself, so the plan
             // always matches the buffer (shape_with_plan asserts it).

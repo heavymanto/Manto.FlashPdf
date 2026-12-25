@@ -93,6 +93,7 @@ fn shape_one(text: &str) -> shaping::ShapedText {
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
         }])
@@ -234,6 +235,7 @@ fn ghost_line_carries_the_run_metrics() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
             },
@@ -245,6 +247,7 @@ fn ghost_line_carries_the_run_metrics() {
                 tracking_pt: 0.0,
                 scale_percent: 100,
                 advance_tw: None,
+                raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
             },

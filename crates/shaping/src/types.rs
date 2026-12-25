@@ -129,6 +129,9 @@ pub struct ShapeRun {
     /// keeps the nominal size while the glyphs, the advances and the
     /// superscript exceed keep the reduced `size_pt` (law T12d-lone).
     pub box_size_pt: Option<f64>,
+    /// How far the run leaves the baseline, in twips (I-05 amendment,
+    /// law L-POSITION): positive grows the line above it, negative below.
+    pub raise_tw: i32,
     /// L-SSIM-037-QUATER (I-05 amendment additive, ratifica
     /// differita): the advance of every space glyph of the run, in em
     /// of the body, replacing the face's natural space advance. `None`

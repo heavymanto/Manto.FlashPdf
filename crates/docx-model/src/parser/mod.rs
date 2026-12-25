@@ -170,7 +170,6 @@ const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     // Common formatting the vocabulary does not carry (yet).
     "w:strike",
     "w:dstrike",
-    "w:position",
     // G3 (law L-WSCALE): `w:w` is the text scale, parsed above.
     "w:em",
     "w:fitText",

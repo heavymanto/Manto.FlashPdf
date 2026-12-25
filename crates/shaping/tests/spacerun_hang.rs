@@ -72,6 +72,7 @@ fn shape_one(text: &str) -> shaping::ShapedText {
             tracking_pt: 0.0,
             scale_percent: 100,
             advance_tw: None,
+            raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
         }])

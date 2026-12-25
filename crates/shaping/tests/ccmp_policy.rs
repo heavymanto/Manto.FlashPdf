@@ -69,6 +69,7 @@ fn shaped(family: &str, text: &str, tracking_pt: f64) -> shaping::ShapedText {
             tracking_pt,
             scale_percent: 100,
             advance_tw: None,
+            raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
         }])

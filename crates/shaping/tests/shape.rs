@@ -39,6 +39,7 @@ fn unparseable_face_bytes_fail_with_the_typed_error() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }];

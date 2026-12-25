@@ -40,6 +40,7 @@ fn lines(text: &str, advance: u16, room_tw: f64) -> usize {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     };

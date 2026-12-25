@@ -1366,6 +1366,14 @@ pub(crate) fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    "w:position" => {
+                        let val = scanner.attribute(&element, "w:val")?;
+                        match val.as_deref().map(|raw| raw.trim().parse::<i16>()) {
+                            Some(Ok(steps)) => run.props.position = Some(i32::from(steps)),
+                            _ => context.note_skipped("w:position"),
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     "w:vertAlign" => {
                         match scanner.attribute(&element, "w:val")?.as_deref() {
                             Some("superscript") => {

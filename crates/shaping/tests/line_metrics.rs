@@ -64,6 +64,7 @@ fn cambria_metrics() -> LineMetrics {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }])
@@ -107,6 +108,7 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     };
@@ -118,6 +120,7 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     };
@@ -152,6 +155,7 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     };
@@ -163,6 +167,7 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     };
@@ -202,6 +207,7 @@ fn an_all_whitespace_line_keeps_its_metrics() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     };

@@ -60,6 +60,7 @@ fn an_rtl_run_shapes_and_breaks_without_panicking() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }];
@@ -92,6 +93,7 @@ fn an_rtl_run_broken_mid_run_never_panics_and_loses_no_character() {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }];

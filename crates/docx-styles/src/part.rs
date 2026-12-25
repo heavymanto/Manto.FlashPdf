@@ -1318,6 +1318,17 @@ fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    "w:position" => {
+                        let val = attribute(scanner, &element, "w:val")?;
+                        match val.as_deref().map(|raw| raw.trim().parse::<i16>()) {
+                            Some(Ok(steps)) => run.position = Some(i32::from(steps)),
+                            _ => drop_one(
+                                &mut declaration.dropped,
+                                Property::Other("w:position".to_owned()),
+                            ),
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     "w:vertAlign" => {
                         match attribute(scanner, &element, "w:val")?.as_deref() {
                             Some("superscript") => run.vert_align = Some(VertAlign::Superscript),

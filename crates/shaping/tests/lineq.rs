@@ -57,6 +57,7 @@ fn run(spec: &FaceSpec, size_pt: f64) -> Vec<ShapeRun> {
         // L-FORMCHECK added the overridden advance (the checkbox
         // atom); a plain text run keeps it unset.
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }]

@@ -45,6 +45,7 @@ fn lines(text: &str, width_pt: f64) -> Vec<String> {
         tracking_pt: 0.0,
         scale_percent: 100,
         advance_tw: None,
+        raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
     }];
