@@ -348,8 +348,9 @@ impl Ruler<'_> {
             width: (0..shaped.glyph_count())
                 .map(|index| shaped.glyph(index).advance_pt)
                 .sum(),
-            ascent: f64::from(metrics.os2_win.ascent) / upem * style.size,
-            descent: f64::from(metrics.os2_win.descent) / upem * style.size,
+            // The line gap stays out: measured on Calibri, Arial, Times.
+            ascent: f64::from(metrics.hhea.ascender) / upem * style.size,
+            descent: f64::from(-metrics.hhea.descender) / upem * style.size,
         })
     }
 

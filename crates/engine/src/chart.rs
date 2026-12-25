@@ -38,6 +38,8 @@ const TICK: f64 = 4.25;
 const GAP: f64 = 2.83;
 /// The inner air of a title box.
 const PAD: f64 = 3.8;
+/// The length of the line before a legend name: 8 mm at any size.
+const LINE_KEY: f64 = 22.68;
 /// The cached points kept per series.
 const MAX_POINTS: usize = 100_000;
 
@@ -170,6 +172,18 @@ struct Plot<'c> {
     kind: Kind,
     node: &'c Node,
     series: Vec<Series<'c>>,
+}
+
+/// One row of the legend.
+struct Entry {
+    name: String,
+    key: Key,
+}
+
+/// The sign before a legend name: a filled box, or a line and its marker.
+enum Key {
+    Box(Color),
+    Line(Option<(Color, f64)>, Option<(String, Color)>),
 }
 
 /// One axis: the numeric range it spans and how it reads.
@@ -455,7 +469,15 @@ impl<'c> Painter<'c, '_, '_> {
         }
         let grey = hex("D9D9D9").map(|color| (color, 0.75));
         if let Some((color, width)) = theme.line(frame, grey.filter(|_| frame.is_none())) {
-            self.figure.stroke(page.path(), color, width);
+            // The border lies inside the frame, which would cut half of it.
+            let inset = width / 2.0;
+            let border = Rect {
+                left: page.left + inset,
+                top: page.top + inset,
+                right: page.right - inset,
+                bottom: page.bottom - inset,
+            };
+            self.figure.stroke(border.path(), color, width);
         }
         let Some(chart) = root.child("chart") else {
             return Ok(());
@@ -540,8 +562,8 @@ impl<'c> Painter<'c, '_, '_> {
         Ok(top + PAD)
     }
 
-    /// The legend entries: name, color, and whether the key is a line.
-    fn legend_entries(&self, plots: &[Plot<'_>]) -> Vec<(String, Color, bool)> {
+    /// The legend entries, in the order of the series.
+    fn legend_entries(&self, plots: &[Plot<'_>]) -> Vec<Entry> {
         let mut entries = Vec::new();
         for plot in plots {
             if plot.kind == Kind::Pie {
@@ -553,18 +575,27 @@ impl<'c> Painter<'c, '_, '_> {
                     let name = names.get(index).cloned().flatten();
                     let name = name.unwrap_or_else(|| (index + 1).to_string());
                     let color = self.point_color(plot, series, Some(index));
-                    entries.push((name, color.unwrap_or_default(), false));
+                    entries.push(Entry {
+                        name,
+                        key: Key::Box(color.unwrap_or_default()),
+                    });
                 }
                 continue;
             }
             for series in &plot.series {
-                let stroked = matches!(plot.kind, Kind::Line | Kind::Scatter);
-                let color = if stroked {
-                    self.series_line(series).map(|(color, _)| color)
+                let key = if matches!(plot.kind, Kind::Line | Kind::Scatter) {
+                    let marker = self.marker(plot, series);
+                    Key::Line(
+                        self.series_line(series),
+                        marker.map(|(symbol, _, color)| (symbol.to_string(), color)),
+                    )
                 } else {
-                    self.point_color(plot, series, None)
+                    Key::Box(self.point_color(plot, series, None).unwrap_or_default())
                 };
-                entries.push((series.name.clone(), color.unwrap_or_default(), stroked));
+                entries.push(Entry {
+                    name: series.name.clone(),
+                    key,
+                });
             }
         }
         entries
@@ -598,13 +629,15 @@ impl<'c> Painter<'c, '_, '_> {
         }
         let mut widest: f64 = 0.0;
         let mut extent = Extent::default();
-        for (name, _, _) in &entries {
-            extent = self.ruler.span(name, &style)?;
+        for entry in &entries {
+            extent = self.ruler.span(&entry.name, &style)?;
             widest = widest.max(extent.width);
         }
         let side = legend.val("legendPos").unwrap_or("r");
         let flat = side == "t" || side == "b";
-        let key = style.size * 0.6;
+        let side_of_key = style.size * 0.6;
+        let lined = entries.iter().any(|e| matches!(e.key, Key::Line(..)));
+        let key = if lined { LINE_KEY } else { side_of_key };
         let entry = key + GAP + widest;
         let air = style.size * 0.4;
         let gap = 8.0;
@@ -637,19 +670,29 @@ impl<'c> Painter<'c, '_, '_> {
         }
         let (manual_x, manual_y) = manual_corner(legend, self.page);
         let (x, y) = (manual_x.unwrap_or(x), manual_y.unwrap_or(y));
-        for (index, (name, color, stroked)) in entries.into_iter().enumerate() {
+        for (index, Entry { name, key: sign }) in entries.into_iter().enumerate() {
             let at = (
                 x + (index % columns) as f64 * (entry + gap),
                 y + air + (index / columns) as f64 * line,
             );
             let centre = at.1 + extent.height() / 2.0;
-            if stroked {
-                let ends = vec![(at.0, centre), (at.0 + key, centre)];
-                self.figure.stroke(open(ends), color, 1.5);
-            } else {
-                let half = key / 2.0;
-                let mark = Rect::span((at.0, centre - half), (at.0 + key, centre + half));
-                self.figure.fill(mark.path(), color);
+            let half = side_of_key / 2.0;
+            let middle = (at.0 + key / 2.0, centre);
+            match sign {
+                Key::Line(line, marker) => {
+                    if let Some((color, width)) = line {
+                        let ends = vec![(at.0, centre), (at.0 + key, centre)];
+                        self.figure.stroke(open(ends), color, width);
+                    }
+                    if let Some((symbol, color)) = marker {
+                        self.figure.fill(marker_shape(&symbol, middle, half), color);
+                    }
+                }
+                Key::Box(color) => {
+                    let corner = (middle.0 - half, centre - half);
+                    let mark = Rect::span(corner, (middle.0 + half, centre + half));
+                    self.figure.fill(mark.path(), color);
+                }
             }
             let seat = (at.0 + key + GAP, at.1 + extent.ascent);
             let spans = [(name, style.clone())];
@@ -692,7 +735,11 @@ impl<'c> Painter<'c, '_, '_> {
 
     fn series_line(&self, series: &Series<'_>) -> Option<(Color, f64)> {
         let theme = &self.chart.theme;
-        let default = (theme.accent(series.index), 2.25);
+        // A line that declares itself without a width is one point.
+        let declared = series.node.at(&["spPr", "ln"]);
+        let bare = declared.is_some_and(|line| line.attribute("w").is_none());
+        let width = if bare { 1.0 } else { 2.25 };
+        let default = (theme.accent(series.index), width);
         theme.line(series.node.child("spPr"), Some(default))
     }
 
@@ -1566,30 +1613,35 @@ impl<'c> Painter<'c, '_, '_> {
         Ok(())
     }
 
-    fn markers(&mut self, plot: &Plot<'_>, series: &Series<'_>, spots: &[Option<(Point, f64)>]) {
+    /// The symbol, the size and the color of the markers of a series.
+    /// They are filled with the color of the line, whatever fill they
+    /// declare; a series without a line keeps the one it declares.
+    fn marker<'s>(&self, plot: &Plot<'_>, series: &Series<'s>) -> Option<(&'s str, f64, Color)> {
         let theme = &self.chart.theme;
         let marker = series.node.child("marker");
         let automatic = plot.kind == Kind::Scatter || plot.node.flag("marker") == Some(true);
         let symbol = match marker.and_then(|m| m.val("symbol")) {
-            None if !automatic => return,
-            Some("none") => return,
+            None if !automatic => return None,
+            Some("none") => return None,
             None | Some("auto") => ["diamond", "square", "triangle", "circle"][series.index % 4],
             Some(symbol) => symbol,
         };
         let size = marker.and_then(|m| m.number("size")).unwrap_or(7.0);
         let own = marker.and_then(|m| m.child("spPr"));
         let line = self.series_line(series).map(|(color, _)| color);
-        let fill = theme
-            .fill(own)
-            .unwrap_or(line.or(Some(theme.accent(series.index))));
+        let color = line
+            .or_else(|| theme.fill(own).flatten())
+            .unwrap_or_else(|| theme.accent(series.index));
+        Some((symbol, size.clamp(1.0, 72.0), color))
+    }
+
+    fn markers(&mut self, plot: &Plot<'_>, series: &Series<'_>, spots: &[Option<(Point, f64)>]) {
+        let Some((symbol, size, color)) = self.marker(plot, series) else {
+            return;
+        };
         for (at, _) in spots.iter().flatten() {
-            let shape = marker_shape(symbol, *at, size.clamp(1.0, 72.0) / 2.0);
-            // A filled symbol shows no outline of its own.
-            if let Some(color) = fill {
-                self.figure.fill(shape, color);
-            } else if let Some((color, _)) = theme.line(own, None) {
-                self.figure.stroke(shape, color, 0.25);
-            }
+            let shape = marker_shape(symbol, *at, size / 2.0);
+            self.figure.fill(shape, color);
         }
     }
 
