@@ -63,7 +63,11 @@ punta; rombo e ovale sono centrati sull'estremo. `flipH` e `flipV` scelgono la d
 del lato trasversale, punta lunga `adj2` del lato corto, entrambi 50000 se assenti. Misurata `downArrow` (L5-196); le altre
 tre sono la stessa forma girata, come nella definizione ECMA-376.
 
-**Lacune dichiarate:** punta aperta `arrow` (nessun caso nel corpus), ombre, ordine di sovrapposizione
-`relativeHeight` tra riquadri (L5-196), riquadri ruotati e `bentConnector3` (L5-204), connettori nelle celle (L5-213).
+**Dentro le celle** linee e frecce stanno al posto delle altre forme ancorate (prima riga del paragrafo ospite). Con
+`relativeFrom="margin"` il margine è quello della cella: bordo sinistro e cima del contenuto, senza superare il bordo
+destro (L5-230: 490,2 + 9,2 = 499,4 pt; 115,0 + 11,95 = 126,95 pt). Un `wp:align` conserva il suo motivo.
 
-Test: `wps_connector_paint.rs`, `roundrect_inset.rs`, `pdf-out/tests/textbox.rs`.
+**Lacune dichiarate:** punta aperta `arrow` (nessun caso nel corpus), ombre, ordine di sovrapposizione
+`relativeHeight` tra riquadri (L5-196), riquadri ruotati e `bentConnector3` (L5-204), contorno preso da `a:lnRef` con `shade` (L5-230).
+
+Test: `wps_connector_paint.rs`, `cell_anchor_shape.rs`, `roundrect_inset.rs`, `pdf-out/tests/textbox.rs`.
