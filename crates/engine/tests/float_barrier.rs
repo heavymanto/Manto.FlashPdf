@@ -140,6 +140,33 @@ fn beside_a_narrow_table_the_empty_paragraphs_keep_their_place() {
     assert!(first <= 2801, "{first}");
 }
 
+#[test]
+fn a_line_already_below_the_table_keeps_the_spacing_above_it() {
+    // Law L-FLOATGAP (L2-053): six empty paragraphs end 1 twip above the
+    // bottom of the table, the spacing after the last one carries the text
+    // below it. The bottom of the table must not swallow that spacing.
+    let empty = par("", "");
+    let spaced = empty.replace(r#"w:after="0""#, r#"w:after="200""#);
+    let word = par("", "<w:t>word</w:t>");
+    assert_eq!(
+        rows(float(8000, 1, 6), &(empty.repeat(5) + &spaced + &word)),
+        [3000]
+    );
+    // The same for a table that follows (L5-173): its row starts 200 below
+    // the last empty paragraph, not at the bottom of the float.
+    let table = |after: &str| {
+        let empties = empty.repeat(5) + &empty.replace(r#"w:after="0""#, after);
+        let next = float(9906, 0, 1).replace("<w:p/>", &word);
+        let start = next.find("<w:tblpPr").expect("the float has a position");
+        let end = start + next[start..].find("/>").expect("the element closes") + 2;
+        rows(
+            float(8000, 1, 6),
+            &(empties + &next[..start] + &next[end..] + &word),
+        )[0]
+    };
+    assert_eq!(table(r#"w:after="300""#) - table(r#"w:after="200""#), 100);
+}
+
 /// How much lower the first line below the table sits with this
 /// spacing than with single spacing.
 fn lead(line: i32, y: i32, empties: usize) -> i32 {

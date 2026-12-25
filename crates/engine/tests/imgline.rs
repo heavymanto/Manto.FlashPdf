@@ -199,9 +199,10 @@ fn the_image_line_owns_the_box_mark_and_spaces_are_inert() {
 #[test]
 fn an_auto_multiple_leaves_its_excess_below_the_image() {
     // The sweep law: `w:line N auto` on the image paragraph adds
-    // `(N/240 - 1) x single(mark)` BELOW the image baseline - 33 tw
-    // at 276 (0.15 x 220), 110 tw at 360, 66 tw at 276 with a 22 pt
-    // mark (0.15 x 440). The image itself never moves (its top
+    // `(N/240 - 1) x single(style)` BELOW the image baseline - 33 tw
+    // at 276 (0.15 x 220), 110 tw at 360. A 22 pt mark changes
+    // nothing: the single is the paragraph STYLE's (R-43, probe 123;
+    // the 66 tw pinned here before were never measured). The image itself never moves (its top
     // stays at the paragraph's content top in every probe).
     let cases = [
         (
@@ -220,7 +221,7 @@ fn an_auto_multiple_leaves_its_excess_below_the_image() {
                 r#"<w:spacing w:after="200" w:line="276" w:lineRule="auto"/>"#,
                 r#"<w:rPr><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr>"#,
             ),
-            3082,
+            3049,
         ),
     ];
     for (name, ppr, expected) in cases {
@@ -301,4 +302,46 @@ fn text_after_an_image_joins_its_line() {
         1,
         "the PNG bytes intern as one XObject"
     );
+}
+
+/// The image paragraph with the drawing `height_tw` twips high.
+fn short_image(height_tw: i32, ppr: &str, trailing: &str) -> String {
+    image_paragraph(ppr, trailing).replace(
+        r#"cy="952500""#,
+        &format!(r#"cy="{}""#, i64::from(height_tw) * 635),
+    )
+}
+
+#[test]
+fn a_short_image_stays_on_top_of_a_line_as_tall_as_the_style() {
+    // L-IMGSTRUT (R-43, probes 122 and 123). The content top is
+    // 896 + 44 + 200 = 1140: the 100 tw image ends at 1240 and the
+    // line is 220 tall, the single of the style - the 22 pt mark is
+    // inert. The next baseline is 1140 + 220 + 200 + 176 = 1736.
+    for ppr in [
+        r#"<w:spacing w:after="200"/>"#,
+        r#"<w:spacing w:after="200"/><w:rPr><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr>"#,
+    ] {
+        let dir = TempDir::new("imgline-strut");
+        let body = short_image(100, ppr, "") + &target_paragraph("TARGETSIX");
+        assert_eq!(baselines(&fixture(&dir, &body), 0), vec![896, 1240, 1736]);
+    }
+    // Text on the same line gives the height back to the text.
+    let dir = TempDir::new("imgline-strut-text");
+    let body = short_image(100, r#"<w:spacing w:after="200"/>"#, &text_run("x"))
+        + &target_paragraph("TARGETSEVEN");
+    assert_eq!(baselines(&fixture(&dir, &body), 0), vec![896, 1316, 1736]);
+}
+
+#[test]
+fn a_tight_line_rule_shrinks_the_image_line_by_its_ratio() {
+    // R-43 (probe 124): under `auto` below 240 the box is the ratio of
+    // the image height, never zero. Half of 1500 is 750, and the next
+    // baseline is 1140 + 750 + 200 + 176 = 2266.
+    let dir = TempDir::new("imgline-tight");
+    let body = image_paragraph(
+        r#"<w:spacing w:after="200" w:line="120" w:lineRule="auto"/>"#,
+        "",
+    ) + &target_paragraph("TARGETEIGHT");
+    assert_eq!(baselines(&fixture(&dir, &body), 0).last(), Some(&2266));
 }

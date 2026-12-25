@@ -347,3 +347,39 @@ fn an_odd_border_size_truncates_to_whole_twips() {
     assert_eq!(pitch("double", 5), 36);
     assert_eq!(pitch("double", 8), 60);
 }
+
+/// Three rows, the first two merged in the first column; the merged
+/// cells carry the given properties.
+fn merged_baselines(tag: &str, first: &str, last: &str) -> Vec<i32> {
+    let merged = |state: &str, tcpr: &str| cell_pr(&para("m"), &format!("{state}{tcpr}"));
+    let dir = TempDir::new(tag);
+    let composed = fixture(
+        &dir,
+        &table(
+            &[2000, 2000],
+            &(row(&(merged(r#"<w:vMerge w:val="restart"/>"#, first) + &cell(&para("alpha"))))
+                + &row(&(merged("<w:vMerge/>", last) + &cell(&para("beta"))))
+                + &row(&(cell(&para("gamma")) + &cell(&para("delta"))))),
+        ),
+    );
+    let mut baselines = baselines(&composed);
+    baselines.dedup();
+    baselines
+}
+
+#[test]
+fn a_merged_cell_shows_the_bottom_of_its_last_row_under_its_first() {
+    // L-VMERGE-BOTTOM (R-19 par. 9, probes 120 and 121): the cell that
+    // opens a vertical merge faces the row below with the bottom border
+    // of the LAST merged cell. A double there costs its 20 tw twice: at
+    // the end of the merge and under its first row.
+    assert_eq!(
+        merged_baselines("merge-last", "", DOUBLE_BOTTOM),
+        vec![896, 1359, 1609, 1859]
+    );
+    // The bottom declared by the first cell never shows.
+    assert_eq!(
+        merged_baselines("merge-first", DOUBLE_BOTTOM, ""),
+        vec![896, 1359, 1589, 1819]
+    );
+}
