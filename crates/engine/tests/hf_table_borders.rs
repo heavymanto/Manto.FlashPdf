@@ -131,3 +131,51 @@ fn a_header_table_with_a_page_number_paints_on_every_page() {
         assert_eq!(page[0].fills.len(), 1);
     }
 }
+
+/// The first baseline of the body below a header made of one bordered
+/// row and an empty paragraph.
+fn body_top(size: u32) -> i32 {
+    let dir = TempDir::new("hf-table-bottom");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let header = format!(
+        concat!(
+            r#"<?xml version="1.0"?><w:hdr xmlns:w="{}"><w:tbl><w:tblPr>"#,
+            r#"<w:tblLayout w:type="fixed"/><w:tblBorders>"#,
+            r#"<w:bottom w:val="single" w:sz="{}" w:space="0" w:color="808080"/>"#,
+            r#"</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>"#,
+            r#"<w:p><w:r><w:t>AB</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:hdr>"#
+        ),
+        support::W_NS,
+        size
+    );
+    let spec = DocxSpec::a4(&["CD"])
+        .with_styles(&styles())
+        .with_header(&header)
+        .with_sectpr(concat!(
+            r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/>"#,
+            r#"<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="360" w:right="720""#,
+            r#" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#
+        ));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    let deepest = lines.iter().filter(|line| !line.runs.is_empty());
+    deepest
+        .map(|line| line.baseline_tw.get())
+        .max()
+        .expect("the body has a line")
+}
+
+#[test]
+fn the_bottom_border_of_a_header_table_pushes_the_body_down() {
+    // L-HFTBOTTOM (R-33, probe 130; the real L4-120): the whole pen of
+    // the last border counts - 10 tw at sz 4, 45 at 18, 120 at 48.
+    let grown = |size| body_top(size) - body_top(0);
+    assert_eq!([grown(4), grown(18), grown(48)], [10, 45, 120]);
+}
