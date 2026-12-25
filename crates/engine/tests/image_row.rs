@@ -176,3 +176,45 @@ fn the_blanks_between_two_header_images_keep_their_width() {
         .collect();
     assert_eq!(lefts, [1000, 3550]);
 }
+
+#[test]
+fn a_cell_image_reads_the_line_spacing_of_the_table_style() {
+    // L2-039: the defaults say 1.15, the table style says single. The text
+    // below the image opens right under it: its ascent is 176.
+    let dir = TempDir::new("image-row-cell");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let styles = format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}"><w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/>"#,
+            r#"</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>"#,
+            r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults><w:style w:type="table" w:styleId="Grid"><w:name w:val="Grid"/>"#,
+            r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style></w:styles>"#,
+        ),
+        support::W_NS
+    );
+    let mut spec = DocxSpec::a4(&[]).with_styles(&styles);
+    spec.extra_body = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grid"/><w:tblW w:w="5000" w:type="dxa"/>"#,
+            r#"<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr><w:p>{}</w:p>"#,
+            r#"<w:p><w:r><w:t>AB</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        ),
+        image(2000, 900)
+    );
+    spec.media = vec![("word/media/image1.png".to_string(), flat_png(2, 2, 2, 200))];
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    let image = lines.iter().find(|line| !line.images.is_empty());
+    let text = lines.iter().find(|line| !line.runs.is_empty());
+    let baseline = |line: Option<&pdf_out::RenderLine>| line.expect("placed").baseline_tw.get();
+    assert_eq!(baseline(text) - baseline(image), 176);
+}
