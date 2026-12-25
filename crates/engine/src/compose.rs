@@ -17056,6 +17056,7 @@ fn compose_textbox(
                     &mut box_first_line,
                     &mut box_numbering,
                     glue_modern,
+                    textbox.fill.is_some_and(background_is_dark),
                 )?;
                 // L-TXBX-MARK: the honest reasons of the box's
                 // paragraphs surface once composed (the table branch
@@ -17231,6 +17232,8 @@ fn compose_textbox_paragraph(
     numbering: &mut CellNumbering<'_>,
     // L-NBSPGLUE (re-diagnosis): the document's modern-mode gate.
     glue_modern: bool,
+    // L-AUTOCONTRAST: the box is dark, its text without color is white.
+    dark_box: bool,
 ) -> Result<(), EngineError> {
     use shaping::ShapeRun;
 
@@ -17263,7 +17266,7 @@ fn compose_textbox_paragraph(
         width_pt: thread.width_pt,
         justify_compression: false,
         cond_run: Default::default(),
-        dark_cell: false,
+        dark_cell: dark_box,
         in_cell: false,
         glue_modern,
     };
