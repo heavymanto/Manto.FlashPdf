@@ -58,7 +58,8 @@ fn compose(texts: &[&str]) -> Composed {
     let dir = TempDir::new("symbol-fallback");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     dir.write("OpenSymbol.ttf", &symbols("OpenSymbol", "✓"));
-    dir.write("Gothic.ttf", &symbols("MS Gothic", "✓☐"));
+    dir.write("Gothic.ttf", &symbols("MS Gothic", "✓☐\u{a8}"));
+    dir.write("Dingbats.ttf", &symbols("Dingbats", "\u{f0a8}"));
     dir.write("YaHei.ttf", &symbols("Microsoft YaHei", "中文"));
     dir.write("Emoji.ttf", &symbols("Segoe UI Emoji", "✨中"));
     dir.write("Myanmar.ttf", &symbols("Myanmar Text", "\u{1017}"));
@@ -139,4 +140,13 @@ fn an_invisible_character_borrows_no_font() {
     for text in ["a\u{200b}b", "a\u{ad}b", "a\u{feff}b"] {
         assert!(!fonts(text).iter().any(|font| font.contains("Gothic")));
     }
+}
+
+#[test]
+fn a_symbol_font_keeps_the_characters_of_its_private_page() {
+    // L4-080: Wingdings maps U+00A8 at U+F0A8 only.
+    let run =
+        r#"</w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Dingbats" w:hAnsi="Dingbats"/></w:rPr><w:t>"#;
+    let drawn = fonts(&format!("a{run}\u{a8}"));
+    assert!(drawn[1].contains("Dingbats"), "{drawn:?}");
 }
