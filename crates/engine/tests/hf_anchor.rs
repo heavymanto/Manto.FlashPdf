@@ -365,3 +365,36 @@ fn square_column_anchor_in_header_renders() {
         );
     }
 }
+
+/// The baseline of the "HH" that follows a header paragraph of `drawings`.
+fn baseline_below(drawings: &str) -> i32 {
+    let dir = TempDir::new("hf-anchor-below");
+    let part = header_xml(None, false).replace("<w:p>", &format!("<w:p>{drawings}</w:p><w:p>"));
+    let composed = compose_fixture(&dir, true, &part, &header_rels());
+    composed.document.pages[0].lines[..]
+        .iter()
+        .filter(|line| !line.runs.is_empty())
+        .map(|line| line.baseline_tw.get())
+        .min()
+        .expect("the header text")
+}
+
+#[test]
+fn an_anchor_opens_no_line_in_a_paragraph_that_has_one() {
+    // L-HFANCHORLINE (R-33, carrier L4-089): the paragraph gets the line of
+    // its mark only when nothing else gives it one, and once.
+    let anchor = anchor_run(144, 0);
+    let (from, to) = (
+        anchor.find("<wp:extent").expect("the extent"),
+        anchor.find("</wp:anchor>").expect("the end"),
+    );
+    let inline = format!(
+        r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">{}</wp:inline></w:drawing></w:r>"#,
+        anchor[from..to].replace("<wp:wrapNone/>", "")
+    );
+    let alone = baseline_below(&inline);
+    assert_eq!(baseline_below(&format!("{inline}{anchor}")), alone);
+    assert_eq!(baseline_below(&format!("{anchor}{inline}")), alone);
+    let one = baseline_below(&anchor);
+    assert_eq!(baseline_below(&anchor.repeat(2)), one);
+}
