@@ -5507,14 +5507,16 @@ pub(crate) fn compose_document(
             ))
         });
         // G3 (lotto 30, law L-VMFREEFORM): the section's painted
-        // freeforms merge across the slots with the same dedup law.
+        // freeforms merge across the slots with the same dedup law. The
+        // outline is part of the key: the letters of a logo share one
+        // box (L-VMLNEST).
         let mut seen_freeforms = std::collections::HashSet::new();
         section_freeforms.retain(|freeform| {
             seen_freeforms.insert((
                 freeform.x_tw,
                 freeform.y_tw,
                 freeform.variant,
-                freeform.subpaths.len(),
+                freeform.subpaths.clone(),
             ))
         });
         hf.push(SectionHf {

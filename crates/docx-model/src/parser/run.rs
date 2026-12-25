@@ -2090,18 +2090,12 @@ fn parse_painted_shape(
     let mut coord_origin = (0.0f64, 0.0f64);
     let mut coord_size = (1000.0f64, 1000.0f64);
     if let Some(raw) = scanner.attribute(element, "coordorigin")? {
-        let mut parts = raw.split(',');
-        if let (Some(x), Some(y)) = (parts.next(), parts.next())
-            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
-        {
+        if let Some((x, y)) = vml_pair(&raw) {
             coord_origin = (x, y);
         }
     }
     if let Some(raw) = scanner.attribute(element, "coordsize")? {
-        let mut parts = raw.split(',');
-        if let (Some(x), Some(y)) = (parts.next(), parts.next())
-            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
-        {
+        if let Some((x, y)) = vml_pair(&raw) {
             if x > 0.0 {
                 coord_size.0 = x;
             }
@@ -2557,15 +2551,17 @@ fn open_group_frame(
                 parse_vml_member_style(style, &mut position);
             }
             transform_member(&mut position, parent);
+            // L-VMLNEST: a nested group reads the page through its
+            // parent, which carries the anchor of the whole drawing.
+            position.h_relative = parent.h_relative;
+            position.v_relative = parent.v_relative;
+            position.z_index = parent.z_index;
         }
         Some(VmlFrame::Shape(_)) => {}
     }
     let (mut coord_x, mut coord_y) = (1000.0f64, 1000.0f64);
     if let Some(raw) = scanner.attribute(element, "coordsize")? {
-        let mut parts = raw.split(',');
-        if let (Some(x), Some(y)) = (parts.next(), parts.next())
-            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
-        {
+        if let Some((x, y)) = vml_pair(&raw) {
             if x > 0.0 {
                 coord_x = x;
             }
@@ -2579,10 +2575,7 @@ fn open_group_frame(
     // painted members read both.
     let (mut origin_x, mut origin_y) = (0.0f64, 0.0f64);
     if let Some(raw) = scanner.attribute(element, "coordorigin")? {
-        let mut parts = raw.split(',');
-        if let (Some(x), Some(y)) = (parts.next(), parts.next())
-            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
-        {
+        if let Some((x, y)) = vml_pair(&raw) {
             origin_x = x;
             origin_y = y;
         }
@@ -2611,7 +2604,10 @@ fn open_group_frame(
         raw_left_pt,
         raw_top_pt,
         raw_anchor,
-        painted_v_relative: style.as_deref().and_then(vml_painted_v_relative),
+        painted_v_relative: match frames.last() {
+            Some(VmlFrame::Group(parent)) => parent.painted_v_relative,
+            _ => style.as_deref().and_then(vml_painted_v_relative),
+        },
     })
 }
 
@@ -2639,13 +2635,15 @@ fn vml_painted_v_relative(style: &str) -> Option<TextboxRelative> {
 }
 
 /// The member geometry transform (L-VMLRECT): the group-local units
-/// scale into anchor twips - `abs = group_origin + local x scale`.
+/// scale into anchor twips - `abs = anchor + (local - origin) x scale`.
 /// A pt-suffixed member value (zero instances in the census) is a
 /// declared approximation: it converts to twips and scales like a
 /// local unit.
 fn transform_member(position: &mut TextboxPosition, group: &GroupFrame) {
-    position.left_tw = group.left_tw + (position.left_tw as f64 * group.scale_x).round() as i32;
-    position.top_tw = group.top_tw + (position.top_tw as f64 * group.scale_y).round() as i32;
+    let left = (f64::from(position.left_tw) - group.origin_x) * group.scale_x;
+    let top = (f64::from(position.top_tw) - group.origin_y) * group.scale_y;
+    position.left_tw = group.left_tw.saturating_add(left.round() as i32);
+    position.top_tw = group.top_tw.saturating_add(top.round() as i32);
     position.width_tw = (position.width_tw as f64 * group.scale_x).round() as i32;
     position.height_tw = (position.height_tw as f64 * group.scale_y).round() as i32;
 }
@@ -4800,6 +4798,18 @@ fn parse_vml_style(style: &str, position: &mut TextboxPosition) {
 fn vml_coord_y(raw: Option<&str>) -> Option<i32> {
     let (_, y) = raw?.trim().split_once(',')?;
     Some(parse_vml_measure(y))
+}
+
+/// A `coordorigin` or `coordsize` pair: an omitted number is 0
+/// (`",283"`, L-VMLNEST), an unreadable one voids the pair.
+fn vml_pair(raw: &str) -> Option<(f64, f64)> {
+    let number = |part: &str| match part.trim() {
+        "" => Some(0.0),
+        part => part.parse::<f64>().ok(),
+    };
+    let (x, y) = raw.split_once(',').unwrap_or((raw, ""));
+    let y = y.split_once(',').map_or(y, |(y, _)| y);
+    Some((number(x)?, number(y)?))
 }
 
 /// The x of a VML coordinate pair ("72pt,20pt"), `None` when absent.
