@@ -17161,9 +17161,16 @@ fn compose_textbox(
     // descent) rides `height - bIns`, every line moves by the same
     // delta, so the first baseline rises one line advance per extra
     // line.
-    if textbox.position.text_bottom_anchored && !composed_lines.is_empty() {
-        let delta =
-            (textbox.position.height_tw - textbox.position.inset_bottom_tw) - flow_bottom_tw;
+    // L-BOXANCHOR (R-29): a middle anchor takes half of that room, and a
+    // text taller than the box starts at the top inset.
+    let anchored = textbox.position.text_bottom_anchored || textbox.position.text_middle_anchored;
+    if anchored && !composed_lines.is_empty() {
+        let room = (textbox.position.height_tw - textbox.position.inset_bottom_tw) - flow_bottom_tw;
+        let delta = if textbox.position.text_middle_anchored {
+            room.max(0) / 2
+        } else {
+            room.max(0)
+        };
         for entry in &mut composed_lines {
             for run in &mut entry.line.runs {
                 run.baseline_offset_tw += delta;

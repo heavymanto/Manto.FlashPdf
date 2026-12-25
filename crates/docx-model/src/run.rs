@@ -87,6 +87,9 @@ pub struct RunProps {
     pub font_size: Option<HalfPoints>,
     /// Text color.
     pub color: Option<Color>,
+    /// `w:color w:val="auto"` (law L-AUTOCOLOR, R-36): no color of its
+    /// own, and none from the styles.
+    pub color_auto: bool,
     /// Highlight background color.
     pub highlight: Option<Color>,
     /// Superscript/subscript (T12d law, ratified 12 Nov 2026): the
@@ -461,6 +464,9 @@ pub struct TextboxPosition {
     /// (the last baseline rides `height - bIns`), not from the top
     /// inset. `false` for every other shape.
     pub text_bottom_anchored: bool,
+    /// L-BOXANCHOR (R-29, I-02 amendment): the `anchor="ctr"` twin - the
+    /// text stands in the middle of the room between the insets.
+    pub text_middle_anchored: bool,
     /// L-ROUNDRECT-INSET (I-02 amendment): the `a:gd name="adj"` of a
     /// `roundRect` preset, verbatim (ST_GeomGuideFormula `val N`,
     /// 100000 = half the short side). `None` = the rect reading (no

@@ -382,7 +382,8 @@ impl CascadeRun {
             } else {
                 direct.font_size.or(self.font_size)
             },
-            color: direct.color.or(self.color),
+            color: direct.color.or(self.color.filter(|_| !direct.color_auto)),
+            color_auto: direct.color_auto,
             highlight: direct.highlight.or(self.highlight),
             vert_align: direct.vert_align.or(self.vert_align),
             position: direct.position.or(self.position),

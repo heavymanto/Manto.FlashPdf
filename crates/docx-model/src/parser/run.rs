@@ -1339,7 +1339,8 @@ pub(crate) fn parse_rpr(
                                 Some(color) => run.props.color = Some(color),
                                 None => context.note_skipped("w:color"),
                             },
-                            _ => context.note_skipped("w:color"),
+                            Some(_) => run.props.color_auto = true,
+                            None => context.note_skipped("w:color"),
                         }
                         scanner.skip_content(empty)?;
                     }
@@ -1501,6 +1502,25 @@ pub(crate) fn rgb(value: &str) -> Option<Color> {
         g: byte(2..4)?,
         b: byte(4..6)?,
     })
+}
+
+/// Whether a `wps:bodyPr` holds `a:spAutoFit`; its content is consumed.
+fn fits_its_text(scanner: &mut Scanner<'_>, empty: bool) -> Result<bool, ModelError> {
+    let mut fits = false;
+    while !empty {
+        let event = scanner.next()?;
+        let child_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(child) | Event::Empty(child) => {
+                fits |= child.name().as_ref() == "a:spAutoFit";
+                scanner.skip_content(child_empty)?;
+            }
+            Event::End(_) => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(fits)
 }
 
 /// The uniform color a run shading paints (R-35, law L-RUNSHD); `None`
@@ -3220,10 +3240,13 @@ fn parse_wps_choice(
                             position.inset_bottom_tw =
                                 (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
                         }
-                        if scanner.attribute(element, "anchor")?.as_deref() == Some("b") {
-                            position.text_bottom_anchored = true;
+                        let anchor = scanner.attribute(element, "anchor")?;
+                        // L-BOXANCHOR: a box that fits its text has no
+                        // room to share out.
+                        if !fits_its_text(scanner, element_empty)? {
+                            position.text_bottom_anchored = anchor.as_deref() == Some("b");
+                            position.text_middle_anchored = anchor.as_deref() == Some("ctr");
                         }
-                        scanner.skip_content(element_empty)?;
                     }
                     // G3 (lotto 32, law INLINE-WPS; lotto 33, law
                     // L-ANCSHAPE-CELL extends it past the inline
@@ -4420,6 +4443,10 @@ fn parse_alternate_content(
         if wps.position.text_bottom_anchored {
             textbox.position.text_bottom_anchored = true;
             textbox.position.inset_top_tw = wps.position.inset_top_tw;
+            textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
+        }
+        if wps.position.text_middle_anchored {
+            textbox.position.text_middle_anchored = true;
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
         }
         if let Some(left) = wps.position.inset_left_declared {

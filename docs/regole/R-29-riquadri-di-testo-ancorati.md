@@ -40,6 +40,10 @@ Il testo sottolineato dentro un riquadro segue la stessa legge del corpo pagina 
 al decimo di punto: Arial 11 → 0,9 e 1,6; Arial 9 → 0,7 e 1,3, misurati su L5-203 e L5-172).
 Test: `pdf-out/tests/textbox.rs`.
 
-**Lacuna:** `anchor="ctr"` (testo centrato in altezza, 24 documenti) richiede un campo nuovo in I-02.
+**L-BOXANCHOR** (`wps:bodyPr/@anchor`, sonda `TMP\confronto\sonde\sonda148.py`, 36 casi). Lo spazio libero è `altezza − bIns − fondo del testo`, dove il testo parte da `tIns` e lo spazio dopo l’ultimo paragrafo non conta. `t` = 0, `ctr` = metà, `b` = tutto. Se il testo è più alto del riquadro lo spazio è 0: il testo parte sempre da `tIns`. Con `a:spAutoFit` il riquadro si adatta al testo e non c’è spazio da dividere.
+
+**Testo automatico su sfondo scuro** (sonda `sonda150.py`): vale la soglia di L-AUTOCONTRAST delle celle (9E9E9E bianco, 9F9F9F nero), anche con `w:color="auto"` scritto sul testo.
+
+**Lacuna:** L5-173: il testo centrato resta 4,4 pt più in alto in LibreOffice, come se seguisse un paragrafo vuoto; causa non trovata (`s149`, 25 varianti).
 
 Test: `anchored_box.rs`. Casi reali: L5-182, L5-202, L5-203, L5-229.
