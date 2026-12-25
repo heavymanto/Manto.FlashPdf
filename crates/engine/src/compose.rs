@@ -10257,46 +10257,7 @@ fn compose_cell_paragraph(
     } else {
         (box_width_tw, width_pt)
     };
-    let mut resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
-    // L-CELLMARK (G3, the wrap verbale law 6): the T16b level
-    // geometry applies inside the cell as in the body
-    // (`resolve_cell_paragraph` does not merge it): a defined numId
-    // takes the level `left` on every line and the level
-    // `firstLine` when it carries one (the direct `w:ind` slots
-    // win, the chain `right` survives); a dangling numId (or 0)
-    // switches the whole chain indent off (the T12f suppression).
-    if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0) {
-        match ctx.styles.numbering_instance(numbering.num_id) {
-            None => {
-                resolved.indent = paragraph.props.indent;
-            }
-            Some(instance) => {
-                let ilvl = numbering.level;
-                let level_left = instance
-                    .levels
-                    .get(&ilvl)
-                    .map(|level| level.left_tw)
-                    .unwrap_or_else(|| mantoconvert_units::Twips::new(360));
-                let level_first = instance
-                    .levels
-                    .get(&ilvl)
-                    .and_then(|level| level.first_line_tw);
-                let cascade = resolved.indent;
-                let direct = paragraph.props.indent;
-                let direct_hanging = direct.and_then(|ind| ind.hanging).is_some();
-                resolved.indent = Some(docx_model::Indent {
-                    left: direct.and_then(|ind| ind.left).or(Some(level_left)),
-                    right: cascade.and_then(|ind| ind.right),
-                    first_line: direct.and_then(|ind| ind.first_line).or(if direct_hanging {
-                        None
-                    } else {
-                        level_first
-                    }),
-                    hanging: direct.and_then(|ind| ind.hanging),
-                });
-            }
-        }
-    }
+    let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
     // T28l (laws CI1-CI4): a cell paragraph threads through the SAME
     // indent law as the body - the content box minus the left/right
     // indents, the first line in its own firstLine/hanging box (the
@@ -12718,24 +12679,15 @@ impl Walk<'_> {
         // a 360-hanging level -> the marker at the margin, +10.35pt
         // measured; the p4 carrier 1134/425 -> +3.25pt; the text
         // stays on the L-NUMTAB pen at `left` in both engines). The
-        // level hanging owns the pen only when the paragraph
-        // declares none (the T16c/T28i corpus law). The style
-        // chain's hanging stays dropped (the resolver's T16b slot
-        // semantics, no measured instance - declared lacuna).
-        let direct_indent = self.paragraph.props.indent.as_ref();
-        let direct_first_line = direct_indent.and_then(|ind| ind.first_line);
-        let x_offset_tw =
-            match direct_first_line.or(if direct_indent.and_then(|ind| ind.hanging).is_some() {
-                None
-            } else {
-                level.first_line_tw
-            }) {
-                Some(first_line) => first_line.get(),
-                None => -direct_indent
-                    .and_then(|ind| ind.hanging)
-                    .map(|hanging| hanging.get())
-                    .unwrap_or(level.hanging_tw.get()),
-            };
+        // level hanging owns the pen only when neither the paragraph
+        // nor the style that carries the list (L-LISTIND, R-05 par.
+        // 4.7) declares one: the resolver answers for both.
+        let indent = self.styles.resolve_paragraph(self.paragraph).indent;
+        let indent = indent.unwrap_or_default();
+        let x_offset_tw = match (indent.first_line, indent.hanging) {
+            (Some(first_line), _) => first_line.get(),
+            (None, hanging) => -hanging.unwrap_or(level.hanging_tw).get(),
+        };
         // Law L-NUMTAB, `w:suff space` (golden L5-60): the separator
         // is one space of the marker's own face and size.
         let space_tw = if level.suffix == NumberSuffix::Space {

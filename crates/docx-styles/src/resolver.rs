@@ -118,6 +118,9 @@ struct StyleEntry {
     /// underlay a cell paragraph resolves on top of - docDefaults
     /// sits below it, the paragraph style chain above.
     para_chain: CascadeParagraph,
+    /// The indent this style's list resolves on top of the numbering
+    /// level (law L-LISTIND, see [`overlay_list_indent`]).
+    list_indent: Indent,
     /// The `w:tblPr` merge of the chain (T17b): borders, cell
     /// margins and indent of the table style.
     table: CascadeTable,
@@ -357,10 +360,12 @@ impl Styles {
             // character layers overlay these; docDefaults enters
             // the cascade once, at the bottom.
             let mut para_chain = CascadeParagraph::default();
+            let mut list_indent = Indent::default();
             let mut run_chain = CascadeRun::default();
             let mut table_chain = CascadeTable::default();
             for &index in path.iter().rev() {
                 para_chain.overlay(&styles[index].declaration.paragraph);
+                overlay_list_indent(&mut list_indent, &styles[index].declaration.paragraph);
                 run_chain.overlay(&styles[index].declaration.run);
                 table_chain.overlay(&styles[index].declaration.table);
             }
@@ -394,6 +399,7 @@ impl Styles {
                     run_base,
                     char_overlay,
                     para_chain,
+                    list_indent,
                     table: table_chain,
                 },
             );
@@ -495,51 +501,57 @@ impl Styles {
                 props.spacing_after = base.spacing_after;
             }
         }
-        // R-05 par. 4.6 errata. An effective numPr (direct or from
-        // the style chain - `finish` merged them) whose numId is 0
-        // or absent from word/numbering.xml switches off the whole
-        // `w:ind` of the style chain; the direct indent survives
-        // (T12f). A numPr without `w:numId` never gets here (no
-        // numbering at all, R-01 par. 5).
-        if let Some(numbering) = &props.numbering {
-            match self.numberings.get(&numbering.num_id) {
-                // 0 and every undefined numId dangle alike (T12f,
-                // probe round 3 case Z).
-                None => {
-                    props.indent = paragraph.props.indent;
-                }
-                // T16b: a defined numId takes the LEVEL geometry.
-                // The level `left` replaces the chain left on every
-                // line (golden law L1: the content sits at `left`,
-                // first and wrapped lines alike); the level
-                // `hanging` is the marker zone and never a text
-                // offset. The direct w:ind slots win; the chain
-                // `right` survives the replacement. DOCX-NEW causa
-                // 13 (law L-FIRSTLINE-NUM): the level `firstLine`
-                // replaces the chain's the same way (probe
-                // `probe_c13b_left_absent.py`: the style's own
-                // firstLine does not pull the marker back) - the
-                // direct slot wins, the chain slot drops.
-                Some(instance) => {
-                    let level_left = crate::numbering::level_left_tw(instance, numbering.level);
-                    let level_first =
-                        crate::numbering::level_first_line_tw(instance, numbering.level);
-                    let cascade = props.indent;
-                    let direct = paragraph.props.indent;
-                    let direct_hanging = direct.and_then(|ind| ind.hanging).is_some();
-                    props.indent =
-                        Some(Indent {
-                            left: direct.and_then(|ind| ind.left).or(Some(level_left)),
-                            right: cascade.and_then(|ind| ind.right),
-                            first_line: direct
-                                .and_then(|ind| ind.first_line)
-                                .or(if direct_hanging { None } else { level_first }),
-                            hanging: direct.and_then(|ind| ind.hanging),
-                        });
-                }
-            }
-        }
+        self.apply_numbering_indent(paragraph, entry, &mut props);
         props
+    }
+
+    /// The indent of a numbered paragraph (R-05 par. 4.6 and 4.7), in
+    /// the body and in a cell alike.
+    ///
+    /// An effective numPr (direct or from the style chain) whose numId
+    /// is 0 or absent from word/numbering.xml switches off the whole
+    /// `w:ind` of the style chain; the direct indent survives (T12f). A
+    /// numPr without `w:numId` is no numbering at all (R-01 par. 5).
+    ///
+    /// A defined numId takes the LEVEL geometry (T16b): its `left` on
+    /// every line, its `firstLine` when it carries one (L-FIRSTLINE-NUM),
+    /// while its `hanging` stays the marker zone. Over the level win the
+    /// slots of the style that carries the list (L-LISTIND), unless the
+    /// paragraph declares its own numId, and over both the direct ones.
+    /// The chain `right` survives.
+    fn apply_numbering_indent(
+        &self,
+        paragraph: &Paragraph,
+        entry: Option<&StyleEntry>,
+        props: &mut ParagraphProps,
+    ) {
+        let Some(numbering) = &props.numbering else {
+            return;
+        };
+        let Some(instance) = self.numberings.get(&numbering.num_id) else {
+            props.indent = paragraph.props.indent;
+            return;
+        };
+        let direct = paragraph.props.indent.unwrap_or_default();
+        let style = match (paragraph.props.numbering, entry) {
+            (None, Some(entry)) => entry.list_indent,
+            _ => Indent::default(),
+        };
+        let (first_line, hanging) = [direct, style]
+            .into_iter()
+            .map(|indent| (indent.first_line, indent.hanging))
+            .find(|slots| *slots != (None, None))
+            .unwrap_or_else(|| {
+                let first = crate::numbering::level_first_line_tw(instance, numbering.level);
+                (first, None)
+            });
+        let level_left = crate::numbering::level_left_tw(instance, numbering.level);
+        props.indent = Some(Indent {
+            left: direct.left.or(style.left).or(Some(level_left)),
+            right: props.indent.and_then(|indent| indent.right),
+            first_line,
+            hanging,
+        });
     }
 
     /// The outline level of one paragraph's style chain (T31s):
@@ -899,10 +911,8 @@ impl Styles {
     /// type) + the direct properties. The measured corpus carries
     /// no `w:pStyle` inside cells: the paragraph-style layer is
     /// the Word hierarchy order, pinned by the tests and untested
-    /// on the corpus (documented gap). Numbering inside cells is
-    /// outside the measured vocabulary (gap 5 of the T17 passo 0
-    /// verbale) and stays behind `Feature::Table`: no numbering
-    /// law applies here.
+    /// on the corpus (documented gap). A list paragraph takes the
+    /// same indent as in the body (R-05 par. 4.6 and 4.7).
     pub fn resolve_cell_paragraph(&self, table: &Table, paragraph: &Paragraph) -> ParagraphProps {
         let mut base = self.base_paragraph.clone();
         if let Some(entry) = self.table_entry(table.style_id.as_deref()) {
@@ -918,7 +928,9 @@ impl Styles {
         if let Some(entry) = paragraph_style {
             base.overlay(&entry.para_chain);
         }
-        base.finish(&paragraph.props)
+        let mut props = base.finish(&paragraph.props);
+        self.apply_numbering_indent(paragraph, paragraph_style, &mut props);
+        props
     }
 
     /// The anomalies and dropped properties of the resolution,
@@ -1276,6 +1288,22 @@ fn note_wrong_type(report: &mut StyleReport, kind: RefKind, style: &RawStyle) {
         report.note(StyleNote::WrongStyleType {
             style_id: style.id.clone(),
         });
+    }
+}
+
+/// The slots a style of a chain, visited root to leaf, leaves on top of
+/// the numbering level (law L-LISTIND, R-05 par. 4.7): the style that
+/// declares the `w:numId` starts over with its own `w:ind`, the ones
+/// based on it add theirs. `firstLine` and `hanging` share one slot.
+fn overlay_list_indent(list: &mut Indent, style: &CascadeParagraph) {
+    if style.numbering.and_then(|own| own.num_id).is_some() {
+        *list = Indent::default();
+    }
+    if let Some(own) = style.indent {
+        list.left = own.left.or(list.left);
+        if own.first_line.is_some() || own.hanging.is_some() {
+            (list.first_line, list.hanging) = (own.first_line, own.hanging);
+        }
     }
 }
 

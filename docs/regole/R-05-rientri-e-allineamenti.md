@@ -109,6 +109,28 @@ numerazione»: la catena di stile si applica normalmente (R-01 par. 5).
 > (= left−hanging) e seguenti a +72,00 (= left): la geometria di livello
 > **sostituisce** l'indent di stile — questo ramo resta fuori MVP (§6).
 
+### 4.7 Il rientro dello stile che porta l'elenco (L-LISTIND, 25 dicembre 2026)
+
+Per un paragrafo con un `w:numId` definito il rientro si decide **voce per voce**, in quest'ordine:
+
+1. `w:ind` diretto del paragrafo;
+2. `w:ind` dello **stile che dichiara il `w:numId`** e degli stili basati su di esso (vince il più vicino al paragrafo);
+3. `w:ind` del livello di numerazione.
+
+Conta quindi dove è scritto il `w:numId`:
+
+- un rientro dichiarato da uno stile **più in basso** di quello che porta il `w:numId` non vale: vince il livello;
+- uno stile che ridichiara il `w:numId` riparte da zero, con il solo rientro proprio;
+- un `w:numId` nel paragrafo annulla il punto 2;
+- un `w:numPr` con il solo `w:ilvl`, nello stile o nel paragrafo, **non** annulla nulla.
+
+`firstLine` e `hanging` sono una voce sola: chi dichiara uno dei due cancella l'altro ereditato. Il marcatore sta a
+`left − hanging` (o `left + firstLine`) con i valori così risolti. `right` si eredita sempre. La regola è la stessa nel corpo
+e nelle celle.
+
+Misura: 36 casi (sonde 89 e 90), modalità 14 e 15, tutti entro 0,3 pt. Caso reale: `L4-160`, elenchi a 425 di stile su un
+livello a 360. Resta fuori la fusione voce per voce tra stili **senza** elenco, non misurata.
+
 ## 5. Casi limite
 
 - `firstLine` = `hanging` = assenti: prima riga e seguenti allo stesso filo (D1/D3).
