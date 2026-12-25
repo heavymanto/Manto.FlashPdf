@@ -17108,13 +17108,16 @@ fn compose_textbox(
     // The content box (T22f second cycle, mkt-10 geometry
     // diagnosis): the text wraps at the box width minus the VML
     // insets (LO wraps at 200 - 5.85 - 5.85 = 188.3 pt) and the
-    // first baseline sits at the top inset.
+    // first baseline sits at the top inset. A round corner narrows
+    // the room on every side (L-ROUNDBOX).
+    let corner_tw = corner_inset_tw(&textbox.position);
     let wrap_width_tw = (textbox.position.width_tw
         - textbox.position.inset_left_tw
-        - textbox.position.inset_right_tw)
+        - textbox.position.inset_right_tw
+        - 2 * corner_tw)
         .max(1);
     let wrap_width_pt = wrap_width_tw as f64 / 20.0;
-    let top_inset_tw = textbox.position.inset_top_tw + corner_inset_tw(&textbox.position);
+    let top_inset_tw = textbox.position.inset_top_tw + corner_tw;
 
     let mut composed_lines = Vec::new();
     let mut current_baseline_tw = top_inset_tw;
@@ -17310,6 +17313,9 @@ fn compose_textbox(
         }
     }
 
+    for line in &mut composed_lines {
+        line.box_left_tw += corner_tw;
+    }
     Ok(composed_lines)
 }
 
