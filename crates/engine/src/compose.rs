@@ -3132,11 +3132,15 @@ pub(crate) fn compose_document(
                         styles,
                         legacy_cellmar,
                     );
-                    // Without room beside it the table stays in flow.
+                    // Without room beside it the table is an ordinary
+                    // float of the margin frame (law L-FLOATWIDE).
                     let in_flow;
                     let docx_table = if lanes.is_none() && is_column_float(docx_table) {
                         let mut table = docx_table.clone();
-                        table.props.floating = None;
+                        if let Some(props) = table.props.floating.as_mut() {
+                            props.horz_anchor = docx_model::HorzAnchor::Margin;
+                            props.horz_anchor_absent = false;
+                        }
                         in_flow = table;
                         &in_flow
                     } else {
@@ -3222,23 +3226,6 @@ pub(crate) fn compose_document(
                         push_reason_once(&mut fallback_reasons, reason.feature, &reason.location);
                     }
                     if let Some(index) = table_index {
-                        // L-HALFPEN (R-39): a float kept in flow stands
-                        // where the float would.
-                        if let Block::Table(declared) = block
-                            && let Some(props) = declared.props.floating.as_ref()
-                            && docx_table.props.floating.is_none()
-                            && !props.tblp_x_spec_center
-                        {
-                            let left = &tables[index].resolution;
-                            let margin_tw = if legacy_cellmar {
-                                first_left_margin_tw(declared, &left.cell_margins)
-                            } else {
-                                0
-                            };
-                            let half_tw = half_first_border_tw(declared, &left.borders.left);
-                            let tblp_x = props.tblp_x.map_or(0, |x| x.get());
-                            tables[index].left_offset_tw = tblp_x - margin_tw - half_tw;
-                        }
                         if let Some(props) = &docx_table.props.floating {
                             // L-TBLPXSPEC: the centred offset is
                             // (text column - grid) / 2, the margin
