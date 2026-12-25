@@ -19,6 +19,16 @@ Sonde `s69` e `s70` (35 casi l'una).
 
 **Non riprodotto:** con interlinea sotto il singolo o `exact` LibreOffice sposta o taglia l'immagine stessa.
 
+## Bordo inferiore della tabella (L-HFTBOTTOM)
+
+La tabella occupa anche tutto lo spessore del bordo inferiore dell'ultima riga: 10 twip con `sz` 4, 45 con 18, 120 con 48.
+Sposta in giù ciò che segue nell'intestazione e il corpo; nel piè di pagina fa salire la tabella.
+
+Sonda `s130` (32 casi, LibreOffice 26.8.3.1) e L4-120 (riferimento 26.2.7.3, scarto da 2,2 pt a zero).
+
+**Aperti:** un paragrafo vuoto senza corpo dichiarato vale 279 twip in LibreOffice e 241 da noi (non dipende dalla tabella);
+in L5-209 l'intestazione stessa è 3 pt troppo bassa già dentro la tabella.
+
 ## Filetti di paragrafo (L-HFRULE)
 
 Sonda `s71` (24 casi) e documenti L4-105, L4-112, L5-172.

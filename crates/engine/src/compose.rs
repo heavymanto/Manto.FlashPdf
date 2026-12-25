@@ -7173,7 +7173,9 @@ fn flatten_hf_table(
         clip_right_tw: None,
     };
     let ink = HfTableInk(render_table(&fragment, composed));
-    (entries, b, ink)
+    // L-HFTBOTTOM (R-33): the pen of the last border takes room too.
+    let pen_tw = composed.rows.last().map_or(0, |row| row.border_bottom_tw);
+    (entries, b + pen_tw, ink)
 }
 
 /// The output of one part composition (DOCX-NEW causa 3c): the
