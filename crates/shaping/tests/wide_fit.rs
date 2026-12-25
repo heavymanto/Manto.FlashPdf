@@ -28,7 +28,7 @@ use support::{FaceSpec, face};
 /// How many lines `text`, every glyph `advance` thousandths of an em
 /// wide, takes at 10 pt in a room of `room_tw` twips.
 fn lines(text: &str, advance: u16, room_tw: f64) -> usize {
-    let mut spec = FaceSpec::probe();
+    let mut spec = FaceSpec::new();
     for character in text.chars() {
         spec = spec.with_glyph(character, advance);
     }
