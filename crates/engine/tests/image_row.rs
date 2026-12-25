@@ -218,3 +218,67 @@ fn a_cell_image_reads_the_line_spacing_of_the_table_style() {
     let baseline = |line: Option<&pdf_out::RenderLine>| line.expect("placed").baseline_tw.get();
     assert_eq!(baseline(text) - baseline(image), 176);
 }
+
+/// One cell paragraph of `text` and an image `width` x 500 tw: the
+/// `(left, baseline)` of the image and the baseline of every text line.
+fn text_then_image(alignment: &str, text: &str, width: i32) -> ((i32, i32), Vec<i32>) {
+    let dir = TempDir::new("image-row-text");
+    dir.write(
+        "Probe.ttf",
+        &ttf(&FaceSpec::probe().with_glyph('\u{a0}', 250)),
+    );
+    let styles = format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}"><w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/>"#,
+            r#"</w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#,
+        ),
+        support::W_NS
+    );
+    let mut spec = DocxSpec::a4(&[]).with_styles(&styles);
+    spec.extra_body = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/>"#,
+            r#"<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr><w:p><w:pPr>"#,
+            r#"<w:jc w:val="{}"/></w:pPr><w:r><w:t xml:space="preserve">{}</w:t></w:r>{}</w:p>"#,
+            r#"</w:tc></w:tr></w:tbl><w:p/>"#
+        ),
+        alignment,
+        text,
+        image(width, 500)
+    );
+    spec.media = vec![("word/media/image1.png".to_string(), flat_png(2, 2, 2, 200))];
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    let picture = lines
+        .iter()
+        .find_map(|line| Some((line.images.first()?.x_tw.get(), line.baseline_tw.get())));
+    let texts = lines
+        .iter()
+        .filter(|line| !line.runs.is_empty())
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    (picture.expect("the image is placed"), texts)
+}
+
+#[test]
+fn an_image_after_the_text_of_a_cell_stays_on_its_line() {
+    // L-IMGAFTER (R-30, the real L4-086): the image stands on the baseline
+    // of the text, right after it; the blanks before it keep their width.
+    let (near, text) = text_then_image("left", "AB", 1000);
+    assert_eq!(text.len(), 1);
+    assert_eq!(near.1, text[0], "one baseline");
+    let (spaced, _) = text_then_image("left", "AB  ", 1000);
+    assert_eq!(spaced.0 - near.0, 110, "two blanks of 55 tw");
+    // An image wider than the room left opens its own line.
+    let (wide, text) = text_then_image("left", "AB", 4780);
+    assert!(wide.0 < near.0, "back to the left edge");
+    assert!(wide.1 > text[0]);
+}
