@@ -35,3 +35,15 @@ L'informazione viaggia in `TableRowFlow::keep_with_next` (I-06, autorizzata dal 
 flottanti (non misurate, restano senza legame).
 
 Test: `row_chain.rs`. Casi reali: L4-126, L4-111, L4-110.
+
+## 4. L-CONDKEEP — il legame scritto nello stile di tabella
+
+`w:keepNext` dentro `w:tblStylePr` (`firstRow`, `firstCol`, …) vale per i paragrafi delle celle coperte dalla
+condizione, se `w:tblLook` la accende. Vince sul `w:pPr` dello stile di tabella; perde contro lo stile di paragrafo
+e contro il formato diretto. Anche il valore spento conta.
+
+Evidenza: `TMP\confronto\sonde\sonda136.py` (50 casi, LibreOffice 26.2.7.3). Documento: L4-110 (36 pagine). Test:
+`engine/tests/cond_keep_next.rs`.
+
+**Lacuna:** `w:keepNext w:val="0"` scritto direttamente nel paragrafo non spegne il legame ereditato (3 casi su 50):
+I-02 legge «spento» come «non dichiarato».

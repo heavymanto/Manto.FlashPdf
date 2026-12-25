@@ -131,6 +131,15 @@ e nelle celle.
 Misura: 36 casi (sonde 89 e 90), modalità 14 e 15, tutti entro 0,3 pt. Caso reale: `L4-160`, elenchi a 425 di stile su un
 livello a 360. Resta fuori la fusione voce per voce tra stili **senza** elenco, non misurata.
 
+### 4.8 Lo stile del marcatore (L-MARKSTYLE, 25 dicembre 2026)
+
+Grassetto, corsivo e colore del marcatore si leggono, ognuno per conto proprio, in quest'ordine: `w:rPr` del
+livello, poi segno di paragrafo (`w:pPr/w:rPr`), poi stile di paragrafo. Un valore spento (`w:val="0"`) e il colore
+`auto` sono dichiarazioni a tutti gli effetti: vincono su chi sta sotto. Le proprietà delle parole non contano.
+
+Evidenza: `TMP\confronto\sonde\sonda134.py`, 108 combinazioni, tutte uguali a LibreOffice 26.2.7.3. Documenti:
+L4-088, L4-108. Test: `engine/tests/marker_chain.rs`. Non coperto: `w:themeColor` senza `w:val`.
+
 ## 5. Casi limite
 
 - `firstLine` = `hanging` = assenti: prima riga e seguenti allo stesso filo (D1/D3).

@@ -4154,7 +4154,11 @@ pub(crate) fn compose_document(
                                             walk.box_left_tw + walk.box_width_tw,
                                         )
                                         .unwrap_or(region.narrow_width_tw)
-                                            < MIN_BOX_LANE_TW
+                                            < if segment_list.len() == 1 {
+                                                MIN_BOX_LANE_TW
+                                            } else {
+                                                MIN_BOX_TEXT_LANE_TW
+                                            }
                                             && textbox.position.v_relative
                                                 == docx_model::TextboxRelative::Text =>
                                     {
@@ -15164,9 +15168,12 @@ enum LaneFit {
 /// (measured between 297 and 300, whatever the font size).
 const MIN_LANE_TW: i32 = 300;
 
-/// The least room the host of a square text box takes beside it (law
+/// The least room an empty host of a square text box takes beside it (law
 /// L-ANCBOX: 30 serves and 20 does not).
 const MIN_BOX_LANE_TW: i32 = 30;
+
+/// The same for a host with a text (law L-ANCBOX): no word fits less.
+const MIN_BOX_TEXT_LANE_TW: i32 = 200;
 
 impl FloatLanes {
     /// `None` when neither side of the table has room for a line, or the

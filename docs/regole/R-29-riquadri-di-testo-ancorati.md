@@ -16,12 +16,15 @@ Per un riquadro di testo DrawingML (`wps`) ancorato con `wp:wrapSquare`:
 4. a fondo pagina, se il riquadro con la sua distanza inferiore entra nella pagina e l'ospite è vuoto, restano
    entrambi lì anche se sotto non c'è posto per la riga vuota (sonda `sonda57.py`; vale anche per `topAndBottom`).
 
-**Stato del codice:** 1 e 2 sono implementati; 3 solo in parte (spazio accanto al riquadro sotto 200 twip, senza
-il secondo rientro); 4 no, perché richiede un'aggiunta all'interfaccia I-06 da approvare. Il prototipo completo
-di 3 e 4 è sul ramo `proto/box-host`: senza il 4, il 3 completo fa scendere L5-181.
+5. una parola che non entra nello spazio laterale scende sotto il riquadro con la sua riga. Perciò un ospite con
+   testo e meno di 200 twip accanto si tratta come al punto 3; i 30 twip valgono solo per l'ospite vuoto (sonda
+   `sonda135.py`, LibreOffice 26.2.7.3: 20, 40, 120 e 220 twip, testo sopra o accanto al riquadro).
 
-**Lacune dichiarate:** i paragrafi dopo il primo usano lo spazio calcolato sul rientro del primo; una parola che
-non entra nello spazio laterale viene spezzata, in LibreOffice scende sotto; un ospite con testo il cui riquadro
+**Stato del codice:** 1-5 implementati (il 4 con `empty_box_hosts`, I-06).
+
+**Lacune dichiarate:** i paragrafi dopo il primo usano lo spazio calcolato sul rientro del primo; oltre i 200 twip
+una parola più larga dello spazio viene spezzata, in LibreOffice scende sotto; dopo un ospite vuoto con 30-200
+twip accanto il testo seguente parte una riga più in basso che in LibreOffice; un ospite con testo il cui riquadro
 non entra nella pagina in LibreOffice passa alla pagina seguente, da noi no.
 
 ## L-BOXINK

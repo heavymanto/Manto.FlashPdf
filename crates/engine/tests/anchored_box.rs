@@ -187,3 +187,11 @@ fn an_empty_host_stays_with_the_box_at_the_page_bottom() {
     assert_eq!(boxes(33), (1, 0));
     assert_eq!(boxes(34), (0, 1));
 }
+
+#[test]
+fn a_text_goes_below_a_box_without_room_for_a_word() {
+    // 62 tw at the right of the box: an empty host stays beside it, a word
+    // does not (probe `sonda135.py`).
+    let body = |host: &str| par("", WORD) + &par("", &(text_box(0, 9664) + host)) + &par("", WORD);
+    assert_eq!(last_top(&compose(&body(WORD))), 400 + 88 + 1440 + 72 + 400);
+}
