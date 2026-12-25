@@ -19,6 +19,8 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
 const BREAK: &str = r#"<w:r><w:br w:type="page"/></w:r>"#;
 const FLAG: &str = "<w:pageBreakBefore/>";
+/// One line of the probe face at 11 pt.
+const LINE: i32 = 220;
 
 fn par(props: &str, spacing: (i32, i32), leading: &str, text: &str) -> String {
     let (before, after) = spacing;
@@ -53,6 +55,11 @@ fn table(first: &str, second: &str) -> String {
 
 /// The baselines of every page, from the first line a page can hold.
 fn pages(mode: u32, body: &str) -> Vec<Vec<i32>> {
+    pages_with("", mode, body)
+}
+
+/// The same with one more `w:compat` switch.
+fn pages_with(switch: &str, mode: u32, body: &str) -> Vec<Vec<i32>> {
     let dir = TempDir::new("page-break-spacing");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let styles = format!(
@@ -66,11 +73,12 @@ fn pages(mode: u32, body: &str) -> Vec<Vec<i32>> {
     let mut spec = DocxSpec::a4(&[]).with_styles(&styles);
     spec.settings_xml = Some(format!(
         concat!(
-            r#"<w:settings xmlns:w="{}"><w:compat><w:compatSetting"#,
+            r#"<w:settings xmlns:w="{}"><w:compat>{}<w:compatSetting"#,
             r#" w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word""#,
             r#" w:val="{}"/></w:compat></w:settings>"#
         ),
         support::W_NS,
+        switch,
         mode
     ));
     spec.extra_body = par("", (0, 0), "", "first") + body;
@@ -199,4 +207,28 @@ fn the_empty_section_mark_below_a_table_takes_nothing_away() {
     assert_eq!(pages(15, &empty)[1], [200]);
     let full = table + &section_end(300, "last") + &title;
     assert_eq!(pages(15, &full)[1], [0]);
+}
+
+#[test]
+fn a_split_break_leaves_the_paragraph_mark_on_the_new_page() {
+    // L-SPLITBREAK (R-40): the line of the mark, then the 300 tw
+    // its paragraph keeps after it. Probe `sonda152.py`.
+    let split = "<w:splitPgBreakAndParaMark/>";
+    let next = par("", (0, 0), "", "next");
+    for leading in [BREAK.to_string(), format!("<w:r><w:t>x</w:t></w:r>{BREAK}")] {
+        let body = par("", (0, 300), &leading, "") + &next;
+        assert_eq!(pages(15, &body)[1], [0]);
+        assert_eq!(pages_with(split, 15, &body)[1], [LINE + 300]);
+    }
+    let own = par("", (0, 0), BREAK, "title");
+    assert_eq!(pages_with(split, 15, &own)[1], [0]);
+}
+
+#[test]
+fn two_breaks_in_a_row_open_one_page() {
+    // L-TWOBREAKS (R-40).
+    let body = par("", (0, 0), &BREAK.repeat(2), "") + &par("", (0, 0), "", "next");
+    assert_eq!(pages(15, &body).len(), 2);
+    let apart = par("", (0, 0), BREAK, "").repeat(2) + &par("", (0, 0), "", "next");
+    assert_eq!(pages(15, &apart).len(), 3);
 }
