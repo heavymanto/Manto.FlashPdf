@@ -219,13 +219,14 @@ fn footer_wps_bottom_anchor_rises_per_line_from_the_bottom() {
 
 #[test]
 fn footer_wps_bottom_anchor_honours_the_bottom_inset() {
-    // L-WPS-BOTTOM: bIns 190500 EMU (= 300 tw) lifts the text's bottom
+    // L-WPS-BOTTOM: bIns 63500 EMU (= 100 tw) lifts the text's bottom
     // edge off the box bottom - the one-line baseline moves up by the
-    // inset relative to bIns 0.
+    // inset relative to bIns 0. The line still fits: LibreOffice draws
+    // none that does not (probe `sonda151.py`).
     let dir = TempDir::new("hf-txbx-wps-bottom-ins");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let zero = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="0" rtlCol="0" anchor="b"/>"#;
-    let inset = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="190500" rtlCol="0" anchor="b"/>"#;
+    let inset = r#"<wps:bodyPr wrap="square" lIns="91440" tIns="0" rIns="91440" bIns="63500" rtlCol="0" anchor="b"/>"#;
     let zero_spec =
         DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body("Officialword", 10_234_930, zero, 1));
     let inset_spec = DocxSpec::a4(&["Corpo"]).with_footer(&footer_wps_body(
@@ -256,8 +257,8 @@ fn footer_wps_bottom_anchor_honours_the_bottom_inset() {
     let inset_b = first_baseline_tw(&inset_page);
     assert_eq!(
         zero_b - inset_b,
-        300,
-        "bIns 190500 EMU lifts the bottom-anchored baseline by 300 tw"
+        100,
+        "bIns 63500 EMU lifts the bottom-anchored baseline by 100 tw"
     );
 }
 
