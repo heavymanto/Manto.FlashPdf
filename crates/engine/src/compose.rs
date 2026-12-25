@@ -4283,6 +4283,7 @@ pub(crate) fn compose_document(
                                 dist_left_tw,
                                 dist_right_tw,
                                 image_ref.src_rect,
+                                resolved.line_spacing,
                                 first,
                                 &mut table,
                             )?;
@@ -10620,6 +10621,7 @@ fn compose_cell_paragraph(
                                 dist_left_tw,
                                 dist_right_tw,
                                 image_ref.src_rect,
+                                resolved.line_spacing,
                                 first,
                                 fonts,
                             )?;
@@ -12000,6 +12002,8 @@ impl Walk<'_> {
         dist_left_tw: i32,
         dist_right_tw: i32,
         src_rect: Option<docx_model::SrcRect>,
+        // The resolved rule of the paragraph: a cell adds its table style.
+        line_spacing: Option<LineSpacing>,
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
@@ -12015,7 +12019,7 @@ impl Walk<'_> {
         // 0.15 x the Cambria single, NOT the mark's descent - the
         // T19 "pilcrow descent" reading was a misattribution the
         // raster gate's tolerance never falsified).
-        let descent_pt = match self.styles.resolve_paragraph(self.paragraph).line_spacing {
+        let descent_pt = match line_spacing {
             Some(LineSpacing::Multiple(ratio)) if ratio > 1.0 => {
                 f64::from(ratio - 1.0) * f64::from(pilcrow.single_tw) / 20.0
             }
