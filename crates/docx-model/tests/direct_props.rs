@@ -373,12 +373,12 @@ fn pbdr_side_borders_are_parsed() {
         })
     );
     assert_eq!(skipped_count(&document, "w:pBdr/w:top"), None);
-    let side = Some(BorderBottom {
+    let side = Some(Box::new(BorderBottom {
         style: BorderStyle::Single,
         width_eighths: 4,
         space_pt: 1,
         color: None,
-    });
+    }));
     assert_eq!(paragraph(&document, 0).props.border_left, side);
     assert_eq!(paragraph(&document, 0).props.border_right, side);
     assert_eq!(skipped_count(&document, "w:pBdr/w:left"), None);

@@ -145,9 +145,9 @@ pub struct ParagraphProps {
     pub border_top: Option<BorderBottom>,
     /// Left paragraph border (`w:pBdr/w:left`, law L-PBDRSIDE, R-26):
     /// drawing only, the text keeps its place. `None` = inherit.
-    pub border_left: Option<BorderBottom>,
+    pub border_left: Option<Box<BorderBottom>>,
     /// Right paragraph border (`w:pBdr/w:right`), same contract.
-    pub border_right: Option<BorderBottom>,
+    pub border_right: Option<Box<BorderBottom>>,
     /// The fill behind the paragraph (`w:shd`, law L-PARASHD, R-26).
     /// `None` = inherit.
     pub shading: Option<ParagraphFill>,

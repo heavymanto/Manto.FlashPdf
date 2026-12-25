@@ -111,8 +111,8 @@ pub(crate) struct CascadeParagraph {
     /// Top paragraph border (L-BORDERTOP): same precedence as the bottom.
     pub border_top: Option<BorderBottom>,
     /// The side borders (law L-PBDRSIDE, R-26): same precedence.
-    pub border_left: Option<BorderBottom>,
-    pub border_right: Option<BorderBottom>,
+    pub border_left: Option<Box<BorderBottom>>,
+    pub border_right: Option<Box<BorderBottom>>,
     /// The paragraph fill (law L-PARASHD, R-26): `Clear` is a value and
     /// suppresses a lower colour.
     pub shading: Option<ParagraphFill>,

@@ -40,6 +40,9 @@ fn paragraph_carries_style_props_and_tabs() {
         after_toc_field: false,
         props: ParagraphProps {
             border_top: None,
+            border_left: None,
+            border_right: None,
+            shading: None,
             after_autospacing: None,
             before_autospacing: None,
             before_declared_directly: false,
@@ -139,6 +142,7 @@ fn run_carries_formatting() {
                 b: 0x00,
             }),
             vert_align: Some(VertAlign::Subscript),
+            position: None,
             tracking: None,
             kern: None,
             caps: None,

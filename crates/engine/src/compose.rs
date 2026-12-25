@@ -2410,8 +2410,8 @@ fn box_sides(resolved: &ParagraphProps) -> layout::BoxSides {
     };
     layout::BoxSides {
         left_tw: Some(indent.left.map_or(0, |tw| tw.get()) + first.min(0)),
-        left: drawn_rule(&resolved.border_left),
-        right: drawn_rule(&resolved.border_right),
+        left: drawn_rule(&resolved.border_left.as_deref().cloned()),
+        right: drawn_rule(&resolved.border_right.as_deref().cloned()),
         fill,
     }
 }

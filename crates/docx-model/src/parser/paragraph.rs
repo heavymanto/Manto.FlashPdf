@@ -421,8 +421,8 @@ fn parse_ppr(
                         let sides = parse_pbdr(scanner, context, empty)?;
                         props.props.border_bottom = sides.bottom;
                         props.props.border_top = sides.top;
-                        props.props.border_left = sides.left;
-                        props.props.border_right = sides.right;
+                        props.props.border_left = sides.left.map(Box::new);
+                        props.props.border_right = sides.right.map(Box::new);
                     }
                     // L-PARASHD (R-26): the fill of the paragraph, one
                     // colour for the whole pattern like a run's.

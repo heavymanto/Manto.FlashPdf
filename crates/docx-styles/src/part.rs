@@ -529,7 +529,7 @@ fn parse_pbdr(
                         dropped,
                         border_color_theme_without_val,
                     )? {
-                        paragraph.border_left = Some(border);
+                        paragraph.border_left = Some(Box::new(border));
                     } else {
                         drop_one(dropped, Property::ParagraphBorder);
                     }
@@ -542,7 +542,7 @@ fn parse_pbdr(
                         dropped,
                         border_color_theme_without_val,
                     )? {
-                        paragraph.border_right = Some(border);
+                        paragraph.border_right = Some(Box::new(border));
                     } else {
                         drop_one(dropped, Property::ParagraphBorder);
                     }

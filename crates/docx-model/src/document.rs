@@ -382,6 +382,9 @@ impl PageNumFmt {
 /// A body block (I-02): the two top-level content kinds.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
+// Paragraphs are nearly all the blocks: boxing them would cost an
+// allocation each to save the slack of the few tables.
+#[allow(clippy::large_enum_variant)]
 pub enum Block {
     Paragraph(Paragraph),
     Table(Table),
