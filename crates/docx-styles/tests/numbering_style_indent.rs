@@ -163,3 +163,53 @@ fn the_direct_slots_win_over_the_style_ones() {
         [Some(1000), None, None, Some(200)]
     );
 }
+
+/// L-INDCHARS (R-05, `sonda169.py`): a hundredth of a character is a
+/// hundredth of the default size, 10 pt when nothing declares it.
+#[test]
+fn a_direct_indent_in_characters_wins_over_its_twips() {
+    let of = |slots: &str| indent("", "", &ind(slots));
+    assert_eq!(
+        of(r#"w:leftChars="300" w:left="100""#),
+        [Some(600), None, None, None]
+    );
+    assert_eq!(
+        of(r#"w:left="300" w:firstLineChars="200" w:firstLine="420""#),
+        [Some(300), None, Some(400), None]
+    );
+    // The hanging part adds to the left one, whatever the twips say.
+    assert_eq!(
+        of(r#"w:leftChars="1" w:left="567" w:hangingChars="256" w:hanging="565""#),
+        [Some(514), None, None, Some(512)]
+    );
+    assert_eq!(
+        of(r#"w:left="800" w:hangingChars="200" w:hanging="300""#),
+        [Some(400), None, None, Some(400)]
+    );
+    // Zero characters leave the twips.
+    assert_eq!(
+        of(r#"w:leftChars="0" w:left="600""#),
+        [Some(600), None, None, None]
+    );
+}
+
+/// L-INDCHARS (`sonda169b.py`, L4-090): in a list, zero characters
+/// without their twips drop the slot of the level.
+#[test]
+fn zero_characters_drop_the_slot_of_the_level() {
+    let style = ind(r#"w:left="720""#);
+    let of = |slots: &str| indent("", &style, &format!("{LIST}{}", ind(slots)));
+    assert_eq!(
+        of(r#"w:leftChars="0" w:firstLineChars="0""#),
+        [Some(720), None, Some(0), None]
+    );
+    assert_eq!(of(r#"w:leftChars="0""#), [Some(720), None, None, None]);
+    assert_eq!(
+        of(r#"w:firstLineChars="0""#),
+        [Some(360), None, Some(0), None]
+    );
+    assert_eq!(
+        of(r#"w:leftChars="0" w:firstLineChars="0" w:left="500""#),
+        [Some(500), None, None, None]
+    );
+}
