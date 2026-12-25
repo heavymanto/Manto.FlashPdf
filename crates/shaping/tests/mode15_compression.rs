@@ -233,3 +233,48 @@ fn zero_compression_keeps_the_natural_retreat() {
     }
     assert!(off[0].text.ends_with("ABCD"));
 }
+
+/// Eight two-letter words, then a hyphenated one: 120 pt up to the
+/// word, 117 without the last space, eight spaces (budget 6 pt).
+fn hyphen_line(word: &str, width_pt: f64, compression: f64) -> shaping::Line {
+    let spec = tnr_face().with_glyph('-', 333);
+    let text = format!("AB CD EF GH IJ KL MN OP {word} AB CD EF GH AB CD EF GH");
+    shape_one(&spec, &text)
+        .break_lines_justify_with(width_pt, width_pt, compression)
+        .remove(0)
+}
+
+#[test]
+fn a_hyphen_division_leans_on_the_same_budget() {
+    // L-HYPHENSQUEEZE (`sonda172.py`): the piece up to the hyphen is
+    // 148 pt; 4 pt over is inside the quarter, 7 pt over is not.
+    let line = hyphen_line("QRST-UVWXYZ", 144.0, K_JUSTIFY_COMPRESSION);
+    assert!(line.text.ends_with("QRST-"), "line: {}", line.text);
+    assert_eq!(line.break_kind, shaping::BreakKind::HyphenDivision);
+    let line = hyphen_line("QRST-UVWXYZ", 141.0, K_JUSTIFY_COMPRESSION);
+    assert!(line.text.ends_with("OP"), "line: {}", line.text);
+    // A ragged line never squeezes.
+    let line = hyphen_line("QRST-UVWXYZ", 144.0, 0.0);
+    assert!(line.text.ends_with("OP"), "line: {}", line.text);
+}
+
+#[test]
+fn the_hyphen_squeeze_is_capped_by_half_the_stretch() {
+    // The piece is 130 pt. At 126 the stretch is 9 (half 4.5), at
+    // 125 it is 8 (half 4, against a squeeze of 5).
+    let line = hyphen_line("Q-UVWXYZ", 126.0, K_JUSTIFY_COMPRESSION);
+    assert!(line.text.ends_with("Q-"), "line: {}", line.text);
+    let line = hyphen_line("Q-UVWXYZ", 125.0, K_JUSTIFY_COMPRESSION);
+    assert!(line.text.ends_with("OP"), "line: {}", line.text);
+}
+
+#[test]
+fn a_fitting_hyphen_is_the_alternative_of_the_whole_word() {
+    // The whole word is 160 pt, 5 over the thread; the division
+    // leaves 7 pt of stretch, so only 3.5 pt may be squeezed.
+    let line = hyphen_line("QRST-UV", 155.0, K_JUSTIFY_COMPRESSION);
+    assert!(line.text.ends_with("QRST-"), "line: {}", line.text);
+    // One more point of thread: 4 over, 4 allowed.
+    let line = hyphen_line("QRST-UV", 156.0, K_JUSTIFY_COMPRESSION);
+    assert!(line.text.ends_with("QRST-UV"), "line: {}", line.text);
+}
