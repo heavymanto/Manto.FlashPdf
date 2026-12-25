@@ -1507,7 +1507,10 @@ pub(crate) fn rgb(value: &str) -> Option<Color> {
 /// Whether a `wps:bodyPr` holds `a:spAutoFit`; its content is consumed.
 fn fits_its_text(scanner: &mut Scanner<'_>, empty: bool) -> Result<bool, ModelError> {
     let mut fits = false;
-    while !empty {
+    if empty {
+        return Ok(fits);
+    }
+    loop {
         let event = scanner.next()?;
         let child_empty = matches!(event, Event::Empty(_));
         match event {
@@ -1720,7 +1723,7 @@ fn parse_pict(
                             // The subtree stays live: the textbox content
                             // is inside.
                             let shape = open_shape_frame(scanner, element, &frames)?;
-                            frames.push(VmlFrame::Shape(shape));
+                            frames.push(VmlFrame::Shape(Box::new(shape)));
                         } else {
                             // L-PICT round 6 (law L-PICT-FRAME): a
                             // self-closing typed frame is a bare
@@ -1940,7 +1943,7 @@ fn parse_pict(
                             Some(VmlFrame::Shape(shape)) => {
                                 let top_level = frames.is_empty();
                                 emitted |=
-                                    finish_shape(shape, run, context, suppress_images, top_level);
+                                    finish_shape(*shape, run, context, suppress_images, top_level);
                             }
                             // A closed group emits nothing of its own.
                             Some(VmlFrame::Group(_)) => {}
@@ -1988,7 +1991,7 @@ fn parse_pict(
 /// textbox accumulator).
 enum VmlFrame {
     Group(GroupFrame),
-    Shape(ShapeFrame),
+    Shape(Box<ShapeFrame>),
 }
 
 /// Parse one painted freeform shape (G3, lotto 30, law
@@ -3849,7 +3852,7 @@ fn collect_wpg_group(
                     "wps:wsp" => {
                         if !element_empty {
                             let inner = scanner.depth;
-                            let mut frames = vec![VmlFrame::Shape(ShapeFrame {
+                            let mut frames = vec![VmlFrame::Shape(Box::new(ShapeFrame {
                                 content_depth: 0,
                                 position: TextboxPosition::default(),
                                 fill: None,
@@ -3859,7 +3862,7 @@ fn collect_wpg_group(
                                 paragraphs: Vec::new(),
                                 image_rid: None,
                                 text_path: false,
-                            })];
+                            }))];
                             let mut child = (0i64, 0i64, 0i64, 0i64);
                             let mut has_text = false;
                             let mut subpaths: Vec<Vec<(i64, i64)>> = Vec::new();
@@ -3971,7 +3974,7 @@ fn collect_wpg_group(
                                 });
                             } else if has_text && let Some(VmlFrame::Shape(shape)) = frames.pop() {
                                 group_textboxes.push(GroupTextbox {
-                                    shape,
+                                    shape: *shape,
                                     child_off: (child.0, child.1),
                                     child_ext: (child.2, child.3),
                                 });
