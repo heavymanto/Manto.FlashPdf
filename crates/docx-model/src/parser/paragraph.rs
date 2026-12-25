@@ -388,6 +388,18 @@ fn parse_ppr(
                         if indent != Indent::default() {
                             props.props.indent = Some(indent);
                         }
+                        // L-INDCHARS: a broken value counts as absent.
+                        let chars = |name: &str| -> Result<Option<i32>, ModelError> {
+                            Ok(scanner
+                                .attribute(&element, name)?
+                                .and_then(|raw| raw.parse::<i16>().ok())
+                                .map(i32::from))
+                        };
+                        props.props.indent_chars = crate::IndentChars {
+                            left: chars("w:leftChars")?,
+                            first_line: chars("w:firstLineChars")?,
+                            hanging: chars("w:hangingChars")?,
+                        };
                         scanner.skip_content(empty)?;
                     }
                     "w:contextualSpacing" => {

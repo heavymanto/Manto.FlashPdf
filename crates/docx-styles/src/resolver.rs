@@ -33,6 +33,7 @@
 //! counts cover the closure of the document references (I-03
 //! extension, 9 Nov 2026); the resolution adds nothing.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use docx_model::{
@@ -491,7 +492,8 @@ impl Styles {
         let base = entry
             .map(|entry| &entry.para_merge)
             .unwrap_or(&self.base_paragraph);
-        let mut props = base.finish(&paragraph.props);
+        let direct = self.with_char_indent(&paragraph.props);
+        let mut props = base.finish(&direct);
         props.before_declared_directly = paragraph.props.before_declared_directly;
         // Causa C2 (law L-C2, `TMP\docx-new2\verbale-c2.md`): on a
         // document carrying a TOC field, LibreOffice resolves the
@@ -511,8 +513,39 @@ impl Styles {
                 props.spacing_after = base.spacing_after;
             }
         }
-        self.apply_numbering_indent(paragraph, entry, &mut props);
+        self.apply_numbering_indent(&direct, entry, &mut props);
         props
+    }
+
+    /// The direct properties with the indent in characters turned into
+    /// twips (law L-INDCHARS, R-05): it wins over the declared ones, and a
+    /// hanging part stands on top of the left one. Zero leaves the twips.
+    fn with_char_indent<'a>(&self, direct: &'a ParagraphProps) -> Cow<'a, ParagraphProps> {
+        let chars = direct.indent_chars;
+        let of = |slot: Option<i32>| slot.filter(|count| *count != 0);
+        let (left, first_line, hanging) = (of(chars.left), of(chars.first_line), of(chars.hanging));
+        if (left, first_line, hanging) == (None, None, None) {
+            return Cow::Borrowed(direct);
+        }
+        // A character is as wide as the size of the default paragraph style.
+        let normal = self.default_entry(self.default_paragraph.as_deref());
+        let base = normal.map_or(&self.base_run, |entry| &entry.run_base);
+        let size = base.font_size.map_or(20, |size| size.get());
+        // Half points are ten twips.
+        let twips =
+            |count: i32| Twips::new((f64::from(count) * f64::from(size) / 10.0).round() as i32);
+        let mut props = direct.clone();
+        let mut indent = props.indent.unwrap_or_default();
+        if left.is_some() || hanging.is_some() {
+            indent.left = Some(twips(left.unwrap_or(0) + hanging.unwrap_or(0)));
+        }
+        if let Some(count) = hanging {
+            (indent.first_line, indent.hanging) = (None, Some(twips(count)));
+        } else if let Some(count) = first_line {
+            (indent.first_line, indent.hanging) = (Some(twips(count)), None);
+        }
+        props.indent = Some(indent);
+        Cow::Owned(props)
     }
 
     /// The indent of a numbered paragraph (R-05 par. 4.6 and 4.7), in
@@ -531,7 +564,7 @@ impl Styles {
     /// The chain `right` survives.
     fn apply_numbering_indent(
         &self,
-        paragraph: &Paragraph,
+        own: &ParagraphProps,
         entry: Option<&StyleEntry>,
         props: &mut ParagraphProps,
     ) {
@@ -539,13 +572,26 @@ impl Styles {
             return;
         };
         let Some(instance) = self.numberings.get(&numbering.num_id) else {
-            props.indent = paragraph.props.indent;
+            props.indent = own.indent;
             return;
         };
-        let direct = paragraph.props.indent.unwrap_or_default();
-        let style = match (paragraph.props.numbering, entry) {
+        let direct = own.indent.unwrap_or_default();
+        let style = match (own.numbering, entry) {
             (None, Some(entry)) => entry.list_indent,
             _ => Indent::default(),
+        };
+        // L-INDCHARS: zero characters without twips drop the level's slot,
+        // the first line only when no left is declared.
+        let zero = |chars: Option<i32>| chars == Some(0) && direct.left.is_none();
+        let chars = own.indent_chars;
+        let flat = zero(chars.first_line) || zero(chars.hanging);
+        let level_left = if zero(chars.left) {
+            let chain = entry.and_then(|entry| entry.para_merge.indent);
+            chain
+                .and_then(|indent| indent.left)
+                .unwrap_or(Twips::new(0))
+        } else {
+            crate::numbering::level_left_tw(instance, numbering.level)
         };
         let (first_line, hanging) = [direct, style]
             .into_iter()
@@ -553,9 +599,8 @@ impl Styles {
             .find(|slots| *slots != (None, None))
             .unwrap_or_else(|| {
                 let first = crate::numbering::level_first_line_tw(instance, numbering.level);
-                (first, None)
+                (first.or(flat.then(|| Twips::new(0))), None)
             });
-        let level_left = crate::numbering::level_left_tw(instance, numbering.level);
         props.indent = Some(Indent {
             left: direct.left.or(style.left).or(Some(level_left)),
             right: props.indent.and_then(|indent| indent.right),
@@ -956,8 +1001,9 @@ impl Styles {
         if let Some(entry) = paragraph_style {
             base.overlay(&entry.para_chain);
         }
-        let mut props = base.finish(&paragraph.props);
-        self.apply_numbering_indent(paragraph, paragraph_style, &mut props);
+        let direct = self.with_char_indent(&paragraph.props);
+        let mut props = base.finish(&direct);
+        self.apply_numbering_indent(&direct, paragraph_style, &mut props);
         props
     }
 

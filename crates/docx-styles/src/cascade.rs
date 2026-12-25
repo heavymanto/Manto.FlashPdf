@@ -252,6 +252,7 @@ impl CascadeParagraph {
                 .clone()
                 .or_else(|| self.border_right.clone()),
             border_between: direct.border_between,
+            indent_chars: direct.indent_chars,
             shading: direct.shading.or(self.shading),
             // ERRATA L-LISTSPACING: the direct declaration wins, an
             // absent attribute inherits - and the merged PRESENCE is

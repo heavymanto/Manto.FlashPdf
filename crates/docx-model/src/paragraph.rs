@@ -151,6 +151,9 @@ pub struct ParagraphProps {
     /// The paragraph itself declares `w:pBdr/w:between`, whatever its value
     /// (law L-PBDRBETWEEN, R-26, I-02 amendment). The rule is not drawn.
     pub border_between: bool,
+    /// The direct `w:ind` in characters (law L-INDCHARS, R-05, I-02
+    /// amendment).
+    pub indent_chars: IndentChars,
     /// The fill behind the paragraph (`w:shd`, law L-PARASHD, R-26).
     /// `None` = inherit.
     pub shading: Option<ParagraphFill>,
@@ -197,6 +200,18 @@ pub enum LineSpacing {
     /// purpose: the XML value is a decimal like `1.15` in
     /// 240ths of a line; exact rendering math happens later.
     Multiple(f32),
+}
+
+/// The `w:leftChars`, `w:firstLineChars` and `w:hangingChars` of a `w:ind`,
+/// in hundredths of a character (law L-INDCHARS, R-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IndentChars {
+    /// `w:leftChars`.
+    pub left: Option<i32>,
+    /// `w:firstLineChars`.
+    pub first_line: Option<i32>,
+    /// `w:hangingChars`.
+    pub hanging: Option<i32>,
 }
 
 /// Paragraph indentation (I-02, R-05). All optional: `None` =

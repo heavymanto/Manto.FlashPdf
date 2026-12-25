@@ -56,7 +56,7 @@ fn numbering() -> String {
 /// `[left, right, first line, hanging]`.
 fn indent(base: &str, leaf: &str, direct: &str) -> [Option<i32>; 4] {
     let styles = format!(
-        r#"<w:styles xmlns:w="{}"><w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:pPr>{base}</w:pPr></w:style><w:style w:type="paragraph" w:styleId="Leaf"><w:name w:val="Leaf"/><w:basedOn w:val="Base"/><w:pPr>{leaf}</w:pPr></w:style></w:styles>"#,
+        r#"<w:styles xmlns:w="{}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="20"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:pPr>{base}</w:pPr></w:style><w:style w:type="paragraph" w:styleId="Leaf"><w:name w:val="Leaf"/><w:basedOn w:val="Base"/><w:pPr>{leaf}</w:pPr></w:style></w:styles>"#,
         common::W_NS
     );
     let body = format!(
@@ -164,8 +164,8 @@ fn the_direct_slots_win_over_the_style_ones() {
     );
 }
 
-/// L-INDCHARS (R-05, `sonda169.py`): a hundredth of a character is a
-/// hundredth of the default size, 10 pt when nothing declares it.
+/// L-INDCHARS (R-05, `sonda169.py`, `sonda169c.py`): a character is as wide
+/// as the size of the default paragraph style, here 10 pt.
 #[test]
 fn a_direct_indent_in_characters_wins_over_its_twips() {
     let of = |slots: &str| indent("", "", &ind(slots));
