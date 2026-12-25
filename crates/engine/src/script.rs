@@ -60,6 +60,25 @@ pub fn covered(face: &fonts::FontFace, text: &str) -> bool {
         .all(|character| face.glyph_ink(character).is_some())
 }
 
+/// Where a symbol the run's font lacks comes from, in order (law
+/// L-SYMFALL, R-38).
+pub const SYMBOL_FALLBACK_LADDER: [&str; 9] = [
+    "Segoe UI",
+    "OpenSymbol",
+    "Microsoft YaHei",
+    "Lucida Sans Unicode",
+    "Yu Gothic UI",
+    "Javanese Text",
+    "MS Gothic",
+    "Segoe UI Emoji",
+    "Segoe UI Symbol",
+];
+
+/// Whether `character` belongs to the symbol blocks L-SYMFALL measured.
+pub fn is_symbol(character: char) -> bool {
+    matches!(u32::from(character), 0x2070..=0x2BFF | 0x3300..=0x33FF | 0xFFFD)
+}
+
 /// The script class of one segment (the slot it resolves through).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptClass {

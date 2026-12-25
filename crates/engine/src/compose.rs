@@ -35,7 +35,7 @@
 //! page lines and its fonts merge into the render table.
 
 use crate::canonical_page::canonical_page_size;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
@@ -11713,7 +11713,12 @@ impl Walk<'_> {
             // (the `lo-ctl3` per-glyph probe). The kerning across a
             // segment boundary is lost (the small-caps lacuna's
             // shape).
-            for (class, text) in script::segments(&text, props.font_hint) {
+            let mut pieces: VecDeque<(script::ScriptClass, SymbolPiece)> =
+                script::segments(&text, props.font_hint)
+                    .into_iter()
+                    .map(|(class, text)| (class, SymbolPiece::Whole(text)))
+                    .collect();
+            while let Some((class, piece)) = pieces.pop_front() {
                 // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
                 // in its declared family - the `w:sym` font, not the
                 // resolved run family. The run's own size and style
@@ -11723,9 +11728,10 @@ impl Walk<'_> {
                 // through `w:cs` (the default CTL family when nothing
                 // resolves), the CJK text through `w:eastAsia`, the
                 // Latin text through the ascii slot as before.
-                let family = match &chunk.sym {
-                    Some(declared) => declared.clone(),
-                    None => match class {
+                let family = match (&piece, &chunk.sym) {
+                    (SymbolPiece::Borrowed(_, family), _) => (*family).to_string(),
+                    (_, Some(declared)) => declared.clone(),
+                    (_, None) => match class {
                         script::ScriptClass::Ctl => props
                             .font_family_cs
                             .clone()
@@ -11754,6 +11760,24 @@ impl Walk<'_> {
                     _ => props.italic.unwrap_or(false),
                 };
                 let (mut face, mut font_index) = table.select(self.store, &family, bold, italic)?;
+                // L-SYMFALL (R-38): the symbols the face lacks leave the
+                // segment for the ladder.
+                let borrowed = matches!(piece, SymbolPiece::Borrowed(..));
+                let anchor = matches!(piece, SymbolPiece::Anchor);
+                let text = match piece {
+                    SymbolPiece::Whole(text) => {
+                        let split = table.symbol_pieces(self.store, &face, &text, bold, italic)?;
+                        if !split.is_empty() {
+                            for piece in split.into_iter().rev() {
+                                pieces.push_front((class, piece));
+                            }
+                            continue;
+                        }
+                        text
+                    }
+                    SymbolPiece::Own(text) | SymbolPiece::Borrowed(text, _) => text,
+                    SymbolPiece::Anchor => "\u{a0}".to_string(),
+                };
                 // G3 L-SCRIPTSLOT: the coverage ladder of the CTL
                 // segment - a face that cannot map the segment's
                 // characters (the bench's italic Arial carries no
@@ -11827,7 +11851,7 @@ impl Walk<'_> {
                             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                             scale_percent: props.text_scale.unwrap_or(100),
                             advance_tw: None,
-                            box_size_pt: Some(run_size_pt),
+                            box_size_pt: Some(if borrowed { 0.0 } else { run_size_pt }),
                             space_advance_em: None,
                         });
                         // L-SDT-ROOM: the small-caps transform keeps the
@@ -11863,7 +11887,8 @@ impl Walk<'_> {
                 // the segment's: a whitespace segment of a mixed chunk
                 // (the L-SCRIPTSLOT split) renders like the reference
                 // does (the `lo-ctl3` case 08 spaces).
-                let zero_ink = !chunk.mirror && chunk.text.bytes().all(|byte| byte == b' ');
+                let zero_ink =
+                    anchor || (!chunk.mirror && chunk.text.bytes().all(|byte| byte == b' '));
                 // L-SSIM-037-QUATER: the eastAsia space of a `w:hint`
                 // run with the eastAsia slot absent advances 0.5 em of
                 // the body (the bench lacks the golden's NSimSun).
@@ -11880,8 +11905,12 @@ impl Walk<'_> {
                     kern: props.kern.is_some_and(|value| value > 0),
                     tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                     scale_percent: props.text_scale.unwrap_or(100),
-                    advance_tw: None,
-                    box_size_pt: placement.map(|_| size_pt),
+                    advance_tw: anchor.then_some(0),
+                    box_size_pt: if borrowed {
+                        Some(0.0)
+                    } else {
+                        placement.map(|_| size_pt)
+                    },
                     space_advance_em,
                 });
                 no_break.push(chunk.no_break_hyphen);
@@ -12433,6 +12462,27 @@ impl Walk<'_> {
             })
     }
 
+    /// The line box of one glyph of `face`.
+    fn own_metrics(
+        &self,
+        face: FontFace,
+        size_pt: f64,
+    ) -> Result<Option<LineMetrics>, EngineError> {
+        let shaped = self.shaper.shape(&[ShapeRun {
+            text: "x".to_string(),
+            face,
+            size_pt,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            box_size_pt: None,
+            space_advance_em: None,
+        }])?;
+        let line = shaped.break_lines(f64::INFINITY).into_iter().next();
+        Ok(line.map(|line| line.metrics))
+    }
+
     /// The numbering marker of this paragraph's first line (T16c):
     /// the level text expanded with the counters, shaped with the
     /// default run's face (the pilcrow pattern - the corpus levels
@@ -12529,6 +12579,19 @@ impl Walk<'_> {
             } else {
                 (face, font_index)
             };
+        // L-SYMFALL (R-38): a symbol the marker's face lacks comes from the
+        // ladder, and the line keeps the box of the marker's own font.
+        let own_face = face.clone();
+        let (face, font_index) = match table
+            .symbol_pieces(self.store, &face, &text, bold, italic)?
+            .as_slice()
+        {
+            [SymbolPiece::Borrowed(_, family), ..] => {
+                table.select(self.store, family, bold, italic)?
+            }
+            _ => (face, font_index),
+        };
+        let borrowed = !std::sync::Arc::ptr_eq(&own_face.bytes, &face.bytes);
         let scale = shaping::text_scale(&face, size_pt, props.text_scale.unwrap_or(100));
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
@@ -12557,7 +12620,12 @@ impl Walk<'_> {
         // merges them field-wise into the line the marker attaches
         // to. The corpus decimal markers shape on the default face:
         // identical metrics, the merge is a no-op there.
-        let marker_metrics = broken.metrics;
+        let marker_metrics = if borrowed {
+            self.own_metrics(own_face, size_pt)?
+                .unwrap_or(broken.metrics)
+        } else {
+            broken.metrics
+        };
         let marker_upem = table.face_metrics(font_index).units_per_em;
         let marker_run = LineRun {
             font: font_index,
@@ -12778,7 +12846,22 @@ struct EmbeddedFaces {
     bold_italic: Option<fonts::EmbeddedFont>,
 }
 
+/// One piece of a text segment on its way to the shaper (law L-SYMFALL,
+/// R-38).
+enum SymbolPiece {
+    /// Not yet checked against its font.
+    Whole(String),
+    /// Text the run's own font draws.
+    Own(String),
+    /// Symbols of this other family.
+    Borrowed(String, &'static str),
+    /// No ink and no width: the line box of the run's own font.
+    Anchor,
+}
+
 pub(crate) struct FontTable {
+    /// The ladder family of each missing symbol (law L-SYMFALL).
+    symbol_families: HashMap<(char, bool, bool), Option<&'static str>>,
     by_request: HashMap<(String, bool, bool), usize>,
     by_face: HashMap<(String, String), usize>,
     faces: Vec<FontFace>,
@@ -12817,6 +12900,7 @@ impl FontTable {
             widths: Vec::new(),
             embedded: HashMap::new(),
             symbol_face: None,
+            symbol_families: HashMap::new(),
             lucida_face: None,
         }
     }
@@ -12963,6 +13047,76 @@ impl FontTable {
         };
         self.by_request.insert(request, index);
         Ok((self.faces[index].clone(), index))
+    }
+
+    /// Splits `text` where `face` lacks a symbol the ladder has (law
+    /// L-SYMFALL, R-38); empty when it lacks none. The line box stays the
+    /// run's own: without a piece of its own, an anchor of no width keeps
+    /// it.
+    fn symbol_pieces(
+        &mut self,
+        store: &FontStore,
+        face: &FontFace,
+        text: &str,
+        bold: bool,
+        italic: bool,
+    ) -> Result<Vec<SymbolPiece>, EngineError> {
+        let mut pieces: Vec<SymbolPiece> = Vec::new();
+        let mut borrows = false;
+        for character in text.chars() {
+            let family = if script::is_symbol(character) && face.glyph_ink(character).is_none() {
+                self.symbol_family(store, character, bold, italic)?
+            } else {
+                None
+            };
+            borrows |= family.is_some();
+            match (pieces.last_mut(), family) {
+                (Some(SymbolPiece::Own(own)), None) => own.push(character),
+                (Some(SymbolPiece::Borrowed(symbols, last)), Some(family)) if *last == family => {
+                    symbols.push(character);
+                }
+                (_, None) => pieces.push(SymbolPiece::Own(character.to_string())),
+                (_, Some(family)) => {
+                    pieces.push(SymbolPiece::Borrowed(character.to_string(), family));
+                }
+            }
+        }
+        if !borrows {
+            return Ok(Vec::new());
+        }
+        let boxed =
+            |piece: &SymbolPiece| matches!(piece, SymbolPiece::Own(own) if !own.trim().is_empty());
+        if !pieces.iter().any(boxed) {
+            pieces.push(SymbolPiece::Anchor);
+        }
+        Ok(pieces)
+    }
+
+    /// The first family of the symbol ladder that carries `character`.
+    fn symbol_family(
+        &mut self,
+        store: &FontStore,
+        character: char,
+        bold: bool,
+        italic: bool,
+    ) -> Result<Option<&'static str>, EngineError> {
+        let request = (character, bold, italic);
+        if let Some(&family) = self.symbol_families.get(&request) {
+            return Ok(family);
+        }
+        let mut found = None;
+        for family in script::SYMBOL_FALLBACK_LADDER {
+            if matches!(store.resolve(family).origin, FontOrigin::LastResort) {
+                continue;
+            }
+            let selected = store.select(family, fonts::FontStyle { bold, italic });
+            if store.load(&selected)?.glyph_ink(character).is_some() {
+                found = Some(family);
+                break;
+            }
+        }
+        self.symbol_families.insert(request, found);
+        Ok(found)
     }
 
     /// Resolves and caches a math fallback face (T30b, T31b): the
