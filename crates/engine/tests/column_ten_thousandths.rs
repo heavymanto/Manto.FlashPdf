@@ -103,5 +103,5 @@ fn an_automatic_width_goes_through_the_hundredths_of_a_millimetre() {
     let fixed = r#"<w:tblW w:w="7712" w:type="dxa"/>"#;
     assert_eq!(columns("colrel-auto-fix", fixed, &grid), [0, 3396, 4045]);
     let grid = [3396, 650, 3668];
-    assert_eq!(columns("colrel-auto-even", "", &grid), [0, 3396, 4045]);
+    assert_eq!(columns("colrel-auto-even", "", &grid), [0, 3395, 4045]);
 }

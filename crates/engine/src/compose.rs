@@ -9024,7 +9024,8 @@ fn compose_table<'w>(
         (TableWidth::Fixed(w), _) if w.get() > 0 && i64::from(w.get()) + 5 < grid_sum => {
             scale_grid_to(&table.grid, i64::from(w.get()))
         }
-        _ => scale_grid_to(&table.grid, grid_sum),
+        (TableWidth::Fixed(w), _) if w.get() > 0 => scale_grid_to(&table.grid, grid_sum),
+        _ => scale_grid_to(&table.grid, automatic_width_tw(grid_sum)),
     };
     // The border thickness the vertical and nested-geometry laws
     // read (the ratified vocabulary: single sz=4 -> 10 tw on every
@@ -9718,6 +9719,14 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     let width = (eff * i64::from(available) / 100).min(i64::from(available));
     // W3: proportional boundaries.
     scale_grid_to(grid, width)
+}
+
+/// The width of a table that declares none (law L-COLREL, R-41): the
+/// sum of its grid goes up to a whole hundredth of a millimetre (127 of
+/// them are 72 twips) and comes back to the nearest twip.
+fn automatic_width_tw(sum: i64) -> i64 {
+    let hundredths = (sum * 127 + 71) / 72;
+    (hundredths * 72 * 2 + 127) / (127 * 2)
 }
 
 /// Lays a declared grid on an absolute width: its own sum, or the
