@@ -26,7 +26,7 @@ Sposta in giù ciò che segue nell'intestazione e il corpo; nel piè di pagina f
 
 Sonda `s130` (32 casi, LibreOffice 26.8.3.1) e L4-120 (riferimento 26.2.7.3, scarto da 2,2 pt a zero).
 
-**Aperti:** un paragrafo vuoto senza corpo dichiarato vale 279 twip in LibreOffice e 241 da noi (non dipende dalla tabella);
+**Aperti:** (il paragrafo vuoto da 279 twip è risolto da L-NODEFAULTS, R-04);
 in L5-209 l'intestazione stessa è 3 pt troppo bassa già dentro la tabella.
 
 ## Filetti di paragrafo (L-HFRULE)

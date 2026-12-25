@@ -264,3 +264,11 @@ Fra due paragrafi dello stesso stile:
 Evidenza: `sonda145.py` (105 casi), `sonda146.py`, `sonda147.py` (la voce delle impostazioni; la modalità di
 compatibilità non conta), LibreOffice 26.2.7.3. Test: `engine/tests/contextual.rs`.
 **Lacuna:** dentro le celle e i riquadri di testo vale ancora la forma «entrambi».
+
+## L-NODEFAULTS — nessun carattere predefinito dichiarato
+
+Se manca `w:rPrDefault` (anche perché manca `w:docDefaults` o tutto `styles.xml`) il testo parte da **Calibri 11**. Se
+`w:rPrDefault` c’è, anche vuoto, ciò che non dichiara vale **Times New Roman 10**. Il tema non conta in nessuno dei due casi:
+il vecchio ripiego sul suo carattere minore leggeva male L4-135, che il carattere del tema lo dichiara. Sonde `sonda153.py` e
+`sonda154.py` (18 fogli di stile, 72 misure), `nostile.py` (senza `styles.xml`: il resolver, contratto I-03, non dichiara nulla e il
+valore lo mette l’`engine`). Nessun documento del corpus è in questo caso.

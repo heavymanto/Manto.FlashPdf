@@ -76,7 +76,18 @@ pub(crate) struct RawStyle {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StylesPart {
     pub defaults: Declaration,
+    /// `w:rPrDefault` is there, even empty (law L-NODEFAULTS).
+    pub has_run_defaults: bool,
     pub styles: Vec<RawStyle>,
+}
+
+impl Declaration {
+    /// L-NODEFAULTS (R-04): the run defaults of a styles part that writes
+    /// no `w:rPrDefault`, not even an empty one.
+    pub fn undeclared_run(&mut self) {
+        self.run.ascii = Some(SlotRef::Explicit("Calibri".to_string()));
+        self.run.font_size = Some(HalfPoints::new(22));
+    }
 }
 
 /// Parse the whole part.
@@ -91,7 +102,7 @@ pub(crate) fn parse(xml: &str, part: &str) -> Result<StylesPart, StylesError> {
                 match element.name().as_ref() {
                     "w:docDefaults" => {
                         if !empty {
-                            parse_doc_defaults(&mut scanner, &mut parsed.defaults)?;
+                            parse_doc_defaults(&mut scanner, &mut parsed)?;
                         }
                     }
                     "w:latentStyles" => {
@@ -123,14 +134,16 @@ pub(crate) fn parse(xml: &str, part: &str) -> Result<StylesPart, StylesError> {
 /// one declaration. Anything else is skipped.
 fn parse_doc_defaults(
     scanner: &mut Scanner<'_>,
-    defaults: &mut Declaration,
+    parsed: &mut StylesPart,
 ) -> Result<(), StylesError> {
+    let defaults = &mut parsed.defaults;
     loop {
         let event = scanner.next()?;
         let empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
                 "w:rPrDefault" => {
+                    parsed.has_run_defaults = true;
                     if !empty {
                         parse_default_child(scanner, "w:rPrDefault", defaults, true)?;
                     }

@@ -11757,23 +11757,32 @@ fn revision_mark(revision: docx_model::Revision) -> pdf_out::RevisionMark {
 
 /// L-DEF (campaign DOCX-NEW, causa 1 DOCDEFAULTS-COMPOSE): the
 /// emergency family of a resolved run whose whole cascade -
-/// docDefaults included - carries none. The theme minor latin first
-/// (measured on the L4-135 golden: the body renders Calibri, the
-/// theme's minor font), then the empty family - the font store's
-/// substitution chain owns the final fallback (R-10 LastResort).
+/// docDefaults included - carries none: Times New Roman, whatever the
+/// theme says; Calibri without a styles part (L-NODEFAULTS, R-04).
 fn ldef_family(props: &RunProps, styles: &Styles) -> String {
-    props
-        .font_family
-        .clone()
-        .or_else(|| styles.minor_latin().map(str::to_string))
-        .unwrap_or_default()
+    props.font_family.clone().unwrap_or_else(|| {
+        let bare = lacks_styles_part(styles);
+        if bare { "Calibri" } else { "Times New Roman" }.to_string()
+    })
 }
 
 /// L-DEF size: 10 pt, the default LibreOffice renders when
 /// docDefaults carries no `w:sz` (measured on five no-size goldens:
-/// the dominant `Tf` operator, e.g. 810 of 868 on L2-25).
-fn ldef_size(props: &RunProps) -> f64 {
-    props.font_size.map_or(10.0, |size| size.to_points())
+/// the dominant `Tf` operator, e.g. 810 of 868 on L2-25); 11 pt
+/// without a styles part (L-NODEFAULTS, R-04).
+fn ldef_size(props: &RunProps, styles: &Styles) -> f64 {
+    match props.font_size {
+        Some(size) => size.to_points(),
+        None if lacks_styles_part(styles) => 11.0,
+        None => 10.0,
+    }
+}
+
+/// The resolver reports a missing styles part and declares nothing for it
+/// (I-03): the engine owns its defaults.
+fn lacks_styles_part(styles: &Styles) -> bool {
+    let notes = &styles.report().notes;
+    notes.contains(&docx_styles::StyleNote::StylesPartMissing)
 }
 
 /// L-OPENSYMBOL-MARKERFALLBACK (G3 lotto 21): a marker text is SYMBOLIC
@@ -11802,7 +11811,7 @@ pub(crate) fn number_column_font(
 ) -> Result<(usize, f64), EngineError> {
     let props = styles.default_run();
     let family = ldef_family(&props, styles);
-    let size_pt = ldef_size(&props);
+    let size_pt = ldef_size(&props, styles);
     let (_face, index) = table.select(
         store,
         &family,
@@ -11872,7 +11881,7 @@ impl Walk<'_> {
                         .resolve_cell_run(&self.cond_run, self.paragraph, chunk.run)
                 };
                 let family = ldef_family(&props, self.styles);
-                let size_pt = ldef_size(&props);
+                let size_pt = ldef_size(&props, self.styles);
                 let (face, font_index) = table.select(
                     self.store,
                     &family,
@@ -11994,8 +12003,8 @@ impl Walk<'_> {
                 let size_pt = match class {
                     script::ScriptClass::Ctl => props
                         .font_size_cs
-                        .map_or_else(|| ldef_size(&props), |size| size.to_points()),
-                    _ => ldef_size(&props),
+                        .map_or_else(|| ldef_size(&props, self.styles), |size| size.to_points()),
+                    _ => ldef_size(&props, self.styles),
                 };
                 // The measured matrix: `w:b` alone never bolds the
                 // CTL text, `w:bCs` does - and only the CTL segment.
@@ -12202,7 +12211,7 @@ impl Walk<'_> {
     ) -> Result<(FontFace, LineRun), EngineError> {
         let props = self.styles.resolve_run(self.paragraph, run);
         let family = ldef_family(&props, self.styles);
-        let size_pt = ldef_size(&props);
+        let size_pt = ldef_size(&props, self.styles);
         let (face, font_index) = table.select(
             self.store,
             &family,
@@ -12699,7 +12708,7 @@ impl Walk<'_> {
     ) -> Result<LineMetrics, EngineError> {
         let props = self.styles.resolve_run(self.paragraph, probe);
         let family = ldef_family(&props, self.styles);
-        let size_pt = ldef_size(&props);
+        let size_pt = ldef_size(&props, self.styles);
         let (face, font) = table.select(
             self.store,
             &family,
@@ -12827,7 +12836,7 @@ impl Walk<'_> {
             .unwrap_or_else(|| ldef_family(&props, self.styles));
         let size_pt = match level.marker_size {
             Some(size) => size.to_points(),
-            None => ldef_size(&props),
+            None => ldef_size(&props, self.styles),
         };
         let bold = props.bold.unwrap_or(false);
         let italic = props.italic.unwrap_or(false);
@@ -17509,7 +17518,7 @@ fn compose_textbox_paragraph(
             // Use default line metrics for the step
             let props = styles.resolve_run(para, &Run::default());
             let family = ldef_family(&props, styles);
-            let size_pt = ldef_size(&props);
+            let size_pt = ldef_size(&props, styles);
             let (face, _) = table.select(
                 store,
                 &family,

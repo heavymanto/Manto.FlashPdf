@@ -107,6 +107,11 @@ fn missing_size_composes_at_ten_pt() {
 /// The family index and the size of a bare run under `defaults`, next to a
 /// run in Calibri and one in Times New Roman, both real faces here.
 fn defaults(defaults: &str) -> (&'static str, f64) {
+    bare_run(Some(defaults))
+}
+
+/// The same; `None` leaves the styles part out.
+fn bare_run(defaults: Option<&str>) -> (&'static str, f64) {
     let dir = TempDir::new("ldef-absent");
     write_probe_font(&dir);
     for (file, family) in [("c.ttf", "Calibri"), ("t.ttf", "Times New Roman")] {
@@ -118,24 +123,28 @@ fn defaults(defaults: &str) -> (&'static str, f64) {
             }),
         );
     }
-    let styles = format!(
-        concat!(
-            r#"<w:styles xmlns:w="{}">{}<w:style w:type="paragraph" w:default="1""#,
-            r#" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>"#
-        ),
-        support::W_NS,
-        defaults
-    );
+    let styles = defaults.map(|defaults| {
+        format!(
+            concat!(
+                r#"<w:styles xmlns:w="{}">{}<w:style w:type="paragraph" w:default="1""#,
+                r#" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>"#
+            ),
+            support::W_NS,
+            defaults
+        )
+    });
     let named = |family: &str| {
         format!(
             r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="{family}"/></w:rPr><w:t>A</w:t></w:r></w:p>"#
         )
     };
     let body = bare_paragraph("A") + &named("Calibri") + &named("Times New Roman");
-    let spec = DocxSpec::a4(&[])
-        .with_extra_body(&body)
-        .with_styles(&styles)
-        .with_theme(&theme_minor_probe());
+    let spec = DocxSpec {
+        styles_xml: styles,
+        ..DocxSpec::a4(&[])
+    }
+    .with_extra_body(&body)
+    .with_theme(&theme_minor_probe());
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let composed = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
@@ -168,4 +177,10 @@ fn a_document_without_run_defaults_starts_from_calibri_eleven() {
         let declared = format!("<w:docDefaults>{empty}</w:docDefaults>");
         assert_eq!(defaults(&declared), ("Times New Roman", 10.0), "{empty}");
     }
+}
+
+#[test]
+fn a_document_without_a_styles_part_starts_from_calibri_eleven() {
+    // L-NODEFAULTS (R-04). Probe `nostile.py`.
+    assert_eq!(bare_run(None), ("Calibri", 11.0));
 }

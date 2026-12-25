@@ -1231,7 +1231,14 @@ fn index_styles(parsed: Option<StylesPart>, report: &mut StyleReport) -> Indexed
             by_id: HashMap::new(),
         };
     };
-    let StylesPart { defaults, styles } = parsed;
+    let StylesPart {
+        mut defaults,
+        has_run_defaults,
+        styles,
+    } = parsed;
+    if !has_run_defaults {
+        defaults.undeclared_run();
+    }
     let mut by_id: HashMap<String, usize> = HashMap::with_capacity(styles.len());
     let mut default_paragraph = None;
     let mut default_character = None;
