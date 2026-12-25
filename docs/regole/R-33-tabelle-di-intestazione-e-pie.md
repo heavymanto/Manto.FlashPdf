@@ -10,6 +10,15 @@ su ogni pagina che porta quella intestazione o quel piè. Prima si disegnava sol
 
 Test: `hf_table_borders.rs`. Casi reali: L4-120, L5-209.
 
+## Fondo dell'intestazione e cima del piè (L-HFTRAIL)
+
+Sonde `s69` e `s70` (35 casi l'una).
+
+- L'ultimo paragrafo conta con la sua altezza dichiarata, anche se è vuoto: `exact` vale il valore, `atLeast` il maggiore tra il valore e la riga naturale (L4-109).
+- Una riga con sola immagine e interlinea multipla lascia sotto l'immagine `(multiplo − 1) × riga standard dello stile`. La dimensione è quella dello stile del paragrafo, non del testo diretto (L4-160).
+
+**Non riprodotto:** con interlinea sotto il singolo o `exact` LibreOffice sposta o taglia l'immagine stessa.
+
 ## Misurato ma non ancora fatto
 
 Una tabella dentro un riquadro di testo mostra ancora solo il testo, senza bordi né sfondi.
