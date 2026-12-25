@@ -104,3 +104,74 @@ fn render_font_carries_the_win_box() {
         "the win box travels to the render font"
     );
 }
+
+/// The fill under the only run of a paragraph with this `w:rPr`, as
+/// `RRGGBB`.
+fn fill_of(tag: &str, extra_rpr: &str) -> Option<String> {
+    let dir = TempDir::new(tag);
+    let composed = compose(&dir, extra_rpr);
+    let channel = |value: f64| (value * 255.0).round() as u8;
+    composed.document.pages[0].lines[0].runs[0]
+        .highlight
+        .map(|fill| {
+            format!(
+                "{:02X}{:02X}{:02X}",
+                channel(fill.r),
+                channel(fill.g),
+                channel(fill.b)
+            )
+        })
+}
+
+#[test]
+fn a_run_shading_paints_like_a_highlight() {
+    // R-35, law L-RUNSHD (sonda116).
+    let green = r#"<w:shd w:val="clear" w:color="auto" w:fill="92D050"/>"#;
+    assert_eq!(fill_of("shd-run", green).as_deref(), Some("92D050"));
+    // At the same level the highlight wins, `none` does not count.
+    let both = format!(r#"<w:highlight w:val="yellow"/>{green}"#);
+    assert_eq!(fill_of("shd-hl", &both).as_deref(), Some("FFFF00"));
+    let none = format!(r#"<w:highlight w:val="none"/>{green}"#);
+    assert_eq!(fill_of("shd-none", &none).as_deref(), Some("92D050"));
+    let auto = r#"<w:shd w:val="clear" w:color="auto" w:fill="auto"/>"#;
+    assert_eq!(fill_of("shd-auto", auto), None);
+}
+
+#[test]
+fn a_run_shading_pattern_mixes_its_two_colors() {
+    let pattern = r#"<w:shd w:val="pct20" w:color="FF0000" w:fill="92D050"/>"#;
+    assert_eq!(fill_of("shd-pct", pattern).as_deref(), Some("A7A640"));
+    let solid = r#"<w:shd w:val="solid" w:color="FF0000" w:fill="92D050"/>"#;
+    assert_eq!(fill_of("shd-solid", solid).as_deref(), Some("FF0000"));
+}
+
+#[test]
+fn a_style_shades_its_runs() {
+    let dir = TempDir::new("shd-style");
+    write_probe_font(&dir);
+    let styles = concat!(
+        r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+        r#"</w:rPr></w:rPrDefault></w:docDefaults>"#,
+        r#"<w:style w:type="character" w:styleId="Shade"><w:name w:val="Shade"/><w:rPr>"#,
+        r#"<w:shd w:val="clear" w:color="auto" w:fill="FF0000"/></w:rPr></w:style></w:styles>"#
+    );
+    let spec = DocxSpec::a4(&[])
+        .with_styles(styles)
+        .with_extra_body(&paragraph(r#"<w:rStyle w:val="Shade"/>"#, "x"));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    assert_eq!(
+        composed.document.pages[0].lines[0].runs[0].highlight,
+        Some(Color {
+            r: 1.0,
+            g: 0.0,
+            b: 0.0
+        })
+    );
+}
