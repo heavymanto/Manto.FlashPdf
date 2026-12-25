@@ -16,6 +16,15 @@
   a 360 ne lascia 6,4 (sonda82). `cell_images.rs` fissava un valore calcolato con i `docDefaults`: corretto.
 - In intestazione e piè di pagina gli spazi fra due immagini occupano la loro larghezza (L4-074: 68 spazi tra i due loghi).
 
+## L-IMGAFTER
+
+In una cella, un'immagine in riga che segue del testo resta sulla stessa riga se entra nello spazio rimasto a destra: parte dove
+finisce il testo, spazi finali compresi, e poggia sulla sua linea di base. La riga cresce se l'immagine è più alta del testo.
+Se non entra apre una riga propria.
+
+- Riferimento: L4-086 pagina 5, icona a 126,15 pt e base a 253,3 (noi 126,15 e 253,35); L4-087 pagina 4.
+- Valgono solo gli allineamenti a sinistra e giustificato; centrato, a destra e corpo del documento non sono misurati.
+
 **Lacune dichiarate:** nel corpo uno spazio fra due immagini non occupa la sua larghezza; un'immagine che segue del testo
 resta su una riga propria.
 

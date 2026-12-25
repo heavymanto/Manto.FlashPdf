@@ -10777,9 +10777,23 @@ fn compose_cell_paragraph(
                                 first,
                                 fonts,
                             )?;
+                            image_produced = true;
+                            // L-IMGAFTER (R-30): an image that fits right
+                            // of the text before it stays on that line.
+                            if let Some((line, box_width_tw)) = graft.take()
+                                && line + 1 == flow_lines.len()
+                                && join_image_after_text(
+                                    &mut flow_lines[line],
+                                    &mut placed_lines[line],
+                                    &flow,
+                                    &placed,
+                                    box_width_tw,
+                                )
+                            {
+                                continue;
+                            }
                             flow_lines.push(flow);
                             placed_lines.push(placed);
-                            image_produced = true;
                         }
                         None => {
                             let (flow, placed) = walk.pilcrow(fonts)?;
@@ -14810,6 +14824,39 @@ fn join_image_row(
     line_flow.metrics = merge_metrics(line_flow.metrics, add_flow.metrics);
     line_flow.metrics.descent_pt = height_pt - line_flow.metrics.ascent_pt;
     line_flow.image_height_tw = line_flow.image_height_tw.max(add_flow.image_height_tw);
+    true
+}
+
+/// Put the image of `add` after the text of a line, on its baseline (law
+/// L-IMGAFTER, R-30): `false`, with nothing changed, when it does not fit
+/// the box. Only a line that starts at the left edge takes one.
+fn join_image_after_text(
+    line_flow: &mut LineFlow,
+    line: &mut ComposedLine,
+    add_flow: &LineFlow,
+    add: &ComposedLine,
+    box_width_tw: i32,
+) -> bool {
+    let left = matches!(line.alignment, Alignment::Left | Alignment::Justify);
+    let [image] = add.images.as_slice() else {
+        return false;
+    };
+    // The blanks after the text are part of its width.
+    let start_tw = round_twips(line.width_pt);
+    if !left
+        || line.glyphs.is_empty()
+        || !line.images.is_empty()
+        || !line.math.is_empty()
+        || start_tw + image.width_tw > box_width_tw
+    {
+        return false;
+    }
+    let mut image = image.clone();
+    image.x_offset_tw = Some(start_tw);
+    line.width_pt = f64::from(start_tw + image.width_tw) / 20.0;
+    line.images.push(image);
+    let metrics = &mut line_flow.metrics;
+    metrics.ascent_pt = metrics.ascent_pt.max(add_flow.metrics.ascent_pt);
     true
 }
 
