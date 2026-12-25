@@ -1123,14 +1123,11 @@ fn boundary_terms_tw(
     // batch 16, `TMP\g3\consentement\verbale.md` sections 3-5):
     // `w:contextualSpacing` suppresses the spacing terms at a
     // same-style boundary - the `after` of A when A carries the
-    // flag (own-flag, probes C/D confirmed by mutC), the
-    // `before` of B only when BOTH A and B carry it (AND
-    // semantics: the real L5-178 form applies the before=465 of
-    // its empty [90]/[92] paragraphs because their predecessors
-    // carry the explicit w:val="0"; mutC pins the symmetric
-    // side). The original T16a probe F sampled the before term
-    // only with both flags on. The extra, the border and the
-    // max-vs-sum rule are untouched.
+    // flag, the `before` of B when B does (law L-CTXOWN). Under
+    // `doNotUseHTMLParagraphAutoSpacing` (L-SPACINGSUM) the `before`
+    // of B needs the flag of both: the L5-178 form applies the
+    // before=465 below an explicit w:val="0". The extra, the border
+    // and the max-vs-sum rule are untouched.
     let same_style = prev_para.style_key == next_para.style_key;
     // G3 (law L-LISTSPACING, ERRATA of batch 10,
     // `TMP\g3\lsp-errata\verbale-passo0.md`): two adjacent
@@ -1163,7 +1160,9 @@ fn boundary_terms_tw(
         autospacing_term_tw(doc, prev_para.after_autospacing, prev_para.spacing_after_tw)
     };
     let before = if (same_list && next_para.before_autospacing.is_some())
-        || (same_style && prev_para.contextual_spacing && next_para.contextual_spacing)
+        || (same_style
+            && next_para.contextual_spacing
+            && (prev_para.contextual_spacing || !doc.spacing_sum))
     {
         0
     } else {

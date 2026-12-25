@@ -251,3 +251,16 @@ Documento: L3-065. Test: `engine/tests/run_position.rs`.
 **Lacune** (nessun caso nel corpus, salvo la seconda): il valore positivo scritto nello stile, che LibreOffice
 rende come un apice senza far crescere la riga; il valore del segno di paragrafo, che LibreOffice dà anche alle
 prime parole; il valore scritto nel livello dell'elenco.
+
+## L-CTXOWN — `w:contextualSpacing`, ognuno il suo (25 dicembre 2026)
+
+Fra due paragrafi dello stesso stile:
+
+- l'`after` del primo sparisce se il primo è contestuale;
+- il `before` del secondo sparisce se il secondo è contestuale, qualunque cosa dica il primo;
+- con `w:doNotUseHTMLParagraphAutoSpacing` (dove i due termini si sommano) il `before` sparisce solo se sono
+  contestuali **entrambi**. È il caso di L5-178.
+
+Evidenza: `sonda145.py` (105 casi), `sonda146.py`, `sonda147.py` (la voce delle impostazioni; la modalità di
+compatibilità non conta), LibreOffice 26.2.7.3. Test: `engine/tests/contextual.rs`.
+**Lacuna:** dentro le celle e i riquadri di testo vale ancora la forma «entrambi».

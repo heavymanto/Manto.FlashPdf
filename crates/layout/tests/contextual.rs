@@ -101,11 +101,16 @@ fn para(style_key: Option<u32>, contextual: bool) -> ParagraphFlow {
 }
 
 fn run(paragraphs: Vec<ParagraphFlow>) -> Vec<Page> {
+    run_with(paragraphs, false)
+}
+
+/// The same under `doNotUseHTMLParagraphAutoSpacing` when `spacing_sum`.
+fn run_with(paragraphs: Vec<ParagraphFlow>, spacing_sum: bool) -> Vec<Page> {
     let doc = Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
-        spacing_sum: false,
+        spacing_sum,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),
@@ -164,17 +169,21 @@ fn mixed_flags_keep_the_before_term() {
     // ListParagraph style on), B does - LibreOffice APPLIES the
     // before of B (the 23.25 pt of the empty [90], boundary
     // 55.45 vs our 32.20). The old own-flag law suppressed it.
-    // 1200 + 300 + 100 = 1600.
-    let pages = run(vec![
-        para(Some(0), false),
-        ParagraphFlow {
-            after_autospacing: None,
-            before_autospacing: None,
-            spacing_before_tw: 100,
-            ..para(Some(0), true)
-        },
-    ]);
-    assert_eq!(baselines(&pages[0]), vec![1200, 1600]);
+    // 1200 + 300 + 100 = 1600. L-CTXOWN: that document switches on
+    // `doNotUseHTMLParagraphAutoSpacing`; without it the before dies.
+    let pair = || {
+        vec![
+            para(Some(0), false),
+            ParagraphFlow {
+                after_autospacing: None,
+                before_autospacing: None,
+                spacing_before_tw: 100,
+                ..para(Some(0), true)
+            },
+        ]
+    };
+    assert_eq!(baselines(&run_with(pair(), true)[0]), vec![1200, 1600]);
+    assert_eq!(baselines(&run(pair())[0]), vec![1200, 1500]);
 }
 
 #[test]
