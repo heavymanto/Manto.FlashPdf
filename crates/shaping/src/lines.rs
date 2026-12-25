@@ -242,6 +242,24 @@ impl ShapedText {
         )
     }
 
+    /// How far the glyphs `[start, end)` may exceed the line they close
+    /// (law L-WIDEFIT, R-03): up to a twip when they are wider than
+    /// 0.577 em on average, nothing otherwise.
+    fn wide_fit_pt(&self, start: usize, end: usize) -> f64 {
+        const WIDE_EM: f64 = 0.577;
+        const TWIP_PT: f64 = 0.05;
+        let ems: f64 = self.glyphs[start..end]
+            .iter()
+            .map(|glyph| self.runs[glyph.run].size_pt)
+            .sum();
+        if self.prefix[end] - self.prefix[start] > WIDE_EM * ems {
+            // The margin keeps a whole twip out whatever the sums round to.
+            TWIP_PT - 1e-6
+        } else {
+            0.0
+        }
+    }
+
     /// The break loop over a range: the first line of the RANGE
     /// breaks against `first_width_pt`, every following one against
     /// `rest_width_pt`. The range's final close carries `close_kind`
@@ -292,7 +310,9 @@ impl ShapedText {
             // The whole remainder fits: the range ends here. The
             // trailing space glyphs hang and never count (R-03
             // amendment, the general form of L-TRAILSPACE-C).
-            if self.prefix[self.text_end(start, total)] - self.prefix[start] <= width_pt {
+            let end = self.text_end(start, total);
+            let rest_pt = self.prefix[end] - self.prefix[start];
+            if rest_pt <= width_pt + self.wide_fit_pt(start, end) {
                 lines.push(self.line(start, total, close_kind, false));
                 break;
             }

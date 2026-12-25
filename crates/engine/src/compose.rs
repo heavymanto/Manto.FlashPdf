@@ -9024,7 +9024,7 @@ fn compose_table<'w>(
         (TableWidth::Fixed(w), _) if w.get() > 0 && i64::from(w.get()) + 5 < grid_sum => {
             scale_grid_to(&table.grid, i64::from(w.get()))
         }
-        _ => table.grid.clone(),
+        _ => scale_grid_to(&table.grid, grid_sum),
     };
     // The border thickness the vertical and nested-geometry laws
     // read (the ratified vocabulary: single sz=4 -> 10 tw on every
@@ -9698,8 +9698,8 @@ fn compose_table<'w>(
 /// laws W1-W3 measured on the golden master): the 50ths value
 /// FLOORS to whole percent (LO quantizes: 4929 == 4900, 4875 ==
 /// 4850), the width is that share of `available` rounded to the
-/// twip, and the columns scale proportionally with rounded
-/// cumulative boundaries - the last column absorbs the remainder.
+/// twip, and the columns scale proportionally (see
+/// [`scale_grid_to`]).
 fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     let sum: i64 = grid.iter().map(|g| i64::from(g.get())).sum();
     if sum <= 0 {
@@ -9707,7 +9707,7 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     }
     // W1: whole percent, floor.
     let eff = i64::from(raw / 50);
-    // W2: eff% of the text column, rounded. C3c (G3, law
+    // W2: eff% of the text column, rounded down (R-41). C3c (G3, law
     // L-PCTCAP, L3-072): a declaration ABOVE 100% does not grow
     // the table past the text column - the width CAPS at the
     // filo (the probe: a half-width grid at 105% and a full-width
@@ -9715,15 +9715,16 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     // L3-072 declares 5273 pct (105.46%) over a grid that already
     // sums to the filo - the uncapped scaling drifted every
     // column by +5.4%.
-    let width = ((eff * i64::from(available) + 50) / 100).min(i64::from(available));
+    let width = (eff * i64::from(available) / 100).min(i64::from(available));
     // W3: proportional boundaries.
     scale_grid_to(grid, width)
 }
 
-/// Scales a declared grid to an absolute width (T28n W3, the
-/// rounded cumulative boundaries - the last column absorbs the
-/// remainder; G3 L-TBLW-SCALE reuses it with `width = tblW` for a
-/// dxa declaration below the grid sum).
+/// Lays a declared grid on an absolute width: its own sum, or the
+/// `tblW` of a dxa declaration below it (G3 L-TBLW-SCALE), or the
+/// percentage of T28n W3. The boundaries are kept in ten-thousandths of
+/// the table, rounded, and come back to twips rounding down (law
+/// L-COLREL, R-41).
 fn scale_grid_to(grid: &[Twips], width: i64) -> Vec<Twips> {
     let sum: i64 = grid.iter().map(|g| i64::from(g.get())).sum();
     if sum <= 0 {
@@ -9734,7 +9735,8 @@ fn scale_grid_to(grid: &[Twips], width: i64) -> Vec<Twips> {
     let mut prev: i64 = 0;
     for g in grid {
         cum += i64::from(g.get());
-        let bound = (cum * width + sum / 2) / sum;
+        let relative = (2 * cum * 10_000 + sum) / (2 * sum);
+        let bound = relative * width / 10_000;
         out.push(Twips::new((bound - prev) as i32));
         prev = bound;
     }

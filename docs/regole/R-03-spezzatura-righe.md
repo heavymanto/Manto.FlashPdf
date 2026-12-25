@@ -232,3 +232,19 @@ Misurato il 25 dic 2026 (sonda `sonda74.py`, 17 caratteri; caso reale L2-039).
 - U+2007 e U+202F non spezzano mai.
 
 Eccezioni non riprodotte: U+2006 e U+3000 sporgono dal margine come lo spazio comune.
+
+## L-WIDEFIT — il testo di lettere larghe può sforare di un soffio
+
+Misurato il 25 dic 2026 (sonde 100–104; casi reali `L4-132`, `L4-152`).
+
+Quando si chiede se **tutto il testo che resta** del paragrafo sta sulla riga, il confronto dipende dalla larghezza media
+delle sue lettere, spazi compresi:
+
+- media sopra **0,577 em**: il testo resta intero se sfora di **meno di 1 twip**;
+- media sotto: deve starci esattamente.
+
+La soglia è la stessa per Times New Roman e Arial, a 6, 8, 10, 12, 16 e 24 pt (tra 0,5763 e 0,5790 em). Nessuna eccezione su
+330 parole sole e 330 gruppi di due o tre parole; la larghezza della prima o dell'ultima parola non conta. Vale quindi
+per titoli e sigle in maiuscolo, quasi mai per la prosa.
+
+Resta aperto: come si divide la media quando il testo che resta ha formati diversi; qui si usa la media dell'insieme.
