@@ -236,6 +236,9 @@ fn numbering_instance_exposes_the_parsed_levels() {
             start: 1,
             marker_font: None,
             marker_size: None,
+            marker_bold: None,
+            marker_italic: None,
+            marker_color: None,
         }
     );
     assert_eq!(instance.levels[&1].left_tw, Twips::new(1440));

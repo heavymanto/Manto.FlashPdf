@@ -12709,10 +12709,16 @@ impl Walk<'_> {
         // "1." as Arial-BoldMT; the L1-013 probe: the mark's sz 22
         // renders the Symbol bullet at 11.0 (we fell to the default,
         // ignoring the direct pPr/rPr).
-        let props = self.styles.resolve_run(
+        let mut props = self.styles.resolve_run(
             self.paragraph,
             &self.paragraph.mark.clone().unwrap_or_default(),
         );
+        // L-MARKSTYLE: level > paragraph mark > style.
+        props.bold = level.marker_bold.or(props.bold);
+        props.italic = level.marker_italic.or(props.italic);
+        if let Some(color) = level.marker_color {
+            props.color = color;
+        }
         // T28i laws B2/B3: the level's rPr overrides the marker's
         // family and size; the paragraph default chain answers
         // whatever it leaves open (the runs never count - probe3).

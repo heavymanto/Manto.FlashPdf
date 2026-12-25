@@ -210,6 +210,13 @@ pub struct NumberingLevel {
     /// B3: level > paragraph mark > resolved default); `None` =
     /// the default chain.
     pub marker_size: Option<HalfPoints>,
+    /// The marker's `w:b`, `w:i` and `w:color` from the level `w:rPr`
+    /// (law L-MARKSTYLE): each one wins over the paragraph mark, which
+    /// wins over the style; `None` = not declared.
+    pub marker_bold: Option<bool>,
+    pub marker_italic: Option<bool>,
+    /// `Some(None)` = `auto`.
+    pub marker_color: Option<Option<docx_model::Color>>,
 }
 
 /// The `w:suff` separator of a numbering level (DOCX-NEW causa 13,
@@ -480,6 +487,9 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
         start: 1,
         marker_font: None,
         marker_size: None,
+        marker_bold: None,
+        marker_italic: None,
+        marker_color: None,
     };
     if empty {
         return Ok(level);
@@ -614,6 +624,29 @@ fn parse_level_rpr(
             "w:sz" => {
                 if let Some(size) = attribute_u32(scanner, element, "w:val")? {
                     level.marker_size = Some(HalfPoints::new(size));
+                }
+                scanner.skip_content(self_empty)?;
+            }
+            "w:b" | "w:i" => {
+                let on = crate::xml::on_off(scanner, element)?;
+                if element.name().as_ref() == "w:b" {
+                    level.marker_bold = Some(on);
+                } else {
+                    level.marker_italic = Some(on);
+                }
+                scanner.skip_content(self_empty)?;
+            }
+            "w:color" => {
+                if let Some(value) = attribute(scanner, element, "w:val")? {
+                    level.marker_color = match u32::from_str_radix(&value, 16) {
+                        Ok(rgb) if value.len() == 6 => Some(Some(docx_model::Color {
+                            r: (rgb >> 16) as u8,
+                            g: (rgb >> 8) as u8,
+                            b: rgb as u8,
+                        })),
+                        _ if value == "auto" => Some(None),
+                        _ => None,
+                    };
                 }
                 scanner.skip_content(self_empty)?;
             }
