@@ -50,7 +50,16 @@ pub const CTL_DEFAULT_FAMILY: &str = "Arial Unicode MS";
 /// two families the other goldens show (SegoeUI-Bold on L5-180,
 /// ArialUnicodeMS on L5-176/L5-179). The ladder is CTL-only: a
 /// Latin or CJK segment keeps its resolved face whatever it maps.
-pub const CTL_FALLBACK_LADDER: [&str; 3] = ["Tahoma", "Segoe UI", CTL_DEFAULT_FAMILY];
+pub const CTL_FALLBACK_LADDER: [&str; 7] = [
+    "Tahoma",
+    "Segoe UI",
+    CTL_DEFAULT_FAMILY,
+    // L-GLYPHFALL (R-38): the scripts the first three do not cover.
+    "Nirmala UI",
+    "Leelawadee UI",
+    "Myanmar Text",
+    "Ebrima",
+];
 
 /// Whether `face` maps every non-whitespace character of `text`
 /// through its cmap (the coverage test of the ladder).
@@ -60,9 +69,9 @@ pub fn covered(face: &fonts::FontFace, text: &str) -> bool {
         .all(|character| face.glyph_ink(character).is_some())
 }
 
-/// Where a symbol the run's font lacks comes from, in order (law
-/// L-SYMFALL, R-38).
-pub const SYMBOL_FALLBACK_LADDER: [&str; 9] = [
+/// Where a character the run's font lacks comes from, in order (laws
+/// L-SYMFALL and L-GLYPHFALL, R-38).
+pub const SYMBOL_FALLBACK_LADDER: [&str; 15] = [
     "Segoe UI",
     "OpenSymbol",
     "Microsoft YaHei",
@@ -72,11 +81,31 @@ pub const SYMBOL_FALLBACK_LADDER: [&str; 9] = [
     "MS Gothic",
     "Segoe UI Emoji",
     "Segoe UI Symbol",
+    "Malgun Gothic Semilight",
+    "Malgun Gothic",
+    "Ebrima",
+    "Leelawadee UI",
+    "Myanmar Text",
+    "Nirmala UI",
 ];
 
-/// Whether `character` belongs to the symbol blocks L-SYMFALL measured.
-pub fn is_symbol(character: char) -> bool {
-    matches!(u32::from(character), 0x2070..=0x2BFF | 0x3300..=0x33FF | 0xFFFD)
+/// Whether `character` may come from another font: it has ink of its own
+/// and no private meaning.
+pub fn is_borrowable(character: char) -> bool {
+    !character.is_whitespace()
+        && !character.is_control()
+        && !matches!(u32::from(character),
+            0x00AD
+            // The joiners, the direction marks and the invisible operators.
+            | 0x200B..=0x200F
+            | 0x2028..=0x202E
+            | 0x2060..=0x206F
+            // The variation selectors and the byte order mark.
+            | 0xFE00..=0xFE0F
+            | 0xFEFF
+            // The private use areas.
+            | 0xE000..=0xF8FF
+            | 0xE0000..)
 }
 
 /// The script class of one segment (the slot it resolves through).
