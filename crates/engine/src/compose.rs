@@ -13064,8 +13064,7 @@ impl FontTable {
         let mut pieces: Vec<SymbolPiece> = Vec::new();
         let mut borrows = false;
         for character in text.chars() {
-            let family = if script::is_borrowable(character) && face.glyph_ink(character).is_none()
-            {
+            let family = if script::is_borrowable(character) && !script::carries(face, character) {
                 self.symbol_family(store, character, bold, italic)?
             } else {
                 None

@@ -89,6 +89,16 @@ pub const SYMBOL_FALLBACK_LADDER: [&str; 15] = [
     "Nirmala UI",
 ];
 
+/// Whether `face` draws `character`, a symbol font's private page
+/// (U+F000-U+F0FF for U+0000-U+00FF) included.
+pub fn carries(face: &fonts::FontFace, character: char) -> bool {
+    let code = u32::from(character);
+    face.glyph_ink(character).is_some()
+        || (code <= 0xFF
+            && char::from_u32(0xF000 + code)
+                .is_some_and(|private| face.glyph_ink(private).is_some()))
+}
+
 /// Whether `character` may come from another font: it has ink of its own
 /// and no private meaning.
 pub fn is_borrowable(character: char) -> bool {
