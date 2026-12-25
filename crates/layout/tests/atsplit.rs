@@ -384,3 +384,28 @@ fn atleast_split_fragment_repeats_the_header_run() {
     assert!(!second.rows[1].continuation);
     assert_eq!(second.rows[1].height_tw, 1210);
 }
+
+/// Ten filler rows (the boundary at 4100), then a six-line row with a
+/// bottom cell margin: the lines and the height of its first piece.
+fn first_piece(margin: i32, tr_height: Option<TrHeight>) -> (usize, i32, usize) {
+    let mut tall = row(6, tr_height);
+    tall.margin_bottom_tw = margin;
+    let rows = (0..10).map(|_| row(1, None)).chain([tall]).collect();
+    let pages = run(&doc(vec![table(rows)]));
+    let piece = &pages[0].tables[0].rows[10];
+    let rest = &pages[1].tables[0].rows[0];
+    (piece.lines.len(), piece.height_tw, rest.lines.len())
+}
+
+#[test]
+fn a_split_row_keeps_its_bottom_margin_on_the_page() {
+    // L-SPLITMARGIN (R-32, probe 129): the piece left on the page ends
+    // with the bottom cell margin, and the lines leave room for it.
+    // The page takes the text down to 4990; line 1 ends at 4710.
+    assert_eq!(first_piece(0, None), (2, 610, 4));
+    assert_eq!(first_piece(200, None), (2, 810, 4), "the margin is drawn");
+    assert_eq!(first_piece(280, None), (2, 890, 4), "the last fit");
+    assert_eq!(first_piece(300, None), (1, 610, 5), "line 1 has no room");
+    // A declared height still runs the piece down to the page bottom.
+    assert_eq!(first_piece(300, atleast(1300)), (1, 890, 5));
+}
