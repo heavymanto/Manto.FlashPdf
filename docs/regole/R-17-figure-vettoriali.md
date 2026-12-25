@@ -12,6 +12,11 @@ Una figura vettoriale (EMF o grafico) è una mini-pagina PDF incorporata come Fo
 nello stesso canale delle immagini PDF. Il testo resta testo, le linee restano linee. Ordine di
 disegno: bitmap, forme, testo.
 
+**L-BEHIND (25 dic 2026, `sonda160.py`).** Ciò che sta dietro il testo (immagini con `behindDoc`, forme con z negativo, il
+disegno di una figura) si dipinge prima di tutto il resto: sfondi di cella e di paragrafo e lettere restano sopra. Fino
+alla 0.9.27 veniva dipinto dopo il testo e uno sfondo opaco lo copriva. Differenza voluta: LibreOffice perde
+l'evidenziatura sopra un'immagine, noi la teniamo visibile.
+
 ## 2. L-EMF — immagini EMF
 
 Penne, pennelli, poligoni, percorsi, testo e bitmap del metafile si disegnano nel rettangolo
@@ -37,6 +42,11 @@ Il grafico si disegna dai valori **in cache** nella parte, mai dal foglio incorp
 | Legenda laterale | centrata sull'intera altezza del grafico | L5-212 |
 | Lato delle tacche | verso l'esterno; `crosses=max` lo inverte, l'asse opposto rovesciato lo inverte di nuovo | L5-207 |
 | Dato mancante | interrompe la linea | L5-212 |
+| Linea di serie: `a:ln` senza `w` / nessun `a:ln` | 1 pt / 2,25 pt | `sonda161.py` |
+| Simboli delle serie | sempre pieni, del colore della linea, qualunque riempimento dichiarino | `sonda161.py`, L5-212 |
+| Legenda di una linea | tratto di 8 mm a ogni corpo, simbolo di 0,6 volte il corpo al centro | `sonda162.py`, 8-20 pt |
+| Altezza di riga dei testi | ascendente + discendente `hhea`, senza interlinea del font | `sonda163.py`, 3 font |
+| Cornice | dentro il rettangolo del grafico, di mezzo spessore | L5-212 |
 | `cap="all"` nel titolo | non si applica | L5-225 |
 
 **Scelte diverse dal riferimento, volute**:
