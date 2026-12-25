@@ -4793,6 +4793,15 @@ pub(crate) fn compose_document(
                             // merged line mid-paragraph: it
                             // justifies).
                             placed_lines[index].last_line = add.last_line;
+                            // L-IMGSTRUT (R-43): with text on the line the
+                            // style gives no height of its own.
+                            if from_image && let Some(height_tw) = flow_lines[index].image_height_tw
+                            {
+                                let metrics = &mut flow_lines[index].metrics;
+                                metrics.descent_pt -=
+                                    image_strut_pt(height_tw, walk.style_single_tw(&mut table)?);
+                                metrics.single_tw = 0;
+                            }
                             flow_lines[index].metrics =
                                 merge_metrics(flow_lines[index].metrics, add_flow.metrics);
                             // The paragraph's trailing hard break on a
@@ -8687,6 +8696,31 @@ fn continues_at(cells: impl Iterator<Item = (u32, VMerge)>, column: usize) -> bo
     false
 }
 
+/// Law L-VMERGE-BOTTOM (R-19 par. 9): the bottom border a cell shows to
+/// the row below. The cell that opens a vertical region shows the one of
+/// the LAST merged cell; every other cell shows its own.
+fn shown_bottom(
+    rows: &[ComposedTableRow],
+    ri: usize,
+    column: usize,
+    cell: &ComposedTableCell,
+) -> Option<docx_model::Border> {
+    let mut bottom = &cell.borders.bottom;
+    if cell.v_merge == VMerge::Restart {
+        for row in &rows[ri + 1..] {
+            let mut start = 0usize;
+            let merged = row.cells.iter().find(|c| {
+                let here = start == column;
+                start += c.span.max(1) as usize;
+                here && c.v_merge == VMerge::Continue
+            });
+            let Some(merged) = merged else { break };
+            bottom = &merged.borders.bottom;
+        }
+    }
+    bottom.clone()
+}
+
 /// [`cell_height`] with the box each line rule really occupies: the
 /// exact and percent boxes replace the font parts, an atLeast line
 /// carries its extra above the ink.
@@ -9625,8 +9659,7 @@ fn compose_table<'w>(
                         Some((s, e, c))
                     })
                     .find(|(s, e, _)| *s < end && *e > column)
-                    .map(|(_, _, c)| c.borders.bottom.clone())
-                    .unwrap_or(None);
+                    .and_then(|(s, _, c)| shown_bottom(&rows, ri - 1, s, c));
                 stronger(&above, &cell.borders.top)
             };
             border_top_tw = border_top_tw.max(side_pitch_tw(&top));
@@ -12156,29 +12189,35 @@ impl Walk<'_> {
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
-        let pilcrow = self.pilcrow_metrics(table)?;
+        // L-IMGSTRUT (R-43): the paragraph STYLE's own line, never the
+        // mark's, is the least height of the line. A shorter image sits
+        // at the top of it.
+        let strut_tw = self.style_single_tw(table)?;
         // G3 (law L-IMGLINE, `TMP\g3\diag-geom\verbale.md` legge 3):
         // the image line OWNS the box - the image is pure ascent and
         // the descent is ZERO under single and atLeast spacing (the
         // mark, its `w:pPr/w:rPr` size and the trailing space-only
         // runs are inert); an AUTO multiple leaves its excess BELOW
-        // the image, `(ratio - 1) x single(mark)` twips (the
+        // the image, `(ratio - 1) x single(style)` twips (the
         // line-rule sweep: TNR 10 pt at 276/360/480 gains
         // 34/115/231 tw; the mkt-06 corpus golden measures
         // 0.15 x the Cambria single, NOT the mark's descent - the
         // T19 "pilcrow descent" reading was a misattribution the
         // raster gate's tolerance never falsified).
-        let descent_pt = match line_spacing {
+        let (excess_pt, single_tw) = match line_spacing {
             Some(LineSpacing::Multiple(ratio)) if ratio > 1.0 => {
-                f64::from(ratio - 1.0) * f64::from(pilcrow.single_tw) / 20.0
+                (f64::from(ratio - 1.0) * f64::from(strut_tw) / 20.0, 0)
             }
-            _ => 0.0,
+            // Below the single the whole line shrinks by the ratio, the
+            // image included: the rule needs the height to scale.
+            Some(LineSpacing::Multiple(ratio)) if ratio < 1.0 => (0.0, height_tw.max(strut_tw)),
+            _ => (0.0, 0),
         };
         let metrics = LineMetrics {
-            ascent_pt: pilcrow.ascent_pt.max(f64::from(height_tw) / 20.0),
+            ascent_pt: f64::from(height_tw) / 20.0,
             ambient_ascent_pt: 0.0,
-            descent_pt,
-            single_tw: 0,
+            descent_pt: excess_pt + image_strut_pt(height_tw, strut_tw),
+            single_tw,
         };
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
@@ -12504,6 +12543,12 @@ impl Walk<'_> {
         let (mut flow, placed) = self.pilcrow(table)?;
         flow.metrics = metrics;
         Ok((flow, placed))
+    }
+
+    /// The single line of the paragraph's STYLE: its face and its size,
+    /// without the paragraph mark and without the runs.
+    fn style_single_tw(&self, table: &mut FontTable) -> Result<i32, EngineError> {
+        Ok(self.pilcrow_metrics_of(&Run::default(), table)?.single_tw)
     }
 
     fn pilcrow_metrics_of(
@@ -14728,6 +14773,12 @@ fn anchor_position_of_textbox(
     }
 }
 
+/// Law L-IMGSTRUT (R-43): what a short image leaves empty below itself on
+/// a line at least as tall as the paragraph style's.
+fn image_strut_pt(height_tw: i32, strut_tw: i32) -> f64 {
+    f64::from((strut_tw - height_tw).max(0)) / 20.0
+}
+
 /// Join the image of `add` to a line of images (law L-IMGROW, R-30):
 /// `false`, with nothing changed, when the widths do not fit the box. The
 /// wrap distances of an inline image take no room in a row.
@@ -14753,7 +14804,11 @@ fn join_image_row(
         image.dist_right_tw = 0;
     }
     line.width_pt = f64::from(width_tw) / 20.0;
+    // L-IMGSTRUT (R-43): the taller box wins, not the deeper descent.
+    let box_pt = |metrics: LineMetrics| metrics.ascent_pt + metrics.descent_pt;
+    let height_pt = box_pt(line_flow.metrics).max(box_pt(add_flow.metrics));
     line_flow.metrics = merge_metrics(line_flow.metrics, add_flow.metrics);
+    line_flow.metrics.descent_pt = height_pt - line_flow.metrics.ascent_pt;
     line_flow.image_height_tw = line_flow.image_height_tw.max(add_flow.image_height_tw);
     true
 }

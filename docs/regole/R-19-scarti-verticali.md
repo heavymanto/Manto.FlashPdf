@@ -70,3 +70,12 @@ occupano due linee più 0,05 pt, una da 0,75 pt e l'altra di 0,35 pt più sottil
   maggiore. Con le modalità 12 e 15 prende il maggiore, come noi.
 - **`w:tcMar` di tipo `pct`**: LibreOffice usa il numero come twip, noi lo ignoriamo.
 - **Riga con sola tabulazione e arresto centrato**: LibreOffice usa il segno di paragrafo, noi no.
+
+## 9. L-VMERGE-BOTTOM — il bordo inferiore di una cella unita
+
+La cella che apre un'unione verticale presenta alla riga sotto il bordo inferiore dell'**ultima** cella unita, non il
+proprio. Un bordo doppio in fondo all'unione pesa quindi due volte: alla fine e sotto la prima riga. Il bordo inferiore
+dichiarato dalla prima cella non conta mai; quello delle celle intermedie conta dove si trova.
+
+Misure: sonda120 (108 tabelle), sonda121 (108 tabelle, unioni di 2, 3 e 4 righe). Test: `double_border.rs`.
+Caso reale: L2-057.
