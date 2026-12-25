@@ -348,13 +348,15 @@ pub fn vert_align_run(
 
 /// The baseline offset of a `w:position` in half points (law L-POSITION,
 /// R-04): the position is a whole percentage of the body size, and the
-/// shift is that share of the run's line height, cut to the twip.
-fn raise_tw(position: Option<i32>, size_pt: f64, hhea: VMetrics, units_per_em: u16) -> i32 {
-    let steps = f64::from(position.unwrap_or(0));
-    if size_pt <= 0.0 {
+/// shift is that share of the run's line height, cut to the twip. A
+/// position of the style counts on the size of the style.
+fn raise_tw(props: &RunProps, size_pt: f64, hhea: VMetrics, units_per_em: u16) -> i32 {
+    let steps = f64::from(props.position.unwrap_or(0));
+    let base_pt = props.position_base.map_or(size_pt, |size| size.to_points());
+    if base_pt <= 0.0 {
         return 0;
     }
-    let percent = (steps.abs() * 50.0 / size_pt).round();
+    let percent = (steps.abs() * 50.0 / base_pt).round();
     let units = f64::from(hhea.ascender) + f64::from(hhea.line_gap) - f64::from(hhea.descender);
     let height_tw = (units / f64::from(units_per_em) * size_pt * 20.0).round();
     (percent * height_tw / 100.0 * steps.signum()).trunc() as i32
@@ -2445,6 +2447,7 @@ fn box_sides(resolved: &ParagraphProps) -> layout::BoxSides {
         left_tw: Some(indent.left.map_or(0, |tw| tw.get()) + first.min(0)),
         left: drawn_rule(&resolved.border_left.as_deref().cloned()),
         right: drawn_rule(&resolved.border_right.as_deref().cloned()),
+        between: resolved.border_between,
         fill,
     }
 }
@@ -2604,6 +2607,9 @@ pub struct TextboxLine {
     /// The line's box width (the content width for the paragraphs,
     /// the cell box for a table's line).
     pub box_width_tw: i32,
+    /// The top of the line below the box top; a table's line keeps the
+    /// top of its table (L-BOXCLIP).
+    pub top_tw: i32,
 }
 
 /// One inline `wps:wsp` shape collected by the walk (G3, lotto 32,
@@ -5507,14 +5513,16 @@ pub(crate) fn compose_document(
             ))
         });
         // G3 (lotto 30, law L-VMFREEFORM): the section's painted
-        // freeforms merge across the slots with the same dedup law.
+        // freeforms merge across the slots with the same dedup law. The
+        // outline is part of the key: the letters of a logo share one
+        // box (L-VMLNEST).
         let mut seen_freeforms = std::collections::HashSet::new();
         section_freeforms.retain(|freeform| {
             seen_freeforms.insert((
                 freeform.x_tw,
                 freeform.y_tw,
                 freeform.variant,
-                freeform.subpaths.len(),
+                freeform.subpaths.clone(),
             ))
         });
         hf.push(SectionHf {
@@ -11704,14 +11712,20 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
 /// `exact` pins N; the auto multiple folds the single like the box's
 /// own T22f step law (the mkt-10 calibration `276/240 x single`),
 /// the sub-single percent box truncating like `auto_box_tw`.
-fn box_boundary_step_tw(rule: &LineRule, single_tw: i32) -> i32 {
-    match *rule {
+/// L-BOXSTEP (R-29): under the auto multiple the arriving line brings
+/// its own ascent, the one of the departing line stays above.
+fn box_boundary_step_tw(prev: &BoxBoundary, arriving: &LineMetrics) -> i32 {
+    let single_tw = prev.metrics.single_tw;
+    match prev.rule {
         LineRule::Auto { line } if line < 240 => {
             let (ascent_tw, descent_tw) = shaping::auto_box_tw(single_tw, line);
             ascent_tw + descent_tw
         }
         LineRule::Auto { line } => {
-            single_tw + (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+            single_tw
+                + (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+                + ascent_tw(arriving)
+                - ascent_tw(&prev.metrics)
         }
         LineRule::AtLeast { twips } => single_tw.max(twips),
         LineRule::Exact { twips } => twips,
@@ -12195,8 +12209,7 @@ impl Walk<'_> {
                 // L-POSITION (R-04): `w:position` wins over it and moves
                 // the line box too.
                 let metrics = table.face_metrics(font_index);
-                let raise_tw =
-                    raise_tw(props.position, size_pt, metrics.hhea, metrics.units_per_em);
+                let raise_tw = raise_tw(&props, size_pt, metrics.hhea, metrics.units_per_em);
                 let placement = props
                     .vert_align
                     .filter(|_| raise_tw == 0)
@@ -12354,7 +12367,7 @@ impl Walk<'_> {
             props.italic.unwrap_or(false),
         )?;
         let metrics = table.face_metrics(font_index);
-        let raise_tw = raise_tw(props.position, size_pt, metrics.hhea, metrics.units_per_em);
+        let raise_tw = raise_tw(&props, size_pt, metrics.hhea, metrics.units_per_em);
         let placement = props
             .vert_align
             .filter(|_| raise_tw == 0)
@@ -12409,9 +12422,14 @@ impl Walk<'_> {
             Some(first) => (first.left_tw, first.width_tw),
             None => (self.box_left_tw, self.box_width_tw),
         };
+        let metrics = if self.only_blanks() {
+            self.pilcrow_metrics(table)?
+        } else {
+            broken_line.metrics
+        };
         Ok((
             LineFlow {
-                metrics: broken_line.metrics,
+                metrics,
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
@@ -12772,6 +12790,18 @@ impl Walk<'_> {
         ))
     }
 
+    /// L-BLANKMARK (R-04): the paragraph holds spaces and tabs and nothing
+    /// else - its line is as tall as the mark.
+    fn only_blanks(&self) -> bool {
+        self.paragraph.runs.iter().all(|run| {
+            run.content.iter().all(|content| match content {
+                RunContent::Text(text) => text.chars().all(|c| c == ' '),
+                RunContent::Tab => true,
+                _ => false,
+            })
+        })
+    }
+
     /// The flow/placement pair of an empty paragraph or segment
     /// (R-04 D3: one pilcrow step, no visible glyph).
     fn pilcrow(&self, table: &mut FontTable) -> Result<(LineFlow, ComposedLine), EngineError> {
@@ -12852,7 +12882,7 @@ impl Walk<'_> {
         )?;
         let metrics = table.face_metrics(font);
         let raise_tw = raise_tw(
-            self.style_lowering(),
+            &self.style_lowering(),
             size_pt,
             metrics.hhea,
             metrics.units_per_em,
@@ -12887,9 +12917,10 @@ impl Walk<'_> {
     /// The `w:position` the paragraph style gives to its mark and to its
     /// numbering marker (L-POSITION): a negative one only. The mark's own
     /// never counts.
-    fn style_lowering(&self) -> Option<i32> {
-        let props = self.styles.resolve_run(self.paragraph, &Run::default());
-        props.position.filter(|steps| *steps < 0)
+    fn style_lowering(&self) -> RunProps {
+        let mut props = self.styles.resolve_run(self.paragraph, &Run::default());
+        props.position = props.position.filter(|steps| *steps < 0);
+        props
     }
 
     /// The line box of one glyph of `face`.
@@ -13030,12 +13061,16 @@ impl Walk<'_> {
         };
         let borrowed = !std::sync::Arc::ptr_eq(&own_face.bytes, &face.bytes);
         let metrics = table.face_metrics(font_index);
-        let raise_tw = raise_tw(
-            self.style_lowering(),
-            size_pt,
-            metrics.hhea,
-            metrics.units_per_em,
-        );
+        let raise_tw = if level.marker_on_baseline {
+            0
+        } else {
+            raise_tw(
+                &self.style_lowering(),
+                size_pt,
+                metrics.hhea,
+                metrics.units_per_em,
+            )
+        };
         let scale = shaping::text_scale(&face, size_pt, props.text_scale.unwrap_or(100));
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
@@ -15178,6 +15213,12 @@ fn anchor_position_of_textbox(
         Some(keyword) => PosOrAlign::Align(keyword.clone()),
         None => PosOrAlign::Offset(offset),
     };
+    let widened = |dist: mantoconvert_units::Emu, side: usize| {
+        mantoconvert_units::Emu::new(
+            dist.get()
+                .saturating_add(position.effect_extent[side].get()),
+        )
+    };
     docx_model::AnchorPosition {
         horizontal: docx_model::AnchorAxis {
             relative_from: origin(position.h_relative),
@@ -15192,10 +15233,11 @@ fn anchor_position_of_textbox(
         behind_doc: false,
         allow_overlap: true,
         wrap: position.wrap.clone(),
-        dist_top: position.dist_top,
-        dist_bottom: position.dist_bottom,
-        dist_left: position.dist_left,
-        dist_right: position.dist_right,
+        // L-BOXEFFECT (R-29): the effect extent widens the distances.
+        dist_top: widened(position.dist_top, 1),
+        dist_bottom: widened(position.dist_bottom, 3),
+        dist_left: widened(position.dist_left, 0),
+        dist_right: widened(position.dist_right, 2),
         // A textbox carries no image crop.
         src_rect: None,
     }
@@ -17379,6 +17421,7 @@ fn compose_textbox(
                 line,
                 box_left_tw: entry.flow.box_left_tw,
                 box_width_tw: entry.flow.box_width_tw.max(1),
+                top_tw: table_top_tw,
             });
         }
         flow_bottom_tw = table_top_tw + height_tw;
@@ -17401,10 +17444,19 @@ fn compose_textbox(
             room.max(0)
         };
         for entry in &mut composed_lines {
+            entry.top_tw += delta;
             for run in &mut entry.line.runs {
                 run.baseline_offset_tw += delta;
             }
         }
+    }
+
+    // L-BOXCLIP (R-29): LibreOffice does not write a line that starts
+    // below the text area of a fixed box.
+    let position = &textbox.position;
+    if !position.fits_text && position.height_tw > 0 && position.rotation_60000 == 0 {
+        let bottom_tw = position.height_tw - position.inset_bottom_tw - corner_tw;
+        composed_lines.retain(|line| line.top_tw < bottom_tw);
     }
 
     for line in &mut composed_lines {
@@ -17878,8 +17930,8 @@ fn compose_textbox_paragraph(
                 } else {
                     before_tw
                 };
-                *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
-                    + after_term.max(before_term);
+                *current_baseline_tw +=
+                    box_boundary_step_tw(&prev, &flow.metrics) + after_term.max(before_term);
             }
             // The box-relative baseline rides the T12d run-offset
             // channel, ADDITIVE - a vert-align run keeps its own
@@ -17894,6 +17946,7 @@ fn compose_textbox_paragraph(
                 line: placed,
                 box_left_tw: flow.box_left_tw,
                 box_width_tw: flow.box_width_tw.max(1),
+                top_tw: *current_baseline_tw - ascent_tw(&flow.metrics),
             });
             landed += 1;
             *flow_bottom_tw = *current_baseline_tw + descent_tw(&flow.metrics);
@@ -17984,8 +18037,8 @@ fn compose_textbox_paragraph(
             } else {
                 before_tw
             };
-            *current_baseline_tw += box_boundary_step_tw(&prev.rule, prev.metrics.single_tw)
-                + after_term.max(before_term);
+            *current_baseline_tw +=
+                box_boundary_step_tw(&prev, &metrics) + after_term.max(before_term);
         } else if *first_line {
             *current_baseline_tw += ascent_tw(&metrics);
             *first_line = false;

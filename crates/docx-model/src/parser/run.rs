@@ -1703,7 +1703,16 @@ fn parse_pict(
                         // branch parses the paint and consumes the
                         // subtree; the textbox shapes keep their own
                         // frame below.
-                        if let Some(raw_path) = scanner.attribute(element, "path")? {
+                        // L-VMLGROUPINK: a bare rect of a group is ink
+                        // too, on the same channel as its siblings.
+                        let bare_member = element_empty
+                            && element.name().as_ref() == "v:rect"
+                            && matches!(frames.last(), Some(VmlFrame::Group(_)));
+                        let raw_path = match scanner.attribute(element, "path")? {
+                            None if bare_member => Some(UNIT_RECT.to_string()),
+                            path => path,
+                        };
+                        if let Some(raw_path) = raw_path {
                             if let Some(freeform) = parse_painted_shape(
                                 scanner,
                                 context,
@@ -1766,6 +1775,14 @@ fn parse_pict(
                     // lacuna 5 - lot 28: the modeled line keeps the
                     // census signal in the benign skipped channel,
                     // the honest fallback reason is discharged).
+                    "v:line" if matches!(frames.last(), Some(VmlFrame::Group(_))) => {
+                        if let Some(line) = parse_group_line(scanner, element, &frames)? {
+                            run.content.push(RunContent::VmlFreeform(line));
+                            emitted = true;
+                        }
+                        context.note_skipped("v:line");
+                        scanner.skip_content(element_empty)?;
+                    }
                     "v:line" => {
                         let mut position = TextboxPosition::default();
                         if let Some(style) = scanner.attribute(element, "style")? {
@@ -1862,6 +1879,11 @@ fn parse_pict(
                             (inset, frames.last_mut())
                         {
                             parse_vml_inset(&raw, &mut shape.position);
+                        }
+                        if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
+                            shape.position.fits_text = scanner
+                                .attribute(element, "style")?
+                                .is_some_and(|style| style.contains("mso-fit-shape-to-text:t"));
                         }
                         // The subtree stays live (T22f): the
                         // `w:txbxContent` is inside.
@@ -2050,26 +2072,7 @@ fn parse_painted_shape(
             if let Some(v_relative) = g.painted_v_relative {
                 position.v_relative = v_relative;
             }
-            group = Some(VmlGroupTransform {
-                // The mm100-round-trip anchor of the measured golden
-                // (the banner twin: 479.381012 pt -> 9587 tw, the
-                // group at 28.346901 pt -> 567 tw); a style without
-                // readable pt offsets falls back to the plain twips.
-                left_tw: if g.raw_anchor {
-                    vml_anchor_tw(g.raw_left_pt)
-                } else {
-                    g.left_tw
-                },
-                top_tw: if g.raw_anchor {
-                    vml_anchor_tw(g.raw_top_pt)
-                } else {
-                    g.top_tw
-                },
-                origin_x: g.origin_x,
-                origin_y: g.origin_y,
-                scale_x: g.scale_x,
-                scale_y: g.scale_y,
-            });
+            group = Some(g.transform());
         }
         // A painted shape nested inside another shape is outside the
         // measured vocabulary: the honest pict reason stays.
@@ -2089,25 +2092,19 @@ fn parse_painted_shape(
     // The coordinate window (the VML defaults 0,0 and 1000x1000).
     let mut coord_origin = (0.0f64, 0.0f64);
     let mut coord_size = (1000.0f64, 1000.0f64);
-    if let Some(raw) = scanner.attribute(element, "coordorigin")? {
-        let mut parts = raw.split(',');
-        if let (Some(x), Some(y)) = (parts.next(), parts.next())
-            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
-        {
-            coord_origin = (x, y);
-        }
+    if let Some(raw) = scanner.attribute(element, "coordorigin")?
+        && let Some((x, y)) = vml_pair(&raw)
+    {
+        coord_origin = (x, y);
     }
-    if let Some(raw) = scanner.attribute(element, "coordsize")? {
-        let mut parts = raw.split(',');
-        if let (Some(x), Some(y)) = (parts.next(), parts.next())
-            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
-        {
-            if x > 0.0 {
-                coord_size.0 = x;
-            }
-            if y > 0.0 {
-                coord_size.1 = y;
-            }
+    if let Some(raw) = scanner.attribute(element, "coordsize")?
+        && let Some((x, y)) = vml_pair(&raw)
+    {
+        if x > 0.0 {
+            coord_size.0 = x;
+        }
+        if y > 0.0 {
+            coord_size.1 = y;
         }
     }
     // The paint: `filled`/`stroked` default TRUE (the 198 L5-227
@@ -2443,6 +2440,97 @@ struct GroupFrame {
     painted_v_relative: Option<TextboxRelative>,
 }
 
+impl GroupFrame {
+    /// The transform its painted members carry.
+    fn transform(&self) -> VmlGroupTransform {
+        VmlGroupTransform {
+            // The mm100-round-trip anchor of the measured golden
+            // (the banner twin: 479.381012 pt -> 9587 tw, the
+            // group at 28.346901 pt -> 567 tw); a style without
+            // readable pt offsets falls back to the plain twips.
+            left_tw: if self.raw_anchor {
+                vml_anchor_tw(self.raw_left_pt)
+            } else {
+                self.left_tw
+            },
+            top_tw: if self.raw_anchor {
+                vml_anchor_tw(self.raw_top_pt)
+            } else {
+                self.top_tw
+            },
+            origin_x: self.origin_x,
+            origin_y: self.origin_y,
+            scale_x: self.scale_x,
+            scale_y: self.scale_y,
+        }
+    }
+}
+
+/// The outline of a bare `v:rect`, on the default 1000x1000 window.
+const UNIT_RECT: &str = "m0,0l1000,0,1000,1000,0,1000xe";
+
+/// A `v:line` of a group (L-VMLGROUPINK, R-17): `from` and `to` are
+/// points of the group window. A line without length or without a
+/// stroke paints nothing.
+fn parse_group_line(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    frames: &[VmlFrame],
+) -> Result<Option<VmlFreeform>, ModelError> {
+    let Some(VmlFrame::Group(group)) = frames.last() else {
+        return Ok(None);
+    };
+    let point = |raw: Option<String>| raw.as_deref().and_then(vml_pair);
+    let (Some(from), Some(to)) = (
+        point(scanner.attribute(element, "from")?),
+        point(scanner.attribute(element, "to")?),
+    ) else {
+        return Ok(None);
+    };
+    if from == to || !vml_on_off(scanner.attribute(element, "stroked")?.as_deref(), true) {
+        return Ok(None);
+    }
+    let stroke = match scanner.attribute(element, "strokecolor")? {
+        Some(raw) => match parse_vml_paint_color(&raw) {
+            Some(color) => color,
+            None => return Ok(None),
+        },
+        None => Color { r: 0, g: 0, b: 0 },
+    };
+    let (left, top) = (from.0.min(to.0), from.1.min(to.1));
+    // The two points on the default 1000x1000 window of the box.
+    let local = |(x, y): (f64, f64)| {
+        (
+            if x > left { 1000.0 } else { 0.0 },
+            if y > top { 1000.0 } else { 0.0 },
+        )
+    };
+    let position = TextboxPosition {
+        left_tw: left.round() as i32,
+        top_tw: top.round() as i32,
+        width_tw: (from.0 - to.0).abs().round() as i32,
+        height_tw: (from.1 - to.1).abs().round() as i32,
+        h_relative: group.h_relative,
+        v_relative: group.painted_v_relative.unwrap_or(group.v_relative),
+        z_index: group.z_index,
+        ..Default::default()
+    };
+    Ok(Some(VmlFreeform {
+        subpaths: vec![vec![local(from), local(to)]],
+        subpaths_closed: vec![false],
+        fill: None,
+        stroke: Some(stroke),
+        stroke_width_tw: scanner
+            .attribute(element, "strokeweight")?
+            .as_deref()
+            .map_or(5, quantize_vml_weight),
+        coord_origin: (0.0, 0.0),
+        coord_size: (1000.0, 1000.0),
+        position,
+        group: Some(group.transform()),
+    }))
+}
+
 /// One typed shape frame (`v:shape`, `v:rect`, `v:roundrect`): the
 /// textbox content and the shape's own paint accumulate here until
 /// the closing tag emits it.
@@ -2557,35 +2645,34 @@ fn open_group_frame(
                 parse_vml_member_style(style, &mut position);
             }
             transform_member(&mut position, parent);
+            // L-VMLNEST: a nested group reads the page through its
+            // parent, which carries the anchor of the whole drawing.
+            position.h_relative = parent.h_relative;
+            position.v_relative = parent.v_relative;
+            position.z_index = parent.z_index;
         }
         Some(VmlFrame::Shape(_)) => {}
     }
     let (mut coord_x, mut coord_y) = (1000.0f64, 1000.0f64);
-    if let Some(raw) = scanner.attribute(element, "coordsize")? {
-        let mut parts = raw.split(',');
-        if let (Some(x), Some(y)) = (parts.next(), parts.next())
-            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
-        {
-            if x > 0.0 {
-                coord_x = x;
-            }
-            if y > 0.0 {
-                coord_y = y;
-            }
+    if let Some(raw) = scanner.attribute(element, "coordsize")?
+        && let Some((x, y)) = vml_pair(&raw)
+    {
+        if x > 0.0 {
+            coord_x = x;
+        }
+        if y > 0.0 {
+            coord_y = y;
         }
     }
     // G3 (lotto 30, law L-VMFREEFORM): the group's coordinate window
     // origin (the VML default 0,0) and the RAW anchor offsets - the
     // painted members read both.
     let (mut origin_x, mut origin_y) = (0.0f64, 0.0f64);
-    if let Some(raw) = scanner.attribute(element, "coordorigin")? {
-        let mut parts = raw.split(',');
-        if let (Some(x), Some(y)) = (parts.next(), parts.next())
-            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
-        {
-            origin_x = x;
-            origin_y = y;
-        }
+    if let Some(raw) = scanner.attribute(element, "coordorigin")?
+        && let Some((x, y)) = vml_pair(&raw)
+    {
+        origin_x = x;
+        origin_y = y;
     }
     let (raw_left_pt, raw_top_pt, raw_anchor) = match &style {
         Some(style) => match (
@@ -2611,7 +2698,10 @@ fn open_group_frame(
         raw_left_pt,
         raw_top_pt,
         raw_anchor,
-        painted_v_relative: style.as_deref().and_then(vml_painted_v_relative),
+        painted_v_relative: match frames.last() {
+            Some(VmlFrame::Group(parent)) => parent.painted_v_relative,
+            _ => style.as_deref().and_then(vml_painted_v_relative),
+        },
     })
 }
 
@@ -2639,13 +2729,15 @@ fn vml_painted_v_relative(style: &str) -> Option<TextboxRelative> {
 }
 
 /// The member geometry transform (L-VMLRECT): the group-local units
-/// scale into anchor twips - `abs = group_origin + local x scale`.
+/// scale into anchor twips - `abs = anchor + (local - origin) x scale`.
 /// A pt-suffixed member value (zero instances in the census) is a
 /// declared approximation: it converts to twips and scales like a
 /// local unit.
 fn transform_member(position: &mut TextboxPosition, group: &GroupFrame) {
-    position.left_tw = group.left_tw + (position.left_tw as f64 * group.scale_x).round() as i32;
-    position.top_tw = group.top_tw + (position.top_tw as f64 * group.scale_y).round() as i32;
+    let left = (f64::from(position.left_tw) - group.origin_x) * group.scale_x;
+    let top = (f64::from(position.top_tw) - group.origin_y) * group.scale_y;
+    position.left_tw = group.left_tw.saturating_add(left.round() as i32);
+    position.top_tw = group.top_tw.saturating_add(top.round() as i32);
     position.width_tw = (position.width_tw as f64 * group.scale_x).round() as i32;
     position.height_tw = (position.height_tw as f64 * group.scale_y).round() as i32;
 }
@@ -3115,6 +3207,18 @@ fn parse_wps_choice(
                     "wp:wrapNone" => {
                         scanner.skip_content(element_empty)?;
                     }
+                    "wp:effectExtent" => {
+                        // L-BOXEFFECT (R-29): absent or broken = 0.
+                        for (side, name) in ["l", "t", "r", "b"].into_iter().enumerate() {
+                            position.effect_extent[side] = Emu::new(
+                                scanner
+                                    .attribute(element, name)?
+                                    .and_then(|raw| raw.parse::<i32>().ok())
+                                    .map_or(0, i64::from),
+                            );
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
                     "wp:docPr" => {
                         // G3 (law L-CLASSSKIP): the Purview
                         // sensitivity marker - an `a:ext` with the
@@ -3333,7 +3437,8 @@ fn parse_wps_choice(
                         let anchor = scanner.attribute(element, "anchor")?;
                         // L-BOXANCHOR: a box that fits its text has no
                         // room to share out.
-                        if !fits_its_text(scanner, element_empty)? {
+                        position.fits_text = fits_its_text(scanner, element_empty)?;
+                        if !position.fits_text {
                             position.text_bottom_anchored = anchor.as_deref() == Some("b");
                             position.text_middle_anchored = anchor.as_deref() == Some("ctr");
                         }
@@ -4000,6 +4105,7 @@ fn collect_wpg_group(
                             let mut path_h = 0i64;
                             let mut stroke_hex: Option<String> = None;
                             let mut stroke_w = 0i64;
+                            let mut line_off = false;
                             let mut in_ln = false;
                             loop {
                                 let event = scanner.next()?;
@@ -4044,6 +4150,18 @@ fn collect_wpg_group(
                                     {
                                         stroke_w = int_attr(scanner, el, "w");
                                         in_ln = !empty;
+                                    }
+                                    // L-VMLGROUPINK: the extensions keep
+                                    // the paint Word has switched off.
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:extLst" =>
+                                    {
+                                        scanner.skip_content(empty)?;
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if in_ln && el.name().as_ref() == "a:noFill" =>
+                                    {
+                                        line_off = true;
                                     }
                                     Event::Start(ref el) | Event::Empty(ref el)
                                         if in_ln && el.name().as_ref() == "a:srgbClr" =>
@@ -4091,7 +4209,10 @@ fn collect_wpg_group(
                             if let Some(done) = current.take() {
                                 subpaths.push(done);
                             }
-                            if !has_text && subpaths.iter().any(|path| !path.is_empty()) {
+                            if !has_text
+                                && !line_off
+                                && subpaths.iter().any(|path| !path.is_empty())
+                            {
                                 group_lines.push(GroupLine {
                                     child_off: (child.0, child.1),
                                     child_ext: (child.2, child.3),
@@ -4577,6 +4698,8 @@ fn parse_alternate_content(
             textbox.position.inset_top_tw = wps.position.inset_top_tw;
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
         }
+        textbox.position.fits_text |= wps.position.fits_text;
+        textbox.position.effect_extent = wps.position.effect_extent;
         if wps.position.text_middle_anchored {
             textbox.position.text_middle_anchored = true;
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
@@ -4800,6 +4923,18 @@ fn parse_vml_style(style: &str, position: &mut TextboxPosition) {
 fn vml_coord_y(raw: Option<&str>) -> Option<i32> {
     let (_, y) = raw?.trim().split_once(',')?;
     Some(parse_vml_measure(y))
+}
+
+/// A `coordorigin` or `coordsize` pair: an omitted number is 0
+/// (`",283"`, L-VMLNEST), an unreadable one voids the pair.
+fn vml_pair(raw: &str) -> Option<(f64, f64)> {
+    let number = |part: &str| match part.trim() {
+        "" => Some(0.0),
+        part => part.parse::<f64>().ok(),
+    };
+    let (x, y) = raw.split_once(',').unwrap_or((raw, ""));
+    let y = y.split_once(',').map_or(y, |(y, _)| y);
+    Some((number(x)?, number(y)?))
 }
 
 /// The x of a VML coordinate pair ("72pt,20pt"), `None` when absent.

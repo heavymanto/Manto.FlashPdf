@@ -236,21 +236,23 @@ Conferma incrociata sul corpus (probe_boundary.py): Subtitle→body 25,60 ✓, H
 
 Con `p` mezzi punti e corpo `s` in mezzi punti:
 
-- percentuale `q = round(100 · |p| / s)`, intera, metà verso l'alto;
+- percentuale `q = round(100 · |p| / s)`, intera, metà verso l'alto. Se `p` viene da uno stile di paragrafo, `s` è
+  il corpo **di quello stile**, anche se il testo ne ha un altro (`sonda167.py`, 26 dic 2026);
 - spostamento `d = trunc(q · h / 100)` twip, dove `h` è l'altezza di riga del carattere (`hhea`: ascendente +
   interlinea − discendente, al corpo `s`). Non c'è limite al 100%;
 - verso l'alto la riga cresce di `d` sopra la linea di base, verso il basso di `d` sotto. Interlinea multipla e
   `atLeast` si applicano alla riga cresciuta; con `exact` la riga non cresce e il testo si sposta soltanto;
 - il corpo non cambia. `w:position` vince su `w:vertAlign`;
 - il valore negativo dello **stile di paragrafo** vale anche per il paragrafo vuoto e per il numero d'elenco. Quello
-  scritto nel segno di paragrafo non conta per un paragrafo vuoto.
+  scritto nel segno di paragrafo non conta per un paragrafo vuoto;
+- se il livello dell'elenco dichiara `w:vertAlign`, anche `baseline`, il numero resta sulla linea di base.
 
 Evidenza (LibreOffice 26.2.7.3): `sonda137.py` (165 casi), `sonda138.py` (66 casi, 8 caratteri), `sonda139.py`.
 Documento: L3-065. Test: `engine/tests/run_position.rs`.
 
 **Lacune** (nessun caso nel corpus, salvo la seconda): il valore positivo scritto nello stile, che LibreOffice
 rende come un apice senza far crescere la riga; il valore del segno di paragrafo, che LibreOffice dà anche alle
-prime parole; il valore scritto nel livello dell'elenco.
+prime parole; il valore scritto nel livello dell'elenco; quello dei docDefaults, che LibreOffice ignora.
 
 ## L-CTXOWN — `w:contextualSpacing`, ognuno il suo (25 dicembre 2026)
 
@@ -272,3 +274,10 @@ Se manca `w:rPrDefault` (anche perché manca `w:docDefaults` o tutto `styles.xml
 il vecchio ripiego sul suo carattere minore leggeva male L4-135, che il carattere del tema lo dichiara. Sonde `sonda153.py` e
 `sonda154.py` (18 fogli di stile, 72 misure), `nostile.py` (senza `styles.xml`: il resolver, contratto I-03, non dichiara nulla e il
 valore lo mette l’`engine`). Nessun documento del corpus è in questo caso.
+
+## L-BLANKMARK — paragrafi di soli spazi (26 dicembre 2026)
+
+Un paragrafo che contiene solo spazi e tabulazioni è alto come il suo **segno**, qualunque sia il corpo degli
+spazi. Lo spazio unificatore conta come testo. Evidenza: `sonda170.py`, uguale in modalità 14 e 15.
+Documenti: L4-089, L4-090, L4-162, L5-206. Test: `engine/tests/blank_mark.rs`.
+**Lacuna:** con sole tabulazioni più grandi del segno la riga resta alta come le tabulazioni.

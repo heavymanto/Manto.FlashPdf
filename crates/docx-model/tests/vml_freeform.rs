@@ -32,7 +32,7 @@
 mod common;
 
 use common::{docx_bytes, wrap_body};
-use docx_model::{Block, Document, Feature, RunContent, VmlFreeform, parse};
+use docx_model::{Block, Document, Feature, RunContent, TextboxRelative, VmlFreeform, parse};
 use ooxml_pkg::Package;
 
 /// Parse a body fragment wrapped into a full document.
@@ -300,4 +300,82 @@ fn a_theme_suffixed_fillcolor_keeps_its_hex() {
         .fill
         .expect("the declared fill survives the theme hint");
     assert_eq!((fill.r, fill.g, fill.b), (0x0a, 0x12, 0x1c));
+}
+
+/// A page-anchored group whose window opens at (`origin`), 1 twip per
+/// unit, around `members`.
+fn page_group(origin: &str, members: &str) -> Vec<VmlFreeform> {
+    let style = concat!(
+        "position:absolute;margin-left:0;margin-top:0;width:500pt;height:500pt;z-index:-2;",
+        "mso-position-horizontal-relative:page;mso-position-vertical-relative:page"
+    );
+    freeforms(&parse_body(&format!(
+        r#"<w:p><w:r><w:pict><v:group style="{style}" coordorigin="{origin}" coordsize="10000,10000">{members}</v:group></w:pict></w:r></w:p>"#
+    )))
+}
+
+const SQUARE: &str =
+    r##"coordsize="100,100" path="m0,0l100,0,100,100xe" fillcolor="#112233" stroked="f""##;
+
+#[test]
+fn an_omitted_coordinate_of_the_origin_is_zero() {
+    // L5-198: coordorigin=",283".
+    let member = format!(
+        r#"<v:shape style="position:absolute;left:300;top:700;width:100;height:100" {SQUARE}/>"#
+    );
+    let window = |origin: &str| {
+        let group = page_group(origin, &member)[0].group.expect("a member");
+        (group.origin_x, group.origin_y)
+    };
+    assert_eq!(window(",283"), (0.0, 283.0));
+    assert_eq!(window("283,"), (283.0, 0.0));
+    assert_eq!(window("283"), (283.0, 0.0));
+}
+
+#[test]
+fn a_nested_group_stands_in_its_parent() {
+    // L5-198: the logos are groups inside the page group.
+    let nested = format!(
+        concat!(
+            r#"<v:group style="position:absolute;left:600;top:900;width:400;height:200" "#,
+            r#"coordorigin="600,900" coordsize="200,100">"#,
+            r#"<v:shape style="position:absolute;left:650;top:950;width:50;height:50" {}/></v:group>"#
+        ),
+        SQUARE
+    );
+    let shape = &page_group("100,300", &nested)[0];
+    let group = shape.group.expect("the nested transform");
+    assert_eq!((group.left_tw, group.top_tw), (500, 600));
+    assert_eq!((group.scale_x, group.scale_y), (2.0, 2.0));
+    assert_eq!((group.origin_x, group.origin_y), (600.0, 900.0));
+    assert_eq!(shape.position.h_relative, TextboxRelative::Page);
+    assert_eq!(shape.position.v_relative, TextboxRelative::Page);
+    assert_eq!(shape.position.z_index, -2);
+}
+
+#[test]
+fn the_bare_rects_and_the_lines_of_a_group_paint() {
+    // L5-170 (L-VMLGROUPINK): the page background is a filled rect, the
+    // table rules are lines; a line without length leaves no trace.
+    let shapes = page_group(
+        "100,300",
+        concat!(
+            r##"<v:rect style="position:absolute;left:300;top:700;width:200;height:50" fillcolor="#112233" stroked="f"/>"##,
+            r##"<v:line style="position:absolute" from="700,900" to="200,900" strokecolor="white" strokeweight="1pt"/>"##,
+            r##"<v:line style="position:absolute" from="700,900" to="700,900" strokecolor="white" strokeweight="1pt"/>"##,
+        ),
+    );
+    assert_eq!(shapes.len(), 2);
+    let rect = &shapes[0];
+    assert_eq!(rect.position.left_tw, 300);
+    assert_eq!(rect.position.height_tw, 50);
+    assert_eq!(rect.subpaths[0].len(), 4);
+    assert!(rect.fill.is_some() && rect.stroke.is_none());
+    let line = &shapes[1];
+    assert!(line.fill.is_none() && line.stroke.is_some());
+    assert_eq!((line.position.left_tw, line.position.top_tw), (200, 900));
+    assert_eq!((line.position.width_tw, line.position.height_tw), (500, 0));
+    assert_eq!(line.subpaths, vec![vec![(1000.0, 0.0), (0.0, 0.0)]]);
+    assert_eq!(line.stroke_width_tw, 20);
+    assert_eq!(line.position.z_index, -2);
 }

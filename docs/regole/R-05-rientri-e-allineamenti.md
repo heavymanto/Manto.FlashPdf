@@ -184,3 +184,17 @@ L4-088, L4-108. Test: `engine/tests/marker_chain.rs`. Non coperto: `w:themeColor
   referenziati. Sonde `probe_numbering_indent{,2,3}.py` (13 casi): tabella del
   §4.6. Nel corpus zero ¶ con numId definito e zero numId=0 (la legge li copre
   per completezza, sonda round 3).
+
+## L-INDCHARS — rientri in caratteri (26 dicembre 2026)
+
+`w:leftChars`, `w:firstLineChars` e `w:hangingChars` del paragrafo, in centesimi di carattere:
+
+- un carattere è largo quanto il corpo dello **stile di paragrafo predefinito**, qualunque sia quello del testo;
+- vincono sui valori in twip; zero li lascia valere;
+- con `hangingChars` il margine sinistro è `leftChars + hangingChars`: quello in twip non conta;
+- in un elenco, `leftChars="0"` senza `w:left` toglie il margine del livello (vale quello dello stile, o 0) e
+  `firstLineChars="0"` o `hangingChars="0"` toglie il rientro del livello. Se `w:left` c'è, non fanno nulla.
+
+Evidenza: `sonda169.py`, `sonda169b.py`, `sonda169c.py`. Documenti: L4-089, L4-090, L6-235.
+Test: `docx-styles/tests/numbering_style_indent.rs`.
+**Lacuna:** quelli scritti in uno stile non sono letti; in LibreOffice vincono anche sul `w:left` diretto.

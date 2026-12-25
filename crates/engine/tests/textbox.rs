@@ -302,3 +302,37 @@ fn e_left_textbox_line_starts_at_the_left_inset() {
         "the line origin is the left inset, not the box edge (plus the T22g bias)"
     );
 }
+
+/// How many of five exact 20 pt lines the 66 pt carrier box writes.
+fn exact_lines(textbox_open: &str) -> usize {
+    let dir = TempDir::new("textbox-overflow");
+    write_probe_font(&dir);
+    let line = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="400" w:lineRule="exact"/></w:pPr><w:r><w:t>H</w:t></w:r></w:p>"#;
+    let content = format!("<w:txbxContent>{}</w:txbxContent>", line.repeat(5));
+    let spec = DocxSpec::a4(&[])
+        .with_styles(&styles())
+        .with_extra_body(&pict(textbox_open, &content));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    composed.document.pages[0].textboxes[0].lines.len()
+}
+
+#[test]
+fn a_fixed_box_does_not_write_the_lines_below_its_bottom() {
+    // L-BOXCLIP (sonda165c): a line that starts above the bottom inset
+    // stays, even when it does not end there.
+    assert_eq!(exact_lines(r#"<v:textbox inset="0,0,0,0">"#), 4);
+    assert_eq!(exact_lines(r#"<v:textbox inset="0,0,0,10pt">"#), 3);
+}
+
+#[test]
+fn a_box_that_fits_its_text_writes_every_line() {
+    assert_eq!(
+        exact_lines(r#"<v:textbox style="mso-fit-shape-to-text:t" inset="0,0,0,0">"#),
+        5
+    );
+}

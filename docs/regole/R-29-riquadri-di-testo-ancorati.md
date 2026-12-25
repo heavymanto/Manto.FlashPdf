@@ -71,3 +71,30 @@ destro (L5-230: 490,2 + 9,2 = 499,4 pt; 115,0 + 11,95 = 126,95 pt). Un `wp:align
 `relativeHeight` tra riquadri (L5-196), riquadri ruotati e `bentConnector3` (L5-204), contorno preso da `a:lnRef` con `shade` (L5-230).
 
 Test: `wps_connector_paint.rs`, `cell_anchor_shape.rs`, `roundrect_inset.rs`, `pdf-out/tests/textbox.rs`.
+
+## L-BOXCLIP — righe oltre il fondo (26 dicembre 2026)
+
+In un riquadro di altezza fissa la riga che **comincia** oltre il bordo inferiore, tolto il margine interno, non
+si scrive. Un riquadro che si adatta al testo (`a:spAutoFit`, `mso-fit-shape-to-text:t`) le tiene tutte.
+**Lacuna:** LibreOffice ritaglia anche la riga che sporge solo in parte, da noi resta intera.
+Evidenza: `sonda165.py`, `sonda165b.py`, `sonda165c.py`, letti con `pdftotext` (PyMuPDF nasconde il testo ritagliato).
+
+## L-BOXSTEP — passo tra paragrafi di corpo diverso (26 dicembre 2026)
+
+Con interlinea multipla da 1 in su, tra due paragrafi del riquadro si aggiunge la differenza fra l'ascendente di
+chi arriva e quello di chi parte, anche se uno dei due è vuoto. Evidenza: L5-170 (da C a B).
+
+## L-BOXEFFECT — `wp:effectExtent` (26 dicembre 2026)
+
+Le distanze dal testo (`distT`, `distB`, `distL`, `distR`) si allargano di `wp:effectExtent` del loro lato.
+La posizione del riquadro non cambia. Evidenza: `sonda166c.py`.
+
+## L-BOXPREV — paragrafo vuoto sopra il riquadro (26 dicembre 2026)
+
+Un paragrafo vuoto che precede l'ospite scende sotto il riquadro se la sua riga **più il suo spazio dopo** arriva
+al riquadro, anche quando `contextualSpacing` toglie quello spazio dal testo. Se ha testo lo spazio non conta.
+Evidenza: `sonda166e.py`, `sonda166f.py`. Documento: L5-182 (da C ad A).
+**Lacuna:** se la riga dell'ospite sta appena sopra il riquadro (scarto di 250000 EMU, corpo 14) LibreOffice la
+lascia lì, da noi scende sotto; con 300000 EMU coincidono.
+
+Test: `engine/tests/{textbox,txbx_after,anchored_box}.rs`.

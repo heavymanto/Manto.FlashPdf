@@ -256,3 +256,24 @@ fn the_arriving_before_wins_the_max() {
         "max(after, before) at the boundary"
     );
 }
+
+/// L-BOXSTEP (L5-170): the step to the next paragraph takes the descent
+/// of the line that ends and the ascent of the one that starts.
+#[test]
+fn a_smaller_next_paragraph_steps_by_its_own_ascent() {
+    let run = |size: u32| {
+        format!(
+            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:rPr><w:sz w:val="{size}"/></w:rPr><w:t>H</w:t></w:r></w:p>"#
+        )
+    };
+    let body = box_of(&[run(44), run(22), run(44)]);
+    let got = baselines("txbxafter-sizes", &body, &styles(""));
+    // 22 pt: 352 up, 88 down. 11 pt: 176 up, 44 down.
+    assert_eq!(got, vec![352, 352 + 88 + 176, 352 + 88 + 176 + 44 + 352]);
+    // An empty paragraph between them takes its own line, 440 tall
+    // (L5-172, L5-201).
+    let empty = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:rPr><w:sz w:val="44"/></w:rPr></w:pPr></w:p>"#;
+    let body = box_of(&[run(22), empty.to_string(), run(22)]);
+    let got = baselines("txbxafter-empty", &body, &styles(""));
+    assert_eq!(got, vec![176, 176 + 44 + 440 + 176]);
+}

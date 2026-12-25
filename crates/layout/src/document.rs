@@ -773,6 +773,11 @@ enum BarrierOrigin {
     Page,
 }
 
+/// L-BOXEFFECT (R-29): a wrap distance with its effect extent, in twips.
+fn widened_tw(dist_emu: i64, effect_emu: i64) -> i32 {
+    (dist_emu.saturating_add(effect_emu) / 635) as i32
+}
+
 /// The barrier origin of a vertical axis, `None` when the axis is
 /// outside the law (the column axis is unmeasured).
 fn barrier_origin(relative: docx_model::RelativeFrom) -> Option<BarrierOrigin> {
@@ -872,6 +877,9 @@ pub struct BoxSides {
     pub left: Option<BorderBottom>,
     /// The right border.
     pub right: Option<BorderBottom>,
+    /// `w:between` is declared (law L-PBDRBETWEEN, R-26): the paragraph
+    /// keeps the room of its bottom border inside the box.
+    pub between: bool,
     /// The fill behind the box.
     pub fill: Option<Color>,
 }
@@ -900,6 +908,7 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
     let borders = sides(a);
     if borders.iter().all(Option::is_none)
         || borders != sides(b)
+        || a.sides.between != b.sides.between
         || a.section != b.section
         || a.out_of_flow
         || b.out_of_flow
@@ -917,6 +926,16 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
         (left, right)
     };
     extents(a) == extents(b) && follows(doc, prev, next)
+}
+
+/// L-PBDRBETWEEN (R-26): two neighbours that both declare `w:between` leave
+/// only the `w:space` of the upper one's bottom border, even when their
+/// borders differ.
+fn between_room_tw(para: &ParagraphFlow) -> i32 {
+    para.border_bottom
+        .as_ref()
+        .filter(|side| side.style != BorderStyle::Nil)
+        .map_or(0, |side| round_twips(f64::from(side.space_pt)))
 }
 
 /// Whether the two paragraphs are neighbours in the flow.
@@ -1259,7 +1278,9 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             // (R-04 D1 without the flag; the L4-160 pitch probes:
             // after=284 + before=120 = 404 tw with it, 284 without).
             + boundary_gap_tw(doc, terms)
-            + if shares_box(doc, prev.0, next.0) {
+            + if prev_para.sides.between && next_para.sides.between {
+                between_room_tw(prev_para)
+            } else if shares_box(doc, prev.0, next.0) {
                 0
             } else {
                 border_tw(prev_para.border_bottom.as_ref())
@@ -4128,8 +4149,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     v_origin,
                     offset_tw: tb.position.top_tw,
                     height_tw: tb.position.height_tw,
-                    dist_t_tw: (tb.position.dist_top.get() / 635) as i32,
-                    dist_b_tw: (tb.position.dist_bottom.get() / 635) as i32,
+                    // L-BOXEFFECT (R-29).
+                    dist_t_tw: widened_tw(
+                        tb.position.dist_top.get(),
+                        tb.position.effect_extent[1].get(),
+                    ),
+                    dist_b_tw: widened_tw(
+                        tb.position.dist_bottom.get(),
+                        tb.position.effect_extent[3].get(),
+                    ),
                 },
             );
         }
@@ -4501,7 +4529,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 + at_least_shift_tw(&para.line_rule, &line.metrics);
                             // L-PBDRBOX: the top border takes its
                             // room at the top of a page too.
-                            if li == 0 {
+                            // Not under a neighbour with `w:between`
+                            // (L-PBDRBETWEEN).
+                            let above = bi.checked_sub(1).map(|above| blocks[above]);
+                            let open = matches!(above, Some(FlowBlock::Paragraph(above))
+                                if para.sides.between && doc.paragraphs[above].sides.between);
+                            if li == 0 && !open {
                                 baseline += border_tw(para.border_top.as_ref());
                             }
                             baseline += kept_before;
@@ -4720,7 +4753,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let mut popped: Vec<PageLine> = Vec::new();
                         while let Some(Placed::Line(tail)) = current.last() {
                             let l_top = tail.box_tw.y0_tw;
-                            let l_bottom = l_top + tail.box_tw.height_tw;
+                            // L-BOXPREV (R-29): an empty paragraph reaches
+                            // the region with its whole space after.
+                            let after_tw = if barrier.textbox_index.is_some()
+                                && doc.mark_only.contains(&tail.paragraph)
+                            {
+                                doc.paragraphs[tail.paragraph].spacing_after_tw.max(0)
+                            } else {
+                                0
+                            };
+                            let l_bottom = l_top + tail.box_tw.height_tw + after_tw;
                             if l_top < region_bottom && l_bottom > region_top {
                                 if let Some(Placed::Line(line)) = current.pop() {
                                     popped.insert(0, line);

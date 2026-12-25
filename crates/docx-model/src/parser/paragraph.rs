@@ -388,6 +388,18 @@ fn parse_ppr(
                         if indent != Indent::default() {
                             props.props.indent = Some(indent);
                         }
+                        // L-INDCHARS: a broken value counts as absent.
+                        let chars = |name: &str| -> Result<Option<i32>, ModelError> {
+                            Ok(scanner
+                                .attribute(&element, name)?
+                                .and_then(|raw| raw.parse::<i16>().ok())
+                                .map(i32::from))
+                        };
+                        props.props.indent_chars = crate::IndentChars {
+                            left: chars("w:leftChars")?,
+                            first_line: chars("w:firstLineChars")?,
+                            hanging: chars("w:hangingChars")?,
+                        };
                         scanner.skip_content(empty)?;
                     }
                     "w:contextualSpacing" => {
@@ -423,6 +435,7 @@ fn parse_ppr(
                         props.props.border_top = sides.top;
                         props.props.border_left = sides.left.map(Box::new);
                         props.props.border_right = sides.right.map(Box::new);
+                        props.props.border_between = sides.between;
                     }
                     // L-PARASHD (R-26): the fill of the paragraph, one
                     // colour for the whole pattern like a run's.
@@ -524,6 +537,7 @@ struct PbdrSides {
     top: Option<BorderBottom>,
     left: Option<BorderBottom>,
     right: Option<BorderBottom>,
+    between: bool,
 }
 
 fn parse_pbdr(
@@ -535,6 +549,7 @@ fn parse_pbdr(
     let mut top = None;
     let mut left = None;
     let mut right = None;
+    let mut between = false;
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -576,6 +591,7 @@ fn parse_pbdr(
                             scanner.skip_content(empty)?;
                         }
                         "w:between" => {
+                            between = true;
                             context.note_skipped("w:pBdr/w:between");
                             scanner.skip_content(empty)?;
                         }
@@ -600,6 +616,7 @@ fn parse_pbdr(
         top,
         left,
         right,
+        between,
     })
 }
 

@@ -58,3 +58,16 @@ Il grafico si disegna dai valori **in cache** nella parte, mai dal foglio incorp
 **Lacune dichiarate**: assi secondari, assi logaritmici e di date, tratteggi, linee di tendenza,
 tabelle dati, sfumature (vale il primo colore); le varianti 3D si disegnano piatte. I tipi non
 previsti (superficie, radar, bolle, azioni) restano un motivo `chart: …`.
+
+## L-VMLNEST — gruppi VML annidati (26 dicembre 2026)
+
+- Un `v:group` dentro un altro si colloca con `ancora + (locale − origine) × scala` del padre, a ogni livello.
+- In una coppia (`coordorigin=",283"`) il numero omesso vale 0.
+- Il gruppo interno eredita dal padre gli assi di riferimento e l'ordine di sovrapposizione.
+
+## L-VMLGROUPINK — rettangoli e linee nei gruppi (26 dicembre 2026)
+
+- `v:rect` senza testo e `v:line` dentro un gruppo si disegnano come le altre forme; una linea di lunghezza zero no.
+- Nei gruppi DrawingML `a:noFill` dentro `a:ln` spegne la linea; la linea «nascosta» in `a:extLst` non conta.
+
+Evidenza: L5-198 (da C ad A), L5-200, L5-204. Test: `docx-model/tests/vml_freeform.rs`, `group_lines.rs`, `engine/tests/vml_freeform.rs`.

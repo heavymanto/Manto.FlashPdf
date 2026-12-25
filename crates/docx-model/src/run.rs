@@ -100,6 +100,9 @@ pub struct RunProps {
     /// `w:position` (I-02 amendment, law L-POSITION): half points above
     /// the baseline, negative below it. It wins over `vert_align`.
     pub position: Option<i32>,
+    /// The size of the style that declares `position` (I-02 amendment,
+    /// L-POSITION): the shift is a share of it. `None` = the run's own.
+    pub position_base: Option<HalfPoints>,
     /// Character tracking (T12e, I-02 amendment ratified 13 Nov
     /// 2026): raw `w:rPr/w:spacing` value in twentieths of a point
     /// (tracking per glyph = val/20 pt, independent of the body
@@ -469,6 +472,13 @@ pub struct TextboxPosition {
     /// L-BOXANCHOR (R-29, I-02 amendment): the `anchor="ctr"` twin - the
     /// text stands in the middle of the room between the insets.
     pub text_middle_anchored: bool,
+    /// L-BOXCLIP (R-29, I-02 amendment): the box grows with its text
+    /// (`a:spAutoFit`, VML `mso-fit-shape-to-text:t`); a fixed box hides
+    /// the lines below its bottom.
+    pub fits_text: bool,
+    /// `wp:effectExtent` of the anchor: left, top, right, bottom
+    /// (L-BOXEFFECT, R-29). It widens the wrap distances.
+    pub effect_extent: [Emu; 4],
     /// L-ROUNDRECT-INSET (I-02 amendment): the `a:gd name="adj"` of a
     /// `roundRect` preset (or `flowChartAlternateProcess`, the same
     /// outline), 16667 when undeclared (ST_GeomGuideFormula `val N`,
