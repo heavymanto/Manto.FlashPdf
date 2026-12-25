@@ -4093,6 +4093,7 @@ fn collect_wpg_group(
                             let mut path_h = 0i64;
                             let mut stroke_hex: Option<String> = None;
                             let mut stroke_w = 0i64;
+                            let mut line_off = false;
                             let mut in_ln = false;
                             loop {
                                 let event = scanner.next()?;
@@ -4137,6 +4138,18 @@ fn collect_wpg_group(
                                     {
                                         stroke_w = int_attr(scanner, el, "w");
                                         in_ln = !empty;
+                                    }
+                                    // L-VMLGROUPINK: the extensions keep
+                                    // the paint Word has switched off.
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "a:extLst" =>
+                                    {
+                                        scanner.skip_content(empty)?;
+                                    }
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if in_ln && el.name().as_ref() == "a:noFill" =>
+                                    {
+                                        line_off = true;
                                     }
                                     Event::Start(ref el) | Event::Empty(ref el)
                                         if in_ln && el.name().as_ref() == "a:srgbClr" =>
@@ -4184,7 +4197,10 @@ fn collect_wpg_group(
                             if let Some(done) = current.take() {
                                 subpaths.push(done);
                             }
-                            if !has_text && subpaths.iter().any(|path| !path.is_empty()) {
+                            if !has_text
+                                && !line_off
+                                && subpaths.iter().any(|path| !path.is_empty())
+                            {
                                 group_lines.push(GroupLine {
                                     child_off: (child.0, child.1),
                                     child_ext: (child.2, child.3),
