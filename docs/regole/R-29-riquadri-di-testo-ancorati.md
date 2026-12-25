@@ -94,6 +94,7 @@ La posizione del riquadro non cambia. Evidenza: `sonda166c.py`.
 Un paragrafo vuoto che precede l'ospite scende sotto il riquadro se la sua riga **più il suo spazio dopo** arriva
 al riquadro, anche quando `contextualSpacing` toglie quello spazio dal testo. Se ha testo lo spazio non conta.
 Evidenza: `sonda166e.py`, `sonda166f.py`. Documento: L5-182 (da C ad A).
-**Lacuna:** un ospite più alto dello scarto del riquadro dalla sua riga resta sopra in LibreOffice, da noi scende.
+**Lacuna:** se la riga dell'ospite sta appena sopra il riquadro (scarto di 250000 EMU, corpo 14) LibreOffice la
+lascia lì, da noi scende sotto; con 300000 EMU coincidono.
 
 Test: `engine/tests/{textbox,txbx_after,anchored_box}.rs`.
