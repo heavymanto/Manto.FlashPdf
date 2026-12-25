@@ -203,3 +203,27 @@ fn a_neighbour_with_between_takes_the_room_of_the_outer_rules() {
     assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [220, 220 + 80]);
     assert_eq!(page.rules.len(), 4);
 }
+
+#[test]
+fn a_between_on_one_side_only_parts_the_boxes() {
+    // L-PBDRBETWEEN, L4-090: 5.5 pt below the first box and above the
+    // second one.
+    let nil = r#"<w:between w:val="nil"/>"#;
+    let with = boxed().replace("</w:pBdr>", &format!("{nil}</w:pBdr>"));
+    let page = &compose(&[&with, &boxed()]).pages[0];
+    let tops = [1, 2].map(|index| page.lines[index].baseline_tw.get());
+    assert_eq!(tops[1] - tops[0], 220 + 2 * 110);
+}
+
+#[test]
+fn a_page_does_not_open_a_box_with_between_again() {
+    // L-PBDRBETWEEN, L4-089: the text starts at the page top.
+    let nil = r#"<w:between w:val="nil"/>"#;
+    let with = boxed().replace("</w:pBdr>", &format!("{nil}</w:pBdr>"));
+    let first_line = |ppr: &str, count: usize| {
+        let document = compose(&vec![ppr; count]);
+        document.pages[1].lines[0].baseline_tw.get() - document.pages[0].lines[0].baseline_tw.get()
+    };
+    assert_eq!(first_line(&with, 80), 0);
+    assert_eq!(first_line(&boxed(), 80), 110);
+}
