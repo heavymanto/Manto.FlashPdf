@@ -33,6 +33,13 @@ Se il lato ha tra 300 twip e 300 più `leftFromText`/`rightFromText`, le righe r
 È una flottante ancorata al margine: valgono `tblpX`, `tblpY` e tutte le leggi di questa pagina (sonda `s83`, 12 casi; casi
 reali L4-104, L5-214). Prima restava nel flusso e `tblpX`/`tblpY` erano ignorati. Se c'è spazio a lato vale R-21.
 
+## 1 quater. L-FLOATGAP — lo spazio fra i paragrafi conta
+
+Per decidere se una riga cade sotto la tabella conta la sua posizione naturale, **compreso** lo spazio fra i due
+paragrafi. Se è già oltre il fondo della tabella la riga resta lì; prima la si riportava al fondo e lo spazio andava
+perso (L2-053: 389,8 pt in LibreOffice, 381,0 da noi). Vale anche per una tabella nel flusso (L5-173: 94,9 pt contro 91,5).
+Sonda `s118`.
+
 ## 2. L-FLOATLEAD — la prima riga sotto conserva l'interlinea
 
 Con `lineRule="auto"` e `line > 240`, la prima riga sotto una tabella **flottante** aggiunge

@@ -190,6 +190,16 @@ fn below_columns(last: &mut Option<LastUnit>, doc: &Document, deepest: Option<i3
     }
 }
 
+/// Where the next block would start without a float: the content bottom
+/// plus the spacing between the two (law L-FLOATGAP, R-22).
+fn natural_top_tw(last: &Option<LastUnit>, doc: &Document, before_tw: i32) -> Option<i32> {
+    let after_tw = match last {
+        Some(LastUnit::Para { paragraph, .. }) => doc.paragraphs[*paragraph].spacing_after_tw,
+        _ => 0,
+    };
+    content_bottom_tw(last, doc).map(|bottom_tw| bottom_tw + after_tw.max(before_tw).max(0))
+}
+
 /// The content bottom of the flow under construction (N2-4, law
 /// L-WT2): the bottom of the last placed unit - a paragraph line's
 /// descent, a table row's full box (the departing line's descent
@@ -4046,10 +4056,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // The empty paragraphs are never in `float_push`:
                 // they keep the pre-table confine (013749590).
                 let mut below_float = false;
+                // L-FLOATGAP: the spacing between the two paragraphs counts,
+                // a line that already falls below the float stays there.
+                let natural_top_tw =
+                    natural_top_tw(&last, doc, doc.paragraphs[pi].spacing_before_tw);
                 if li == 0
                     && doc.float_push.contains(&pi)
                     && let Some(dep) = float_dep.take()
-                    && content_bottom_tw(&Some(dep), doc) > content_bottom_tw(&last, doc)
+                    && content_bottom_tw(&Some(dep), doc) > natural_top_tw
                 {
                     // L-FLOATBARRIER: the first line stays above the
                     // float when it fits there; the later ones meet
@@ -4057,18 +4071,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let para = &doc.paragraphs[pi];
                     let above = float_top_tw.filter(|top_tw| {
                         let eff = effective_metrics(&para.line_rule, &para.lines[0]);
-                        let after_tw = match &last {
-                            Some(LastUnit::Para { paragraph, .. }) => {
-                                doc.paragraphs[*paragraph].spacing_after_tw
-                            }
-                            _ => 0,
-                        };
-                        content_bottom_tw(&last, doc).is_some_and(|bottom_tw| {
-                            bottom_tw
-                                + after_tw.max(para.spacing_before_tw).max(0)
-                                + ascent_tw(&eff)
-                                + descent_tw(&eff)
-                                <= *top_tw
+                        natural_top_tw.is_some_and(|line_top_tw| {
+                            line_top_tw + ascent_tw(&eff) + descent_tw(&eff) <= *top_tw
                         })
                     });
                     match (above, content_bottom_tw(&Some(dep), doc)) {
@@ -5372,7 +5376,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         > frame.column_left_tw(column.current) + frame.column_width_tw
                             - float_right
                             - 180
-                    && content_bottom_tw(&Some(dep), doc) > content_bottom_tw(&last, doc)
+                    // L-FLOATGAP: as for a paragraph, the spacing counts.
+                    && content_bottom_tw(&Some(dep), doc) > natural_top_tw(&last, doc, 0)
                 {
                     last = Some(dep);
                     float_dep = None;
