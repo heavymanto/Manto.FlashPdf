@@ -8104,19 +8104,10 @@ fn compose_hf_lines(
             // plain descent anchor (its synthetic metrics already
             // carry the whole height; the trailing after of a
             // table-terminated part reads 0, the L5 convention).
-            // Declared lacuna: the below-single auto box and the
-            // atLeast/exact rules in a footer (zero measured
-            // instances - the extra stays 0 there).
             let (last_extra, last_after) = match &stack[last] {
                 StackUnit::Line(inner) => {
                     let (rhythm, flow, _) = &**inner;
-                    let extra = match rhythms[*rhythm].rule {
-                        LineRule::Auto { line } if line >= 240 => {
-                            (((line - 240) as f64 / 240.0) * flow.metrics.single_tw as f64).trunc()
-                                as i32
-                        }
-                        _ => 0,
-                    };
+                    let extra = trailing_extra_tw(rhythms[*rhythm].rule, &flow.metrics);
                     (extra, rhythms[*rhythm].after_tw.max(0))
                 }
                 StackUnit::Table(_) => (0, 0),
@@ -8152,21 +8143,15 @@ fn compose_hf_lines(
         // LibreOffice pushes it below `anchor + before + line box +
         // after` = 1282 tw (the uniform dy -21.2 pt of the bisect).
         // The extra is `trunc((line - 240) / 240 * single)` of the
-        // last line, exactly where `line_advance_tw` puts it; the
-        // below-single auto box and the atLeast/exact rules keep the
-        // footer twin's declared lacuna (extra 0, zero measured
-        // instances). The `before` arrives with the baselines
+        // last line, exactly where `line_advance_tw` puts it. The
+        // `before` arrives with the baselines
         // (L-HEADER-BEFORE). A table group reads 0 on both
         // terms (its rhythm carries `before 0`, `Exact 0`).
         HfKind::Header => {
             let last_extra = match stack.last() {
-                Some(StackUnit::Line(inner)) => match rhythms[inner.0].rule {
-                    LineRule::Auto { line } if line >= 240 => {
-                        (((line - 240) as f64 / 240.0) * last_metrics.single_tw as f64).trunc()
-                            as i32
-                    }
-                    _ => 0,
-                },
+                Some(StackUnit::Line(inner)) => {
+                    trailing_extra_tw(rhythms[inner.0].rule, last_metrics)
+                }
                 _ => 0,
             };
             baselines[stack.len() - 1] + descent_tw(last_metrics) + last_after + last_extra
@@ -12168,10 +12153,19 @@ impl Walk<'_> {
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
         let tallest_tw = images.iter().map(|image| image.2).max().unwrap_or(0);
+        // L-HFTRAIL (R-33): the multiple's share of the style's standard
+        // line stays below the image.
+        let excess_tw = match self.styles.resolve_paragraph(self.paragraph).line_spacing {
+            Some(LineSpacing::Multiple(ratio)) if ratio > 1.0 => {
+                let single_tw = paragraph_lead_single_tw(self.styles, self.paragraph);
+                (f64::from(ratio - 1.0) * f64::from(single_tw)).trunc()
+            }
+            _ => 0.0,
+        };
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(f64::from(tallest_tw) / 20.0),
             ambient_ascent_pt: 0.0,
-            descent_pt: 0.0,
+            descent_pt: excess_tw / 20.0,
             single_tw: 0,
         };
         let width_tw: i32 = images.iter().map(|image| image.1 + image.3 + image.4).sum();
@@ -14965,6 +14959,20 @@ impl WrapBands {
             }
         }
         BandThread::Narrow
+    }
+}
+
+/// What the last line of a header or footer adds below its natural box
+/// (laws L-FOOTER-AFTER, L-HEADER-FLOOR and L-HFTRAIL).
+fn trailing_extra_tw(rule: LineRule, metrics: &LineMetrics) -> i32 {
+    let natural_tw = ascent_tw(metrics) + descent_tw(metrics);
+    match rule {
+        LineRule::Auto { line } if line >= 240 => {
+            (f64::from(line - 240) / 240.0 * f64::from(metrics.single_tw)).trunc() as i32
+        }
+        LineRule::AtLeast { twips } => (twips - natural_tw).max(0),
+        LineRule::Exact { twips } if metrics.single_tw > 0 => twips - natural_tw,
+        _ => 0,
     }
 }
 
