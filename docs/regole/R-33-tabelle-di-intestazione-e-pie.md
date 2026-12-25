@@ -42,3 +42,12 @@ Sonda `s71` (24 casi) e documenti L4-105, L4-112, L5-172.
 ## Misurato ma non ancora fatto
 
 Una tabella dentro un riquadro di testo mostra ancora solo il testo, senza bordi né sfondi.
+
+## L-HFANCHORLINE — immagini ancorate in testatina (25 dicembre 2026)
+
+Un'immagine ancorata non occupa righe. Un paragrafo che contiene **solo** oggetti ancorati, uno o più, ha una sola
+riga: quella del segno di paragrafo. Se nel paragrafo c'è anche un'immagine nel testo, la riga è la sua e non se ne
+aggiunge un'altra.
+
+Evidenza: `sonda144.py` (L4-089 con e senza l'immagine ancorata: in LibreOffice il testo sotto non si muove).
+Test: `hf_anchor.rs`.

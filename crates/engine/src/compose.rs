@@ -7784,6 +7784,15 @@ fn compose_hf_lines(
             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
             continue;
         }
+        // L-HFANCHORLINE (R-33): the mark's line of an anchor-only paragraph
+        // comes once, and never beside an inline picture's own.
+        let lineless = |number: usize| {
+            let mut pictures = kept
+                .iter()
+                .enumerate()
+                .filter_map(|(at, segment)| Some((at, segment.image.as_ref()?)));
+            pictures.all(|(at, picture)| at >= number && !matches!(picture.wrap, WrapKind::Inline))
+        };
         let mut image_group_done = 0usize;
         for (number, segment) in kept.iter().enumerate() {
             if number < image_group_done {
@@ -7873,7 +7882,7 @@ fn compose_hf_lines(
                         segment.chunks.is_empty()
                             || segment.chunks.iter().all(|chunk| chunk.sdt_edge.is_some())
                     });
-                    if only_anchor {
+                    if only_anchor && lineless(number) {
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                     }
@@ -7999,7 +8008,7 @@ fn compose_hf_lines(
                                             .iter()
                                             .all(|chunk| chunk.sdt_edge.is_some())
                                 });
-                                if only_anchor {
+                                if only_anchor && lineless(number) {
                                     let (flow, placed) = walk.pilcrow(table)?;
                                     stack.push(StackUnit::Line(Box::new((
                                         rhythm_index,
