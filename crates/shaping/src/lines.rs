@@ -969,6 +969,20 @@ impl ShapedText {
                     punct: false,
                     structural: true,
                 }),
+                // L-USPACE (R-03): the breaking Unicode spaces; unlike
+                // U+0020 they take their width on the line.
+                Some(
+                    '\u{1680}'
+                    | '\u{2000}'..='\u{2006}'
+                    | '\u{2008}'..='\u{200b}'
+                    | '\u{205f}'
+                    | '\u{3000}',
+                ) => out.push(Opportunity {
+                    pos,
+                    hyphen: true,
+                    punct: false,
+                    structural: true,
+                }),
                 // L-HYPHEN2010 (G3 lotto 27, the handed-over
                 // measurement `TMP\g3\hdranchor-bis\REPORT.md`
                 // par. 1.1, probe `probe2010.txt`): the HYPHEN
