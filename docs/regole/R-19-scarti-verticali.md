@@ -44,7 +44,24 @@ intera: un piè quasi piatto toglieva spazio al corpo.
 
 Misure: sonda61 (18 valori tra intestazione e piè), sonda62 (corpo e celle). Test: `line_floor.rs`. Caso reale: L5-189.
 
-## 7. Misurato ma non ancora fatto
+## 7. L-BSTYLE — gli altri stili di bordo
+
+Vale allo stesso modo per i filetti di paragrafo, sopra e sotto, e per le righe di tabella:
+
+| Stile | Spazio occupato | Disegno |
+|---|---|---|
+| `double`, `triple` | tre linee | due linee, separate da una |
+| `thick` | due linee | una linea spessa il doppio |
+| `dashSmallGap` | la linea, mai meno di 1 pt | una linea |
+| `dashed`, `dotted`, `dotDash`, `wave` | la linea | una linea |
+
+Prima il doppio di paragrafo occupava tre linee solo sopra, e se ne disegnava una sola.
+Misure: sonda77 (12 stili × 4 spessori). Test: `border_styles.rs`. Casi reali: L4-079, L4-086, L4-087, L4-103.
+
+Misurati ma non ancora fatti (tre documenti): `thinThickSmallGap` occupa la linea più 1,5 pt; `inset` e `outset`
+occupano due linee più 0,05 pt, una da 0,75 pt e l'altra di 0,35 pt più sottile della linea dichiarata.
+
+## 8. Misurato ma non ancora fatto
 
 - **Tabulazione finale oltre il margine**: in LibreOffice va a capo e apre una riga (L4-078, 19
   punti della pagina). Da noi resta sulla riga.
