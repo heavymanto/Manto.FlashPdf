@@ -844,7 +844,7 @@ pub fn assemble_document(
                     };
                     for hf_line in hf_lines {
                         rendered_tables.extend(hf_line.table.clone());
-                        if let Some(rule) = hf_line.top_rule {
+                        for rule in &hf_line.rules {
                             hf_rules.push(RenderRule {
                                 x0_tw: mantoconvert_units::Twips::new(hf_line.box_left_tw),
                                 x1_tw: mantoconvert_units::Twips::new(
@@ -2590,15 +2590,15 @@ pub struct HfLine {
     /// `Footer`/`Header` (the built-in pair LibreOffice excludes;
     /// table lines stay out, an unmeasured shape).
     pub numbered: bool,
-    /// Footer top border (L4-088 Footer-CMAAddress): the rule drawn
-    /// above the line, None when the paragraph declares none.
-    pub top_rule: Option<HfRule>,
+    /// The paragraph borders this line opens or closes (law L-HFRULE,
+    /// R-33).
+    pub rules: Vec<HfRule>,
     /// L-HFTBLINK (R-33): the borders and fills of the part table this
     /// line opens.
     pub table: Option<RenderTable>,
 }
 
-/// A top border rule of a header/footer line, page coordinates.
+/// A border rule of a header/footer line, page coordinates.
 #[derive(Debug, Clone, Copy)]
 pub struct HfRule {
     pub top_tw: i32,
@@ -7178,6 +7178,39 @@ fn compose_hf_lines(
         /// once here where the styles closure is at hand).
         numbered: bool,
     }
+    /// The room of the paragraph borders above and below each unit of a
+    /// header/footer stack (law L-HFRULE, R-33): the first line of a paragraph
+    /// carries its top border, the last one its bottom border. Equal borders
+    /// of adjacent paragraphs join, and only the outer ones stay.
+    fn border_rooms(stack: &[StackUnit], rhythms: &[ParaRhythm]) -> (Vec<i32>, Vec<i32>) {
+        let rhythm_of = |unit: Option<&StackUnit>| match unit {
+            Some(StackUnit::Line(inner)) => Some(inner.0),
+            _ => None,
+        };
+        let joined = |one: Option<usize>, other: Option<usize>| match (one, other) {
+            (Some(one), Some(other)) => {
+                rhythms[one].border_top == rhythms[other].border_top
+                    && rhythms[one].border == rhythms[other].border
+            }
+            _ => false,
+        };
+        let mut leads = vec![0; stack.len()];
+        let mut trails = vec![0; stack.len()];
+        for (j, unit) in stack.iter().enumerate() {
+            let own = rhythm_of(Some(unit));
+            let Some(rhythm) = own else { continue };
+            let before = j.checked_sub(1).and_then(|k| rhythm_of(stack.get(k)));
+            let after = rhythm_of(stack.get(j + 1));
+            if !joined(before, own) {
+                leads[j] = border_bottom_tw(rhythms[rhythm].border_top.as_ref());
+            }
+            if !joined(own, after) {
+                trails[j] = border_bottom_tw(rhythms[rhythm].border.as_ref());
+            }
+        }
+        (leads, trails)
+    }
+
     let mut rhythms: Vec<ParaRhythm> = Vec::new();
     // The lines of the whole part, in document order, with the
     // paragraph each belongs to. A part table joins as one atomic
@@ -8030,9 +8063,12 @@ fn compose_hf_lines(
     // inchiostro + after" table-opening law) and descent = the table
     // height (the step out is "bottom + A + before", the Exact rule
     // reading no extra).
+    // L-HFRULE (R-33): the room of the borders above and below each unit.
+    let (leads, trails) = border_rooms(&stack, &rhythms);
     let steps: Vec<i32> = stack
         .windows(2)
-        .map(|pair| {
+        .enumerate()
+        .map(|(k, pair)| {
             let (prev_rhythm, prev_metrics, prev_id) = match &pair[0] {
                 StackUnit::Line(inner) => {
                     let (rhythm, flow, _) = &**inner;
@@ -8055,7 +8091,8 @@ fn compose_hf_lines(
                 _ => {
                     shaping::boundary_advance_tw(prev_metrics, next_metrics, &prev_rhythm.rule)
                         + prev_rhythm.after_tw.max(next_before)
-                        + border_bottom_tw(prev_rhythm.border.as_ref())
+                        + trails[k]
+                        + leads[k + 1]
                 }
             }
         })
@@ -8082,7 +8119,7 @@ fn compose_hf_lines(
             let anchor = page.margins.header.get();
             // Law L-HEADER-BEFORE: the text opens below the first
             // paragraph's `before`.
-            baselines[0] = anchor + first_before + ascent_tw(first_metrics);
+            baselines[0] = anchor + first_before + leads[0] + ascent_tw(first_metrics);
             for k in 0..steps.len() {
                 baselines[k + 1] = baselines[k] + steps[k];
             }
@@ -8112,7 +8149,8 @@ fn compose_hf_lines(
                 }
                 StackUnit::Table(_) => (0, 0),
             };
-            baselines[last] = anchor - descent_tw(last_metrics) - last_after - last_extra;
+            baselines[last] =
+                anchor - descent_tw(last_metrics) - last_after - last_extra - trails[last];
             for k in (0..steps.len()).rev() {
                 baselines[k] = baselines[k + 1] - steps[k];
             }
@@ -8154,11 +8192,15 @@ fn compose_hf_lines(
                 }
                 _ => 0,
             };
-            baselines[stack.len() - 1] + descent_tw(last_metrics) + last_after + last_extra
+            baselines[stack.len() - 1]
+                + descent_tw(last_metrics)
+                + last_after
+                + last_extra
+                + trails[stack.len() - 1]
         }
         // Law L-FOOTER-BEFORE: the footer's extent opens with its first
         // paragraph's `before` too (the text itself does not move).
-        HfKind::Footer => baselines[0] - ascent_tw(first_metrics) - first_before,
+        HfKind::Footer => baselines[0] - ascent_tw(first_metrics) - first_before - leads[0],
     };
     // T28x-g: the top of each paragraph's first line (its baseline
     // minus the line's ascent), by rhythm index - the V reference of
@@ -8174,7 +8216,7 @@ fn compose_hf_lines(
             // The first header paragraph's floats keep the header
             // anchor (L-HFANCHOR), above its `before`.
             let lead = match kind {
-                HfKind::Header if j == 0 => first_before,
+                HfKind::Header if j == 0 => first_before + leads[0],
                 _ => 0,
             };
             rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics) - lead);
@@ -8194,16 +8236,25 @@ fn compose_hf_lines(
         match unit {
             StackUnit::Line(inner) => {
                 let (rhythm, flow, line) = *inner;
-                let top_rule = rhythms[rhythm].border_top.as_ref().and_then(|border| {
-                    (border.style != docx_model::BorderStyle::Nil).then(|| HfRule {
-                        top_tw: baselines[j]
-                            + ascent_tw(&flow.metrics)
-                            + round_twips(border.space_pt as f64)
-                            + round_twips(border.width_eighths as f64 / 16.0),
+                let mut rules = Vec::new();
+                let mut rule = |border: &BorderBottom, top_tw: i32| {
+                    rules.push(HfRule {
+                        top_tw,
                         thickness_tw: round_twips(border.width_eighths as f64 / 8.0),
                         color: border.color,
-                    })
-                });
+                    });
+                };
+                if let Some(border) = rhythms[rhythm].border_top.as_ref().filter(|_| leads[j] > 0) {
+                    rule(border, baselines[j] - ascent_tw(&flow.metrics) - leads[j]);
+                }
+                if let Some(border) = rhythms[rhythm].border.as_ref().filter(|_| trails[j] > 0) {
+                    let below_tw = descent_tw(&flow.metrics)
+                        + trailing_extra_tw(rhythms[rhythm].rule, &flow.metrics);
+                    rule(
+                        border,
+                        baselines[j] + below_tw + round_twips(border.space_pt as f64),
+                    );
+                }
                 placed.push(HfLine {
                     line,
                     baseline_tw: baselines[j],
@@ -8211,7 +8262,7 @@ fn compose_hf_lines(
                     box_width_tw: flow.box_width_tw,
                     clamp_tw,
                     numbered: rhythms[rhythm].numbered,
-                    top_rule,
+                    rules,
                     table: None,
                 })
             }
@@ -8225,7 +8276,7 @@ fn compose_hf_lines(
                         box_width_tw: entry.flow.box_width_tw,
                         clamp_tw,
                         numbered: false,
-                        top_rule: None,
+                        rules: Vec::new(),
                         table: ink.take(),
                     });
                 }
@@ -8266,7 +8317,7 @@ fn compose_hf_lines(
             box_width_tw,
             clamp_tw,
             numbered: rhythms[rhythm].numbered,
-            top_rule: None,
+            rules: Vec::new(),
             table: None,
         });
     }
@@ -8292,7 +8343,7 @@ fn compose_hf_lines(
                 box_width_tw: entry.flow.box_width_tw,
                 clamp_tw,
                 numbered: false,
-                top_rule: None,
+                rules: Vec::new(),
                 table: painted.take(),
             });
         }
