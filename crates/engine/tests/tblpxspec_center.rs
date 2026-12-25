@@ -136,13 +136,14 @@ fn a_centred_tblpxspec_float_shifts_by_the_centring_offset() {
     // cell margin (70.6 -> 65.2 pt for cellMar 0 -> 108, LO and MC agree to
     // 0.25 pt), while the centred border does not move with it. So the gap
     // between the centred table and the margin control is the centring
-    // offset plus the cell margin the control subtracts.
+    // offset plus the cell margin the control subtracts, plus half its
+    // sz-4 pen (law L-HALFPEN).
     let cell_margin = 108;
-    let shift = (TEXT_WIDTH - width) / 2 + cell_margin;
+    let shift = (TEXT_WIDTH - width) / 2 + cell_margin + 5;
     assert_eq!(
         table_left(&composed) - table_left(&control),
         shift,
-        "centred minus margin control = (text - W) / 2 + cellMar = {shift} tw"
+        "centred minus margin control = (text - W) / 2 + cellMar + half pen = {shift} tw"
     );
 }
 

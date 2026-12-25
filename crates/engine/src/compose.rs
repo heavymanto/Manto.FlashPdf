@@ -2372,6 +2372,21 @@ fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
 /// left filetti (herm10: sz-4 floors at 10, sz-16 at 25).
 const FILETTO_RSIDE_FLOOR_TW: i32 = 5;
 
+/// Half the left border of the table's first cell (law L-HALFPEN, R-39):
+/// what LibreOffice moves a table by.
+fn half_first_border_tw(table: &Table, table_left: &Option<docx_model::Border>) -> i32 {
+    let first = table.rows.first().and_then(|row| row.cells.first());
+    let own = first.and_then(|cell| cell.borders.left.as_ref());
+    side_pitch_tw(&own.or(table_left.as_ref()).cloned()) / 2
+}
+
+/// The left margin of the table's first cell.
+fn first_left_margin_tw(table: &Table, margins: &docx_styles::CellMargins) -> i32 {
+    let first = table.rows.first().and_then(|row| row.cells.first());
+    let own = first.and_then(|cell| cell.cell_margins.left);
+    own.unwrap_or(margins.left).get()
+}
+
 /// The shared-edge conflict (T28k law L2): the thicker VISIBLE
 /// resolution wins, order irrelevant; a `nil` or absent side never
 /// wins; two non-visible resolutions draw nothing.
@@ -3207,6 +3222,23 @@ pub(crate) fn compose_document(
                         push_reason_once(&mut fallback_reasons, reason.feature, &reason.location);
                     }
                     if let Some(index) = table_index {
+                        // L-HALFPEN (R-39): a float kept in flow stands
+                        // where the float would.
+                        if let Block::Table(declared) = block
+                            && let Some(props) = declared.props.floating.as_ref()
+                            && docx_table.props.floating.is_none()
+                            && !props.tblp_x_spec_center
+                        {
+                            let left = &tables[index].resolution;
+                            let margin_tw = if legacy_cellmar {
+                                first_left_margin_tw(declared, &left.cell_margins)
+                            } else {
+                                0
+                            };
+                            let half_tw = half_first_border_tw(declared, &left.borders.left);
+                            let tblp_x = props.tblp_x.map_or(0, |x| x.get());
+                            tables[index].left_offset_tw = tblp_x - margin_tw - half_tw;
+                        }
                         if let Some(props) = &docx_table.props.floating {
                             // L-TBLPXSPEC: the centred offset is
                             // (text column - grid) / 2, the margin
@@ -7366,7 +7398,10 @@ fn compose_hf_lines(
                             .unwrap_or(part_tables[index].resolution.cell_margins.left)
                             .get();
                         let tblp_x = props.tblp_x.map(|tw| tw.get()).unwrap_or(0);
-                        part_tables[index].left_offset_tw = tblp_x - first_left;
+                        let part_table = &mut part_tables[index];
+                        let half_tw =
+                            half_first_border_tw(docx_table, &part_table.resolution.borders.left);
+                        part_table.left_offset_tw = tblp_x - first_left - half_tw;
                         let (entries, _, ink) =
                             flatten_hf_table(&part_tables[index], fallback_reasons, name);
                         float_tables_pending.push((entries, ink, props.tblp_y.get()));
@@ -8979,13 +9014,7 @@ fn compose_table<'w>(
     // T28x-d: a resolution with no indent at all (a styleless
     // table - the default style's tblInd is inert there) places
     // the border edge AT the margin, in every mode.
-    let first_left = table
-        .rows
-        .first()
-        .and_then(|row| row.cells.first())
-        .and_then(|cell| cell.cell_margins.left)
-        .unwrap_or(margins.left)
-        .get();
+    let first_left = first_left_margin_tw(table, &margins);
     let left_offset_tw = match resolution.indent {
         // G3 (law L-TBLIND-UNIFIED, verbale
         // `TMP\g3\recon-tblind\verbale.md` par. 1): the declared
@@ -9072,6 +9101,32 @@ fn compose_table<'w>(
             },
         }
     };
+    // L-HALFPEN (R-39): the whole table - text, fills and strokes - moves
+    // by half its first left border.
+    let half_tw = half_first_border_tw(table, &resolution.borders.left);
+    let aligned = matches!(
+        table.props.alignment,
+        Some(docx_model::TableAlignment::Center) | Some(docx_model::TableAlignment::Right)
+    );
+    let align_extra_tw = if floating.is_some() {
+        align_extra_tw
+    } else if let Some(props) = table.props.floating.as_ref().filter(|_| host.is_none()) {
+        // A float ignores `w:jc`; the centred one stands on its centre.
+        if props.tblp_x_spec_center {
+            0
+        } else {
+            -half_tw
+        }
+    } else if aligned {
+        align_extra_tw
+    } else if host.is_some() || !legacy_cellmar {
+        half_tw
+    } else if resolution.indent.is_none() {
+        -half_tw
+    } else {
+        // The text keeps the indent: a pen past the margin moves the border.
+        (first_left - half_tw).min(0)
+    };
     // G3 (law L-TORIG-CENTER, the L4-135 jc matrix
     // `TMP\g3\torig\sonda\sonda_matrix.txt`): a DECLARED center or
     // right alignment on a TOP-LEVEL in-flow table REPLACES the
@@ -9088,17 +9143,12 @@ fn compose_table<'w>(
     // ignores the alignment (its geometry is the tblpPr pair - the
     // guard keeps the tblpX anchor even under a declared jc, zero
     // instances in the parks, census_float_jc.txt).
-    let left_offset_tw = if host.is_none()
-        && floating.is_none()
-        && table.props.floating.is_none()
-        && matches!(
-            table.props.alignment,
-            Some(docx_model::TableAlignment::Center) | Some(docx_model::TableAlignment::Right)
-        ) {
-        align_extra_tw
-    } else {
-        left_offset_tw + align_extra_tw
-    };
+    let left_offset_tw =
+        if host.is_none() && floating.is_none() && table.props.floating.is_none() && aligned {
+            align_extra_tw
+        } else {
+            left_offset_tw + align_extra_tw
+        };
     let row_count = table.rows.len();
     // DOCX-NEW2 causa C5a (laws L-BAND1..3) + G3 (law L-SHD-SET,
     // `TMP\g3\shdset\verbale-passo0.md` - the 20-variant tblLook x
@@ -9284,6 +9334,8 @@ fn compose_table<'w>(
                 left: cell.cell_margins.left.unwrap_or(margins.left),
                 right: cell.cell_margins.right.unwrap_or(margins.right),
             };
+            let left_pad_tw = cell_margins.left.get().max(half_tw);
+            let margins_tw = cell_margins.left.get() + cell_margins.right.get();
             let start_tw: i32 = grid[..start].iter().map(|tw| tw.get()).sum();
             let width_tw: i32 = grid[start..end].iter().map(|tw| tw.get()).sum();
             // G3 (law L-SHD-SET): the conditional fill this cell
@@ -9390,56 +9442,21 @@ fn compose_table<'w>(
                     width_tw,
                     bt,
                     cell_margins,
-                    // G3 (law L-FILETTO-INSET, verbale
-                    // `TMP\g3\tblind-direct\verbale-passo0.md`
-                    // par. 3): from compatibilityMode 15 the IN-FLOW
-                    // cell text pads from the border box by
-                    // `max(f, f/2 + cm_left)` - `f` the cell's
-                    // resolved LEFT filetto width (the 7-point herm4
-                    // matrix, exact to the twip; the `f/2 + cm`
-                    // branch is the +5 tw the recon-tblind matrix
-                    // quantized away as stroke offset). Legacy mode
-                    // keeps `P = cm` (the L-TBLIND-UNIFIED text
-                    // law). A FLOATING table is exempt (herm5: a
-                    // mode-15 float draws its filetto OUTSIDE and
-                    // pads `cm` only - the unified float law).
+                    // L-HALFPEN (R-39): the text stands at the cell margin
+                    // from the border, or past half a thicker first one.
+                    left_pad_tw,
+                    // G3 (law L-FILETTO-RSIDE, herm10/herm11): from
+                    // mode 15 the wrap room of an in-flow cell is
+                    // `grid - ind - max(cm_l + cm_r, f_l/2 + 5)`; the
+                    // left pad moves the pen without narrowing it.
                     if legacy_cellmar
                         || floating.is_some()
                         || (table.props.floating.is_some() && host.is_none())
                     {
-                        cell_margins.left.get()
+                        margins_tw - left_pad_tw
                     } else {
-                        let filetto = side_border_tw(&borders.left);
-                        filetto.max(filetto / 2 + cell_margins.left.get())
-                    },
-                    // G3 (law L-FILETTO-RSIDE, verbale
-                    // `TMP\g3\filetto-r\` - the herm10/herm11
-                    // space-threshold matrix, the declared lacuna
-                    // n.1 of the TBLIND verbale closed): the mode-15
-                    // wrap room is
-                    // `grid - ind - max(cm_l + cm_r, f_l/2 + 5)` -
-                    // the LEFT pad shifts the pen but does NOT
-                    // narrow the room, so the effective right pad is
-                    // `max(cm_l + cm_r, f_l/2 + 5) - left_pad`
-                    // (NEGATIVE under a fat left filetto with small
-                    // cellMar: the room may extend past the border
-                    // box, herm10 l16). At sz-4 the release is the
-                    // carriers' `cm_r - 5` (the m40-bisect
-                    // regressions L2-047/L3-066). The room is
-                    // f_r-INVARIANT (herm11); legacy mode and floats
-                    // keep `cm_r` (the m14 rows measure our current
-                    // arithmetic exactly; herm5).
-                    if legacy_cellmar
-                        || floating.is_some()
-                        || (table.props.floating.is_some() && host.is_none())
-                    {
-                        cell_margins.right.get()
-                    } else {
-                        let filetto = side_border_tw(&borders.left);
-                        let left_pad = filetto.max(filetto / 2 + cell_margins.left.get());
-                        (cell_margins.left.get() + cell_margins.right.get())
-                            .max(filetto / 2 + FILETTO_RSIDE_FLOOR_TW)
-                            - left_pad
+                        margins_tw.max(side_border_tw(&borders.left) / 2 + FILETTO_RSIDE_FLOOR_TW)
+                            - left_pad_tw
                     },
                     left_offset_tw,
                     page_right_rel,
@@ -9870,13 +9887,13 @@ fn compose_cell_blocks(
     width_tw: i32,
     host_bt: i32,
     margins: docx_styles::CellMargins,
-    // G3 (law L-FILETTO-INSET): the effective LEFT padding of the
-    // content box - the caller resolves it (`cm` in legacy mode and
-    // for floats, `max(f, f/2 + cm)` from mode 15 on in-flow).
+    // L-HALFPEN (R-39): the effective LEFT padding of the content box,
+    // `max(cm, f/2)`, `f` the table's first left border.
     left_pad_tw: i32,
     // G3 (law L-FILETTO-RSIDE): the effective RIGHT padding of the
-    // wrap room - `cm` in legacy mode and for floats; from mode 15
-    // on in-flow `max(cm_l + cm_r, f_l/2 + 5) - left_pad` (the left
+    // wrap room - `cm_l + cm_r - left_pad` in legacy mode and for
+    // floats; from mode 15 on in-flow
+    // `max(cm_l + cm_r, f_l/2 + 5) - left_pad` (the left
     // pad shifts the pen without narrowing the room, herm10/herm11 -
     // a fat left filetto with small cellMar drives it NEGATIVE: the
     // room then extends past the border box, as measured).

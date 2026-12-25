@@ -46,6 +46,11 @@
 //! diag-c5 reading, now a pin), the default style's `tblInd` stays
 //! inert without a reference (T28x-d), and `jc=center` replaces the
 //! anchor (L-TORIG-CENTER).
+//!
+//! Errata (law L-HALFPEN, R-39, `TMP\confronto\sonde\sonda78.py` to
+//! `sonda81.py`): the border moves too, by half the pen of the first
+//! left border. The older verbale read those 5 tw as stroke
+//! quantization; they scale with the pen, so they are placement.
 
 mod support;
 
@@ -61,6 +66,9 @@ const BIAS: i32 = 2;
 
 /// The direct `tblInd` of the carrier's tables (L2-022 tbl[0]).
 const IND: i32 = 117;
+
+/// Half the sz-4 pen (law L-HALFPEN).
+const HALF_PEN: i32 = 5;
 
 /// The `TableParagraph` style indent of the carrier (left 103).
 const TP: i32 = 103;
@@ -261,7 +269,7 @@ fn direct_partial_ind_merges_per_side_with_the_chain() {
     );
     assert_eq!(
         border_x(&composed),
-        FILO + IND,
+        FILO + IND - HALF_PEN,
         "the direct tblInd of a styleless table is active (mode 14: ind - cm 0)"
     );
     assert_eq!(
@@ -293,18 +301,23 @@ fn mode15_pads_the_cell_text_past_the_left_filetto() {
     //
     // (cm 0, sz 4): P = max(10, 5 + 0) = 10.
     let m15 = compose("tblind-dir-m15", &table(&cell_p(None)), Some(15));
-    assert_eq!(border_x(&m15), FILO + IND, "mode 15: border = filo + ind");
+    assert_eq!(
+        border_x(&m15),
+        FILO + IND + HALF_PEN,
+        "mode 15: border = filo + ind + half the pen"
+    );
     assert_eq!(
         text_x(&m15),
         FILO + IND + 10 + TP + BIAS,
         "mode 15: the cell text pads max(f, f/2 + cm) past the border"
     );
-    // The mode gate: legacy mode keeps P = cm (the unified text law).
+    // The mode gate: legacy mode keeps the text at the indent, the
+    // border steps back by half the pen (`sonda84.py`).
     let legacy = compose("tblind-dir-m14", &table(&cell_p(None)), None);
     assert_eq!(
         text_x(&legacy),
         FILO + IND + TP + BIAS,
-        "mode <= 14: no filetto padding, P = cm = 0"
+        "mode <= 14: the text stands at the indent"
     );
     // (cm 0, sz 16 left): P = max(40, 20 + 0) = 40.
     let sz16 = compose(
@@ -326,7 +339,7 @@ fn mode15_pads_the_cell_text_past_the_left_filetto() {
     );
     assert_eq!(
         border_x(&chain),
-        FILO + IND,
+        FILO + IND + HALF_PEN,
         "mode 15: the chain cellMar does not move the border"
     );
     assert_eq!(
@@ -343,9 +356,9 @@ fn the_neighbouring_laws_stay_pinned() {
     // BOTH modes (the law was already implemented; the carrier's
     // border coincides with LibreOffice at the filetto).
     let legacy = compose("tblind-dir-pin-a", &table(&cell_p(None)), None);
-    assert_eq!(border_x(&legacy), FILO + IND);
+    assert_eq!(border_x(&legacy), FILO + IND - HALF_PEN);
     let m15 = compose("tblind-dir-pin-a15", &table(&cell_p(None)), Some(15));
-    assert_eq!(border_x(&m15), FILO + IND);
+    assert_eq!(border_x(&m15), FILO + IND + HALF_PEN);
     // (b) T28x-d: the default table style's `tblInd` stays inert
     // without a reference - a styleless table without a direct
     // tblInd borders at the filo even when TableNormal declares one.
@@ -380,7 +393,7 @@ fn the_neighbouring_laws_stay_pinned() {
     let composed = engine.compose(&docx).expect("the fixture composes");
     assert_eq!(
         border_x(&composed),
-        FILO,
+        FILO - HALF_PEN,
         "T28x-d: without a tblStyle reference the default style's tblInd is inert"
     );
     // (c) L-TORIG-CENTER: a declared center alignment replaces the

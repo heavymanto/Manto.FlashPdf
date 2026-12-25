@@ -43,6 +43,11 @@
 //! a TOP-LEVEL float ignores `tblInd` and gates the same cellMar
 //! subtraction on the mode - `border = filo + tblpX - cm-[mode<=14]`,
 //! `text = border + cm` once.
+//!
+//! Errata (law L-HALFPEN, R-39, `TMP\confronto\sonde\sonda78.py` to
+//! `sonda81.py`): the border moves too, by half the pen of the first
+//! left border. The older verbale read those 5 tw as stroke
+//! quantization; they scale with the pen, so they are placement.
 
 mod support;
 
@@ -62,6 +67,9 @@ const BIAS: i32 = 2;
 
 /// The sz-4 left filetto of the fixture borders (0.5 pt = 10 tw).
 const FILETTO: i32 = 10;
+
+/// Half that pen: the step of the whole table (law L-HALFPEN).
+const HALF: i32 = FILETTO / 2;
 
 /// G3 (law L-FILETTO-INSET errata of the mode-15 text expectations,
 /// verbale `TMP\g3\tblind-direct\verbale-passo0.md` par. 3): from
@@ -260,7 +268,7 @@ fn the_unified_ind_law_matrix() {
             "V02 ind -572 mode 15",
             tblpr(None, Some(-572), None),
             Some(15),
-            FILO - 572,
+            FILO - 572 + HALF,
             FILO - 572 + pad15(CM) + BIAS,
         ),
         // V04, direct ind 0: the same gate at the filo.
@@ -275,7 +283,7 @@ fn the_unified_ind_law_matrix() {
             "V04 ind 0 mode 15",
             tblpr(None, Some(0), None),
             Some(15),
-            FILO,
+            FILO + HALF,
             FILO + pad15(CM) + BIAS,
         ),
         // V05, direct cm 70 but NO ind: the border stays at the
@@ -284,14 +292,14 @@ fn the_unified_ind_law_matrix() {
             "V05 cm 70 no ind legacy",
             tblpr(None, None, Some(70)),
             None,
-            FILO,
-            FILO + 70 + BIAS,
+            FILO - HALF,
+            FILO - HALF + 70 + BIAS,
         ),
         (
             "V05 cm 70 no ind mode 15",
             tblpr(None, None, Some(70)),
             Some(15),
-            FILO,
+            FILO + HALF,
             FILO + pad15(70) + BIAS,
         ),
         // V09, UNNAMED style: the chain is lost - no ind (filo) and
@@ -300,14 +308,14 @@ fn the_unified_ind_law_matrix() {
             "V09 unnamed style legacy",
             tblpr(Some("a0x"), None, None),
             None,
-            FILO,
-            FILO + CM + BIAS,
+            FILO - HALF,
+            FILO - HALF + CM + BIAS,
         ),
         (
             "V09 unnamed style mode 15",
             tblpr(Some("a0x"), None, None),
             Some(15),
-            FILO,
+            FILO + HALF,
             FILO + pad15(CM) + BIAS,
         ),
         // V12, chain ind 300 through the NAMED a0ind: honored in
@@ -323,7 +331,7 @@ fn the_unified_ind_law_matrix() {
             "V12 chain ind 300 mode 15",
             tblpr(Some("a0ind"), None, None),
             Some(15),
-            FILO + 300,
+            FILO + 300 + HALF,
             FILO + 300 + pad15(115) + BIAS,
         ),
     ];
@@ -383,12 +391,12 @@ fn the_top_level_float_ignores_tblind_and_gates_the_cellmar_on_the_mode() {
     );
     assert_eq!(
         border_x(&m15),
-        FILO - 176,
+        FILO - 176 - HALF,
         "mode 15: the float border is the filo plus tblpX, the declared tblInd is inert"
     );
     assert_eq!(
         text_x(&m15),
-        FILO - 176 + CM + BIAS,
+        FILO - 176 - HALF + CM + BIAS,
         "mode 15: the float text sits one cellMar right of the border"
     );
     let legacy = compose_with(
@@ -399,12 +407,12 @@ fn the_top_level_float_ignores_tblind_and_gates_the_cellmar_on_the_mode() {
     );
     assert_eq!(
         border_x(&legacy),
-        FILO - 176 - CM,
+        FILO - 176 - CM - HALF,
         "legacy mode: the float border subtracts the cellMar (L2-025)"
     );
     assert_eq!(
         text_x(&legacy),
-        FILO - 176 - CM + CM + BIAS,
+        FILO - 176 - CM - HALF + CM + BIAS,
         "legacy mode: the float text sits one cellMar right of the border"
     );
 }

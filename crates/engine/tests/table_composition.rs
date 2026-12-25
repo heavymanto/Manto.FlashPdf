@@ -549,8 +549,9 @@ fn nested_cell_text_reaches_the_page_lines() {
     // The nested rows place through the same T17e render path:
     // the body, the host cell and the nested cell lines share the
     // page, sorted by baseline. LN1's anchor is visible in the
-    // pen: the nested column-1 text sits exactly one cell margin
-    // (108 tw) right of the host cell's text.
+    // pen: the nested column-1 text sits one cell margin (108 tw) and
+    // half its own sz-4 border (law L-HALFPEN) right of the host
+    // cell's text.
     let dir = TempDir::new("nested-lines");
     let nested = table(
         &[1500, 1500],
@@ -565,7 +566,7 @@ fn nested_cell_text_reaches_the_page_lines() {
     let x_of = |line: &RenderLine| line.runs[0].x_tw.get();
     let outer_x = x_of(&page.lines[1]);
     let in_x = x_of(&page.lines[2]);
-    assert_eq!(in_x - outer_x, 108, "LN1: the nested cell pen");
+    assert_eq!(in_x - outer_x, 113, "LN1: the nested cell pen");
 }
 
 #[test]

@@ -399,8 +399,10 @@ fn page_anchored_float_reads_the_page_origin() {
     // (the carrier is mode 14; the mode-15 page shape follows the
     // unified no-subtraction reading, unmeasured). The fixture
     // here: margins 720, so the page-edge origin differs from the
-    // filo by exactly 720 - border 829 - 108 = 721, the stroke
-    // spanning [721 - 5, 721 + 3000 + 5].
+    // filo by exactly 720 - border 829 - 108 = 721, less half the
+    // sz-4 pen (errata, law L-HALFPEN, `sonda81.py` page row: a sz-12
+    // float draws at 829 - 108 - 15), the stroke spanning
+    // [716 - 5, 716 + 3000 + 5].
     let dir = TempDir::new("float-top-page-origin");
     let body = format!(
         "{}{}",
@@ -413,7 +415,7 @@ fn page_anchored_float_reads_the_page_origin() {
     let composed = fixture(&dir, &body);
     assert_eq!(
         top_left_stroke(&composed),
-        (716, 3726, 3421),
+        (711, 3721, 3421),
         "the page/page float: border at tblpX - cellMar from the page edge, \
          opening at tblpY from the page top"
     );
@@ -436,7 +438,8 @@ fn page_vertical_anchor_reads_the_page_top() {
     // `tblpY` from the PAGE TOP, not at the in-flow boundary plus
     // `tblpY` (law TF2's ordinary shape). The X keeps the ordinary
     // margin law when `horzAnchor="margin"` (the L4-141 carrier
-    // shape): border = filo + tblpX - cellMar = 720 - 108 here.
+    // shape): border = filo + tblpX - cellMar = 720 - 108 here,
+    // less half the sz-4 pen (law L-HALFPEN).
     let dir = TempDir::new("float-top-page-vert");
     let body = format!(
         "{}{}",
@@ -449,7 +452,7 @@ fn page_vertical_anchor_reads_the_page_top() {
     let composed = fixture(&dir, &body);
     assert_eq!(
         top_left_stroke(&composed),
-        (607, 3617, 1659),
+        (602, 3612, 1659),
         "the page/margin float: the ordinary X law, the opening at tblpY \
          from the page top"
     );
