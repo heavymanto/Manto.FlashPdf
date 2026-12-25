@@ -169,3 +169,34 @@ fn a_page_break_inside_a_cell_paragraph_is_nothing() {
         pages(15, &table(whole, &other))
     );
 }
+
+/// A section mark: the paragraph that closes a section on its page.
+fn section_end(after: i32, text: &str) -> String {
+    let sect = concat!(
+        r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="1440""#,
+        r#" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>"#
+    );
+    par("", (0, after), "", text).replace("</w:pPr>", &format!("{sect}</w:pPr>"))
+}
+
+#[test]
+fn a_new_section_keeps_what_its_before_adds_to_the_after_left_behind() {
+    for mode in [14, 15] {
+        for text in ["last", ""] {
+            for (after, kept) in [(0, 200), (100, 100), (300, 0)] {
+                let body = section_end(after, text) + &par("", (200, 0), "", "title");
+                assert_eq!(pages(mode, &body)[1], [kept], "after {after}, mode {mode}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_empty_section_mark_below_a_table_takes_nothing_away() {
+    let table = table(&par("", (0, 0), "", "a"), &par("", (0, 0), "", "b"));
+    let title = par("", (200, 0), "", "title");
+    let empty = table.clone() + &section_end(300, "") + &title;
+    assert_eq!(pages(15, &empty)[1], [200]);
+    let full = table + &section_end(300, "last") + &title;
+    assert_eq!(pages(15, &full)[1], [0]);
+}

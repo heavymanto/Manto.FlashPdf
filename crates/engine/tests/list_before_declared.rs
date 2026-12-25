@@ -23,11 +23,13 @@
 //! the declared 120, and lengthens the step by 120 tw (6 pt) on every
 //! such boundary: L1-012 0.8631 -> 0.7124, L4-136 0.8895 -> 0.8113.
 //!
-//! The probe: the paragraph styles carry NO autospacing (plain
-//! `w:before="120"` on both paragraphs); only the second paragraph
-//! carries the direct `w:beforeAutospacing="0"` next to its own
-//! declared `w:before="120"`. The pin measures the step between the
-//! two baselines: it must equal the bare line pitch, no before term.
+//! The probe: both paragraphs carry the direct
+//! `w:beforeAutospacing="0"` next to their own `w:before="120"`, as all
+//! the items of L1-012 but the last do. On the second one alone the
+//! attribute drops nothing: LibreOffice keeps the 120 there (probe
+//! sonda110, 25 dic 2026; R-04 par. 4.8, `list_autospacing.rs`). The
+//! pin measures the step between the two baselines: it must equal the
+//! bare line pitch, no before term.
 
 mod support;
 
@@ -73,7 +75,7 @@ fn compose_pair(tag: &str, second_ppr: &str) -> Vec<i32> {
     let body = format!(
         concat!(
             r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
-            r#"<w:spacing w:before="120" w:after="0"/></w:pPr>{run}</w:p>"#,
+            r#"<w:spacing w:before="120" w:beforeAutospacing="0" w:after="0"/></w:pPr>{run}</w:p>"#,
             r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
             r#"{second}</w:pPr>{run}</w:p>"#,
         ),
