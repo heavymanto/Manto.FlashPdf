@@ -229,3 +229,90 @@ fn hostile_numbers_never_panic() {
     }
     fixture(&bars("col")[..200]);
 }
+
+/// Two scatter points joined by a red line, and what follows the plot.
+fn scatter(line: &str, marker: &str, rest: &str) -> String {
+    let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+    let series = format!(
+        concat!(
+            r#"<c:ser><c:tx><c:v>ab</c:v></c:tx><c:spPr><a:ln{}>{}</a:ln></c:spPr>"#,
+            r#"<c:marker>{}</c:marker><c:xVal>{}</c:xVal><c:yVal>{}</c:yVal></c:ser>"#
+        ),
+        line,
+        red,
+        marker,
+        points("numLit", &["1", "2"]),
+        points("numLit", &["1", "2"]),
+    );
+    let axis = r#"<c:valAx><c:delete val="1"/></c:valAx>"#;
+    chart_space(
+        &format!("<c:scatterChart>{series}</c:scatterChart>{axis}{axis}"),
+        rest,
+    )
+}
+
+const NO_MARKER: &str = r#"<c:symbol val="none"/>"#;
+
+/// The widths of the red strokes, in points (the figure draws at 4x).
+fn red_strokes(content: &str) -> Vec<f64> {
+    let mut red = false;
+    let mut width = 0.0;
+    let mut found = Vec::new();
+    for line in content.lines() {
+        if line.ends_with(" RG") {
+            red = line == "1 0 0 RG";
+        } else if let Some(value) = line.strip_suffix(" w") {
+            width = value.parse::<f64>().expect("a stroke width") / 4.0;
+        } else if line == "S" && red {
+            found.push(width);
+        }
+    }
+    found
+}
+
+#[test]
+fn a_line_without_a_declared_width_is_one_point() {
+    let content = drawn(&scatter("", NO_MARKER, ""));
+    assert_eq!(red_strokes(&content), [1.0]);
+    let content = drawn(&scatter(r#" w="25400""#, NO_MARKER, ""));
+    assert_eq!(red_strokes(&content), [2.0]);
+}
+
+#[test]
+fn a_marker_takes_the_color_of_its_line() {
+    for own in [
+        "<a:noFill/>",
+        r#"<a:solidFill><a:srgbClr val="0000FF"/></a:solidFill>"#,
+    ] {
+        let marker = format!(r#"<c:symbol val="square"/><c:size val="10"/><c:spPr>{own}</c:spPr>"#);
+        let content = drawn(&scatter("", &marker, ""));
+        assert_eq!(boxes(&content, "1 0 0"), [(40.0, 40.0); 2], "{own}");
+    }
+}
+
+#[test]
+fn the_legend_of_a_line_shows_its_marker() {
+    let marker = r#"<c:symbol val="square"/><c:size val="10"/>"#;
+    let legend = r#"<c:legend><c:legendPos val="r"/></c:legend>"#;
+    let content = drawn(&scatter("", marker, legend));
+    let squares = boxes(&content, "1 0 0");
+    // Two points, then a key of six tenths of the 10 pt text.
+    assert_eq!(squares.len(), 3, "{squares:?}");
+    assert!((squares[2].0 - 24.0).abs() < 0.3, "{squares:?}");
+    assert_eq!(red_strokes(&content), [1.0, 1.0]);
+}
+
+#[test]
+fn title_lines_advance_by_the_font_height_without_its_gap() {
+    let paragraph = r#"<a:p><a:r><a:rPr sz="1800"/><a:t>ab</a:t></a:r></a:p>"#;
+    let title = format!("<c:title><c:tx><c:rich>{paragraph}{paragraph}</c:rich></c:tx></c:title>");
+    let content = drawn(&scatter("", NO_MARKER, &title));
+    let mut rows: Vec<f64> = content
+        .lines()
+        .filter_map(|line| line.strip_suffix(" Tm")?.split(' ').nth(5)?.parse().ok())
+        .collect();
+    rows.dedup();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    // The probe face is 0.8 + 0.2 em tall, its win box 1.1 em.
+    assert!((rows[0] - rows[1] - 72.0).abs() < 0.3, "{rows:?}");
+}
