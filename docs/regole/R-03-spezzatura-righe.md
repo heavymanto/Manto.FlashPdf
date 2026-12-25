@@ -222,3 +222,13 @@ Parola `www.sito-esempio.it/negozio/categoria` (188,4 pt), Cambria 11, riga fres
 | D5 | c = k × corpo, k = 1,85 em (bracket [1,83; 1,87]) | c assoluta in pt (smentita a 22 pt); c a caratteri |
 | D6 | NBSP non opportunità, avanza come spazio | NBSP opportunità |
 | D7 | «lettera» = lettere e cifre ASCII (estensione Unicode solo su evidenza del corpus) | classi UAX #14 complete |
+
+## L-USPACE — a capo dopo gli spazi Unicode
+
+Misurato il 25 dic 2026 (sonda `sonda74.py`, 17 caratteri; caso reale L2-039).
+
+- La riga può spezzarsi **dopo** U+1680, U+2000–U+2006, U+2008–U+200B, U+205F e U+3000, qualunque sia il testo che segue.
+- Lo spazio occupa la sua larghezza: se non entra, tutta la parola scende. Solo lo spazio comune sporge dal margine.
+- U+2007 e U+202F non spezzano mai.
+
+Eccezioni non riprodotte: U+2006 e U+3000 sporgono dal margine come lo spazio comune.
