@@ -3207,6 +3207,18 @@ fn parse_wps_choice(
                     "wp:wrapNone" => {
                         scanner.skip_content(element_empty)?;
                     }
+                    "wp:effectExtent" => {
+                        // L-BOXEFFECT (R-29): absent or broken = 0.
+                        for (side, name) in ["l", "t", "r", "b"].into_iter().enumerate() {
+                            position.effect_extent[side] = Emu::new(
+                                scanner
+                                    .attribute(element, name)?
+                                    .and_then(|raw| raw.parse::<i32>().ok())
+                                    .map_or(0, i64::from),
+                            );
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
                     "wp:docPr" => {
                         // G3 (law L-CLASSSKIP): the Purview
                         // sensitivity marker - an `a:ext` with the
@@ -4687,6 +4699,7 @@ fn parse_alternate_content(
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
         }
         textbox.position.fits_text |= wps.position.fits_text;
+        textbox.position.effect_extent = wps.position.effect_extent;
         if wps.position.text_middle_anchored {
             textbox.position.text_middle_anchored = true;
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;

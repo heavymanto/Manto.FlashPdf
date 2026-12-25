@@ -15189,6 +15189,12 @@ fn anchor_position_of_textbox(
         Some(keyword) => PosOrAlign::Align(keyword.clone()),
         None => PosOrAlign::Offset(offset),
     };
+    let widened = |dist: mantoconvert_units::Emu, side: usize| {
+        mantoconvert_units::Emu::new(
+            dist.get()
+                .saturating_add(position.effect_extent[side].get()),
+        )
+    };
     docx_model::AnchorPosition {
         horizontal: docx_model::AnchorAxis {
             relative_from: origin(position.h_relative),
@@ -15203,10 +15209,11 @@ fn anchor_position_of_textbox(
         behind_doc: false,
         allow_overlap: true,
         wrap: position.wrap.clone(),
-        dist_top: position.dist_top,
-        dist_bottom: position.dist_bottom,
-        dist_left: position.dist_left,
-        dist_right: position.dist_right,
+        // L-BOXEFFECT (R-29): the effect extent widens the distances.
+        dist_top: widened(position.dist_top, 1),
+        dist_bottom: widened(position.dist_bottom, 3),
+        dist_left: widened(position.dist_left, 0),
+        dist_right: widened(position.dist_right, 2),
         // A textbox carries no image crop.
         src_rect: None,
     }

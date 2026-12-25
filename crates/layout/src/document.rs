@@ -773,6 +773,11 @@ enum BarrierOrigin {
     Page,
 }
 
+/// L-BOXEFFECT (R-29): a wrap distance with its effect extent, in twips.
+fn widened_tw(dist_emu: i64, effect_emu: i64) -> i32 {
+    (dist_emu.saturating_add(effect_emu) / 635) as i32
+}
+
 /// The barrier origin of a vertical axis, `None` when the axis is
 /// outside the law (the column axis is unmeasured).
 fn barrier_origin(relative: docx_model::RelativeFrom) -> Option<BarrierOrigin> {
@@ -4128,8 +4133,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     v_origin,
                     offset_tw: tb.position.top_tw,
                     height_tw: tb.position.height_tw,
-                    dist_t_tw: (tb.position.dist_top.get() / 635) as i32,
-                    dist_b_tw: (tb.position.dist_bottom.get() / 635) as i32,
+                    // L-BOXEFFECT (R-29).
+                    dist_t_tw: widened_tw(
+                        tb.position.dist_top.get(),
+                        tb.position.effect_extent[1].get(),
+                    ),
+                    dist_b_tw: widened_tw(
+                        tb.position.dist_bottom.get(),
+                        tb.position.effect_extent[3].get(),
+                    ),
                 },
             );
         }
@@ -4720,7 +4732,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let mut popped: Vec<PageLine> = Vec::new();
                         while let Some(Placed::Line(tail)) = current.last() {
                             let l_top = tail.box_tw.y0_tw;
-                            let l_bottom = l_top + tail.box_tw.height_tw;
+                            // L-BOXPREV (R-29): an empty paragraph reaches
+                            // the region with its whole space after.
+                            let after_tw = if barrier.textbox_index.is_some()
+                                && doc.mark_only.contains(&tail.paragraph)
+                            {
+                                doc.paragraphs[tail.paragraph].spacing_after_tw.max(0)
+                            } else {
+                                0
+                            };
+                            let l_bottom = l_top + tail.box_tw.height_tw + after_tw;
                             if l_top < region_bottom && l_bottom > region_top {
                                 if let Some(Placed::Line(line)) = current.pop() {
                                     popped.insert(0, line);

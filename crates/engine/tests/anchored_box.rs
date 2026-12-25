@@ -200,8 +200,7 @@ fn a_text_goes_below_a_box_without_room_for_a_word() {
 fn the_effect_extent_widens_the_wrap_distance() {
     // L-BOXEFFECT (`sonda166c.py`): 19050 EMU at the bottom are 30 tw.
     let host = |effect: &str| {
-        let shape =
-            text_box(0, 9906).replace("<wp:wrapSquare", &format!("{effect}<wp:wrapSquare"));
+        let shape = text_box(0, 9906).replace("<wp:wrapSquare", &format!("{effect}<wp:wrapSquare"));
         last_top(&compose(&(par("", WORD) + &par("", &(shape + WORD)))))
     };
     let below = host("");

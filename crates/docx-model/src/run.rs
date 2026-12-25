@@ -473,6 +473,9 @@ pub struct TextboxPosition {
     /// (`a:spAutoFit`, VML `mso-fit-shape-to-text:t`); a fixed box hides
     /// the lines below its bottom.
     pub fits_text: bool,
+    /// `wp:effectExtent` of the anchor: left, top, right, bottom
+    /// (L-BOXEFFECT, R-29). It widens the wrap distances.
+    pub effect_extent: [Emu; 4],
     /// L-ROUNDRECT-INSET (I-02 amendment): the `a:gd name="adj"` of a
     /// `roundRect` preset (or `flowChartAlternateProcess`, the same
     /// outline), 16667 when undeclared (ST_GeomGuideFormula `val N`,
