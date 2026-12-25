@@ -178,3 +178,29 @@ fn a_paragraph_pushed_below_keeps_its_spacing_before() {
     // Only what exceeds the spacing after of the line above counts.
     assert_eq!(pushed(word(0, 300)), [400, 3200]);
 }
+
+#[test]
+fn a_raised_table_sends_the_lines_it_meets_below() {
+    // Law L-FLOATUP: the table keeps its place, 21 above the line behind it.
+    let one = par("", "<w:t>one</w:t>");
+    let two = par("", "<w:t>one</w:t><w:br/><w:t>two</w:t>");
+    let raised = |before: &str, y: i32| rows(format!("{before}{}", float(9906, y, 6)), &text(0));
+    assert_eq!(raised(&one, -21), [3179, 3579, 3979]);
+    assert_eq!(raised(&two, -21), [400, 3579, 3979, 4379]);
+    assert_eq!(raised(&two, -500), [3100, 3500, 3900, 4300]);
+    assert_eq!(raised(&par("", ""), -21), [3579, 3979]);
+}
+
+#[test]
+fn a_raised_table_leaves_the_lines_it_only_touches() {
+    let two = par("", "<w:t>one</w:t><w:br/><w:t>two</w:t>");
+    let table = format!("{two}{}", float(9906, -400, 6));
+    assert_eq!(rows(table, &text(0))[..2], [400, 3200]);
+}
+
+#[test]
+fn a_raised_table_with_room_beside_it_moves_no_line() {
+    let one = par("", "<w:t>one</w:t>");
+    let table = format!("{one}{}", float(8000, -21, 6));
+    assert_eq!(rows(table, &text(0))[0], 400);
+}
