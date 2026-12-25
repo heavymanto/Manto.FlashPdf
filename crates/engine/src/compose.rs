@@ -574,33 +574,11 @@ fn cell_anchor_textboxes(
             continue;
         };
         for shape in &composed.cell_shapes {
-            if shape.image.is_some() {
+            if shape.image.is_some() || shape.freeform.is_some() {
                 continue;
             }
-            let origin_y_tw = entry
-                .rows
-                .iter()
-                .find(|row| row.row == shape.row)
-                .and_then(|row| {
-                    row.lines.iter().find(|line| {
-                        line.cell == shape.cell
-                            && line.paragraph == shape.paragraph
-                            && line.line == 0
-                    })
-                })
-                .map(|line| line.box_tw.y0_tw);
-            let Some(origin_y_tw) = origin_y_tw else {
+            let Some((x_tw, y_tw)) = shape.seat_tw(entry, frame) else {
                 continue;
-            };
-            let x_tw = match shape.position.h_relative {
-                docx_model::TextboxRelative::Margin => frame.text_left_tw + shape.position.left_tw,
-                docx_model::TextboxRelative::Page => shape.position.left_tw,
-                _ => entry.left_tw + shape.column_left_rel_tw + shape.position.left_tw,
-            };
-            let y_tw = match shape.position.v_relative {
-                docx_model::TextboxRelative::Margin => frame.text_top_tw + shape.position.top_tw,
-                docx_model::TextboxRelative::Page => shape.position.top_tw,
-                _ => origin_y_tw + shape.position.top_tw,
             };
             out.push(pdf_out::RenderTextbox {
                 x_tw: mantoconvert_units::Twips::new(x_tw),
@@ -616,6 +594,73 @@ fn cell_anchor_textboxes(
         }
     }
     out
+}
+
+/// The drawings of one page's table cells (L-BLOCKARROW, R-29), on the
+/// seat of the anchored shapes.
+fn cell_anchor_freeforms(
+    page: &layout::Page,
+    tables: &[ComposedTable],
+    frame: &layout::SectionFrame,
+) -> Vec<pdf_out::RenderFreeform> {
+    let mut out = Vec::new();
+    for entry in &page.tables {
+        let Some(composed) = tables.get(entry.table) else {
+            continue;
+        };
+        for shape in &composed.cell_shapes {
+            let Some(drawing) = &shape.freeform else {
+                continue;
+            };
+            let Some((mut x_tw, mut y_tw)) = shape.seat_tw(entry, frame) else {
+                continue;
+            };
+            // L5-230: the margin of a drawing in a cell is the cell's.
+            if shape.position.h_relative == docx_model::TextboxRelative::Margin {
+                let cell_left_tw = entry.left_tw + shape.column_left_rel_tw;
+                let room_tw = shape.content_width_tw - shape.position.width_tw;
+                x_tw = cell_left_tw + shape.position.left_tw.min(room_tw);
+            }
+            if shape.position.v_relative == docx_model::TextboxRelative::Margin {
+                let row = entry.rows.iter().find(|row| row.row == shape.row);
+                let lines = row.into_iter().flat_map(|row| &row.lines);
+                let cell_top_tw = lines
+                    .filter(|line| line.cell == shape.cell)
+                    .map(|line| line.box_tw.y0_tw)
+                    .min();
+                y_tw = cell_top_tw.unwrap_or(0) + shape.position.top_tw;
+            }
+            out.push(render_freeform(&layout::Freeform {
+                x_tw,
+                y_tw,
+                width_tw: drawing.position.width_tw,
+                height_tw: drawing.position.height_tw,
+                ..drawing.clone()
+            }));
+        }
+    }
+    out
+}
+
+/// The painted form of one placed freeform.
+fn render_freeform(freeform: &layout::Freeform) -> pdf_out::RenderFreeform {
+    let twips = mantoconvert_units::Twips::new;
+    pdf_out::RenderFreeform {
+        x_tw: twips(freeform.x_tw),
+        y_tw: twips(freeform.y_tw),
+        width_tw: twips(freeform.width_tw),
+        height_tw: twips(freeform.height_tw),
+        subpaths: freeform
+            .subpaths
+            .iter()
+            .map(|subpath| subpath.iter().map(|&(x, y)| (twips(x), twips(y))).collect())
+            .collect(),
+        subpaths_closed: freeform.subpaths_closed.clone(),
+        fill: freeform.fill.map(|color| fill_color(Some(color))),
+        stroke: freeform.stroke.map(|color| fill_color(Some(color))),
+        stroke_width_tw: twips(freeform.stroke_width_tw),
+        behind_text: freeform.position.z_index < 0,
+    }
 }
 
 /// L-ANCHOR-CELL (emendamento I-08 additivo, ratifica differita): the
@@ -1704,31 +1749,11 @@ pub fn assemble_document(
                 freeforms: page
                     .freeforms
                     .iter()
-                    .map(|freeform| pdf_out::RenderFreeform {
-                        x_tw: mantoconvert_units::Twips::new(freeform.x_tw),
-                        y_tw: mantoconvert_units::Twips::new(freeform.y_tw),
-                        width_tw: mantoconvert_units::Twips::new(freeform.width_tw),
-                        height_tw: mantoconvert_units::Twips::new(freeform.height_tw),
-                        subpaths: freeform
-                            .subpaths
-                            .iter()
-                            .map(|subpath| {
-                                subpath
-                                    .iter()
-                                    .map(|&(dx, dy)| {
-                                        (
-                                            mantoconvert_units::Twips::new(dx),
-                                            mantoconvert_units::Twips::new(dy),
-                                        )
-                                    })
-                                    .collect()
-                            })
-                            .collect(),
-                        subpaths_closed: freeform.subpaths_closed.clone(),
-                        fill: freeform.fill.map(|color| fill_color(Some(color))),
-                        stroke: freeform.stroke.map(|color| fill_color(Some(color))),
-                        stroke_width_tw: mantoconvert_units::Twips::new(freeform.stroke_width_tw),
-                        behind_text: freeform.position.z_index < 0,
+                    .map(render_freeform)
+                    .chain(if page.tables.is_empty() {
+                        Vec::new()
+                    } else {
+                        cell_anchor_freeforms(page, tables, &layout_doc.sections[page.section])
                     })
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
                         let variant = page_hf_variant(
@@ -2809,6 +2834,36 @@ pub struct CellAnchorShape {
     /// X = content-box left + posOffset, Y = host paragraph top +
     /// posOffset. `None` for a shape.
     pub image: Option<usize>,
+    /// The outline of a drawing (a line, a block arrow) that stands on
+    /// the same seat; `None` for a box or a picture.
+    pub freeform: Option<layout::Freeform>,
+}
+
+impl CellAnchorShape {
+    /// The page position of a box or a drawing, `None` when its host
+    /// paragraph has no line on this page.
+    fn seat_tw(
+        &self,
+        entry: &layout::PageTable,
+        frame: &layout::SectionFrame,
+    ) -> Option<(i32, i32)> {
+        let row = entry.rows.iter().find(|row| row.row == self.row)?;
+        let host = row.lines.iter().find(|line| {
+            line.cell == self.cell && line.paragraph == self.paragraph && line.line == 0
+        })?;
+        let position = &self.position;
+        let x_tw = match position.h_relative {
+            docx_model::TextboxRelative::Margin => frame.text_left_tw + position.left_tw,
+            docx_model::TextboxRelative::Page => position.left_tw,
+            _ => entry.left_tw + self.column_left_rel_tw + position.left_tw,
+        };
+        let y_tw = match position.v_relative {
+            docx_model::TextboxRelative::Margin => frame.text_top_tw + position.top_tw,
+            docx_model::TextboxRelative::Page => position.top_tw,
+            _ => host.box_tw.y0_tw + position.top_tw,
+        };
+        Some((x_tw, y_tw))
+    }
 }
 
 /// One composed table row (T17c; T28k: the per-row aggregates):
@@ -10513,6 +10568,40 @@ fn compose_cell_paragraph(
     // is absolute here (start_tw + margins), so the first-line box
     // re-anchors onto it.
     let thread = thread(&resolved, box_width_tw, width_pt);
+    // L-BLOCKARROW: the drawings of the paragraph take the seat of the
+    // anchored shapes; an alignment keyword keeps its honest reason.
+    let mut drawings = Vec::new();
+    collect_freeforms(
+        &paragraph.runs,
+        paragraph_index,
+        0,
+        ctx.styles,
+        thread.left_tw,
+        &mut drawings,
+    );
+    for drawing in drawings {
+        let position = drawing.position.clone();
+        if position.h_align.is_some() || position.v_align.is_some() {
+            ctx.images.reasons.push(FallbackReason {
+                feature: Feature::Other("drawing in table cell: align".to_string()),
+                location: ctx.images.location.clone(),
+            });
+            continue;
+        }
+        ctx.shapes.push(CellAnchorShape {
+            row: ctx.seat.row,
+            cell: ctx.seat.cell,
+            paragraph: paragraph_index,
+            column_left_rel_tw: ctx.seat.column_left_rel_tw,
+            content_width_tw: ctx.seat.content_width_tw,
+            position,
+            fill: None,
+            stroke: None,
+            stroke_width_tw: 0,
+            image: None,
+            freeform: Some(drawing),
+        });
+    }
     let numbered = resolved
         .numbering
         .filter(|numbering| numbering.num_id != 0)
@@ -10974,6 +11063,7 @@ fn compose_cell_paragraph(
                             stroke: textbox.stroke,
                             stroke_width_tw: textbox.stroke_width_tw,
                             image: None,
+                            freeform: None,
                         });
                     } else {
                         let why = if rect && aligned {
@@ -11036,6 +11126,7 @@ fn compose_cell_paragraph(
                             stroke: None,
                             stroke_width_tw: 0,
                             image: Some(index),
+                            freeform: None,
                         });
                     }
                 }
