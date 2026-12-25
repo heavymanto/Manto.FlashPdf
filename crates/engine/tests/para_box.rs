@@ -172,3 +172,20 @@ fn a_direct_auto_fill_clears_the_one_of_the_style() {
     let clear = r#"<w:pStyle w:val="Grey"/><w:shd w:val="clear" w:color="auto" w:fill="auto"/>"#;
     assert_eq!(drawn(&[clear]).1, []);
 }
+
+#[test]
+fn a_declared_between_leaves_the_bottom_room_inside_the_box() {
+    // L-PBDRBETWEEN (`sonda168.py`): the `w:space` of the bottom border,
+    // 4 pt, without its rule - which must be there.
+    let step = |boxed: &str| {
+        let page = &compose(&[boxed, boxed]).pages[0];
+        page.lines[2].baseline_tw.get() - page.lines[1].baseline_tw.get()
+    };
+    let with =
+        |boxed: String, between: &str| boxed.replace("</w:pBdr>", &format!("{between}</w:pBdr>"));
+    let nil = r#"<w:between w:val="nil"/>"#;
+    assert_eq!(step(&boxed()), 220);
+    assert_eq!(step(&with(boxed(), nil)), 220 + 80);
+    let open = boxed().replace(r#"<w:bottom w:val="single""#, r#"<w:bottom w:val="nil""#);
+    assert_eq!(step(&with(open, nil)), 220);
+}
