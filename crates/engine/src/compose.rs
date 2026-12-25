@@ -5288,7 +5288,7 @@ pub(crate) fn compose_document(
 
     let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
     Ok(WalkOutput {
-        layout: LayoutDocument {
+        layout: snap_to_grid(LayoutDocument {
             sections,
             // T21b: the note vocabulary - the flows whose paragraphs
             // live at the tail of `paragraphs`, and the line-level
@@ -5328,7 +5328,7 @@ pub(crate) fn compose_document(
             // G3 (law L-SPACINGSUM): the settings flag - the
             // boundary step sums after+before instead of the max.
             spacing_sum: document.do_not_use_html_paragraph_auto_spacing,
-        },
+        }),
         lines,
         section_sizes,
         fonts: table,
@@ -10092,6 +10092,55 @@ fn tabs_before_text(chunks: &[Chunk<'_>]) -> bool {
             .iter()
             .skip_while(|chunk| !chunk.tab)
             .any(|chunk| !chunk.tab && (!chunk.text.trim().is_empty() || chunk.checkbox.is_some()))
+}
+
+/// Puts the lines of the sections with a document grid on it (law
+/// L-GRIDBOX, R-37), and turns the grid off for the paginator.
+fn snap_to_grid(mut layout: LayoutDocument) -> LayoutDocument {
+    let pitches: Vec<Option<i32>> = layout
+        .sections
+        .iter_mut()
+        .map(|section| section.grid_line_pitch_tw.take().filter(|pitch| *pitch > 0))
+        .collect();
+    let pitch_of = |section: usize| pitches.get(section).copied().flatten();
+    for paragraph in &mut layout.paragraphs {
+        if let Some(pitch) = pitch_of(paragraph.section) {
+            snap_lines(&mut paragraph.lines, paragraph.line_rule, pitch);
+        }
+    }
+    for table in &mut layout.tables {
+        if let Some(pitch) = pitch_of(table.section) {
+            for row in &mut table.rows {
+                for paragraph in row.cells.iter_mut().flat_map(|cell| &mut cell.paragraphs) {
+                    snap_lines(&mut paragraph.lines, paragraph.line_rule, pitch);
+                }
+            }
+        }
+    }
+    layout
+}
+
+/// Each line grows to whole grid cells, its text in the middle.
+fn snap_lines(lines: &mut [LineFlow], rule: LineRule, pitch_tw: i32) {
+    let floor_tw = match rule {
+        LineRule::Auto { line } if line >= 240 => 0,
+        LineRule::AtLeast { twips } => twips,
+        _ => return,
+    };
+    for line in lines
+        .iter_mut()
+        .filter(|line| line.image_height_tw.is_none())
+    {
+        let metrics = &mut line.metrics;
+        let natural_tw = round_twips(metrics.ascent_pt + metrics.descent_pt);
+        let cells = natural_tw.saturating_add(pitch_tw - 1) / pitch_tw;
+        let box_tw = cells.max(1).saturating_mul(pitch_tw).max(floor_tw);
+        let half_pt = f64::from(box_tw - natural_tw) / 40.0;
+        metrics.ascent_pt += half_pt;
+        metrics.ambient_ascent_pt += half_pt;
+        metrics.descent_pt += half_pt;
+        metrics.single_tw = metrics.single_tw.max(floor_tw);
+    }
 }
 
 /// Composes one cell paragraph (T17c) on the cell box (law
