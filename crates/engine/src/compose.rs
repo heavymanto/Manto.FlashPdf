@@ -12422,9 +12422,14 @@ impl Walk<'_> {
             Some(first) => (first.left_tw, first.width_tw),
             None => (self.box_left_tw, self.box_width_tw),
         };
+        let metrics = if self.only_blanks() {
+            self.pilcrow_metrics(table)?
+        } else {
+            broken_line.metrics
+        };
         Ok((
             LineFlow {
-                metrics: broken_line.metrics,
+                metrics,
                 box_left_tw,
                 box_width_tw,
                 page_break_after: false,
@@ -12783,6 +12788,18 @@ impl Walk<'_> {
                 checkboxes: Vec::new(),
             },
         ))
+    }
+
+    /// L-BLANKMARK (R-04): the paragraph holds spaces and tabs and nothing
+    /// else - its line is as tall as the mark.
+    fn only_blanks(&self) -> bool {
+        self.paragraph.runs.iter().all(|run| {
+            run.content.iter().all(|content| match content {
+                RunContent::Text(text) => text.chars().all(|c| c == ' '),
+                RunContent::Tab => true,
+                _ => false,
+            })
+        })
     }
 
     /// The flow/placement pair of an empty paragraph or segment
