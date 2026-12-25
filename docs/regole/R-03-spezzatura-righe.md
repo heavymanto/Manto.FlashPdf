@@ -248,3 +248,18 @@ La soglia è la stessa per Times New Roman e Arial, a 6, 8, 10, 12, 16 e 24 pt (
 per titoli e sigle in maiuscolo, quasi mai per la prosa.
 
 Resta aperto: come si divide la media quando il testo che resta ha formati diversi; qui si usa la media dell'insieme.
+
+## L-SLANTFIT — la riga che finisce in corsivo lascia un margine
+
+Misurato il 25 dic 2026 (sonde 155–159; casi reali `L4-168`, `L4-132`).
+
+Con `compatibilityMode` dichiarato e **≥ 15**, la riga il cui ultimo carattere visibile è corsivo deve lasciare liberi
+**⌊altezza naturale di riga del font / 12⌋ twip**. Se il margine non c'è, l'ultima parola va a capo.
+
+- Conta solo l'ultimo carattere visibile, non il resto della riga né quale lettera sia.
+- Vale anche per l'ultima riga del paragrafo.
+- Non vale in modalità 14 o quando la modalità non è dichiarata.
+- Coincide su 8 font e 16 corpi.
+
+Non riprodotti: lettere spaziate (20 tw), apici (5 tw), 5 casi di formati misti (1 tw). Non misurati: divisione dopo
+trattino, taglio d'emergenza, giustificato, corsivo sintetico; il margine lì non si applica o segue la regola generale.

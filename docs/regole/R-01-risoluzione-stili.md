@@ -109,7 +109,7 @@ carattere è dello shaping.
   quando c'è `val` (D7); `auto` → non dichiarato + nota.
 - `w:highlight`: nome ST_HighlightColor → RGB della tavolozza Word (il corpus esercita solo
   `yellow` in f-03 → `FFFF00`).
-- `w:u`: `single`/`double`/`dotted`/`dashed`/`wavy`; `none` → non dichiarato (D8).
+- `w:u`: `single`/`double`/`dotted`/`dashed`/`wavy`; `none` → spento, vince sullo stile (D8).
 - `w:jc`: `left`/`start` → Left, `center` → Center, `right`/`end` → Right, `both` →
   Justify; altri valori → nota.
 - `w:spacing`: `before`/`after` in twips; `line`+`lineRule`: `auto` →
@@ -226,8 +226,9 @@ file: `features/f-03.docx` — il run con `w:highlight w:val="yellow"` risolve
   `sz`, `bold` ← `b`, `italic` ← `i`). Corpus: sempre identiche alla controparte.
 - **D7 — `w:color`**: `w:val` vince; `themeColor` senza `val` → non dichiarato + nota;
   clrScheme fuori MVP.
-- **D8 — `w:u val="none"`** → underline non dichiarato (conflazione dichiarata
-  esplicito-off/assente: `UnderlineStyle` non ha variante off; corpus: mai).
+- **D8 — `w:u val="none"`** (L-UNONE, rivista il 25 dic 2026) → `UnderlineStyle::None`: spegne la
+  sottolineatura degli stili sotto. Prima valeva «non dichiarato». Nel corpus la usano così 23 documenti
+  (caso reale L3-064, confrontato con LibreOffice).
 - **D9 — Proprietà non rappresentate** → contate nel report della risoluzione (niente
   sparizioni silenziose); confluiranno nella lista unsupported dell'engine (I-08).
 - **D10 — rPr del segno di paragrafo**: saltato e contato ora; campo dedicato in I-02 del layout
