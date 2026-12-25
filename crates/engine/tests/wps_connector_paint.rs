@@ -322,3 +322,61 @@ fn a_line_reference_takes_the_width_of_the_theme() {
         .collect();
     assert_eq!(widths, [40]);
 }
+
+/// A textless block arrow, 20 pt wide and 60 pt tall, filled in white.
+fn block_arrow(preset: &str, guides: &str) -> String {
+    let fill = r#"</a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>"#;
+    CONNECTOR_WSP
+        .replace(r#"cx="0" cy="317500""#, r#"cx="254000" cy="762000""#)
+        .replace("straightConnector1", preset)
+        .replace("<a:avLst/>", &format!("<a:avLst>{guides}</a:avLst>"))
+        .replace("</a:prstGeom>", fill)
+        .replace(
+            r#"<a:tailEnd type="triangle"/>"#,
+            "<a:headEnd/><a:tailEnd/>",
+        )
+}
+
+#[test]
+fn a_down_arrow_paints_its_outline() {
+    // L-BLOCKARROW: half the width for the shaft, half the short side
+    // for the head.
+    let drawn = drawn("wpsarrow-down", &block_arrow("downArrow", ""));
+    let outline = [
+        (0, 1000),
+        (100, 1000),
+        (100, 0),
+        (300, 0),
+        (300, 1000),
+        (400, 1000),
+        (200, 1200),
+    ];
+    assert_eq!(drawn, [outline]);
+}
+
+#[test]
+fn a_block_arrow_follows_its_guides_and_its_direction() {
+    let guides = r#"<a:gd name="adj1" fmla="val 20000"/><a:gd name="adj2" fmla="val 25000"/>"#;
+    let up = drawn("wpsarrow-up", &block_arrow("upArrow", guides));
+    assert_eq!(up[0][..3], [(0, 100), (160, 100), (160, 1200)]);
+    assert_eq!(up[0][6], (200, 0));
+    let right = drawn("wpsarrow-right", &block_arrow("rightArrow", guides));
+    assert_eq!(right[0][..3], [(300, 0), (300, 480), (0, 480)]);
+    assert_eq!(right[0][6], (400, 600));
+    let left = drawn("wpsarrow-left", &block_arrow("leftArrow", guides));
+    assert_eq!(left[0][..3], [(100, 0), (100, 480), (400, 480)]);
+    assert_eq!(left[0][6], (0, 600));
+}
+
+#[test]
+fn a_block_arrow_replaces_its_fallback_twin() {
+    let twin = concat!(
+        r#"</mc:Choice><mc:Fallback><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" "#,
+        r#"style="position:absolute;margin-left:10pt;margin-top:10pt;width:20pt;height:60pt" "#,
+        r#"fillcolor="white" path="m0,0l1000,0,1000,1000xe"/></w:pict></mc:Fallback>"#,
+    );
+    let shape = block_arrow("downArrow", "").replace("</mc:Choice>", twin);
+    let drawn = drawn("wpsarrow-twin", &shape);
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+    assert_eq!(drawn[0].len(), 7);
+}
