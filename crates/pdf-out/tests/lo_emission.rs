@@ -120,6 +120,7 @@ fn mark_document() -> RenderDocument {
 
                         spans: Vec::new(),
                         revision: None,
+                        text_scale: 1.0,
                     },
                     PlacedRun {
                         font: 0,
@@ -137,6 +138,7 @@ fn mark_document() -> RenderDocument {
 
                         spans: Vec::new(),
                         revision: None,
+                        text_scale: 1.0,
                     },
                 ],
                 checkboxes: Vec::new(),

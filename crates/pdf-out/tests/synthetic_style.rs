@@ -92,6 +92,7 @@ fn document(styles: &[SyntheticStyle], rotated: bool) -> RenderDocument {
         }],
         spans: Vec::new(),
         revision: None,
+        text_scale: 1.0,
     };
     RenderDocument {
         pages: vec![RenderPage {
@@ -159,4 +160,21 @@ fn a_merge_keeps_the_styles_of_one_face_apart() {
     let merged = merge(&[document(&[PLAIN], false), document(&[BOLD], false)]).unwrap();
     assert_eq!(merged.fonts.len(), 2);
     assert_eq!(merged.pages[1].lines[0].runs[0].font, 1);
+}
+
+#[test]
+fn a_text_scale_stretches_the_glyphs() {
+    // L-WSTRETCH (R-24): the scale rides the text matrix along the line,
+    // the slant of a simulated italic and the height stay.
+    let scaled = |style, rotated| {
+        let mut document = document(&[style], rotated);
+        document.pages[0].lines[0].runs[0].text_scale = 1.25;
+        text(&document)
+    };
+    let upright = scaled(PLAIN, false);
+    assert!(upright.contains("1.25 0 0 1 "), "{upright}");
+    let italic = scaled(ITALIC, false);
+    assert!(italic.contains("1.25 0 0.3463 1 "), "{italic}");
+    let rotated = scaled(PLAIN, true);
+    assert!(rotated.contains("0 1.25 -1 0 "), "{rotated}");
 }

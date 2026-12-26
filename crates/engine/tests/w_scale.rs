@@ -245,3 +245,19 @@ fn a_justified_scaled_line_reaches_the_margin() {
         );
     }
 }
+
+#[test]
+fn the_glyphs_stretch_over_the_even_average_width() {
+    // L-WSTRETCH (R-24, 490 cases of `sonda225.py`): at 11.5 pt the
+    // probe's average width is 115 tw, its even twin 116.
+    let dir = TempDir::new("l-wstretch");
+    write_probe_font(&dir);
+    let stretch = |extra: &str| -> Vec<f64> {
+        let body = paragraph(&format!(r#"<w:sz w:val="23"/>{extra}"#), "aa");
+        let composed = compose_body(&dir, &body);
+        let runs = &composed.document.pages[0].lines[0].runs;
+        runs.iter().map(|run| run.text_scale).collect()
+    };
+    assert_eq!(stretch(""), [1.0]);
+    assert_eq!(stretch(r#"<w:w w:val="50"/>"#), [57.0 / 116.0]);
+}

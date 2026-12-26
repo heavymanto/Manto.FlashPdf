@@ -90,6 +90,7 @@ fn run(font: usize) -> LineRun {
         revision: None,
         scale: 1.0,
         zero_ink: false,
+        glyph_scale: 1.0,
     }
 }
 

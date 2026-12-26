@@ -573,6 +573,10 @@ pub struct PlacedRun {
     /// the baseline. The size and the glyphs arrive already reduced
     /// from the composition - the vertAlign law lives there.
     pub baseline_offset_tw: Twips,
+    /// The horizontal factor of the glyph shapes, the `w:w` text scale
+    /// (law L-WSTRETCH, R-24): 1.0 draws them as the face does. The
+    /// advances arrive already scaled.
+    pub text_scale: f64,
     /// The glyphs, in order.
     pub glyphs: Vec<PlacedGlyph>,
     /// The ActualText spans of the run (I-07 amendment, T22g,

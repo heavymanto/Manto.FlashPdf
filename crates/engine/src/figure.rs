@@ -386,6 +386,7 @@ fn place(
                 glyphs,
                 spans: Vec::new(),
                 revision: None,
+                text_scale: 1.0,
             }],
             images: Vec::new(),
             math: Vec::new(),

@@ -131,6 +131,7 @@ fn document(tables: Vec<RenderTable>, rules: Vec<RenderRule>) -> RenderDocument 
 
                     spans: Vec::new(),
                     revision: None,
+                    text_scale: 1.0,
                 }],
                 checkboxes: Vec::new(),
             }],

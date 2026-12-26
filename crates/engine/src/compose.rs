@@ -536,6 +536,7 @@ fn line_number_run(
         glyphs,
         spans: Vec::new(),
         revision: None,
+        text_scale: 1.0,
     }))
 }
 
@@ -12117,6 +12118,7 @@ impl Walk<'_> {
                     revision: None,
                     scale: 1.0,
                     zero_ink: true,
+                    glyph_scale: 1.0,
                 });
                 checkboxes.push((
                     line_runs.len() - 1,
@@ -12339,6 +12341,7 @@ impl Walk<'_> {
                             revision,
                             scale,
                             zero_ink,
+                            glyph_scale: 1.0,
                         });
                     }
                     continue;
@@ -12424,6 +12427,7 @@ impl Walk<'_> {
                     revision,
                     scale,
                     zero_ink,
+                    glyph_scale: 1.0,
                 });
             }
         }
@@ -12475,6 +12479,7 @@ impl Walk<'_> {
                 revision: None,
                 scale,
                 zero_ink: false,
+                glyph_scale: 1.0,
             },
         ))
     }
@@ -13217,6 +13222,7 @@ impl Walk<'_> {
             scale,
             // The marker is real text ("1."), never zero ink.
             zero_ink: false,
+            glyph_scale: 1.0,
         };
         // The marker never joins the label race (fix4, declared
         // lacuna: a custom `lvlText` can carry precomposed letters,

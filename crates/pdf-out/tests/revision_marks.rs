@@ -104,6 +104,7 @@ fn revision_document(kind: RevisionMarkKind) -> RenderDocument {
                         x_offset_pt: 0.0,
                     }],
                     spans: Vec::new(),
+                    text_scale: 1.0,
                 }],
                 checkboxes: Vec::new(),
             }],

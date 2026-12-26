@@ -119,6 +119,9 @@ pub struct LineRun {
     /// the placed advances and the pen of this run, never the law's
     /// inputs. 1.0 = no scale.
     pub scale: f64,
+    /// The horizontal factor of the glyph shapes under `w:w` (law
+    /// L-WSTRETCH, R-24), close to `scale` but not equal; 1.0 = none.
+    pub glyph_scale: f64,
     /// L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
     /// run's entire text is ASCII spaces - it draws no ink. The run
     /// still shapes and advances the pen (the breaks and the
@@ -805,6 +808,7 @@ fn push_span(
         glyphs: std::mem::take(span_glyphs),
         spans: local_spans(line, first, end),
         revision: run.revision,
+        text_scale: 1.0,
     });
 }
 
@@ -865,6 +869,7 @@ fn place_line_law(
             glyphs,
             spans,
             revision: marker.run.revision,
+            text_scale: 1.0,
         });
     }
     if line.glyphs.is_empty() {
@@ -1089,6 +1094,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             glyphs,
             spans,
             revision: marker.run.revision,
+            text_scale: 1.0,
         });
     }
     if line.glyphs.is_empty() {
@@ -1187,6 +1193,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             glyphs,
             spans: local_spans(line, first, index),
             revision: run.revision,
+            text_scale: 1.0,
         });
     }
     placed
