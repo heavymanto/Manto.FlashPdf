@@ -2399,7 +2399,17 @@ fn declared_box_tw(
         HeightRule::Exact => Some(tr.val.get()),
         HeightRule::AtLeast => {
             let h = tr.val.get();
-            let dry = place_row_lines(tables, ti, ri, left_tw, content_top, i32::MAX, true, &[]);
+            let dry = place_row_lines(
+                tables,
+                ti,
+                ri,
+                left_tw,
+                content_top,
+                i32::MAX,
+                true,
+                false,
+                &[],
+            );
             // T28k law L6: the margins wrap the content box - the
             // top below the filetto, the bottom below the stack
             // (per row now, the aggregate of the cells).
@@ -2447,6 +2457,7 @@ fn place_row_lines(
     content_top: i32,
     bottom: i32,
     page_empty: bool,
+    floor_left: bool,
     cursor: &[(usize, usize, usize)],
 ) -> RowPlacement {
     let table = &tables[ti];
@@ -2489,6 +2500,10 @@ fn place_row_lines(
     // bottom on an empty page) - such a row completed by the
     // progress rule, exempt from the trailing split.
     let mut bypassed = false;
+    // L-SPLITLAST (R-32): the exit of every cell that placed its
+    // last line - the cell, its last block and line, its bottom with
+    // the trailing after.
+    let mut exits: Vec<(usize, usize, usize, i32)> = Vec::new();
     while ci < row.cells.len() {
         // G3 (law L-ROWSPLIT-CUT law 2): on a continuation only the
         // cells with a recorded residual walk, each from its own
@@ -2894,8 +2909,11 @@ fn place_row_lines(
                 let eff = effective_metrics(&para.line_rule, last_line);
                 let lead_tw = exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw);
 
-                content_bottom = content_bottom
-                    .max(pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0));
+                let exit = pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0);
+                content_bottom = content_bottom.max(exit);
+                if !slot {
+                    exits.push((ci, block_list.len() - 1, para.lines.len() - 1, exit));
+                }
             }
         }
         ci += 1;
@@ -2920,6 +2938,38 @@ fn place_row_lines(
         && !row.has_empty_cell
         && remaining.is_empty()
         && content_bottom > bottom;
+    // L-SPLITLAST (R-32, measured on `sonda173.py`): the after that
+    // does not fit takes the last line of its cell to the next page,
+    // as long as another line of the cell stays. A cell with a single
+    // line keeps it, and the empty slot follows; so does a row whose
+    // minimum height still has to run on the next page (`floor_left`,
+    // the reference of L4-163).
+    if trailing_split && !floor_left && nested.is_empty() {
+        let mut deepest = content_top - row_bt(table, ri);
+        for &(cell, block, line, exit) in &exits {
+            let placed = |lines: &[PageCellLine]| lines.iter().rposition(|l| l.cell == cell);
+            if exit <= bottom {
+                deepest = deepest.max(exit);
+            } else if lines.iter().filter(|l| l.cell == cell).count() > 1
+                && let Some(last) = placed(&lines)
+            {
+                lines.remove(last);
+                remaining.push((cell, block, line));
+            }
+            if let Some(last) = placed(&lines) {
+                deepest = deepest.max(lines[last].box_tw.y0_tw + lines[last].box_tw.height_tw);
+            }
+        }
+        if !remaining.is_empty() {
+            return RowPlacement {
+                lines,
+                nested,
+                content_bottom: deepest,
+                remaining,
+                trailing_split: false,
+            };
+        }
+    }
     RowPlacement {
         lines,
         nested,
@@ -3165,7 +3215,17 @@ fn place_nested_rows(
             None => boundary,
         };
         let content_top = b + bt + table.rows[ri].margin_top_tw;
-        let placement = place_row_lines(tables, ti, ri, left_tw, content_top, i32::MAX, false, &[]);
+        let placement = place_row_lines(
+            tables,
+            ti,
+            ri,
+            left_tw,
+            content_top,
+            i32::MAX,
+            false,
+            false,
+            &[],
+        );
         // The unlimited bottom leaves nothing remaining.
         let RowPlacement {
             mut lines,
@@ -5637,6 +5697,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // fragments 580 + 5260). `None` on every fresh row
                 // and after the completion consumes it.
                 let mut resume_box: Option<i32> = None;
+                // L-SPLITLAST (R-32): the empty slot is only as tall
+                // as the minimum height left.
+                let mut slot_is_floor = false;
                 // C1 (G3, L4-081): the keep-move whole-move loop guard - the
                 // retract never fires TWICE for the same pending row. A second
                 // consecutive whole-move of the same row proves the retract
@@ -6048,6 +6111,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 probe_top,
                                 i32::MAX,
                                 true,
+                                false,
                                 &[],
                             );
                             dry.content_bottom + table.rows[active].margin_bottom_tw > region_top
@@ -6318,6 +6382,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         ),
                         _ => None,
                     };
+                    // L-SPLITLAST (R-32): some of the minimum height
+                    // goes to the next page.
+                    let floor_left = resume_box
+                        .or(split_floor)
+                        .is_some_and(|floor| floor > row_fit_bottom - b);
                     // The placement runs BEFORE the whole-move
                     // decision: its outcome decides the L-ATSPLIT
                     // conditions (all-placed vs overflowing), and
@@ -6341,6 +6410,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             row_fit_bottom - table.rows[active].margin_bottom_tw
                         },
                         current.len() == column.start || page_only_header,
+                        floor_left,
                         cursor,
                     );
                     // G3 (law L-ROWFIT-BOTTOM): the whole-row
@@ -6375,6 +6445,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 content_top,
                                 ext,
                                 current.len() == column.start || page_only_header,
+                                floor_left,
                                 cursor,
                             );
                             if box_fits
@@ -6545,6 +6616,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 natural.max(floor.min(row_fit_bottom - b))
                             });
                             resume_box = floor.map(|floor| floor - height);
+                            slot_is_floor = floor_left
+                                && placement
+                                    .lines
+                                    .windows(2)
+                                    .any(|pair| pair[0].cell == pair[1].cell);
                             push_row(
                                 &mut current,
                                 ti,
@@ -6637,7 +6713,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         Some(left) => {
                                             resume_box = None;
                                             floor_extended = true;
-                                            natural.max(b + left)
+                                            // L-SPLITLAST (R-32).
+                                            if slot_pass && slot_is_floor {
+                                                b + left
+                                            } else {
+                                                natural.max(b + left)
+                                            }
                                         }
                                         None => natural,
                                     }
@@ -6749,12 +6830,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             .as_ref()
                             .is_some_and(|height| height.rule == docx_model::HeightRule::Exact)
                             && declared_box.is_some();
+                        // L-SPLITLAST: a slot cut to the height left
+                        // sits above its own virtual lines.
+                        let floor_slot = slot_pass && slot_is_floor;
                         let row_slack = if exact_cut && let Some((bottom, _)) = &dep {
                             content_bottom
                                 - table.rows[active].margin_bottom_tw
                                 - *bottom
                                 - dep_lead_tw
-                        } else if declared_box.is_some() || floor_extended {
+                        } else if declared_box.is_some() || (floor_extended && !floor_slot) {
                             (content_bottom
                                 .wrapping_sub(table.rows[active].margin_bottom_tw)
                                 .wrapping_sub(dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
@@ -6819,7 +6903,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         - *bottom
                                         - lead
                                         - after)
-                                        .max(0)
+                                        .max(if floor_slot { i32::MIN } else { 0 })
                                 }
                                 _ => 0,
                             })

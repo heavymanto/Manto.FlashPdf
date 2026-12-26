@@ -468,18 +468,19 @@ fn the_last_row_fit_counts_the_table_bottom_band() {
 /// cell, both with `after 200`. The two lines end at 16020, inside
 /// the area (16118); the after does not fit.
 fn two_line_row(min_height: i32) -> String {
-    let cell = |before: i32, text: &str| {
+    let cell = |text: &str| {
         format!(
             concat!(
                 r#"<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>"#,
-                r#"<w:p><w:pPr><w:spacing w:before="{}" w:after="200"/></w:pPr>"#,
+                r#"<w:p><w:pPr><w:spacing w:after="200"/></w:pPr>"#,
                 r#"<w:r>{}</w:r></w:p></w:tc>"#,
             ),
-            before, text
+            text
         )
     };
     format!(
         concat!(
+            r#"<w:p><w:pPr><w:spacing w:line="1000" w:lineRule="exact"/></w:pPr></w:p>"#,
             r#"<w:tbl><w:tblPr><w:tblStyle w:val="Tabellanormale"/>"#,
             r#"<w:tblW w:w="9000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
             r#"<w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>"#,
@@ -487,8 +488,8 @@ fn two_line_row(min_height: i32) -> String {
             r#"<w:p><w:r><w:t>FINE</w:t></w:r></w:p>"#,
         ),
         min_height,
-        cell(1000, "<w:t>uno</w:t><w:br/><w:t>due</w:t>"),
-        cell(0, "<w:t>solo</w:t>")
+        cell("<w:t>uno</w:t><w:br/><w:t>due</w:t>"),
+        cell("<w:t>solo</w:t>")
     )
 }
 
@@ -518,11 +519,11 @@ fn the_last_line_of_a_taller_cell_moves_with_its_after() {
 
 #[test]
 fn the_text_stays_while_the_minimum_height_is_not_spent() {
-    // The reference of L4-163, page 1: 1538 twips of the 1700 fit on
+    // The reference of L4-163, page 1: 538 twips of the 700 fit on
     // the page, and the next one opens with the 162 left.
     let composed = compose_table(
         &TempDir::new("split-floor-left"),
-        &(fillers(63) + &two_line_row(1700)),
+        &(fillers(63) + &two_line_row(700)),
     );
     assert_eq!(composed.document.pages.len(), 2);
     assert!(baselines(&composed, 0).contains(&15976));
