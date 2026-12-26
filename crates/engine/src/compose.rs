@@ -4260,13 +4260,6 @@ pub(crate) fn compose_document(
                         match &textbox.position.wrap {
                             docx_model::AnchorWrap::Square
                             | docx_model::AnchorWrap::Tight { polygon: true } => {
-                                // N2-6: only the tight wrap
-                                // interpolates the frontier edge
-                                // (L-W-TSTRAD).
-                                let tight = matches!(
-                                    textbox.position.wrap,
-                                    docx_model::AnchorWrap::Tight { .. }
-                                );
                                 match wrap_region_of(
                                     &anchor_position_of_textbox(&textbox.position),
                                     line_rule(resolved.line_spacing),
@@ -4275,7 +4268,6 @@ pub(crate) fn compose_document(
                                     sections[section_index].text_top_tw,
                                     sections[section_index].text_left_tw,
                                     sections[section_index].column_width_tw,
-                                    tight,
                                 ) {
                                     // L-ANCBOX (R-29): without room at
                                     // the sides the box wraps like a
@@ -4385,13 +4377,6 @@ pub(crate) fn compose_document(
                                 match &wrap {
                                     docx_model::AnchorWrap::Square
                                     | docx_model::AnchorWrap::Tight { polygon: true } => {
-                                        // N2-6: only the tight wrap
-                                        // interpolates the frontier
-                                        // edge (L-W-TSTRAD).
-                                        let tight = matches!(
-                                            position.wrap,
-                                            docx_model::AnchorWrap::Tight { .. }
-                                        );
                                         match wrap_region_of(
                                             &position,
                                             line_rule(resolved.line_spacing),
@@ -4400,7 +4385,6 @@ pub(crate) fn compose_document(
                                             sections[section_index].text_top_tw,
                                             sections[section_index].text_left_tw,
                                             sections[section_index].column_width_tw,
-                                            tight,
                                         ) {
                                             // L-ANCBOX (R-29): without room at
                                             // the sides the picture wraps like
@@ -15531,8 +15515,9 @@ fn wrap_region_of(
     text_top_tw: i32,
     text_left_tw: i32,
     column_width_tw: i32,
-    tight: bool,
 ) -> Option<WrapBands> {
+    // N2-6: only the tight wrap interpolates the frontier edge (L-W-TSTRAD).
+    let tight = matches!(position.wrap, docx_model::AnchorWrap::Tight { .. });
     let PosOrAlign::Offset(v_off) = &position.vertical.pos_or_align else {
         return None;
     };
