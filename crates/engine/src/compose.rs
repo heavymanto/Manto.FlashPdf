@@ -4980,15 +4980,18 @@ pub(crate) fn compose_document(
                             }
                         }
                         grafted
+                    } else if let (true, Some(run)) = (mirrored.is_empty(), segment.break_run) {
+                        let (flow, placed) = walk.break_pilcrow(run, &mut table)?;
+                        if let Some(bands) = wrap_bands.as_mut() {
+                            bands.land(band_effective(&bands.curr_rule, &flow.metrics));
+                        }
+                        vec![(flow, placed)]
                     } else if let Some(bands) = wrap_bands.as_mut() {
                         // N2-1 stage B (law L-W4): the band driver
                         // owns the plain text of a wrapped region.
                         compose_segment_bands(
                             &walk, &mirrored, number, first_box, bands, &mut table, seg_final,
                         )?
-                    } else if let (true, Some(run)) = (mirrored.is_empty(), segment.break_run) {
-                        let (flow, placed) = walk.break_pilcrow(run, &mut table)?;
-                        vec![(flow, placed)]
                     } else {
                         compose_segment(&walk, &mirrored, number, first_box, &mut table, seg_final)?
                     }
