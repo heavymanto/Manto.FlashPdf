@@ -181,7 +181,7 @@ fn horizontal_scale_leaves_the_line_pitch_alone() {
 #[test]
 fn the_scale_rides_the_average_width_in_twips() {
     // L-WAVG (R-24): at 11.5 pt the probe's average width is 115 tw;
-    // half of it is 57 whole twips, over the even width of 116.
+    // half of it is 57 whole twips, over the exact width.
     let dir = TempDir::new("l-wavg");
     write_probe_font(&dir);
     let size = r#"<w:sz w:val="23"/>"#;
@@ -191,5 +191,59 @@ fn the_scale_rides_the_average_width_in_twips() {
         run.glyphs.iter().map(|glyph| glyph.advance_pt).sum()
     };
     let factor = width(r#"<w:w w:val="50"/>"#) / width("");
-    assert!((factor - 57.0 / 116.0).abs() < 1e-9, "{factor}");
+    assert!((factor - 57.0 / 115.0).abs() < 1e-9, "{factor}");
+}
+
+#[test]
+fn the_tracking_stays_out_of_the_scale() {
+    // L-WTRACK (R-24, `sonda223.py`): 1 pt of `w:spacing` adds 1 pt per
+    // glyph at any `w:w`, on the glyphs and on the run after them.
+    let dir = TempDir::new("l-wtrack");
+    write_probe_font(&dir);
+    let scaled = r#"<w:spacing w:val="20"/><w:w w:val="50"/>"#;
+    let body = paragraph(scaled, "aaaa").replace(
+        "</w:p>",
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/></w:rPr><w:t>b</w:t></w:r></w:p>"#,
+    );
+    let composed = compose_body(&dir, &body);
+    let runs = &composed.document.pages[0].lines[0].runs;
+    for glyph in &runs[0].glyphs {
+        assert!(
+            (glyph.advance_pt - 3.75).abs() < 0.02,
+            "{}",
+            glyph.advance_pt
+        );
+    }
+    assert_eq!(runs[1].x_tw.get() - runs[0].x_tw.get(), 4 * 75);
+}
+
+#[test]
+fn a_justified_scaled_line_reaches_the_margin() {
+    // L-WTRACK: the justified stretch is made of real twips, after the
+    // scale: every full line ends where the unscaled ones do.
+    let dir = TempDir::new("l-wjustify");
+    write_probe_font(&dir);
+    let end = |extra: &str| -> f64 {
+        let text = ["parola"; 60].join(" ");
+        let body = paragraph(extra, &text).replacen(
+            "<w:p>",
+            r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>"#,
+            1,
+        );
+        let composed = compose_body(&dir, &body);
+        let lines = &composed.document.pages[0].lines;
+        assert!(lines.len() > 1);
+        let run = lines[0].runs.last().expect("a full line places a run");
+        // The space the break swallows draws past the margin.
+        let glyphs = run.glyphs.iter().take(run.glyphs.len() - 1);
+        run.x_tw.to_points() + glyphs.map(|glyph| glyph.advance_pt).sum::<f64>()
+    };
+    let natural = end("");
+    for percent in [80, 120] {
+        let scaled = end(&format!(r#"<w:w w:val="{percent}"/>"#));
+        assert!(
+            (scaled - natural).abs() < 1.0,
+            "{percent}: {scaled} {natural}"
+        );
+    }
 }
