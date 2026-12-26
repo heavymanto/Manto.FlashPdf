@@ -167,6 +167,7 @@ fn document(pages: Vec<RenderPage>, images: Vec<RenderImageXObject>) -> RenderDo
             },
             to_unicode: to_unicode(&spec),
             widths: widths(&spec),
+            synthetic: Default::default(),
         }],
         metadata: Metadata {
             title: None,

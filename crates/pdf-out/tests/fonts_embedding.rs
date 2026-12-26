@@ -91,6 +91,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
             },
             to_unicode: to_unicode(spec),
             widths: widths(spec),
+            synthetic: Default::default(),
         }],
         metadata: Metadata {
             title: None,

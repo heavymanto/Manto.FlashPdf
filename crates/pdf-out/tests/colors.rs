@@ -119,6 +119,7 @@ fn palette_document(underline: bool) -> RenderDocument {
             },
             to_unicode: to_unicode(&spec),
             widths: widths(&spec),
+            synthetic: Default::default(),
         }],
         metadata: Metadata {
             title: None,
