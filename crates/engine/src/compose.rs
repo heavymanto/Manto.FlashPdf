@@ -6604,8 +6604,6 @@ struct NoteFlowDraft<'a> {
     text: String,
     /// The entry's paragraphs, in order.
     paragraphs: &'a [Paragraph],
-    /// The marker run's character properties (T31x, law L6bis).
-    mark_props: Option<&'a Run>,
     /// The section of the paragraph carrying the first reference.
     section: usize,
 }
@@ -6784,7 +6782,6 @@ fn assign_note_numbers<'a>(
                     id: entry.id,
                     text,
                     paragraphs: &entry.paragraphs,
-                    mark_props: entry.mark_props.as_ref(),
                     section: section_index,
                 };
                 if is_endnote {
@@ -6899,6 +6896,9 @@ fn compose_note_flow(
         }
     }
     numbering.location.clone_from(&location);
+    let mark_style = styles
+        .note_mark_style(kind_name == "endnote")
+        .map(str::to_string);
     let mut flow = NoteFlow {
         paragraphs: Vec::with_capacity(draft.paragraphs.len()),
     };
@@ -6915,16 +6915,10 @@ fn compose_note_flow(
             .is_some_and(|number| styles.numbering_instance(number.num_id).is_some());
         let mut number_mark: Option<Paragraph> = None;
         if index == 0 {
-            let mut marker = draft.mark_props.cloned().unwrap_or_default();
-            // R-27 (L-NOTEMARK): the styles give the mark its font and
-            // size, never the run that carries it.
-            marker.props.font_family = None;
-            marker.props.font_theme = None;
-            marker.props.font_size = None;
-            marker.props.vert_align = None;
+            // R-27 (L-NOTEMARK): the named style gives the mark its look,
+            // never the run that carries it.
             let mark = Run {
-                style_id: marker.style_id,
-                props: marker.props,
+                style_id: mark_style.clone(),
                 content: vec![RunContent::Text(draft.text.clone())],
                 ..Run::default()
             };
@@ -7030,7 +7024,7 @@ fn compose_note_flow(
             && let Some(first) = flow_lines.first_mut()
         {
             let probe = Run {
-                style_id: draft.mark_props.and_then(|mark| mark.style_id.clone()),
+                style_id: mark_style.clone(),
                 ..Run::default()
             };
             let mark = walk.pilcrow_metrics_of(&probe, table)?;

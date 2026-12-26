@@ -52,6 +52,14 @@ use crate::theme::Theme;
 use crate::theme::theme_font_langs;
 use crate::xml::{Scanner, attribute, attribute_u32};
 
+/// The names of the styles of the note marks (`w:style/w:name`).
+const FOOTNOTE_MARK: &str = "footnote reference";
+const ENDNOTE_MARK: &str = "endnote reference";
+
+fn is_note_reference(name: &str) -> bool {
+    [FOOTNOTE_MARK, ENDNOTE_MARK].contains(&name)
+}
+
 /// Styles and theme of one package, ready for resolution (I-03):
 /// built once per document, immutable, `Send + Sync`.
 pub struct Styles {
@@ -358,6 +366,15 @@ impl Styles {
             }
         }
         collect_declaration(&mut report, &defaults, &theme);
+
+        // L-NOTEMARK (R-27): the mark of a note resolves through the
+        // style of its kind even when nothing refers to it.
+        for (index, style) in styles.iter().enumerate() {
+            if style.name.as_deref().is_some_and(is_note_reference) && in_roots.insert(index) {
+                roots.push(index);
+                chains.push(walk_chain_silently(index, &styles, &by_id));
+            }
+        }
 
         // Precomputed merges, one entry per root.
         let mut entries = HashMap::with_capacity(roots.len());
@@ -1014,6 +1031,18 @@ impl Styles {
     /// aggregated per document (I-03).
     pub fn report(&self) -> &StyleReport {
         &self.report
+    }
+
+    /// The style of the note marks (L-NOTEMARK, R-27): the character
+    /// style named "footnote reference" or "endnote reference".
+    pub fn note_mark_style(&self, endnote: bool) -> Option<&str> {
+        let name = if endnote { ENDNOTE_MARK } else { FOOTNOTE_MARK };
+        self.entries
+            .iter()
+            .filter(|(_, entry)| entry.style_type == StyleType::Character)
+            .filter(|(_, entry)| entry.name.as_deref() == Some(name))
+            .map(|(id, _)| id.as_str())
+            .min()
     }
 
     /// The numbering instance a numId resolves to (T16b, I-03
