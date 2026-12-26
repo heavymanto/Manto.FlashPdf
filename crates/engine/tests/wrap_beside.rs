@@ -328,7 +328,8 @@ fn a_top_and_bottom_anchor_pushes_its_lines_below_the_region() {
     // lands BELOW the region bottom - the image stays at the
     // natural anchor. Region: extent 2000 tw, offset 0, distT/B 0
     // -> [720, 2720] from the paragraph top 720; the natural first
-    // baseline 896 is inside, pushed to 2720 + 176 = 2896.
+    // baseline 896 is inside, pushed to 2720 + 176, plus the 33 tw of
+    // its 276 leading (L-BESIDEBEFORE, `sonda199.py`): 2929.
     let dir = TempDir::new("wrap-topbot-push");
     let body = wrap_paragraph(
         r#"<wp:wrapTopAndBottom/>"#,
@@ -356,10 +357,10 @@ fn a_top_and_bottom_anchor_pushes_its_lines_below_the_region() {
         .map(|line| line.baseline_tw.get())
         .collect();
     assert_eq!(
-        baselines[0], 2896,
+        baselines[0], 2929,
         "the anchor paragraph's first line is pushed below the region bottom"
     );
-    assert_eq!(baselines[1], 3149, "the following lines keep the rhythm");
+    assert_eq!(baselines[1], 3182, "the following lines keep the rhythm");
 }
 
 #[test]
@@ -484,4 +485,32 @@ fn a_page_break_leaves_the_figure_on_its_page() {
     assert_eq!(first(host.clone() + &own + &next), (2, 722));
     let before = next.replacen("<w:pPr>", "<w:pPr><w:pageBreakBefore/>", 1);
     assert_eq!(first(host + &before), (2, 722));
+}
+
+#[test]
+fn the_text_below_a_figure_keeps_its_space_before_and_its_leading() {
+    // L-BESIDEBEFORE (R-29, `sonda196.py`, `sonda198.py`): the figure is
+    // 2000 tw high at the top of its empty host.
+    let dir = TempDir::new("wrapbeside-before");
+    let top = |before: u32, line: u32, host_before: u32| {
+        let host = left_wrap_paragraph("<wp:wrapTopAndBottom/>", "").replacen(
+            r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
+            &format!(r#"<w:spacing w:before="{host_before}" w:after="120"/>"#),
+            1,
+        );
+        let next = text_paragraph("bbbbbb").replacen(
+            r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
+            &format!(
+                r#"<w:spacing w:before="{before}" w:after="0" w:line="{line}" w:lineRule="auto"/>"#
+            ),
+            1,
+        );
+        let composed = compose(&dir, &(text_paragraph("aaaaaa") + &host + &next));
+        let lines = &composed.document.pages[0].lines;
+        lines.last().unwrap().baseline_tw.get()
+    };
+    let plain = top(0, 240, 0);
+    assert_eq!(top(120, 240, 0), plain, "the space after covers it");
+    assert_eq!(top(360, 240, 0), plain + 240);
+    assert!(top(0, 360, 0) > plain, "the proportional leading stays");
 }
