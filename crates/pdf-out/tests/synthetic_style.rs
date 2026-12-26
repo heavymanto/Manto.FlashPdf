@@ -76,7 +76,7 @@ fn document(styles: &[SyntheticStyle], rotated: bool) -> RenderDocument {
     let run = |font: usize| PlacedRun {
         font,
         size_pt: 24.0,
-        x_tw: Twips::new(1000 + 1000 * font as i64),
+        x_tw: Twips::new(1000 + 1000 * font as i32),
         color: Color {
             r: 1.0,
             g: 0.0,

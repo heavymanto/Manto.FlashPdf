@@ -218,6 +218,18 @@ pub struct GlyphInk {
 }
 
 impl FontFace {
+    /// Whether the face serves a bold without a simulated one (law
+    /// L-SYNTHSTYLE, R-10): a weight of 600 or a variable weight.
+    pub fn is_bold_enough(&self) -> bool {
+        ttf_parser::Face::parse(&self.bytes, self.face_index).is_ok_and(|face| {
+            face.weight().to_number() >= 600
+                || face
+                    .variation_axes()
+                    .into_iter()
+                    .any(|axis| axis.tag == ttf_parser::Tag::from_bytes(b"wght"))
+        })
+    }
+
     /// The ink of one character (I-04 amendment, T27b, R-16): the
     /// glyph id from the cmap, the advance from hmtx and the box
     /// from the glyf outline header — read on demand, like

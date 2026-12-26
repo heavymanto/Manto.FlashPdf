@@ -21,7 +21,7 @@
 use std::collections::BTreeSet;
 
 use pdf_writer::types::{
-    CidFontType, LineCapStyle, LineJoinStyle, Predictor, SystemInfo, UnicodeCmap,
+    CidFontType, LineCapStyle, LineJoinStyle, Predictor, SystemInfo, TextRenderingMode, UnicodeCmap,
 };
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, Str, TextStr};
 use subsetter::GlyphRemapper;
@@ -32,7 +32,7 @@ use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
 use crate::revision::revision_mark_strokes;
 use crate::types::{
     Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderFreeform, RenderImage,
-    RenderImagePixels, RenderImageXObject, RenderMath, RenderPage,
+    RenderImagePixels, RenderImageXObject, RenderMath, RenderPage, SyntheticStyle,
 };
 use crate::underline::underline_geometry;
 
@@ -394,6 +394,8 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
     // The /BaseFont name with the deterministic subset tag.
     let mut base = Vec::with_capacity(SUBSET_TAG.len() + font.name.len());
     base.extend_from_slice(SUBSET_TAG);
+    // L-SYNTHSTYLE (R-10): one face, another subset, another tag.
+    base[5] += u8::from(font.synthetic.bold) + 2 * u8::from(font.synthetic.italic);
     base.extend_from_slice(font.name.as_bytes());
     let base_font = Name(&base);
 
@@ -808,6 +810,32 @@ struct PageStroke {
     color: Color,
 }
 
+/// Opens the simulated bold of a run (law L-SYNTHSTYLE, R-10): its glyphs
+/// are filled and stroked in the text color, size / 30 wide.
+fn begin_synthetic(content: &mut Content, synthetic: SyntheticStyle, run: &PlacedRun) {
+    if synthetic.bold {
+        content.set_text_rendering_mode(TextRenderingMode::FillStroke);
+        content.set_line_width(round4(run.size_pt / 30.0) as f32);
+        content.set_stroke_rgb(
+            color4(run.color.r) as f32,
+            color4(run.color.g) as f32,
+            color4(run.color.b) as f32,
+        );
+    }
+}
+
+/// Closes it: the next run fills again.
+fn end_synthetic(content: &mut Content, synthetic: SyntheticStyle) {
+    if synthetic.bold {
+        content.set_text_rendering_mode(TextRenderingMode::Fill);
+    }
+}
+
+/// The slant of the text matrix, a simulated italic (law L-SYNTHSTYLE).
+fn slant(synthetic: SyntheticStyle) -> f32 {
+    if synthetic.italic { 0.3463 } else { 0.0 }
+}
+
 /// Paints the collected strokes, one saved state each.
 fn paint_strokes(content: &mut Content, strokes: Vec<PageStroke>) {
     for stroke in strokes {
@@ -961,6 +989,10 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 color4(run.color.b) as f32,
             );
 
+            let synthetic = context.document.fonts[run.font].synthetic;
+            begin_synthetic(&mut content, synthetic, run);
+            let slant = slant(synthetic);
+
             let mut x = round4(run.x_tw.to_points());
             let run_start = x;
             // C3c (G3, law L-BTLR, stage 4): the ROTATED line - the
@@ -1011,12 +1043,12 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                         0.0,
                         1.0,
                         -1.0,
-                        0.0,
+                        slant,
                         vertical_x as f32,
                         emit_x as f32,
                     ]);
                 } else {
-                    content.set_text_matrix([1.0, 0.0, 0.0, 1.0, emit_x as f32, y as f32]);
+                    content.set_text_matrix([1.0, 0.0, slant, 1.0, emit_x as f32, y as f32]);
                 }
                 let cid = context.subsets[run.font]
                     .remapper
@@ -1029,6 +1061,8 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     open_until = None;
                 }
             }
+
+            end_synthetic(&mut content, synthetic);
 
             // The underline law stroke, in the run color, spanning
             // the run extent.
@@ -1275,9 +1309,12 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     color4(run.color.g) as f32,
                     color4(run.color.b) as f32,
                 );
+                let synthetic = context.document.fonts[run.font].synthetic;
+                begin_synthetic(&mut content, synthetic, run);
+                let slant = slant(synthetic);
                 let mut x = round4(run.x_tw.to_points());
                 for glyph in &run.glyphs {
-                    content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x as f32, line_baseline as f32]);
+                    content.set_text_matrix([1.0, 0.0, slant, 1.0, x as f32, line_baseline as f32]);
                     let cid = context.subsets[run.font]
                         .remapper
                         .get(glyph.id)
@@ -1285,6 +1322,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     content.show(Str(&cid.to_be_bytes()));
                     x = round4(x + glyph.advance_pt);
                 }
+                end_synthetic(&mut content, synthetic);
                 // L-BOXUNDER (R-29): the page's underline law, in box
                 // space.
                 if run.underline && !run.glyphs.is_empty() {

@@ -1890,7 +1890,9 @@ fn merge_fonts(
     let mut remap = Vec::with_capacity(table_fonts.len());
     for font in table_fonts {
         let index = match merged.iter().position(|existing| {
-            existing.face_index == font.face_index && existing.bytes == font.bytes
+            existing.face_index == font.face_index
+                && existing.synthetic == font.synthetic
+                && existing.bytes == font.bytes
         }) {
             Some(index) => {
                 // The same face met through the cells: the glyph
@@ -13358,7 +13360,7 @@ pub(crate) struct FontTable {
     /// The effective family of each eastAsia slot (law L-EASTASIASUB).
     east_asian_families: HashMap<String, String>,
     by_request: HashMap<(String, bool, bool), usize>,
-    by_face: HashMap<(String, String), usize>,
+    by_face: HashMap<(String, String, bool, bool), usize>,
     faces: Vec<FontFace>,
     /// The vertical metrics of every face (T12d): the vertAlign law
     /// reads the hhea of the run's face.
@@ -13513,6 +13515,7 @@ impl FontTable {
                     },
                     to_unicode: BTreeMap::new(),
                     widths: BTreeMap::new(),
+                    synthetic: pdf_out::SyntheticStyle::default(),
                 });
                 self.builders.push(ToUnicodeBuilder::new());
                 self.widths.push(BTreeMap::new());
@@ -13523,7 +13526,19 @@ impl FontTable {
             }
         }
         let selected = store.select(family, FontStyle { bold, italic });
-        let face_key = (selected.family.clone(), selected.subfamily.clone());
+        // L-SYNTHSTYLE (R-10): a simulated style is a font of its own.
+        let mut synthetic = pdf_out::SyntheticStyle::default();
+        if selected.approximated {
+            synthetic.italic = italic && !selected.style.italic;
+            synthetic.bold =
+                bold && !selected.style.bold && !store.load(&selected)?.is_bold_enough();
+        }
+        let face_key = (
+            selected.family.clone(),
+            selected.subfamily.clone(),
+            synthetic.bold,
+            synthetic.italic,
+        );
         let index = match self.by_face.get(&face_key) {
             Some(&index) => index,
             None => {
@@ -13554,6 +13569,7 @@ impl FontTable {
                     },
                     to_unicode: BTreeMap::new(),
                     widths: BTreeMap::new(),
+                    synthetic,
                 });
                 self.builders.push(ToUnicodeBuilder::new());
                 self.widths.push(BTreeMap::new());

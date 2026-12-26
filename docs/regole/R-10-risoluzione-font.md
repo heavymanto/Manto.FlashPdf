@@ -339,3 +339,20 @@ se seguono un carattere orientale, se aprono un testo orientale, o se il run ha 
 (`· × ÷ ° ± § © £ ½`), il greco e il cirillico mai. Lacuna: `€` e `²`, che LibreOffice tratta come segni in comune.
 
 Test: `engine/tests/script_slot.rs`.
+
+## L-SYNTHSTYLE — grassetto e corsivo simulati (26 dicembre 2026)
+
+Quando il font scelto non ha lo stile chiesto dal testo, LibreOffice 26.2.7.3 lo simula (`sonda191.py`, `sonda192.py`,
+35 famiglie):
+
+- **grassetto**, se il font ha un peso (`usWeightClass`) sotto 600 e non è a peso variabile: i glifi sono riempiti e
+  contornati nel colore del testo, con un tratto largo **corpo / 30** (corpo effettivo, anche negli apici);
+- **corsivo**, se il font non è corsivo: matrice del testo inclinata di **0,34625**.
+
+Gli avanzamenti e le altezze di riga non cambiano. Il font simulato è un font a parte nel PDF (stesso programma, altro
+sottoinsieme, altra etichetta).
+
+**Lacune:** LibreOffice non simula il grassetto quando il carattere arriva da un ripiego coreano (`한` in Arial grassetto);
+i font incorporati nel documento e le equazioni non sono coperti.
+
+Test: `pdf-out/tests/synthetic_style.rs`, `engine/tests/synthetic_style.rs`.

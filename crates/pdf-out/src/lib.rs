@@ -51,6 +51,6 @@ pub use types::{
     RenderFrameStroke, RenderFreeform, RenderImage, RenderImagePixels, RenderImageXObject,
     RenderLine, RenderMath, RenderMathAtom, RenderMathBar, RenderPage, RenderPageFrame, RenderRule,
     RenderTable, RenderTableStroke, RenderTableVertical, RenderTextbox, RevisionMark,
-    RevisionMarkKind, UnderlineGeometry, WinBox,
+    RevisionMarkKind, SyntheticStyle, UnderlineGeometry, WinBox,
 };
 pub use underline::underline_geometry;
