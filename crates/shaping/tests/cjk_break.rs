@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! Law L-CJKBREAK (R-03): where Chinese and Japanese lines close. The
+//! numbers are LibreOffice 26.2.7.3's (`sonda188.py`, `sonda189.py`).
+
+mod support;
+
+use shaping::{ShapeRun, Shaper};
+use support::{FaceSpec, face};
+
+/// Ten ideographs of 10 pt each open every probe.
+const TEN: &str = "一丁七万丈三上下不与";
+
+/// The lines of `text`: ideographs and full-width marks 10 pt wide, the
+/// ASCII characters 5 pt.
+fn lines(text: &str, width_pt: f64) -> Vec<String> {
+    let mut spec = FaceSpec::new();
+    for character in text.chars() {
+        spec = spec.with_glyph(character, if character.is_ascii() { 500 } else { 1000 });
+    }
+    let shaped = Shaper::new()
+        .shape(&[ShapeRun {
+            text: text.to_string(),
+            face: face(&spec),
+            size_pt: 10.0,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+        }])
+        .expect("shaping must succeed");
+    shaped
+        .break_lines(width_pt)
+        .iter()
+        .map(|line| line.text.clone())
+        .collect()
+}
+
+/// How many characters the first line takes when `mark` is the first one
+/// that does not fit after ten ideographs.
+fn first_line(mark: char, rest: &str) -> usize {
+    lines(&format!("{TEN}{mark}{rest}"), 106.0)[0]
+        .chars()
+        .count()
+}
+
+#[test]
+fn a_line_breaks_between_two_ideographs() {
+    assert_eq!(lines(&format!("{TEN}丐丑"), 106.0), [TEN, "丐丑"]);
+    // Next to Latin text too: the words stay whole.
+    assert_eq!(lines("上下 IAA不与丐丑", 46.0), ["上下 IAA", "不与丐丑"]);
+    assert_eq!(lines("上下不IAA与丐", 42.0), ["上下不", "IAA与丐"]);
+}
+
+#[test]
+fn a_full_stop_or_a_comma_hangs_past_the_margin() {
+    for mark in "。、，．".chars() {
+        assert_eq!(first_line(mark, "丐丑"), 11, "{mark}");
+        assert_eq!(first_line(mark, "あい"), 11, "{mark}");
+    }
+    // At the end of the paragraph as well.
+    assert_eq!(first_line('。', ""), 11);
+    // One mark at most.
+    assert_eq!(lines(&format!("{TEN}。。丐"), 106.0)[0], &TEN[..27]);
+}
+
+#[test]
+fn the_other_full_width_marks_hang_in_chinese_only() {
+    for mark in "！？：；".chars() {
+        assert_eq!(first_line(mark, "丐丑"), 11, "{mark}");
+        assert_eq!(first_line(mark, "あい"), 9, "{mark}");
+    }
+}
+
+#[test]
+fn a_closing_mark_takes_an_ideograph_down() {
+    for mark in "）」』】〕》〉々".chars() {
+        assert_eq!(first_line(mark, "丐丑"), 9, "{mark}");
+    }
+    // An opening one never closes a line.
+    assert_eq!(
+        lines(&format!("{}（丐丑", &TEN[..27]), 106.0)[0],
+        &TEN[..27]
+    );
+}
+
+#[test]
+fn an_ellipsis_or_a_chinese_percent_sign_may_open_a_line() {
+    assert_eq!(first_line('…', "丐丑"), 10);
+    assert_eq!(first_line('…', "あい"), 10);
+    assert_eq!(first_line('％', "丐丑"), 10);
+    assert_eq!(first_line('％', "あい"), 9);
+}
+
+#[test]
+fn korean_breaks_at_its_spaces() {
+    assert_eq!(lines("한국어 문장은", 45.0), ["한국어", "문장은"]);
+}
