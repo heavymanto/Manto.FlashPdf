@@ -469,3 +469,36 @@ fn the_east_asian_spaces_squeeze_like_the_latin_ones() {
     assert_eq!(lines(1510), 1, "1.5 pt squeeze");
     assert_eq!(lines(1460), 2, "4 pt do not");
 }
+
+#[test]
+fn the_balanced_width_gives_east_asian_spaces_half_an_em() {
+    // L-BALANCESPACE (`sonda215.py`): with the compatibility switch, in
+    // any East Asian font, the Latin spaces of one keep their width.
+    let dir = TempDir::new("l-slot-balance");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("ProbeEA.ttf", &ttf(&probe_east_asia()));
+    let spaces = |compat: &str, hint: &str| {
+        let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA"{hint}"#);
+        let spec = DocxSpec::a4(&[])
+            .with_extra_body(&paragraph(&slots, "", "a a"))
+            .with_styles(&styles())
+            .with_settings(&format!(
+                r#"<w:settings xmlns:w="{}"><w:compat>{compat}</w:compat></w:settings>"#,
+                support::W_NS
+            ));
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let engine = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds");
+        engine.compose(&docx).expect("the fixture composes")
+    };
+    let (on, hint) = (
+        "<w:balanceSingleByteDoubleByteWidth/>",
+        r#" w:hint="eastAsia""#,
+    );
+    for (compat, hint, units) in [("", hint, 300), (on, hint, 500), (on, "", 250)] {
+        let line = spaces(compat, hint);
+        assert_advances(&line, &[at(500, 11.0), at(units, 11.0), at(500, 11.0)]);
+    }
+}
