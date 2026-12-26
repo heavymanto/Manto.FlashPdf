@@ -4075,9 +4075,7 @@ pub(crate) fn compose_document(
                         float_push.push(paragraphs.len());
                     }
                     LaneFit::Beside { left_tw, width_tw } => {
-                        bands.narrow_left_tw = left_tw;
-                        bands.narrow_width_tw = width_tw;
-                        bands.narrow_width_pt = f64::from(width_tw) / 20.0;
+                        bands.side = Side::lane(left_tw, width_tw);
                     }
                     LaneFit::Below => {
                         wrap_bands = None;
@@ -4272,31 +4270,26 @@ pub(crate) fn compose_document(
                                     walk.box_width_tw,
                                     sections[section_index].text_top_tw,
                                     sections[section_index].text_left_tw,
+                                    sections[section_index].column_width_tw,
                                     tight,
                                 ) {
                                     // L-ANCBOX (R-29): without room at
                                     // the sides the box wraps like a
                                     // topAndBottom one.
                                     Some(region)
-                                        if side_room_tw(
+                                        if lacks_side_room(
                                             &anchor_position_of_textbox(&textbox.position),
-                                            first_box
-                                                .map_or(walk.box_left_tw, |first| first.left_tw),
-                                            walk.box_left_tw + walk.box_width_tw,
-                                        )
-                                        .unwrap_or(region.narrow_width_tw)
-                                            < if segment_list.len() == 1 {
-                                                MIN_BOX_LANE_TW
-                                            } else {
-                                                MIN_BOX_TEXT_LANE_TW
-                                            }
-                                            && (textbox.position.v_relative
-                                                == docx_model::TextboxRelative::Text
-                                                || (matches!(
-                                                    textbox.position.v_relative,
-                                                    docx_model::TextboxRelative::Page
-                                                        | docx_model::TextboxRelative::Margin
-                                                ) && textbox.position.v_align.is_none())) =>
+                                            &region,
+                                            &walk,
+                                            first_box,
+                                            empty_host(&segment_list, number),
+                                        ) && (textbox.position.v_relative
+                                            == docx_model::TextboxRelative::Text
+                                            || (matches!(
+                                                textbox.position.v_relative,
+                                                docx_model::TextboxRelative::Page
+                                                    | docx_model::TextboxRelative::Margin
+                                            ) && textbox.position.v_align.is_none())) =>
                                     {
                                         if let Some(shape) = all_textboxes.last_mut() {
                                             shape.position.wrap =
@@ -4351,6 +4344,9 @@ pub(crate) fn compose_document(
                         let only_segment = segment_list.len() == 1;
                         if only_segment {
                             let (flow, placed) = walk.pilcrow(&mut table)?;
+                            if let Some(bands) = wrap_bands.as_mut() {
+                                bands.land(band_effective(&bands.curr_rule, &flow.metrics));
+                            }
                             flow_lines.push(flow);
                             placed_lines.push(placed);
                         }
@@ -4380,7 +4376,9 @@ pub(crate) fn compose_document(
                                 // through). Everything else keeps the
                                 // honest reason (topAndBottom is
                                 // stage C, the barrier push).
-                                match &position.wrap {
+                                let mut position = position.clone();
+                                let wrap = position.wrap.clone();
+                                match &wrap {
                                     docx_model::AnchorWrap::Square
                                     | docx_model::AnchorWrap::Tight { polygon: true } => {
                                         // N2-6: only the tight wrap
@@ -4391,14 +4389,30 @@ pub(crate) fn compose_document(
                                             docx_model::AnchorWrap::Tight { .. }
                                         );
                                         match wrap_region_of(
-                                            position,
+                                            &position,
                                             line_rule(resolved.line_spacing),
                                             walk.box_left_tw,
                                             walk.box_width_tw,
                                             sections[section_index].text_top_tw,
                                             sections[section_index].text_left_tw,
+                                            sections[section_index].column_width_tw,
                                             tight,
                                         ) {
+                                            // L-ANCBOX (R-29): without room at
+                                            // the sides the picture wraps like
+                                            // a topAndBottom one.
+                                            Some(region)
+                                                if lacks_side_room(
+                                                    &position,
+                                                    &region,
+                                                    &walk,
+                                                    first_box,
+                                                    empty_host(&segment_list, number),
+                                                ) =>
+                                            {
+                                                position.wrap =
+                                                    docx_model::AnchorWrap::TopAndBottom;
+                                            }
                                             Some(region) => wrap_bands = Some(region),
                                             None => {
                                                 // An axis outside the
@@ -4477,6 +4491,9 @@ pub(crate) fn compose_document(
                                 let only_segment = segment_list.len() == 1;
                                 if only_segment {
                                     let (flow, placed) = walk.pilcrow(&mut table)?;
+                                    if let Some(bands) = wrap_bands.as_mut() {
+                                        bands.land(band_effective(&bands.curr_rule, &flow.metrics));
+                                    }
                                     flow_lines.push(flow);
                                     placed_lines.push(placed);
                                 }
@@ -4715,13 +4732,17 @@ pub(crate) fn compose_document(
                 }
                 // Law L-ANCHOR-FIRSTLINE: an anchored shape takes no
                 // line, so the text behind it still opens the
-                // paragraph and owns the first-line box (L5-178). Law
+                // paragraph and owns the first-line box (L5-178); so does
+                // an anchored picture (L-BESIDEINDENT). Law
                 // L-BREAK-FIRSTLINE: so does the text behind a page or
                 // column break that opens the paragraph (L5-227).
                 let number = if segment_list[..number].iter().all(|earlier| {
                     matches!(
                         earlier.image.as_ref().map(|image| &image.wrap),
                         Some(WrapKind::Textbox(shape)) if !shape.position.inline
+                    ) || matches!(
+                        earlier.image.as_ref().map(|image| &image.wrap),
+                        Some(WrapKind::Floating(_))
                     ) || earlier.is_bare_break()
                 }) {
                     0
@@ -5150,6 +5171,9 @@ pub(crate) fn compose_document(
                 // Safety net: every paragraph must have at least one line
                 // (pilcrow) even if all segments were skipped.
                 let (flow, placed) = walk.pilcrow(&mut table)?;
+                if let Some(bands) = wrap_bands.as_mut() {
+                    bands.land(band_effective(&bands.curr_rule, &flow.metrics));
+                }
                 flow_lines.push(flow);
                 placed_lines.push(placed);
                 ParagraphFlow {
@@ -15446,6 +15470,35 @@ fn side_room_tw(
     Some(beside_left.max(right_tw - box_right_tw - first_left_tw))
 }
 
+/// Whether nothing but the anchor of `segments[anchor]` is in its paragraph.
+fn empty_host(segments: &[Segment<'_>], anchor: usize) -> bool {
+    segments
+        .iter()
+        .enumerate()
+        .all(|(number, segment)| number == anchor || segment.is_empty())
+}
+
+/// Whether the paragraph of an anchor goes below it for want of room at its
+/// sides (law L-ANCBOX, R-29).
+fn lacks_side_room(
+    position: &docx_model::AnchorPosition,
+    region: &WrapBands,
+    walk: &Walk<'_>,
+    first_box: Option<&FirstLineBox>,
+    empty_host: bool,
+) -> bool {
+    let right_tw = walk.box_left_tw + walk.box_width_tw;
+    let first_left_tw = first_box.map_or(walk.box_left_tw, |first| first.left_tw);
+    let room_tw = side_room_tw(position, first_left_tw, right_tw)
+        .unwrap_or_else(|| region.side.bounds(walk.box_left_tw, right_tw).1);
+    room_tw
+        < if empty_host {
+            MIN_BOX_LANE_TW
+        } else {
+            MIN_BOX_TEXT_LANE_TW
+        }
+}
+
 /// The wrap region of an anchor (N2-1 laws L-W1..L-W3,
 /// `TMP\docx-new2\verbale-n2-1.md`; G3 L-IMGWRAP extends the axes,
 /// `TMP\g3\diag-wrap\verbale.md` legge 1): the image rect from the
@@ -15473,6 +15526,7 @@ fn wrap_region_of(
     box_width_tw: i32,
     text_top_tw: i32,
     text_left_tw: i32,
+    column_width_tw: i32,
     tight: bool,
 ) -> Option<WrapBands> {
     let PosOrAlign::Offset(v_off) = &position.vertical.pos_or_align else {
@@ -15498,13 +15552,22 @@ fn wrap_region_of(
         // approximates to the first column - declared, the
         // single-column reading of the whole band driver).
         (RelativeFrom::Page, PosOrAlign::Offset(h_off)) => *h_off - text_left_tw,
-        _ => match &position.horizontal.pos_or_align {
-            PosOrAlign::Align(keyword) => match keyword.as_str() {
-                "left" => box_left_tw,
-                "right" => box_right_tw - img_width_tw,
-                "center" => box_left_tw + (box_width_tw - img_width_tw) / 2,
-                _ => return None,
-            },
+        (axis, pos_or_align) => match pos_or_align {
+            // An alignment on the margins ignores the indents, one on the
+            // column does not (`sonda194.py`).
+            PosOrAlign::Align(keyword) => {
+                let (left_tw, right_tw) = if *axis == RelativeFrom::Margin {
+                    (0, column_width_tw)
+                } else {
+                    (box_left_tw, box_right_tw)
+                };
+                match keyword.as_str() {
+                    "left" => left_tw,
+                    "right" => right_tw - img_width_tw,
+                    "center" => left_tw + (right_tw - left_tw - img_width_tw) / 2,
+                    _ => return None,
+                }
+            }
             // L-ANCBOX (R-29): from the column, not from the indent.
             PosOrAlign::Offset(h_off) => *h_off,
         },
@@ -15518,11 +15581,18 @@ fn wrap_region_of(
     // is the image edge inflated by its own distance.
     let room_left = img_x0 - dist_l - box_left_tw;
     let room_right = box_right_tw - (img_x1 + dist_r);
-    let (narrow_left_tw, narrow_width_tw) = if room_left >= room_right {
-        (box_left_tw, (img_x0 - dist_l - box_left_tw).max(0))
+    let side = if room_left >= room_right {
+        Side {
+            start_tw: 0,
+            end_tw: Some(img_x0 - dist_l),
+            indented: true,
+        }
     } else {
-        let left = img_x1 + dist_r;
-        (left, (box_right_tw - left).max(0))
+        Side {
+            start_tw: img_x1 + dist_r,
+            end_tw: None,
+            indented: true,
+        }
     };
     // N2-6 (law L-W-TSTRAD): only a TIGHT wrap interpolates the
     // band edge at the distB frontier - the one line whose box
@@ -15547,9 +15617,7 @@ fn wrap_region_of(
         None
     };
     Some(WrapBands {
-        narrow_left_tw,
-        narrow_width_tw,
-        narrow_width_pt: narrow_width_tw as f64 / 20.0,
+        side,
         region_top_tw: v_off - dist_t,
         region_bottom_tw: v_off + img_height_tw + dist_b,
         tight_frontier,
@@ -15685,9 +15753,7 @@ impl FloatLanes {
     /// paragraph behind it.
     fn region(&self, top_tw: i32, height_tw: i32) -> WrapBands {
         WrapBands {
-            narrow_left_tw: self.right.0,
-            narrow_width_tw: self.right.1,
-            narrow_width_pt: f64::from(self.right.1) / 20.0,
+            side: Side::lane(self.right.0, self.right.1),
             region_top_tw: top_tw,
             region_bottom_tw: top_tw + height_tw,
             tight_frontier: None,
@@ -15807,21 +15873,58 @@ struct TightFrontier {
 enum BandThread {
     /// The paragraph's full thread.
     Full,
-    /// The region's narrowed thread.
-    Narrow,
-    /// The interpolated tight-straddle thread: the frontier line
-    /// breaks at the relaxed edge.
-    Straddle { left_tw: i32, width_tw: i32 },
+    /// Beside the region, or at the relaxed edge of the interpolated
+    /// tight-straddle frontier.
+    Beside(Side),
 }
 
 impl BandThread {
-    /// The thread's bounds (left, width) in twips.
-    fn bounds(self, bands: &WrapBands, walk: &Walk<'_>) -> (i32, i32) {
+    /// The bounds (left, width) in twips of a line of the paragraph that
+    /// starts at `left_tw` and ends at `right_tw` in the full thread.
+    fn bounds(self, left_tw: i32, right_tw: i32) -> (i32, i32) {
         match self {
-            BandThread::Full => (walk.box_left_tw, walk.box_width_tw),
-            BandThread::Narrow => (bands.narrow_left_tw, bands.narrow_width_tw),
-            BandThread::Straddle { left_tw, width_tw } => (left_tw, width_tw),
+            BandThread::Full => (left_tw, right_tw - left_tw),
+            BandThread::Beside(side) => side.bounds(left_tw, right_tw),
         }
+    }
+}
+
+/// The room at one side of an obstacle, in twips from the column's left
+/// edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Side {
+    start_tw: i32,
+    /// `None` at the right of the obstacle: the paragraph ends the line.
+    end_tw: Option<i32>,
+    /// Whether a line adds its indent to the start (law L-BESIDEINDENT,
+    /// the anchors) or only stays inside its paragraph (L-FLOATBESIDE).
+    indented: bool,
+}
+
+impl Side {
+    /// The room beside a floating table.
+    fn lane(left_tw: i32, width_tw: i32) -> Self {
+        Side {
+            start_tw: left_tw,
+            end_tw: Some(left_tw + width_tw),
+            indented: false,
+        }
+    }
+
+    /// The (left, width) of a line whose full thread is given.
+    fn bounds(self, left_tw: i32, right_tw: i32) -> (i32, i32) {
+        let right_tw = self.end_tw.map_or(right_tw, |end| end.min(right_tw));
+        let inside_tw = self.start_tw.max(left_tw);
+        let mut start_tw = inside_tw;
+        if self.indented {
+            // Without room for a word the indent does not apply twice:
+            // the line would go below the obstacle (declared lacuna).
+            let again_tw = self.start_tw + left_tw.max(0);
+            if right_tw - again_tw >= MIN_BOX_TEXT_LANE_TW {
+                start_tw = again_tw;
+            }
+        }
+        (start_tw, (right_tw - start_tw).max(0))
     }
 }
 
@@ -15836,10 +15939,8 @@ impl BandThread {
 /// outside (a region crossing a page break is a declared lacuna).
 #[derive(Clone)]
 struct WrapBands {
-    /// The narrowed thread: left edge and width.
-    narrow_left_tw: i32,
-    narrow_width_tw: i32,
-    narrow_width_pt: f64,
+    /// The room beside the region.
+    side: Side,
     /// The region in flow twips: a line whose box intersects it
     /// breaks against the narrowed thread (L-W4).
     region_top_tw: i32,
@@ -15935,23 +16036,20 @@ impl WrapBands {
                 let f = ((box_top_tw - frontier.img_bottom_tw) as f64 / frontier.dist_b_tw as f64)
                     .clamp(0.0, 1.0);
                 let relax_tw = ((frontier.dist_tw as f64) * (1.0 - f)).round() as i32;
-                let (left_tw, width_tw) = if frontier.text_right {
-                    let left_tw = frontier.img_edge_tw + relax_tw;
-                    (
-                        left_tw,
-                        self.narrow_left_tw + self.narrow_width_tw - left_tw,
-                    )
+                return BandThread::Beside(if frontier.text_right {
+                    Side {
+                        start_tw: frontier.img_edge_tw + relax_tw,
+                        ..self.side
+                    }
                 } else {
-                    let right_tw = frontier.img_edge_tw - relax_tw;
-                    (self.narrow_left_tw, right_tw - self.narrow_left_tw)
-                };
-                return BandThread::Straddle {
-                    left_tw,
-                    width_tw: width_tw.max(0),
-                };
+                    Side {
+                        end_tw: Some(frontier.img_edge_tw - relax_tw),
+                        ..self.side
+                    }
+                });
             }
         }
-        BandThread::Narrow
+        BandThread::Beside(self.side)
     }
 }
 
@@ -16052,13 +16150,29 @@ fn compose_segment_bands(
             // guard only bounds a bug.
             break;
         }
+        let first = (number == 0 && pairs.is_empty())
+            .then_some(first_box)
+            .flatten();
+        let rest_bounds = band.bounds(walk.box_left_tw, walk.box_left_tw + walk.box_width_tw);
+        let first_bounds =
+            first.map(|first| band.bounds(first.left_tw, first.left_tw + first.width_tw));
         let width_pt = match band {
             BandThread::Full => walk.width_pt,
-            BandThread::Narrow => bands.narrow_width_pt,
-            BandThread::Straddle { width_tw, .. } => width_tw as f64 / 20.0,
+            BandThread::Beside(_) => f64::from(rest_bounds.1) / 20.0,
         };
-        let broken =
-            shaped.break_lines_from_tail_glue(cursor, width_pt, walk.compression(), tail_glue);
+        let broken = match (first, first_bounds) {
+            // The cursor is still at the start of the text.
+            (Some(first), Some(bounds)) => shaped.break_lines_tail_glue_with(
+                match band {
+                    BandThread::Full => first.width_pt,
+                    BandThread::Beside(_) => f64::from(bounds.1) / 20.0,
+                },
+                width_pt,
+                walk.compression(),
+                tail_glue,
+            ),
+            _ => shaped.break_lines_from_tail_glue(cursor, width_pt, walk.compression(), tail_glue),
+        };
         if broken.is_empty() {
             break;
         }
@@ -16071,30 +16185,19 @@ fn compose_segment_bands(
                 switched = Some((line.glyph_start, line_band));
                 break;
             }
-            // The box of this line: the band's, intersected with
-            // the paragraph's first-line box on its own first
-            // line.
-            let first = number == 0 && pairs.is_empty();
-            let line_box = match (band, first.then_some(first_box).flatten()) {
-                (BandThread::Full, f) => f.cloned(),
-                (thread, f) => {
-                    let (left_tw, width_tw) = thread.bounds(bands, walk);
-                    match f {
-                        Some(f) => {
-                            let left = f.left_tw.max(left_tw);
-                            let right = (f.left_tw + f.width_tw).min(left_tw + width_tw);
-                            Some(FirstLineBox {
-                                left_tw: left,
-                                width_tw: (right - left).max(0),
-                                width_pt: ((right - left).max(0)) as f64 / 20.0,
-                            })
-                        }
-                        None => Some(FirstLineBox {
-                            left_tw,
-                            width_tw,
-                            width_pt: width_tw as f64 / 20.0,
-                        }),
-                    }
+            // The box of this line: the band's, with the first-line box
+            // of the paragraph on its own first line.
+            let opening = number == 0 && pairs.is_empty();
+            let line_box = match (band, first.filter(|_| opening)) {
+                (BandThread::Full, first) => first.cloned(),
+                (BandThread::Beside(_), _) => {
+                    let (left_tw, width_tw) =
+                        first_bounds.filter(|_| opening).unwrap_or(rest_bounds);
+                    Some(FirstLineBox {
+                        left_tw,
+                        width_tw,
+                        width_pt: f64::from(width_tw) / 20.0,
+                    })
                 }
             };
             pairs.push(walk.line(

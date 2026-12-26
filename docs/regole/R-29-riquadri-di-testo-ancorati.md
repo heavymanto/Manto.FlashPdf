@@ -25,10 +25,29 @@ Per un riquadro di testo DrawingML (`wps`) ancorato con `wp:wrapSquare`:
 
 **Stato del codice:** 1-6 implementati (il 4 con `empty_box_hosts`, I-06).
 
-**Lacune dichiarate:** i paragrafi dopo il primo usano lo spazio calcolato sul rientro del primo; oltre i 200 twip
-una parola più larga dello spazio viene spezzata, in LibreOffice scende sotto; dopo un ospite vuoto con 30-200
-twip accanto il testo seguente parte una riga più in basso che in LibreOffice; un ospite con testo il cui riquadro
-non entra nella pagina in LibreOffice passa alla pagina seguente, da noi no.
+7. i punti 3 e 5 valgono anche per le **immagini** ancorate (26 dicembre 2026, `sonda195.py`: 39 casi su 56). Documento: L5-230.
+
+**Lacune dichiarate:** oltre i 200 twip una parola più larga dello spazio viene spezzata, in LibreOffice scende sotto;
+un ospite con testo il cui riquadro non entra nella pagina in LibreOffice passa alla pagina seguente, da noi no; con posto
+su entrambi i lati LibreOffice riempie prima il sinistro e poi il destro della stessa riga, noi solo il più largo
+(`sonda193.py`, casi «pieno»).
+
+## L-BESIDEINDENT — i rientri accanto a un ostacolo (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Accanto a un'immagine o a un riquadro ancorati (`wrapSquare`, `wrapTight`) **ogni riga applica il rientro del suo paragrafo a
+partire dal bordo dell'ostacolo**, non solo dal margine:
+
+- a destra dell'ostacolo la riga comincia a *bordo destro + distanza + rientro* (di prima riga o sporgente per la prima);
+- a sinistra comincia al rientro e finisce al bordo sinistro meno la distanza; il rientro destro conta dalla colonna;
+- vale per il paragrafo che ospita l'ancora e per tutti quelli che incontrano l'ostacolo, ognuno coi propri rientri;
+- il testo dopo un'immagine ancorata apre il paragrafo e ha il rientro di prima riga;
+- un allineamento (`wp:align`) sull'asse `margin` conta dalla colonna, sull'asse `column` dai rientri del paragrafo.
+
+Se così resta meno di 200 twip il rientro si applica una volta sola (LibreOffice manderebbe la riga sotto). Le tabelle
+flottanti seguono invece R-21. Lacuna: asse `column` con rientro sporgente, l'immagine parte dal rientro della prima riga.
+
+Sonde: `sonda194.py` (189 casi su 192, erano 6 su 60), `sonda193.py`. Documenti: L5-175 (6 pagine, erano 7), L5-185.
+Test: `wrap_beside.rs`, `anchored_box.rs`.
 
 ## L-BOXINK
 
