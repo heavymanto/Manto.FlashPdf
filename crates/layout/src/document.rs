@@ -979,6 +979,7 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         shaping::LineRule::Auto { line: n } if n < 240 => {
@@ -988,6 +989,7 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         _ => line.metrics,

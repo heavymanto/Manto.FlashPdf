@@ -515,6 +515,7 @@ fn the_numbering_marker_keeps_natural_advances() {
             ambient_ascent_pt: 0.0,
             descent_pt: 0.0,
             single_tw: 0,
+            blank_single_tw: 0,
         },
         glyphs: vec![
             LineGlyph {

@@ -50,6 +50,7 @@ fn arial9() -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: 1.9,
         single_tw: 207,
+        blank_single_tw: 0,
     }
 }
 
@@ -60,6 +61,7 @@ fn arial10() -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: 2.11,
         single_tw: 230,
+        blank_single_tw: 0,
     }
 }
 
@@ -133,6 +135,7 @@ fn auto_below_single_intra_step_is_idempotent_on_boxed_parts() {
         ambient_ascent_pt: 0.0,
         descent_pt: 40.0 / 20.0,
         single_tw: 207,
+        blank_single_tw: 0,
     };
     assert_eq!(line_advance_tw(&boxed, &boxed, &auto(232)), 201);
     assert_eq!(line_advance_tw(&m, &boxed, &auto(232)), 201);
@@ -171,6 +174,7 @@ fn boundary_arriving_auto_below_single_reads_the_box_ascent() {
         ambient_ascent_pt: 0.0,
         descent_pt: 40.0 / 20.0,
         single_tw: 207,
+        blank_single_tw: 0,
     };
     assert_eq!(boundary_advance_tw(&m, &boxed, &auto(240)), 198);
 }

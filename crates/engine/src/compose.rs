@@ -4667,6 +4667,7 @@ pub(crate) fn compose_document(
                                         ambient_ascent_pt: 0.0,
                                         descent_pt: composed.box_descent_pt,
                                         single_tw: 0,
+                                        blank_single_tw: 0,
                                     },
                                 );
                                 graft = Some((index, box_w));
@@ -7139,6 +7140,7 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         LineRule::Auto { line: n } if n < 240 => {
@@ -7148,6 +7150,7 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         _ => line.metrics,
@@ -7689,6 +7692,7 @@ fn compose_hf_lines(
                             ambient_ascent_pt: 0.0,
                             descent_pt: f64::from(height_tw) / 20.0,
                             single_tw: 0,
+                            blank_single_tw: 0,
                         },
                         entries,
                         ink,
@@ -10935,6 +10939,7 @@ fn compose_cell_paragraph(
                                 ambient_ascent_pt: 0.0,
                                 descent_pt: composed.box_descent_pt,
                                 single_tw: 0,
+                                blank_single_tw: 0,
                             },
                         );
                         graft = Some((index, box_w));
@@ -12559,6 +12564,7 @@ impl Walk<'_> {
             ambient_ascent_pt: 0.0,
             descent_pt: excess_pt + image_strut_pt(height_tw, strut_tw),
             single_tw,
+            blank_single_tw: 0,
         };
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
@@ -12635,6 +12641,7 @@ impl Walk<'_> {
                     ambient_ascent_pt: 0.0,
                     descent_pt: f64::from(descent_tw) / 20.0,
                     single_tw: 0,
+                    blank_single_tw: 0,
                 },
                 box_left_tw,
                 box_width_tw,
@@ -12711,6 +12718,7 @@ impl Walk<'_> {
             ambient_ascent_pt: 0.0,
             descent_pt: excess_tw / 20.0,
             single_tw: 0,
+            blank_single_tw: 0,
         };
         let width_tw: i32 = images.iter().map(|image| image.1 + image.3 + image.4).sum();
         Ok((
@@ -12788,6 +12796,7 @@ impl Walk<'_> {
             ambient_ascent_pt: 0.0,
             descent_pt: pilcrow.descent_pt.max(box_descent_pt),
             single_tw: pilcrow.single_tw,
+            blank_single_tw: 0,
         };
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
@@ -16074,6 +16083,7 @@ fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         LineRule::Auto { line: n } if n < 240 => {
@@ -16083,6 +16093,7 @@ fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         _ => *metrics,
@@ -16281,6 +16292,7 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: a.descent_pt.max(b.descent_pt),
         single_tw: a.single_tw.max(b.single_tw),
+        blank_single_tw: 0,
     }
 }
 
@@ -16443,6 +16455,7 @@ fn tab_segment(
                     ambient_ascent_pt: 0.0,
                     descent_pt: 0.0,
                     single_tw: 0,
+                    blank_single_tw: 0,
                 },
             );
             // L-IMGLINE (the image_line twin, measured FALSIFIED on
@@ -16967,6 +16980,7 @@ fn tab_segment(
                                 ambient_ascent_pt: 0.0,
                                 descent_pt: 0.0,
                                 single_tw: 0,
+                                blank_single_tw: 0,
                             },
                         );
                         pen_pt = f64::from(stop_x_tw - box_left_tw + width_tw) / 20.0;
@@ -17178,6 +17192,7 @@ fn tab_segment(
                                         ambient_ascent_pt: 0.0,
                                         descent_pt: 0.0,
                                         single_tw: 0,
+                                        blank_single_tw: 0,
                                     },
                                 );
                                 pen_pt += f64::from(width_tw) / 20.0;

@@ -436,6 +436,10 @@ pub struct LineMetrics {
     pub descent_pt: f64,
     /// Max of the run singles, in twips.
     pub single_tw: i32,
+    /// Max of the singles of the blank runs INSIDE the line, which
+    /// `single_tw` leaves out (I-05 amendment, law L-BLANKLEAD): zero
+    /// when there are none.
+    pub blank_single_tw: i32,
 }
 
 /// The paragraph line-spacing rule (I-05): translated by the caller

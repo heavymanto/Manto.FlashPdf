@@ -1450,6 +1450,7 @@ impl ShapedText {
                 ambient_ascent_pt: if ambient.is_finite() { ambient } else { ascent },
                 descent_pt: descent,
                 single_tw: single,
+                blank_single_tw: 0,
             },
         }
     }

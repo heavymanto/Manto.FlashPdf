@@ -254,6 +254,7 @@ fn line_advance_at_least_never_shrinks_below_the_natural_step() {
         ambient_ascent_pt: 0.0,
         descent_pt: 2.45,
         single_tw: 258,
+        blank_single_tw: 0,
     };
     let tighter = LineRule::AtLeast { twips: 200 };
     assert_eq!(shaping::line_advance_tw(&metrics, &metrics, &tighter), 258);
@@ -270,6 +271,7 @@ fn line_advance_exact_is_exact_even_below_the_natural_step() {
         ambient_ascent_pt: 0.0,
         descent_pt: 2.45,
         single_tw: 258,
+        blank_single_tw: 0,
     };
     let reference = LineRule::Exact { twips: 280 };
     assert_eq!(
@@ -290,12 +292,14 @@ fn line_advance_uses_the_ascent_of_the_arriving_line() {
         ambient_ascent_pt: 0.0,
         descent_pt: 2.45,
         single_tw: 258,
+        blank_single_tw: 0,
     };
     let below = LineMetrics {
         ascent_pt: 16.0,
         ambient_ascent_pt: 0.0,
         descent_pt: 4.0,
         single_tw: 400,
+        blank_single_tw: 0,
     };
     let single = LineRule::Auto { line: 240 };
     assert_eq!(shaping::line_advance_tw(&above, &below, &single), 369);
@@ -341,4 +345,26 @@ fn a_face_with_an_east_asian_code_page_stands_taller() {
         assert!(approx(metrics.ascent_pt, plain), "{other:?}");
         assert_eq!(metrics.single_tw, 2281);
     }
+}
+
+#[test]
+fn an_inner_blank_keeps_its_single_apart() {
+    // L-BLANKLEAD: a blank between two texts tells its own single, the
+    // blanks that close the line do not.
+    let run = |text: &str, size_pt: f64| ShapeRun {
+        text: text.to_string(),
+        face: face(&FaceSpec::new().with_glyph('a', 100).with_glyph(' ', 50)),
+        size_pt,
+        kern: false,
+        tracking_pt: 0.0,
+        scale_percent: 100,
+        advance_tw: None,
+        raise_tw: 0,
+        box_size_pt: None,
+        space_advance_em: None,
+    };
+    let inner = metrics_of(vec![run("a", 10.0), run(" ", 20.0), run("a", 10.0)]);
+    assert_eq!((inner.single_tw, inner.blank_single_tw), (200, 400));
+    let last = metrics_of(vec![run("aa", 10.0), run(" ", 20.0)]);
+    assert_eq!((last.single_tw, last.blank_single_tw), (200, 0));
 }
