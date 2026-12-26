@@ -294,3 +294,39 @@ fn a_toplevel_tblppr_floats_with_the_declared_offsets() {
     }
     assert_eq!(baselines(&composed), vec![896, 1412]);
 }
+
+#[test]
+fn a_floating_row_splits_only_when_its_minimum_height_fits() {
+    // L-FLOATMIN (R-32, `sonda202.py`, `sonda203.py`): a tall exact row
+    // leaves about 1500 tw, then a row of ten paragraphs.
+    let dir = TempDir::new("tfloating-min");
+    let lines = |float: bool, min: u32| {
+        let row = |height: &str, content: &str| {
+            format!(
+                concat!(
+                    r#"<w:tr><w:trPr><w:trHeight {}/></w:trPr><w:tc><w:tcPr>"#,
+                    r#"<w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#
+                ),
+                height, content
+            )
+        };
+        let place = r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpY="1"/>"#;
+        let content: String = (0..10).map(|n| para(&format!("R{n}"))).collect();
+        let table = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>{}"#,
+                r#"<w:tblW w:w="4000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+                r#"<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>{}{}</w:tbl>"#
+            ),
+            if float { place } else { "" },
+            row(r#"w:val="13400" w:hRule="exact""#, &para("TOP")),
+            row(&format!(r#"w:val="{min}""#), &content),
+        );
+        let composed = fixture(&dir, &(table + &para("END")));
+        composed.document.pages[0].lines.len()
+    };
+    let (split, moved) = (lines(false, 2000), lines(true, 2000));
+    assert!(split > 2, "a table in the flow splits the row");
+    assert_eq!(moved, 2, "only the body text and the first row stay");
+    assert_eq!(lines(true, 300), split, "a minimum that fits splits");
+}
