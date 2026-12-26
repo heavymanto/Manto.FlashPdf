@@ -70,17 +70,26 @@ fn cell(content: &str) -> String {
 
 /// The first three baselines below the 1000 top margin, on a 312 grid.
 fn baselines(name: &str, body: &str) -> Vec<i32> {
+    baselines_on(312, name, body)
+}
+
+/// [`baselines`] on a grid of `pitch` twips.
+fn baselines_on(pitch: i32, name: &str, body: &str) -> Vec<i32> {
     let dir = TempDir::new(name);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    let spec = DocxSpec::a4(&[])
-        .with_extra_body(body)
-        .with_styles(&styles())
-        .with_sectpr(concat!(
+    let section = format!(
+        concat!(
             r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
             r#"<w:pgMar w:top="1000" w:right="720" w:bottom="720" w:left="720""#,
             r#" w:header="200" w:footer="200" w:gutter="0"/>"#,
-            r#"<w:docGrid w:type="lines" w:linePitch="312"/></w:sectPr>"#
-        ));
+            r#"<w:docGrid w:type="lines" w:linePitch="{}"/></w:sectPr>"#
+        ),
+        pitch
+    );
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles())
+        .with_sectpr(&section);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
@@ -122,4 +131,23 @@ fn a_line_sits_in_the_middle_of_its_grid_cells() {
             "cell {spacing}"
         );
     }
+}
+
+#[test]
+fn a_line_leaves_its_odd_twip_below() {
+    // `sonda271.py`: 93 tw to share out, 46 above and 47 below. Three rows
+    // of a table stand one grid cell apart, as three lines do.
+    let body = paras("");
+    assert_eq!(
+        baselines_on(313, "docgrid-odd-body", &body),
+        [222, 535, 848]
+    );
+    let rows = cell(&body).replace(
+        "</w:p><w:p>",
+        r#"</w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p>"#,
+    );
+    assert_eq!(
+        baselines_on(313, "docgrid-odd-rows", &rows),
+        [222, 535, 848]
+    );
 }
