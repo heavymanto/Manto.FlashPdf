@@ -92,6 +92,13 @@ synthetic/mkt-01 (0.97995) fell below the 0.98 knife edge ->
 accettabile. New state: 3 identico / 23 accettabile / 0 diverso
 (first freeze with zero diverso), quality gate 26/26 = 100%.
 
+Fifth re-freeze (26 Dec 2026, rounds 21-23, approved by the owner:
+"approvo documenti identici"): the paper sides, the equal runs and
+the portions of a line (R-03, R-12) put the text where the reference
+does, and 23 documents moved accettabile -> identico (lowest min_ssim
+0.997683, features/f-04). No threshold and no reference changed. New
+state: 26 identico / 0 accettabile / 0 diverso.
+
 Adjudication of the 100 dpi deltas (R-14, deferred ratification):
 12/26 documents measure 0.003-0.010 SSIM lower than the previous
 build at 100 dpi while the content is strictly closer to the
