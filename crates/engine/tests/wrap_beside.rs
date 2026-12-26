@@ -441,3 +441,22 @@ fn an_indent_at_the_left_of_the_figure_narrows_the_thread() {
     assert_eq!([runs[0].0, runs[1].0, runs[2].0], [722, 1722, 1722]);
     assert_eq!(runs[1].1, 10 * 7 - 1);
 }
+
+#[test]
+fn a_figure_without_room_at_its_sides_sends_the_text_below() {
+    // L-ANCBOX (R-29) on a picture (`sonda195.py`): 6645000 EMU are the
+    // 10466 tw of the column, 1270000 the 2000 tw of its height.
+    let dir = TempDir::new("wrapbeside-full");
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let wide = |text: &str| {
+        left_wrap_paragraph(square, text)
+            .replace(r#"cx="1270000""#, r#"cx="6645910""#)
+            .replace(r#"distR="114300""#, r#"distR="0""#)
+    };
+    let composed = compose(&dir, &(wide("aaaaaa") + &text_paragraph("bbbbbb")));
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 2, "no word is cut");
+    assert!(lines[0].baseline_tw.get() >= 720 + 2000);
+    assert_eq!(first_runs(&composed)[0].0, 722);
+}
