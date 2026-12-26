@@ -7513,6 +7513,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 natural.max(floor.min(row_fit_bottom - b))
                             });
                             resume_box = floor.map(|floor| floor - height);
+                            // L-VMERGE-PAGES: the row the region grew
+                            // closes under the merged text.
+                            let height = if only_beside && ends_region {
+                                natural
+                            } else {
+                                height
+                            };
                             let fragment_bottom_tw = b + height;
                             push_row(
                                 &mut current,
