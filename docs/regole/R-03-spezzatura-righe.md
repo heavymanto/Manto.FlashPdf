@@ -296,3 +296,20 @@ confine (riferimento di `L6-233` pag. 11: `preliminary` + `, material`, −0,93 
 L-PORTIONFIT, più ogni elemento che non è testo semplice (tabulazioni, note, immagini, simboli, caselle).
 
 Evidenza: 266 documenti del corpus su 322 cambiano, nessuno scende di classe. Test: `engine/tests/run_merge.rs`, `engine/tests/notes.rs`.
+
+## L-CJKBREAK — a capo nel testo cinese e giapponese (26 dicembre 2026)
+
+Il testo cinese e giapponese **va a capo tra un carattere e l'altro**, anche accanto a una parola latina, che resta intera. Il
+coreano va a capo ai suoi spazi. Misure su LibreOffice 26.2.7.3, `sonda188.py` e `sonda189.py`; supera il «fuori scope» di
+questa regola per il CJK.
+
+- **Segni che sporgono:** se il resto della riga ci sta, un solo segno finale può uscire dal margine: `。 、 ， ．` sempre,
+  `！ ？ ： ；` in cinese e non in giapponese.
+- **Segni che non aprono una riga** (`）」』】〕》〉々` e i precedenti quando non sporgono): scendono insieme al carattere prima.
+- **Segni che possono aprirla:** `…`, e in cinese anche `％` e `%`.
+- `w:kinsoku="0"`, `w:overflowPunct="0"` e `w:autoSpaceDE/DN="0"` **non cambiano nulla** in LibreOffice.
+
+Verifica: 12 larghezze per lingua, giapponese 42 righe su 42, coreano 42 su 42. Test: `shaping/tests/cjk_break.rs`.
+
+**Lacune:** la lingua si riconosce dalla presenza di kana nel paragrafo, non da `w:lang`; nel testo giustificato LibreOffice
+allarga lo spazio tra tutti i caratteri; restano diversi i casi di `・ ー っ ッ 〜` in un testo cinese.

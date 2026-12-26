@@ -300,6 +300,35 @@ impl ShapedText {
         }
     }
 
+    /// The width of the mark that closes `[start, end)` past the margin
+    /// (law L-CJKBREAK, R-03): a full-width stop or comma, in Chinese the
+    /// other sentence marks too. The rest of the line has to fit.
+    fn hanging_mark_pt(&self, start: usize, end: usize) -> f64 {
+        if end < start + 2 {
+            return 0.0;
+        }
+        let glyph = &self.glyphs[end - 1];
+        let hangs = match self
+            .text
+            .get(glyph.byte_start..)
+            .and_then(|text| text.chars().next())
+        {
+            Some('\u{3001}' | '\u{3002}' | '\u{ff0c}' | '\u{ff0e}') => true,
+            Some('\u{ff01}' | '\u{ff1a}' | '\u{ff1b}' | '\u{ff1f}') => !self.kana(),
+            _ => false,
+        };
+        if hangs {
+            self.prefix[end] - self.prefix[end - 1]
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether the text holds kana, which only Japanese does.
+    fn kana(&self) -> bool {
+        self.text.contains(|c| matches!(c, '\u{3041}'..='\u{30fa}'))
+    }
+
     /// The break loop over a range: the first line of the RANGE
     /// breaks against `first_width_pt`, every following one against
     /// `rest_width_pt`. The range's final close carries `close_kind`
@@ -352,7 +381,8 @@ impl ShapedText {
             // amendment, the general form of L-TRAILSPACE-C).
             let end = self.text_end(start, total);
             let rest_pt = self.prefix[end] - self.prefix[start] - self.portion_loss_pt(start, end)
-                + self.italic_room_pt(start, end);
+                + self.italic_room_pt(start, end)
+                - self.hanging_mark_pt(start, end);
             if rest_pt <= width_pt + self.wide_fit_pt(start, end) {
                 lines.push(self.line(start, total, close_kind, false));
                 break;
@@ -410,7 +440,8 @@ impl ShapedText {
                 if opportunity.hyphen {
                     let piece = self.prefix[carrier + 1]
                         - self.prefix[start]
-                        - self.portion_loss_pt(start, carrier + 1);
+                        - self.portion_loss_pt(start, carrier + 1)
+                        - self.hanging_mark_pt(start, carrier + 1);
                     // L-HYPHENSQUEEZE: the piece leans on the same
                     // budget of a space break. A structural division
                     // keeps the natural width (not measured).
@@ -1115,12 +1146,14 @@ impl ShapedText {
                 // "never" was a minimal-docx probe artifact; both
                 // this engine and LibreOffice follow UAX#14 here,
                 // which offers the break after SY).
-                Some('!') | Some('?') | Some('/') => out.push(Opportunity {
-                    pos,
-                    hyphen: false,
-                    punct: true,
-                    structural: false,
-                }),
+                Some('!' | '?' | '/') if !self.text[pos..].starts_with(is_east_asian) => {
+                    out.push(Opportunity {
+                        pos,
+                        hyphen: false,
+                        punct: true,
+                        structural: false,
+                    })
+                }
                 // L-EM-DASH (G3 lotto 28, probes
                 // `TMP\g3\emdash-impl\probe1/probe2`): the BEFORE
                 // position - the half the EN DASH twin refuses. UAX#14
@@ -1145,6 +1178,20 @@ impl ShapedText {
                     punct: false,
                     structural: true,
                 }),
+                // L-CJKBREAK (R-03): Chinese and Japanese text breaks
+                // between its characters, where the classifier keeps the
+                // closing marks up and the opening ones down.
+                before
+                    if before.is_some_and(is_east_asian)
+                        || self.text[pos..].starts_with(is_east_asian) =>
+                {
+                    out.push(Opportunity {
+                        pos,
+                        hyphen: true,
+                        punct: false,
+                        structural: true,
+                    });
+                }
                 _ => {}
             }
         }
@@ -1196,6 +1243,21 @@ impl ShapedText {
         // (unmeasured corner, declared lacuna). The NON-BREAKING
         // HYPHEN U+2011 is class GL and never divides - nothing to
         // synthesize.
+        // L-CJKBREAK: after an East Asian character a line may close
+        // before an ellipsis, in Chinese before a percent sign too; the
+        // classifier offers neither.
+        for (index, character) in self.text.char_indices() {
+            if (character == '\u{2026}' || (matches!(character, '%' | '\u{ff05}') && !self.kana()))
+                && self.text[..index].ends_with(is_east_asian)
+            {
+                out.push(Opportunity {
+                    pos: index,
+                    hyphen: true,
+                    punct: false,
+                    structural: true,
+                });
+            }
+        }
         for (index, character) in self.text.char_indices() {
             if character != '\u{2010}' || index == 0 || self.text[..index].ends_with(' ') {
                 continue;
@@ -1386,4 +1448,22 @@ impl ShapedText {
             },
         }
     }
+}
+
+/// Whether `character` belongs to Chinese or Japanese text: ideographs,
+/// kana, their punctuation and the full-width forms. Korean breaks at
+/// its spaces.
+fn is_east_asian(character: char) -> bool {
+    matches!(
+        character,
+        '\u{2e80}'..='\u{2fdf}'
+            | '\u{3001}'..='\u{312f}'
+            | '\u{3190}'..='\u{4dbf}'
+            | '\u{4e00}'..='\u{9fff}'
+            | '\u{f900}'..='\u{faff}'
+            | '\u{fe30}'..='\u{fe4f}'
+            | '\u{ff00}'..='\u{ff9f}'
+            | '\u{ffe0}'..='\u{ffe6}'
+            | '\u{20000}'..='\u{3ffff}'
+    )
 }
