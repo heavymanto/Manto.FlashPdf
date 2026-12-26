@@ -302,9 +302,6 @@ fn the_spacing_of_a_rotated_paragraph_is_mirrored() {
     // ... and the space before right of the first.
     assert_eq!(one(BEFORE, "top"), one(PLAIN, "top"));
     assert_eq!(one(PLAIN, "bottom") - one(BEFORE, "bottom"), 100);
-    // What an "at least" height adds stands before the line.
-    let tall = r#"w:before="0" w:after="0" w:line="400" w:lineRule="atLeast""#;
-    assert!(one(tall, "top") > one(PLAIN, "top") + 100);
     // Between two paragraphs both are there.
     let step = |spacing| {
         let x = stacked(&["ab", "cd"], spacing, "top");
@@ -317,4 +314,31 @@ fn the_spacing_of_a_rotated_paragraph_is_mirrored() {
 fn a_rotated_paragraph_without_room_past_its_spacing_is_not_drawn() {
     let x = stacked(&["ab", "cd"], r#"w:before="0" w:after="300""#, "top");
     assert!(x[0].is_some() && x[1].is_none(), "{x:?}");
+}
+
+#[test]
+fn an_at_least_height_stands_before_every_rotated_line() {
+    let at = |twips: i32| {
+        let spacing = format!(r#"w:before="0" w:after="0" w:line="{twips}" w:lineRule="atLeast""#);
+        let x = stacked(&["ab", "cd"], &spacing, "top");
+        (
+            x[0].expect("the first is drawn"),
+            x[1].expect("the second is drawn"),
+        )
+    };
+    let (low, high) = (at(250), at(300));
+    assert_eq!((high.0 - low.0, high.1 - low.1), (50, 100));
+}
+
+#[test]
+fn the_space_left_of_a_rotated_line_does_not_push_it_out() {
+    // 684 tw of room: 480 after, then two lines - the second would
+    // start inside without the space, so it is drawn.
+    let spacing = r#"w:before="0" w:after="480""#;
+    let paragraph = format!(
+        r#"<w:p><w:pPr><w:spacing {spacing}/></w:pPr><w:r>{r}<w:t>aaaa bbbb</w:t></w:r></w:p>"#,
+        r = rpr(),
+    );
+    let lines = rotated_cell("btlr-pushed", &paragraph, "top", Some(700));
+    assert!(spot(&lines, "bbbb").0 > 864 + 684, "{lines:?}");
 }
