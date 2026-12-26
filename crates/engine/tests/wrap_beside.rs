@@ -489,15 +489,21 @@ fn a_page_break_leaves_the_figure_on_its_page() {
 
 #[test]
 fn the_text_below_a_figure_keeps_its_space_before() {
-    // L-BESIDEBEFORE (R-29, `sonda196.py`, `sonda198.py`): the figure is
-    // 2000 tw high at the top of its empty host.
+    // L-BESIDEBEFORE (R-29, `sonda196.py`, `sonda198.py`): the figure
+    // hangs 400 tw under the top of its empty host, which stays above.
     let dir = TempDir::new("wrapbeside-before");
     let top = |before: u32| {
-        let host = left_wrap_paragraph("<wp:wrapTopAndBottom/>", "").replacen(
-            r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
-            r#"<w:spacing w:before="0" w:after="120"/>"#,
-            1,
-        );
+        let host = left_wrap_paragraph("<wp:wrapTopAndBottom/>", "")
+            .replacen(
+                r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
+                r#"<w:spacing w:before="0" w:after="120"/>"#,
+                1,
+            )
+            .replacen(
+                r#"relativeFrom="paragraph"><wp:posOffset>0<"#,
+                r#"relativeFrom="paragraph"><wp:posOffset>254000<"#,
+                1,
+            );
         let next = text_paragraph("bbbbbb").replacen(
             r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
             &format!(
