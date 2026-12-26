@@ -24,7 +24,7 @@
 //! `hanging` is the marker zone and never a text offset. The direct
 //! `w:ind` slots win; the chain `right` survives. A level without
 //! `w:ind` - and a level missing from the abstract altogether -
-//! defaults to left=360, hanging=360 (T12f probe D).
+//! defaults to zero (L-EMPTYLABEL, errata to the T12f probe D).
 //!
 //! The parse side pins the public numbering index: numId ->
 //! abstractNum levels (numFmt, lvlText, left, hanging, start) plus
@@ -160,22 +160,22 @@ fn level_hanging_never_becomes_a_text_offset() {
 }
 
 #[test]
-fn level_without_ind_defaults_to_360() {
-    // T12f probe D: a level without w:ind renders at the list
-    // default left=360.
+fn a_level_without_ind_has_no_indent() {
+    // L-EMPTYLABEL (`sonda317.py`, `sonda319.py`): what a level leaves
+    // out of its indent is zero (errata to the T12f probe D).
     let (document, styles) = resolve(concat!(
         r#"<w:p><w:pPr><w:pStyle w:val="ListParagraph"/>"#,
         r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="12"/></w:numPr></w:pPr>"#,
         r#"<w:r><w:t>x</w:t></w:r></w:p>"#,
     ));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
-    assert_eq!(props.indent, Some(indent(360, None, None, None)));
+    assert_eq!(props.indent, Some(indent(0, None, None, None)));
 }
 
 #[test]
 fn missing_ilvl_defaults_to_360() {
-    // A level the abstract does not define: same default as a level
-    // without w:ind (declared decision, ratifica differita).
+    // A level the abstract does not define: the 360 of the T12f
+    // decision (declared, not measured).
     let (document, styles) = resolve(&numbered(5, ""));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
     assert_eq!(props.indent, Some(indent(360, None, None, None)));
@@ -244,11 +244,11 @@ fn numbering_instance_exposes_the_parsed_levels() {
         }
     );
     assert_eq!(instance.levels[&1].left_tw, Twips::new(1440));
-    // The bullet level without w:ind carries the parsed defaults.
+    // The bullet level without w:ind carries a zero indent.
     let bullet = styles.numbering_instance(12).expect("numId 12 defined");
     assert_eq!(bullet.levels[&0].num_fmt, NumberingFormat::Bullet);
-    assert_eq!(bullet.levels[&0].left_tw, Twips::new(360));
-    assert_eq!(bullet.levels[&0].hanging_tw, Twips::new(360));
+    assert_eq!(bullet.levels[&0].left_tw, Twips::new(0));
+    assert_eq!(bullet.levels[&0].hanging_tw, Twips::new(0));
     // An unknown format classifies as Other with the raw value.
     assert_eq!(
         styles.numbering_instance(10).unwrap().levels[&2].num_fmt,
