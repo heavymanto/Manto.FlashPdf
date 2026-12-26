@@ -2067,6 +2067,7 @@ impl<'a> Composer<'a> {
                 text: atom.text,
                 x_tw: Twips::new(twips(atom.x_tw - shift)),
                 baseline_pt: atom.baseline_pt,
+                slanted: false,
             })
             .collect();
         let bars = self
