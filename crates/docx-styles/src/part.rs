@@ -833,7 +833,8 @@ fn parse_cond_ppr(
     Ok(())
 }
 
-/// The `w:rPr` of one conditional block (C5b): bold and color.
+/// The `w:rPr` of one conditional block (C5b, L-CONDORDER): bold,
+/// italic, caps and color.
 fn parse_cond_rpr(
     scanner: &mut Scanner<'_>,
     conditional: &mut crate::resolver::TableConditional,
@@ -844,6 +845,8 @@ fn parse_cond_rpr(
         return Ok(());
     }
     let mut bold = None;
+    let mut italic = None;
+    let mut caps = None;
     let mut color = None;
     loop {
         let event = scanner.next()?;
@@ -853,6 +856,14 @@ fn parse_cond_rpr(
                 "w:b" => {
                     let on = on_off(scanner, &element)?;
                     bold = Some(on);
+                    scanner.skip_content(element_empty)?;
+                }
+                "w:i" => {
+                    italic = Some(on_off(scanner, &element)?);
+                    scanner.skip_content(element_empty)?;
+                }
+                "w:caps" => {
+                    caps = Some(on_off(scanner, &element)?);
                     scanner.skip_content(element_empty)?;
                 }
                 "w:color" => {
@@ -882,6 +893,8 @@ fn parse_cond_rpr(
         if bold.is_some() {
             slot.bold = bold;
         }
+        slot.italic = italic.or(slot.italic);
+        slot.caps = caps.or(slot.caps);
         if color.is_some() {
             slot.color = color;
         }

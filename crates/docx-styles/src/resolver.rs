@@ -173,6 +173,10 @@ pub struct TableCondProps {
     pub shd: Option<Color>,
     /// `w:b` of the condition's `w:rPr`.
     pub bold: Option<bool>,
+    /// `w:i` of the condition's `w:rPr` (L-CONDORDER, R-44).
+    pub italic: Option<bool>,
+    /// `w:caps` of the condition's `w:rPr` (L-CONDORDER, R-44).
+    pub caps: Option<bool>,
     /// `w:color` of the condition's `w:rPr`.
     pub color: Option<Color>,
     /// The condition's `w:tcBorders/w:insideH` (C5c, law
@@ -201,6 +205,22 @@ pub struct TableCondProps {
     /// The condition's `w:pPr/w:keepNext` (law L-CONDKEEP): it
     /// underlays the paragraph style of the cells it covers.
     pub keep_next: Option<bool>,
+}
+
+impl TableCondProps {
+    /// Whether the condition changes the text of its cells.
+    pub fn formats_text(&self) -> bool {
+        self.bold.is_some() || self.italic.is_some() || self.caps.is_some() || self.color.is_some()
+    }
+
+    /// Takes the text properties this condition leaves open from the
+    /// next one in the order of L-CONDORDER (R-44).
+    pub fn fill_text_from(&mut self, next: &TableCondProps) {
+        self.bold = self.bold.or(next.bold);
+        self.italic = self.italic.or(next.italic);
+        self.caps = self.caps.or(next.caps);
+        self.color = self.color.or(next.color);
+    }
 }
 
 /// The conditional formats of a table style (I-03, DOCX-NEW2 cause
@@ -837,6 +857,8 @@ impl Styles {
         if let Some(bold) = cond.bold {
             cascade.bold = Some(bold);
         }
+        cascade.italic = cond.italic.or(cascade.italic);
+        cascade.caps = cond.caps.or(cascade.caps);
         if let Some(color) = cond.color {
             cascade.color = Some(color);
         }

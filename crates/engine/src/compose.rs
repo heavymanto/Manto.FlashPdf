@@ -9292,6 +9292,54 @@ impl ImageTable {
     }
 }
 
+/// The text properties the table style gives a cell (L-CONDORDER, R-44,
+/// `sonda307.py`): each comes from the first condition declaring it - row,
+/// column, vertical band, horizontal band. A band skips the rows or columns
+/// the look gives to a condition; the only row or column is never the last.
+fn text_condition(
+    look: docx_model::TableLook,
+    conditional: &docx_styles::TableConditional,
+    (row, row_count): (usize, usize),
+    (column, reaches_end): (usize, bool),
+) -> docx_styles::TableCondProps {
+    let row_edge = if look.first_row && row == 0 {
+        Some(&conditional.first_row)
+    } else if look.last_row && row > 0 && row + 1 == row_count {
+        Some(&conditional.last_row)
+    } else {
+        None
+    };
+    let column_edge = if look.first_col && column == 0 {
+        Some(&conditional.first_col)
+    } else if look.last_col && column > 0 && reaches_end {
+        Some(&conditional.last_col)
+    } else {
+        None
+    };
+    let vertical = (!look.no_v_band && column_edge.is_none()).then(|| {
+        if (column - usize::from(look.first_col)).is_multiple_of(2) {
+            &conditional.band1_vert
+        } else {
+            &conditional.band2_vert
+        }
+    });
+    let horizontal = (!look.no_h_band && row_edge.is_none()).then(|| {
+        if (row - usize::from(look.first_row)).is_multiple_of(2) {
+            &conditional.band1_horz
+        } else {
+            &conditional.band2_horz
+        }
+    });
+    let mut text = docx_styles::TableCondProps::default();
+    for condition in [row_edge, column_edge, vertical, horizontal]
+        .into_iter()
+        .flatten()
+    {
+        text.fill_text_from(condition);
+    }
+    text
+}
+
 /// Law L-VMERGE-COLUMN (L3-064): a vertical region continues in the
 /// cell that starts at the same grid column - under a `gridSpan` the
 /// cell index of the two rows differs.
@@ -10244,11 +10292,9 @@ fn compose_table<'w>(
                     blocks: Vec::new(),
                 }
             } else {
-                // C5b: the conditional run props of this cell - the
-                // hoisted ROW condition merged with the COLUMN
-                // condition (firstCol/lastCol) the look selects; a
-                // column conflict wins (declared lacuna, zero
-                // instances in the park).
+                // C5b: the paragraph props of the ROW condition come
+                // before those of the COLUMN one; the text props
+                // follow L-CONDORDER.
                 let col_cond = if look.first_col && col_first {
                     conditional.first_col.clone()
                 } else if look.last_col && col_last {
@@ -10256,14 +10302,9 @@ fn compose_table<'w>(
                 } else {
                     docx_styles::TableCondProps::default()
                 };
-                let mut cond_run = row_cond.clone();
-                if col_cond.bold.is_some() {
-                    cond_run.bold = col_cond.bold;
-                }
-                if col_cond.color.is_some() {
-                    cond_run.color = col_cond.color;
-                }
-                cond_run.keep_next = cond_run.keep_next.or(col_cond.keep_next);
+                let mut cond_run =
+                    text_condition(look, &conditional, (ri, row_count), (start, col_last));
+                cond_run.keep_next = row_cond.keep_next.or(col_cond.keep_next);
                 // G3 (law L-AUTOCONTRAST): the effective background
                 // the render fills - the same precedence the cell's
                 // `shd` field carries below - decides the dark-cell
@@ -13092,7 +13133,7 @@ impl Walk<'_> {
             // nothing and places nothing). The square geometry rides
             // the run-keyed vector the line assembly reads back.
             if let Some(checked) = chunk.checkbox {
-                let props = if self.cond_run.bold.is_none() && self.cond_run.color.is_none() {
+                let props = if !self.cond_run.formats_text() {
                     self.styles.resolve_run(self.paragraph, chunk.run)
                 } else {
                     self.styles
@@ -13164,7 +13205,7 @@ impl Walk<'_> {
             if chunk.text.is_empty() {
                 continue;
             }
-            let props = if self.cond_run.bold.is_none() && self.cond_run.color.is_none() {
+            let props = if !self.cond_run.formats_text() {
                 self.styles.resolve_run(self.paragraph, chunk.run)
             } else {
                 // C5b: the cell sits on a conditional row/column -
