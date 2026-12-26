@@ -14064,6 +14064,22 @@ struct CheckBoxGeom {
     checked: bool,
 }
 
+impl Chunk<'_> {
+    /// Whether the chunk is ordinary text and nothing else.
+    fn is_plain_text(&self) -> bool {
+        !self.tab
+            && !self.mirror
+            && !self.no_break_hyphen
+            && self.ptab.is_none()
+            && self.sym.is_none()
+            && self.note.is_none()
+            && self.image.is_none()
+            && self.image_slot.is_none()
+            && self.checkbox.is_none()
+            && self.sdt_edge.is_none()
+    }
+}
+
 /// The checkbox runs of one walk (G3, law L-FORMCHECK): the geometry
 /// keyed by the run index of [`Walk::runs`]'s output.
 type CheckBoxRuns = Vec<(usize, CheckBoxGeom)>;
@@ -14093,6 +14109,26 @@ fn checkbox_marks(
                 })
         })
         .collect()
+}
+
+/// Joins the text of neighbours of equal formatting (law L-RUNMERGE,
+/// R-03): LibreOffice shapes them as one stretch, so kerning and
+/// ligatures cross the boundary between their runs.
+fn merge_equal_runs(chunks: &mut Vec<Chunk<'_>>) {
+    chunks.dedup_by(|chunk, last| {
+        let equal = last.is_plain_text()
+            && chunk.is_plain_text()
+            && !chunk.run.opens_portion
+            && !std::ptr::eq(last.run, chunk.run)
+            && last.run.props == chunk.run.props
+            && last.run.style_id == chunk.run.style_id
+            && last.run.revision == chunk.run.revision
+            && last.sdt_blocked == chunk.sdt_blocked;
+        if equal {
+            last.text.push_str(&chunk.text);
+        }
+        equal
+    });
 }
 
 /// What the breaker needs to know of a shaped run: whether its hyphen
@@ -15128,6 +15164,9 @@ fn segments_with<'a>(
     // past the split points.
     for segment in &mut out {
         mark_sdt_blocked(&mut segment.chunks);
+        // L-RUNMERGE: here, before any consumer counts the chunks (the
+        // note references are found by their index).
+        merge_equal_runs(&mut segment.chunks);
     }
     out
 }
