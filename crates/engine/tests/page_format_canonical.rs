@@ -76,3 +76,62 @@ fn a4_landscape_literal_size_composes_at_the_canonical_box() {
         "the landscape A4 must take the canonical page box"
     );
 }
+
+/// The page box and the left end of a right-aligned word (margins of
+/// 1000 tw) for a declared `w:pgSz`.
+fn composed(width: i32, height: i32) -> (i32, i32, i32) {
+    let dir = TempDir::new("paper-snap");
+    write_probe_font(&dir);
+    let body = paragraph("AB").replace("<w:p>", r#"<w:p><w:pPr><w:jc w:val="right"/></w:pPr>"#);
+    let section = format!(
+        concat!(
+            r#"<w:sectPr><w:pgSz w:w="{}" w:h="{}"/><w:pgMar w:top="1000" w:right="1000""#,
+            r#" w:bottom="1000" w:left="1000" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>"#,
+        ),
+        width, height,
+    );
+    let spec = DocxSpec::a4(&[&body]).with_sectpr(&section);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let page = &composed.document.pages[0];
+    let line = page.lines.last().expect("the line");
+    let x = line.runs[0].x_tw.get();
+    (page.width_tw.get(), page.height_tw.get(), x)
+}
+
+#[test]
+fn the_layout_uses_the_paper_side_too() {
+    // L-PAPERSIDE (`sonda177.py`): the text of an 11899 tw page fills
+    // the 11906 tw of an A4.
+    let exact = composed(11906, 16838);
+    assert_eq!(composed(11899, 16834), exact);
+    assert_eq!(composed(11920, 16840), exact);
+}
+
+#[test]
+fn every_side_goes_to_its_own_paper() {
+    // `sonda177.py` and `sonda178.py`: the declared and the drawn sides.
+    let cases = [
+        ((11881, 16817), (11906, 16838)),
+        ((11876, 16813), (11876, 16813)),
+        ((11928, 16859), (11906, 16838)),
+        ((11931, 16863), (11931, 16863)),
+        ((11900, 16900), (11906, 16900)),
+        ((12000, 16840), (12000, 16838)),
+        ((12234, 15846), (12240, 15840)),
+        ((12191, 15876), (12200, 15874)),
+        ((8385, 11912), (8391, 11906)),
+        // Two papers in reach: the order decides, not the distance.
+        ((7920, 12960), (7937, 12983)),
+        ((12216, 15864), (12240, 15840)),
+    ];
+    for ((width, height), expected) in cases {
+        let page = composed(width, height);
+        assert_eq!((page.0, page.1), expected, "{width} x {height}");
+    }
+}
