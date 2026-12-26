@@ -629,3 +629,15 @@ fn the_mark_takes_the_place_of_the_first_number_of_a_note() {
     assert_eq!(lines[2][0], (0, "2".to_string()));
     assert_eq!(lines[3], placed(&[(360, "3."), (720, "Uno")]));
 }
+
+#[test]
+fn a_direct_superscript_does_not_reach_the_note_mark() {
+    // L-NOTEMARK (`sonda281.py`): only the styles shape the mark.
+    let dir = TempDir::new("note-direct-superscript");
+    let body = paragraph(&(run(RPR, "Nota") + &reference("footnote", 1)));
+    let mark = format!("<w:r>{SUP_RPR}<w:footnoteRef/></w:r>");
+    let note = footnote_entry(1, &paragraph(&(mark + &run(RPR, "Uno"))));
+    let composed = compose(&dir, &body, Some(&footnotes_part(&note)), None);
+    let mark = &line_at(&composed.document.pages[0], 16074).runs[0];
+    assert_eq!((mark.size_pt, mark.baseline_offset_tw.get()), (11.0, 0));
+}
