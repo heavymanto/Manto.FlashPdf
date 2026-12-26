@@ -454,3 +454,26 @@ fn the_graft_budget_counts_the_pre_line_spaces() {
         "the merged line squeezes to the filo: {end} vs {filo}"
     );
 }
+
+#[test]
+fn a_line_after_a_tab_squeezes_too() {
+    // L-TABSQUEEZE (`sonda244.py`): a list item typed by hand, its text
+    // hanging at 720. The thread is 9746 tw, 35 words of 220 over spaces of
+    // 55 are 9570: the other 36 overfill the last line by 99 tw and lean on
+    // its quarter budget, as in a paragraph without the tab.
+    let dir = TempDir::new("compr-tab");
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>"#,
+            r#"<w:ind w:left="720" w:hanging="720"/><w:jc w:val="both"/></w:pPr>"#,
+            r#"<w:r><w:t>B</w:t><w:tab/><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        "AA ".repeat(71).trim_end()
+    );
+    let composed = compose_justify(&dir, &body, 10466, false);
+    let page = &composed.document.pages[0];
+    assert_eq!(page.lines.len(), 2, "the last line takes its 36 words");
+    let end = line_end_tw(&page.lines[1]);
+    let filo = 720 + 10466;
+    assert!(end <= filo + 6, "squeezed to the filo: {end} vs {filo}");
+}
