@@ -126,7 +126,10 @@ fn capacity(tag: &str) -> usize {
 #[test]
 fn the_rows_run_beside_a_merged_cell_longer_than_the_page() {
     let page = capacity("vmp-cap-a");
-    let pages = columns("vmp-a", &(table(2 * page + 2, &[1, 1, 1], false) + &lines(1)));
+    let pages = columns(
+        "vmp-a",
+        &(table(2 * page + 2, &[1, 1, 1], false) + &lines(1)),
+    );
     // The last page: two merged lines and the paragraph after the table.
     assert_eq!(counts(&pages), [(page, 3), (page, 0), (3, 0)]);
     let last = &pages[2].0;

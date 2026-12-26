@@ -659,9 +659,7 @@ fn cell_anchor_freeforms(
                 x_tw = cell_left_tw + shape.position.left_tw.min(room_tw);
             }
             if shape.position.v_relative == docx_model::TextboxRelative::Margin {
-                let row = entry.rows.iter().find(|row| row.row == shape.row);
-                let lines = row.into_iter().flat_map(|row| &row.lines);
-                let cell_top_tw = lines
+                let cell_top_tw = owned_lines(entry, shape.row)
                     .filter(|line| line.cell == shape.cell)
                     .map(|line| line.box_tw.y0_tw)
                     .min();
@@ -719,16 +717,9 @@ fn cell_anchor_images(
             let Some(image) = shape.image else {
                 continue;
             };
-            let origin_y_tw = entry
-                .rows
-                .iter()
-                .find(|row| row.row == shape.row)
-                .and_then(|row| {
-                    row.lines.iter().find(|line| {
-                        line.cell == shape.cell
-                            && line.paragraph == shape.paragraph
-                            && line.line == 0
-                    })
+            let origin_y_tw = owned_lines(entry, shape.row)
+                .find(|line| {
+                    line.cell == shape.cell && line.paragraph == shape.paragraph && line.line == 0
                 })
                 .map(|line| line.box_tw.y0_tw);
             let Some(origin_y_tw) = origin_y_tw else {
@@ -1304,7 +1295,8 @@ pub fn assemble_document(
                         {
                             continue;
                         }
-                        let cell = &composed_table.rows[row.row].cells[placed.cell];
+                        let owner = row.owner(placed);
+                        let cell = &composed_table.rows[owner].cells[placed.cell];
                         let composed = &cell.paragraphs[placed.paragraph].lines[placed.line];
                         // T22g fix4: the cell uses key the MERGED
                         // table - the remap closes the two font
@@ -2898,8 +2890,7 @@ impl CellAnchorShape {
         entry: &layout::PageTable,
         frame: &layout::SectionFrame,
     ) -> Option<(i32, i32)> {
-        let row = entry.rows.iter().find(|row| row.row == self.row)?;
-        let host = row.lines.iter().find(|line| {
+        let host = owned_lines(entry, self.row).find(|line| {
             line.cell == self.cell && line.paragraph == self.paragraph && line.line == 0
         })?;
         let position = &self.position;
@@ -9131,6 +9122,18 @@ fn grow_regions(tables: &[ComposedTable], rows: &mut [ComposedTableRow]) {
             }
         }
     }
+}
+
+/// The lines on the page of the model row `row`, also when they stand
+/// beside a later row (L-VMERGE-PAGES).
+fn owned_lines(
+    entry: &layout::PageTable,
+    row: usize,
+) -> impl Iterator<Item = &layout::PageCellLine> {
+    entry.rows.iter().flat_map(move |fragment| {
+        let lines = fragment.lines.iter();
+        lines.filter(move |line| fragment.owner(line) == row)
+    })
 }
 
 /// How many rows below `ri` the merged region of its cell `ci` covers.
