@@ -300,3 +300,45 @@ fn line_advance_uses_the_ascent_of_the_arriving_line() {
     let single = LineRule::Auto { line: 240 };
     assert_eq!(shaping::line_advance_tw(&above, &below, &single), 369);
 }
+
+#[test]
+fn a_face_with_an_east_asian_code_page_stands_taller() {
+    // L-CJKLINE (R-02): 0.27 of ascender, descender and gap joins the
+    // ascent. SimSun: 220/-36/36 on 256 units; any of bits 17-21.
+    let at_a_hundred = |ranges: Option<u32>| {
+        let mut spec = FaceSpec::new()
+            .with_units_per_em(256)
+            .with_hhea(220, -36, 36)
+            .with_glyph('H', 128);
+        spec.code_pages = ranges;
+        metrics_of(vec![ShapeRun {
+            text: "H".to_string(),
+            face: face(&spec),
+            size_pt: 100.0,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+        }])
+    };
+    let (plain, extra) = (25_600.0 / 256.0, 0.27 * 29_200.0 / 256.0);
+    for bit in 17..=21 {
+        let metrics = at_a_hundred(Some(1 | 1 << bit));
+        assert!(
+            approx(metrics.ascent_pt, plain + extra),
+            "bit {bit}: {}",
+            metrics.ascent_pt
+        );
+        assert!(approx(metrics.ambient_ascent_pt, plain + extra));
+        assert!(approx(metrics.descent_pt, 3600.0 / 256.0));
+        assert_eq!(metrics.single_tw, 2897);
+    }
+    for other in [None, Some(0), Some(1 | 1 << 16 | 1 << 22)] {
+        let metrics = at_a_hundred(other);
+        assert!(approx(metrics.ascent_pt, plain), "{other:?}");
+        assert_eq!(metrics.single_tw, 2281);
+    }
+}
