@@ -81,3 +81,14 @@ vuota anche in LibreOffice** (12 sonde). La pagina in più di L5-183 ha un'altra
 prima dell'interruzione è **flottante** (`w:tblpPr`, `vertAnchor="text"`). LibreOffice fa scorrere
 accanto alla tabella il paragrafo seguente (y 644 pt, con la tabella che arriva a circa 755); noi lo
 mettiamo sotto, dove non c'è più spazio. Riguarda le tabelle flottanti, non le celle unite.
+
+## L-EMPTYCELL-BOX, errata — le celle vuote con interlinea multipla (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Con `w:line = N > 240` (auto) un paragrafo vuoto di cella è alto la sua riga singola più `trunc((N − 240) / 240 × q)`:
+
+- per l'**ultimo** paragrafo della cella `q` è la riga **standard** (2355/2048 em) al corpo del segno di paragrafo, qualunque sia
+  il carattere;
+- per quelli sopra `q` è la riga singola del proprio carattere.
+
+La prima misura usava solo Times New Roman, in cui le due quote coincidono. Evidenza: `sonda271.py` e `sonda275.py`, 72 righe per
+tre caratteri, scarto massimo 2 tw. Documenti: L4-074, L4-089, L4-090 e L5-206, tutti da B ad A. Test: `engine/tests/emptycell_box.rs`.
