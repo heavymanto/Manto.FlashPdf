@@ -9508,7 +9508,7 @@ fn upward_baselines(text: &UpwardText, v_align: docx_model::VAlign) -> Vec<(usiz
             }
         }
         pen += descent_tw(last) + above_tw;
-        previous = Some((paragraph, rule, last.clone()));
+        previous = Some((paragraph, rule, *last));
     }
     let spare = (text.width_tw - pen).max(0);
     let shift = match v_align {
@@ -11282,6 +11282,7 @@ fn snap_lines(lines: &mut [LineFlow], rule: LineRule, pitch_tw: i32) {
 /// uses, on the caller's dedicated font table. A hard page break
 /// inside a cell splits the segments but closes no page - the
 /// row-granular split is T17d (declared gap).
+#[allow(clippy::too_many_arguments)]
 fn compose_cell_paragraph(
     table: &Table,
     paragraph: &Paragraph,
