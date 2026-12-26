@@ -316,3 +316,52 @@ fn a_quarter_turn_moves_the_text_with_the_corner() {
         assert_eq!(boxes(quarter), expected);
     }
 }
+
+/// The box of `text_box` turned by `rotation`, with one line per word.
+fn turned_box(rotation: i64, words: usize) -> String {
+    let line = par("", WORD).repeat(words);
+    text_box(1000, 3000)
+        .replace(
+            "<wps:spPr>",
+            &format!(r#"<wps:spPr><a:xfrm rot="{rotation}"/>"#),
+        )
+        .replace("<w:p/>", &line)
+}
+
+#[test]
+fn a_turned_box_drops_the_lines_below_its_own_height() {
+    // `sonda277.py`, case `r90molte`: the clip of L-BOXCLIP reads the
+    // height before the turn.
+    let lines = |rotation: i64| {
+        let composed = compose(&par("", &turned_box(rotation, 6)));
+        let boxes = &composed.document.pages[0].textboxes;
+        boxes.last().expect("the text").lines.len()
+    };
+    assert_eq!(lines(0), 4);
+    assert_eq!(lines(5_400_000), 4);
+}
+
+#[test]
+fn the_vml_twin_turns_with_its_choice() {
+    // The real L5-204: the fallback serves the box, the Choice owns the
+    // turn. The VML `rotation` alone turns nothing (`sonda278.py`).
+    let twin = concat!(
+        r#"</mc:Choice><mc:Fallback><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" "#,
+        r#"style="position:absolute;margin-left:50pt;margin-top:4.4pt;width:150pt;height:72pt;"#,
+        r#"rotation:-90;z-index:5"><v:textbox><w:txbxContent><w:p><w:r><w:t>word</w:t></w:r></w:p>"#,
+        r#"</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"#
+    );
+    let widths = |rotation: i64| {
+        let shape = turned_box(rotation, 1)
+            .replace(r#"<wp:wrapSquare wrapText="bothSides"/>"#, "<wp:wrapNone/>")
+            .replace("</mc:Choice>", twin);
+        let composed = compose(&par("", &shape));
+        let boxes = &composed.document.pages[0].textboxes;
+        boxes
+            .iter()
+            .map(|shape| shape.width_tw.get())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(widths(0), [3000]);
+    assert_eq!(widths(16_200_000), [1440, 3000]);
+}
