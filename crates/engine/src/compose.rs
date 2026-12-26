@@ -10983,7 +10983,7 @@ fn compose_cell_blocks(
     // nested table - the empty paragraph that follows collapses.
     let mut after_table = false;
     let mut list_auto: Option<ListAuto> = None;
-    for block in &cell.content {
+    for (at, block) in cell.content.iter().enumerate() {
         if let Block::Paragraph(paragraph) = block {
             if after_table && paragraph_collapses(paragraph, ctx.values) {
                 // LN4: the paragraph disappears from both the
@@ -11009,6 +11009,7 @@ fn compose_cell_blocks(
                 box_width_tw,
                 width_pt,
                 upper,
+                at + 1 == cell.content.len(),
             )?;
             list_auto = Some(list);
             blocks.push(layout::CellBlock::Paragraph(paragraphs.len()));
@@ -11299,6 +11300,8 @@ fn compose_cell_paragraph(
     width_pt: f64,
     // The paragraph right above, for the spacing of a list.
     upper: Option<(&ComposedCellParagraph, ListAuto)>,
+    // Whether the paragraph is the last block of its cell.
+    closes_cell: bool,
 ) -> Result<(ComposedCellParagraph, ListAuto), EngineError> {
     // C3c (G3, law L-BTLR, stage 2): the ROTATED cell (`btLr` -
     // the L5-219 matrix headers) breaks its text against the
@@ -12190,12 +12193,18 @@ fn compose_cell_paragraph(
         && line > 240
         && let Some(first) = flow_lines.first()
     {
-        // The multiple's share is the standard line's at the size of the
-        // mark, whatever its face (`sonda271.py`).
-        let mark = paragraph.mark.clone().unwrap_or_default();
-        let standard_tw = standard_single_tw(ctx.styles, paragraph, &mark);
-        let share_tw = (f64::from(line - 240) * f64::from(standard_tw) / 240.0).trunc() as i32;
-        let box_tw = first.metrics.single_tw + share_tw;
+        // The multiple grows the last paragraph of the cell by its share of
+        // the standard line at the size of the mark, whatever the face
+        // (`sonda271.py`), the ones above by their own (`sonda275.py`).
+        let single_tw = first.metrics.single_tw;
+        let grown_tw = if closes_cell {
+            let mark = paragraph.mark.clone().unwrap_or_default();
+            standard_single_tw(ctx.styles, paragraph, &mark)
+        } else {
+            single_tw
+        };
+        let share_tw = (f64::from(line - 240) * f64::from(grown_tw) / 240.0).trunc() as i32;
+        let box_tw = single_tw + share_tw;
         // The exact-box convention (the layout's
         // `effective_metrics` reads the same split from the rule).
         let ascent_tw = (f64::from(box_tw) * 0.8).round() as i32;
