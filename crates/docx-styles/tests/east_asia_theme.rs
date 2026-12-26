@@ -27,6 +27,17 @@ use ooxml_pkg::Package;
 /// The eastAsia family of a run on `minorEastAsia`, for one `a:ea`, one
 /// list of per-script entries and one bound language.
 fn family(ea: &str, scripts: &[(&str, &str)], lang: Option<&str>) -> Option<String> {
+    resolve(r#"w:eastAsiaTheme="minorEastAsia""#, "", ea, scripts, lang)
+}
+
+/// The same, for the `w:rFonts` slots of the document defaults and of the run.
+fn resolve(
+    defaults: &str,
+    direct: &str,
+    ea: &str,
+    scripts: &[(&str, &str)],
+    lang: Option<&str>,
+) -> Option<String> {
     let entries: String = scripts
         .iter()
         .map(|(script, face)| format!(r#"<a:font script="{script}" typeface="{face}"/>"#))
@@ -46,10 +57,12 @@ fn family(ea: &str, scripts: &[(&str, &str)], lang: Option<&str>) -> Option<Stri
         r#"<w:settings xmlns:w="{W_NS}"><w:themeFontLang w:val="en-US"{binding}/></w:settings>"#
     );
     let styles = format!(
-        r#"<w:styles xmlns:w="{W_NS}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsiaTheme="minorEastAsia"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#
+        r#"<w:styles xmlns:w="{W_NS}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" {defaults}/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#
     );
     let bytes = settings_docx_with(
-        &wrap_body("<w:p><w:r><w:t>a</w:t></w:r></w:p>"),
+        &wrap_body(&format!(
+            "<w:p><w:r><w:rPr><w:rFonts {direct}/></w:rPr><w:t>a</w:t></w:r></w:p>"
+        )),
         Some(&styles),
         Some(&theme),
         Some(&settings),
@@ -100,5 +113,23 @@ fn without_an_entry_the_ea_slot_holds() {
         assert_eq!(family("Meiryo", scripts, lang).as_deref(), Some("Meiryo"));
         // A declared-empty slot is the empty name, as for `a:cs`.
         assert_eq!(family("", scripts, lang).as_deref(), Some(""));
+    }
+}
+
+#[test]
+fn the_theme_reference_beats_the_explicit_name() {
+    // `sonda213.py`: on the run and in the styles alike.
+    let both = r#"w:eastAsia="Meiryo" w:eastAsiaTheme="minorEastAsia""#;
+    let named = r#"w:eastAsia="Meiryo""#;
+    for (defaults, direct, face) in [
+        (both, "", "SimSun"),
+        (named, both, "SimSun"),
+        (both, named, "Meiryo"),
+    ] {
+        assert_eq!(
+            resolve(defaults, direct, "", &SCRIPTS, Some("zh-CN")).as_deref(),
+            Some(face),
+            "{defaults} | {direct}"
+        );
     }
 }

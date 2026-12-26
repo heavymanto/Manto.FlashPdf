@@ -171,7 +171,12 @@ fn paragraph(rfonts: &str, extra_rpr: &str, text: &str) -> String {
 fn compose_body(dir: &TempDir, body: &str) -> engine::Composed {
     let spec = DocxSpec::a4(&[])
         .with_extra_body(body)
-        .with_styles(&styles());
+        .with_styles(&styles())
+        .with_theme(concat!(
+            r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="t">"#,
+            r#"<a:themeElements><a:fontScheme name="f"><a:minorFont><a:latin typeface="Probe"/>"#,
+            r#"<a:ea typeface=""/></a:minorFont></a:fontScheme></a:themeElements></a:theme>"#,
+        ));
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
@@ -399,8 +404,8 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
         ("돋움", 850),
         ("等线", 900),
         ("Noto Sans CJK SC", 900),
-        // The empty name of a theme without an eastAsia face (L-EATHEME).
-        ("", 750),
+        // Never the installed Malgun Gothic, nor the SimSun of the ascii slot.
+        ("맑은 고딕", 900),
         // An installed family needs none.
         ("KaiTi", 600),
     ] {
@@ -408,4 +413,8 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
         let composed = compose_body(&dir, &paragraph(&slots, "", "移a"));
         assert_advances(&composed, &[at(units, 11.0), at(500, 11.0)]);
     }
+    // The empty name of a theme without an eastAsia face (L-EATHEME).
+    let slots = r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsiaTheme="minorEastAsia""#;
+    let composed = compose_body(&dir, &paragraph(slots, "", "移a"));
+    assert_advances(&composed, &[at(750, 11.0), at(500, 11.0)]);
 }
