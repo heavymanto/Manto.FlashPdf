@@ -2628,10 +2628,25 @@ fn place_row_lines(
     // bottom on an empty page) - such a row completed by the
     // progress rule, exempt from the trailing split.
     let mut bypassed = false;
-    // L-SPLITLAST (R-32): the exit of every cell that placed its
-    // last line - the cell, its last block and line, its bottom with
-    // the trailing after.
-    let mut exits: Vec<(usize, usize, usize, i32)> = Vec::new();
+    // The exit of every cell that placed its last line: the cell and its
+    // bottom with the trailing after.
+    let mut exits: Vec<(usize, i32)> = Vec::new();
+    // A minimum height that runs over the page fills the piece down to the
+    // bottom (L-SPLITFLOOR): no after counts there.
+    let fills_page = row.tr_height.is_some_and(|height| {
+        height.rule == HeightRule::AtLeast && content_top.saturating_add(height.val.get()) > bottom
+    });
+    if cursor.is_empty() && !page_empty && empty_cell_overflows(row, content_top, bottom) {
+        return RowPlacement {
+            lines,
+            nested,
+            content_bottom,
+            remaining: (0..row.cells.len())
+                .map(|cell| CellCursor::at(cell, 0, 0))
+                .collect(),
+            trailing_split: false,
+        };
+    }
     while ci < row.cells.len() {
         // G3 (law L-ROWSPLIT-CUT law 2): on a continuation only the
         // cells with a recorded residual walk, each from its own
@@ -2759,13 +2774,6 @@ fn place_row_lines(
                         // `w:spacing w:after` NEVER gates the line
                         // placement - it gates the SPLIT decision
                         // (the `trailing_split` return at the end).
-                        // The EMPTY-CELL exception keeps the old
-                        // reading scoped: a row with a text-less
-                        // cell counts the after here too and moves
-                        // whole (the measured A/B bisect, the real
-                        // 4.3's DDR5 row). The corpus cells carry
-                        // after=0 by style - both readings coincide,
-                        // byte-immune.
                         let host_line = cell.vmerge_host
                             && !flows_beside(cell)
                             && cb + 1 == block_list.len()
@@ -2773,13 +2781,32 @@ fn place_row_lines(
                         // C3c (L-VMERGE-HEIGHT): the host's lines
                         // ride the region - they never gate the
                         // row's fit nor grow its content bottom.
-                        let fit_bottom_line = baseline
-                            + descent_tw(&eff)
-                            + if row.has_empty_cell && cl + 1 == para.lines.len() {
-                                para.spacing_after_tw.max(0)
-                            } else {
-                                0
+                        // L-SPLITLAST (R-32, `sonda300.py`): the last
+                        // line of every paragraph, and the first of a
+                        // following one, fits with its lead and after, as long as another line of the cell
+                        // stays. A row of a single cell keeps it: the
+                        // 26.2.7.3 reference of L4-163 (declared lacuna).
+                        let after = if (cl == 0 || cl + 1 == para.lines.len())
+                            && row.cells.len() > 1
+                            && !fills_page
+                            && lines.iter().any(|l: &PageCellLine| l.cell == ci)
+                        {
+                            let next = match block_list.get(cb + 1) {
+                                Some(&CellBlock::Paragraph(next)) => cell.paragraphs.get(next),
+                                _ => None,
                             };
+                            let joined = para.contextual_spacing
+                                && next.is_some_and(|next| next.style_id == para.style_id);
+                            exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw)
+                                + if joined {
+                                    0
+                                } else {
+                                    para.spacing_after_tw.max(0)
+                                }
+                        } else {
+                            0
+                        };
+                        let fit_bottom_line = baseline + descent_tw(&eff) + after;
                         if !slot
                             && !host_line
                             && fit_bottom_line > bottom
@@ -2796,24 +2823,6 @@ fn place_row_lines(
                             // after: an incomplete cell's exit terms
                             // belong to the continuation.
                             //
-                            // LARGE (law L-SPLIT-CONT, the
-                            // empty-cell exception - the measured
-                            // A/B bisect on the real 4.3/4.5): a row
-                            // with a text-less cell whose failure is
-                            // AFTER-DRIVEN (the line fits bare, only
-                            // the trailing after overflows) never
-                            // splits - the placement ends whole and
-                            // the later cells resume FRESH on the
-                            // continuation (the old single-cursor
-                            // semantics, restored scoped). A
-                            // GEOMETRIC failure (the line's own
-                            // bottom overflows) cuts horizontally
-                            // like any row - the real L7-244
-                            // Federacija row: LibreOffice keeps the
-                            // later cells' first lines at the cut
-                            // (cell5 '-' and cell6 '0+0' at the page
-                            // bottom) while its empty cell3 rides
-                            // along.
                             // L-ROWSPLIT-WHOLE (probe rowsplit, real
                             // L4-085 row 9): when the FIRST line of
                             // the row's first content, carrying its
@@ -2837,24 +2846,6 @@ fn place_row_lines(
                                 };
                             }
                             remaining.push(CellCursor::at(ci, cb, cl));
-                            // L-SPLITMARGIN (R-32): a line that only the
-                            // bottom cell margin pushes off is a
-                            // geometric failure (the real L4-101).
-                            let after_driven = row.has_empty_cell
-                                && baseline + descent_tw(&eff) <= bottom
-                                && fit_bottom_line > bottom + row.margin_bottom_tw;
-                            if after_driven {
-                                for ci2 in ci + 1..row.cells.len() {
-                                    remaining.push(CellCursor::at(ci2, 0, 0));
-                                }
-                                return RowPlacement {
-                                    lines,
-                                    nested,
-                                    content_bottom,
-                                    remaining,
-                                    trailing_split: false,
-                                };
-                            }
                             break 'blocks;
                         }
                         // LARGE (law L-SPLIT-CONT): a line the
@@ -3063,8 +3054,8 @@ fn place_row_lines(
 
                 let exit = pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0);
                 content_bottom = content_bottom.max(exit);
-                if !slot {
-                    exits.push((ci, block_list.len() - 1, para.lines.len() - 1, exit));
+                if !slot && cb == block_list.len() {
+                    exits.push((ci, exit));
                 }
             }
         }
@@ -3081,46 +3072,29 @@ fn place_row_lines(
     // SPLITS - the lines stay as a fragment whose geometry ends
     // at the deepest line (the after does not ride the fragment:
     // it lives in the empty-slot continuation the walk opens on
-    // the next page). The EMPTY-CELL exception: a row carrying a
-    // cell with no text never splits - it moves whole (the
-    // measured A/B bisect, the real 4.3's DDR5 row).
-    let trailing_split = !slot
-        && !lines.is_empty()
-        && !bypassed
-        && !row.has_empty_cell
+    // the next page).
+    // L-EMPTYSPLIT (R-32): an empty cell alone has nothing to split.
+    let over = |blank: bool| {
+        let mut exits = exits.iter();
+        exits.any(|&(cell, exit)| exit > bottom && row.cells[cell].blank == blank)
+    };
+    let cut = !slot && !lines.is_empty() && !bypassed;
+    let trailing_split = cut
         && remaining.is_empty()
-        && content_bottom > bottom;
-    // L-SPLITLAST (R-32, measured on `sonda173.py`): the after that
-    // does not fit takes the last line of its cell to the next page,
-    // as long as another line of the cell stays. A cell with a single
-    // line keeps it, and the empty slot follows. So does a row of a
-    // single cell: the 26.2.7.3 reference of L4-163 keeps the text
-    // there, while 26.8 moves it (declared lacuna).
-    if trailing_split && nested.is_empty() && row.cells.len() > 1 {
-        let mut deepest = content_top - row_bt(table, ri);
-        for &(cell, block, line, exit) in &exits {
-            let placed = |lines: &[PageCellLine]| lines.iter().rposition(|l| l.cell == cell);
-            if exit <= bottom {
-                deepest = deepest.max(exit);
-            } else if lines.iter().filter(|l| l.cell == cell).count() > 1
-                && let Some(last) = placed(&lines)
-            {
-                lines.remove(last);
-                remaining.push(CellCursor::at(cell, block, line));
-            }
-            if let Some(last) = placed(&lines) {
-                deepest = deepest.max(lines[last].box_tw.y0_tw + lines[last].box_tw.height_tw);
-            }
-        }
-        if !remaining.is_empty() {
-            return RowPlacement {
-                lines,
-                nested,
-                content_bottom: deepest,
-                remaining,
-                trailing_split: false,
-            };
-        }
+        && content_bottom > bottom
+        && (over(false) || !over(true) || !nested.is_empty());
+    // A cell with a single line keeps it and its after stays behind: the
+    // piece ends at the deepest line, or at an exit that fits.
+    // The text of a merged cell runs beside the row and does not count.
+    let own = |cell: usize| !row.cells[cell].vmerge_host;
+    let goes_on = remaining.iter().any(|c| own(c.cell));
+    if cut && goes_on && nested.is_empty() && row.cells.len() > 1 {
+        let ends = lines
+            .iter()
+            .filter(|l| own(l.cell))
+            .map(|l| l.box_tw.y0_tw + l.box_tw.height_tw)
+            .chain(exits.iter().map(|e| e.1).filter(|&exit| exit <= bottom));
+        content_bottom = ends.fold(content_top - row_bt(table, ri), i32::max);
     }
     RowPlacement {
         lines,
@@ -3133,6 +3107,27 @@ fn place_row_lines(
         remaining,
         trailing_split,
     }
+}
+
+/// L-EMPTYSPLIT (R-32, `sonda298.py`): a row moves whole while the first
+/// mark of a cell without text, with its own spacing, does not fit.
+fn empty_cell_overflows(row: &TableRowFlow, content_top: i32, bottom: i32) -> bool {
+    row.has_empty_cell
+        && row.cells.iter().any(|cell| {
+            let blank = cell.blank && !cell.vmerge_host;
+            let Some(para) = cell.paragraphs.first().filter(|_| blank) else {
+                return false;
+            };
+            let Some(line) = para.lines.first() else {
+                return false;
+            };
+            let eff = effective_metrics(&para.line_rule, line);
+            let height = ascent_tw(&eff)
+                + at_least_shift_tw(&para.line_rule, &line.metrics)
+                + descent_tw(&eff);
+            let spacing = para.spacing_before_tw.max(0) + para.spacing_after_tw.max(0);
+            content_top + height + spacing > bottom
+        })
 }
 
 /// The vAlign shift of a COMPLETED row's cell lines (T28f, laws

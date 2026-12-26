@@ -261,13 +261,10 @@ pub struct TableRowFlow {
     /// The row's aggregated bottom margin (T28k law L6): the row's
     /// content bottom includes it.
     pub margin_bottom_tw: i32,
-    /// LARGE (law L-SPLIT-CONT, the empty-cell exception - measured
-    /// with the A/B bisect on the LO golden, ratifica differita):
-    /// whether the row contains a cell with NO text (every
-    /// paragraph of the cell empty). Such a row never splits at the
-    /// trailing-after boundary - it moves whole to the next page
-    /// (the real 4.3's DDR5 row with its empty fourth cell; a text
-    /// paragraph followed by an empty one does NOT trigger this).
+    /// Whether the row contains a cell with NO text (every paragraph of
+    /// the cell empty). Law L-EMPTYSPLIT (R-32): such a row moves whole
+    /// while the first mark of that cell, with its own spacing, does not
+    /// fit; a cell a vertical merge covers does not count.
     pub has_empty_cell: bool,
     /// L-TBLROW-112: the largest footprint (posOffsetV + extent, tw)
     /// of the row's margin-relative anchors placed in its cells. An
@@ -302,6 +299,8 @@ pub struct TableCellFlow {
     /// region of a `vmerge_host` covers. Zero keeps the cell's text
     /// inside its own row.
     pub vmerge_rows: usize,
+    /// Whether the cell holds paragraph marks only (L-EMPTYSPLIT, R-32).
+    pub blank: bool,
 }
 
 /// One block of a cell's content (I-06 amendment, T22b): a

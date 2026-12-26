@@ -10935,17 +10935,9 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 cells_bottom_tw: row.cells_bottom_tw,
                 margin_top_tw: row.margin_top_tw,
                 margin_bottom_tw: row.margin_bottom_tw,
-                // LARGE (law L-SPLIT-CONT): the empty-cell exception
-                // - a row with a text-less cell keeps the OLD
-                // semantics (the pre-L-SPLIT-CONT reading, restored
-                // scoped: the measured A/B bisect): the trailing
-                // after gates the LINE placement too, so the row
-                // moves whole and never splits.
-                has_empty_cell: row.cells.iter().any(|cell| {
-                    cell.paragraphs
-                        .iter()
-                        .all(|p| p.lines.iter().all(|l| l.glyphs.is_empty()))
-                }),
+                // L-EMPTYSPLIT (R-32): a cell with marks only; the one a
+                // vertical merge covers has no paragraphs at all.
+                has_empty_cell: row.cells.iter().any(is_blank),
                 // L-TBLROW-112 (G-1 anchor footprint): the margin-relative
                 // in-cell anchors of this row carry their box - the row
                 // measures at least posOffsetV + extent. Paragraph-relative
@@ -10995,6 +10987,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                                 .get(ri + 1)
                                 .is_some_and(|below| row_continues(&row.cells, ci, below)),
                         vmerge_rows: covered_rows(&composed.rows, ri, ci),
+                        blank: is_blank(cell),
                     })
                     .collect(),
             })
@@ -19351,6 +19344,13 @@ fn compose_textbox_paragraph(
     }
 
     Ok(())
+}
+
+/// Whether a cell holds paragraph marks only (L-EMPTYSPLIT, R-32).
+fn is_blank(cell: &ComposedTableCell) -> bool {
+    let mut paragraphs = cell.paragraphs.iter();
+    !cell.paragraphs.is_empty()
+        && paragraphs.all(|p| p.lines.iter().all(|line| line.glyphs.is_empty()))
 }
 
 #[cfg(test)]
