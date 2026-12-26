@@ -502,3 +502,48 @@ fn the_balanced_width_gives_east_asian_spaces_half_an_em() {
         assert_advances(&line, &[at(500, 11.0), at(units, 11.0), at(500, 11.0)]);
     }
 }
+
+#[test]
+fn a_shared_mark_follows_the_run_before_it() {
+    // L-MARKRUN (`sonda216.py`): the mark opening a run, spaces before
+    // it included, takes the class the previous run ends with.
+    let dir = TempDir::new("l-slot-mark-run");
+    dir.write("Probe.ttf", &ttf(&probe_latin().with_glyph('→', 400)));
+    dir.write("ProbeEA.ttf", &ttf(&probe_east_asia().with_glyph('→', 900)));
+    let run = |text: &str, hint: &str| {
+        format!(
+            concat!(
+                r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA"{}/>"#,
+                r#"</w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#
+            ),
+            hint, text
+        )
+    };
+    let hint = r#" w:hint="eastAsia""#;
+    let (ideograph, letter, east, latin) = (800, 500, 900, 400);
+    for (before, hinted, mark, after, units) in [
+        ("移", hint, "→", "a", vec![ideograph, east, letter]),
+        ("移", hint, " →", "a", vec![ideograph, 300, east, letter]),
+        ("a ", hint, "→", "a", vec![letter, 300, east, letter]),
+        // The Latin end of the run before beats the ideograph after.
+        ("a", hint, "→", "移", vec![letter, latin, ideograph]),
+        (
+            "移a",
+            hint,
+            "→",
+            "a",
+            vec![ideograph, letter, latin, letter],
+        ),
+        // At the start of the paragraph the text after it still decides.
+        ("", "", "→", "移", vec![east, ideograph]),
+    ] {
+        let runs = format!(
+            "{}{}",
+            run(before, hinted),
+            run(&format!("{mark}{after}"), "")
+        );
+        let composed = compose_body(&dir, &format!("<w:p>{runs}</w:p>"));
+        let expected: Vec<f64> = units.into_iter().map(|units| at(units, 11.0)).collect();
+        assert_advances(&composed, &expected);
+    }
+}
