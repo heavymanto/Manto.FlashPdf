@@ -278,7 +278,11 @@ Con `compatibilityMode` dichiarato e **≥ 15**, la riga il cui ultimo carattere
 - Coincide su 8 font e 16 corpi.
 
 Non riprodotti: lettere spaziate (20 tw), apici (5 tw), 5 casi di formati misti (1 tw). Non misurati: divisione dopo
-trattino, taglio d'emergenza, giustificato, corsivo sintetico; il margine lì non si applica o segue la regola generale.
+trattino, taglio d'emergenza, corsivo sintetico; il margine lì non si applica o segue la regola generale.
+
+**Nel giustificato** (`sonda267.py`, `sonda269.py`): se il testo sfora, gli spazi si stringono anche per il margine; se il
+testo ci sta e manca solo il margine, LibreOffice **non stringe** e l'ultima parola va a capo. L'ultima riga del paragrafo
+stringe in entrambi i casi. Caso reale: L4-137.
 
 ## L-HYPHENSQUEEZE — trattino nelle righe giustificate (26 dicembre 2026)
 
@@ -362,6 +366,10 @@ Test: `engine/tests/zero_ink.rs`.
 capo; LibreOffice lo accetta **solo se quello spazio sporge dalla riga**. Se lo spazio ci sta e il segno no, il segno resta
 unito e si sposta anche la parola prima (`sonda226.py` 438 casi su 438, `sonda229.py` 1220 su 1220, uno o più spazi, a
 sinistra e giustificato).
+
+**Riga stretta**: in una riga giustificata che sfora, lo spazio prima del segno «ci sta» quando ci sta stringendo gli spazi: la
+parola prima si sposta con il segno (`sonda267.py`, `sonda268.py`). **Lacuna:** quanto si stringe la riga che chiude *dopo* il
+segno (`SA002, ...).`): LibreOffice si ferma prima di noi, da 20 a 180 twip in 5 gruppi su 5 (`sonda269.py`).
 
 **Segno decimale**: prima di `.`, `,`, `:` o `;` seguito da una cifra l'a capo è libero (`p =` | `.021`); prima di `...` no
 (`sonda230.py`, 1449 su 1464).

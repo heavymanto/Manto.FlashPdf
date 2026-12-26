@@ -64,6 +64,16 @@ l'ultima riga (caso `j`); celle unite che contengono tabelle e celle ruotate res
 Casi reali: L5-214 da C a B, L5-219 con tutte le parole. **Residui**: immagini e formule restano diritte; nelle
 intestazioni il testo resta orizzontale (dichiarato in `FallbackDecision`); `tbRl` non è trattato.
 
+## 2-quater. L-VALIGN-EACHPIECE — `vAlign` nelle righe divise fra due pagine
+
+Quando una riga passa di pagina, **ogni pezzo è una scatola a sé**: le linee che una cella ha su quella pagina si allineano
+al centro o in basso dentro il pezzo, sia che la cella prosegua sia che finisca lì. Il primo pezzo di una riga con altezza
+minima arriva al fondo della pagina; l'ultimo tiene ciò che resta dell'altezza dichiarata. Supera la regola precedente
+(«una cella che prosegue resta in cima»), ricavata da un solo documento in cui non c'era spazio da distribuire.
+
+`sonda264.py`, `sonda265.py`, `sonda266.py`: 49 casi su 49. Casi reali: L3-070 e L4-145 al 100% di righe. Test:
+`layout/tests/tvalign.rs`.
+
 ## 3. Ipotesi smentita
 
 Un paragrafo che contiene solo un'interruzione di pagina e non sta nella pagina **apre una pagina
