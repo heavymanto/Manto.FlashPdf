@@ -1795,9 +1795,8 @@ pub fn assemble_document(
                             })
                     }))
                     .collect(),
-                textboxes: page
-                    .textboxes
-                    .iter()
+                textboxes: stacked(&page.textboxes)
+                    .into_iter()
                     .map(|tb| {
                         // C3b (G3): the composed lines of a textbox
                         // are its OWN - the walk's parallel vectors
@@ -11224,6 +11223,14 @@ fn tabs_before_text(chunks: &[Chunk<'_>]) -> bool {
             .iter()
             .skip_while(|chunk| !chunk.tab)
             .any(|chunk| !chunk.tab && (!chunk.text.trim().is_empty() || chunk.checkbox.is_some()))
+}
+
+/// The boxes of a page from the lowest to the highest (L-ZORDER, R-17);
+/// equal heights keep the order of the document.
+fn stacked(textboxes: &[layout::Textbox]) -> Vec<&layout::Textbox> {
+    let mut order: Vec<_> = textboxes.iter().collect();
+    order.sort_by_key(|textbox| textbox.position.z_index);
+    order
 }
 
 /// Puts the lines of the sections with a document grid on it (law
