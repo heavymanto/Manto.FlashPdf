@@ -547,3 +547,41 @@ fn a_shared_mark_follows_the_run_before_it() {
         assert_advances(&composed, &expected);
     }
 }
+
+#[test]
+fn a_missing_complex_family_reads_the_default_one_when_upright() {
+    // L-CTLSUB (`sonda217.py`, `sonda218.py`): an unknown complex-script
+    // family is Arial Unicode MS in the regular style, whatever the
+    // script; bold and italic fall back by script as before.
+    let dir = TempDir::new("l-slot-complex-substitute");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    for (family, units) in [
+        ("Nirmala UI", 850),
+        ("Arial Unicode MS", 900),
+        ("Tahoma", 750),
+        ("Kokila", 600),
+    ] {
+        let spec = FaceSpec {
+            family: family.to_string(),
+            subfamily: "Regular".to_string(),
+            ..FaceSpec::probe()
+        }
+        .with_glyph(DEVA, units);
+        dir.write(&format!("{family}.ttf"), &ttf(&spec));
+    }
+    for (declared, style, units) in [
+        ("Mangal", "", 900),
+        ("Raavi", "", 900),
+        ("Foobar", "<w:b/>", 900),
+        // The Thai families of Windows have their own.
+        ("Angsana New", "", 750),
+        // An installed family needs none.
+        ("Kokila", "", 600),
+        ("Mangal", "<w:bCs/>", 850),
+        ("Mangal", "<w:iCs/>", 850),
+    ] {
+        let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:cs="{declared}""#);
+        let composed = compose_body(&dir, &paragraph(&slots, style, &DEVA.to_string()));
+        assert_advances(&composed, &[at(units, 11.0)]);
+    }
+}
