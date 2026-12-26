@@ -236,3 +236,20 @@ fn an_empty_paragraph_near_the_box_goes_below_with_its_space() {
     assert_eq!(host(160, ""), below + 400);
     assert_eq!(host(160, "<w:r><w:t>word</w:t></w:r>"), below);
 }
+
+#[test]
+fn a_box_placed_on_the_page_sends_the_text_below_too() {
+    // `sonda179.py`: the box covers the whole column at the same height
+    // as with the paragraph axis (88 tw under the second line's top).
+    let place = |axis: &str, tw: i32| {
+        let shape = text_box(0, 9906).replace(
+            r#"relativeFrom="paragraph"><wp:posOffset>55880<"#,
+            &format!(r#"relativeFrom="{axis}"><wp:posOffset>{}<"#, tw * 635),
+        );
+        let composed = compose(&(par("", WORD) + &par("", &shape) + &par("", WORD)));
+        last_top(&composed)
+    };
+    assert_eq!(place("paragraph", 88), 2400);
+    assert_eq!(place("page", 1488), 2400);
+    assert_eq!(place("margin", 488), 2400);
+}
