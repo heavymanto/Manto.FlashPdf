@@ -332,9 +332,9 @@ fn an_at_least_height_stands_before_every_rotated_line() {
 
 #[test]
 fn the_space_left_of_a_rotated_line_does_not_push_it_out() {
-    // 684 tw of room: 480 after, then two lines - the second would
+    // 684 tw of room: 600 after, then two lines - the second would
     // start inside without the space, so it is drawn.
-    let spacing = r#"w:before="0" w:after="480""#;
+    let spacing = r#"w:before="0" w:after="600""#;
     let paragraph = format!(
         r#"<w:p><w:pPr><w:spacing {spacing}/></w:pPr><w:r>{r}<w:t>aaaa bbbb</w:t></w:r></w:p>"#,
         r = rpr(),

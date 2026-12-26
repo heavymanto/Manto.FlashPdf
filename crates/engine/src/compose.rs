@@ -9132,15 +9132,21 @@ fn ruled_cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 
     let mut ruled = cell.clone();
     for paragraph in &mut ruled.paragraphs {
         for line in &mut paragraph.flow_lines {
-            let mut metrics = hf_effective_metrics(&paragraph.line_rule, line);
-            if let LineRule::AtLeast { twips } = paragraph.line_rule {
-                let extra = twips - ascent_tw(&metrics) - descent_tw(&metrics);
-                metrics.ascent_pt += f64::from(extra.max(0)) / 20.0;
-            }
-            line.metrics = metrics;
+            line.metrics = ruled_metrics(&paragraph.line_rule, line);
         }
     }
     cell_height(tables, &ruled)
+}
+
+/// The metrics of a line under its rule: what an "at least" height adds
+/// goes above the text.
+fn ruled_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
+    let mut metrics = hf_effective_metrics(rule, line);
+    if let LineRule::AtLeast { twips } = *rule {
+        let extra = twips - ascent_tw(&metrics) - descent_tw(&metrics);
+        metrics.ascent_pt += f64::from(extra.max(0)) / 20.0;
+    }
+    metrics
 }
 
 /// The plain content of a row: no continue, no region host.
@@ -9317,44 +9323,81 @@ fn upward_anchor(
 
 /// Where the lines of a rotated cell stand (L-BTLR-BOX): paragraph,
 /// line and distance of the baseline from the left of the content box.
-/// The stack follows `w:vAlign`; a line that would start past the right
-/// edge is not drawn.
+///
+/// A paragraph is mirrored: what an upright cell keeps under its last
+/// paragraph stands left of the lines, what it keeps above a paragraph
+/// stands right of them, `after` of the previous one and `before`
+/// together. The stack follows `w:vAlign`. A paragraph whose spacing
+/// leaves no room is not drawn, nor a line that would start past the edge
+/// without the space left of it.
 fn upward_baselines(text: &UpwardText, v_align: docx_model::VAlign) -> Vec<(usize, usize, i32)> {
-    let mut seats: Vec<(usize, usize, i32, i32)> = Vec::new();
+    let mut seats: Vec<(usize, usize, i32)> = Vec::new();
     let mut pen = 0;
-    let mut previous: Option<(&ComposedCellParagraph, LineMetrics)> = None;
-    for (pi, paragraph) in text.paragraphs.iter().enumerate() {
-        for (li, line) in paragraph.flow_lines.iter().enumerate() {
-            let metrics = hf_effective_metrics(&paragraph.line_rule, line);
-            pen += match &previous {
-                None => ascent_tw(&metrics),
-                Some((_, upper)) if li > 0 => {
-                    shaping::line_advance_tw(upper, &metrics, &paragraph.line_rule)
-                }
-                Some((above, upper)) => {
-                    shaping::boundary_advance_tw(upper, &metrics, &above.line_rule)
-                        + cell_boundary_spacing_tw(above, paragraph)
-                        + border_bottom_tw(above.border_bottom.as_ref())
-                }
-            };
-            seats.push((pi, li, pen, pen - ascent_tw(&metrics)));
-            previous = Some((paragraph, metrics));
+    let mut previous: Option<(&ComposedCellParagraph, LineRule, LineMetrics)> = None;
+    let filled = text.paragraphs.iter().enumerate();
+    let filled: Vec<_> = filled.filter(|(_, p)| !p.flow_lines.is_empty()).collect();
+    for (at, (pi, paragraph)) in filled.iter().enumerate() {
+        // `ruled_metrics` holds an "at least" height already.
+        let rule = match paragraph.line_rule {
+            LineRule::AtLeast { .. } => LineRule::Auto { line: 240 },
+            rule => rule,
+        };
+        let metrics: Vec<LineMetrics> = (paragraph.flow_lines.iter())
+            .map(|line| ruled_metrics(&paragraph.line_rule, line))
+            .collect();
+        let above_tw = paragraph.spacing_before_tw.max(0)
+            + previous.as_ref().map_or(0, |(above, rule, upper)| {
+                shaping::boundary_advance_tw(upper, &metrics[0], rule)
+                    - descent_tw(upper)
+                    - ascent_tw(&metrics[0])
+                    + above.spacing_after_tw.max(0)
+                    + border_bottom_tw(above.border_bottom.as_ref())
+                    - contextual_loss_tw(above, paragraph)
+            });
+        let last = &metrics[metrics.len() - 1];
+        let below_tw = if at + 1 == filled.len() {
+            let lead = paragraph.lead_single_tw;
+            exit_lead_tw(&rule, last.single_tw, lead) + paragraph.spacing_after_tw.max(0)
+        } else {
+            0
+        };
+        let drawn = pen + below_tw + above_tw < text.width_tw;
+        pen += below_tw + ascent_tw(&metrics[0]);
+        for (li, line) in metrics.iter().enumerate() {
+            if li > 0 {
+                pen += shaping::line_advance_tw(&metrics[li - 1], line, &rule);
+            }
+            if drawn && pen - below_tw - ascent_tw(line) < text.width_tw {
+                seats.push((*pi, li, pen));
+            }
         }
+        pen += descent_tw(last) + above_tw;
+        previous = Some((paragraph, rule, last.clone()));
     }
-    let Some((last, metrics)) = previous else {
-        return Vec::new();
-    };
-    let stack = pen + descent_tw(&metrics) + last.spacing_after_tw.max(0);
-    let spare = (text.width_tw - stack).max(0);
+    let spare = (text.width_tw - pen).max(0);
     let shift = match v_align {
         docx_model::VAlign::Center => spare / 2,
         docx_model::VAlign::Bottom => spare,
         _ => 0,
     };
-    (seats.into_iter())
-        .filter(|(_, _, _, top)| *top < text.width_tw)
-        .map(|(paragraph, line, baseline, _)| (paragraph, line, baseline + shift))
-        .collect()
+    for (_, _, baseline) in &mut seats {
+        *baseline += shift;
+    }
+    seats
+}
+
+/// The part of `after` plus `before` that `w:contextualSpacing` takes
+/// away between two paragraphs of one style (L-CELL-CONTEXT).
+fn contextual_loss_tw(above: &ComposedCellParagraph, below: &ComposedCellParagraph) -> i32 {
+    if above.style_id != below.style_id || !above.contextual_spacing {
+        return 0;
+    }
+    let before = if below.contextual_spacing {
+        below.spacing_before_tw.max(0)
+    } else {
+        0
+    };
+    above.spacing_after_tw.max(0) + before
 }
 
 /// [`continues_at`] for the composed cell `ci` of a row.
