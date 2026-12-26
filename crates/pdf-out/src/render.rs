@@ -348,13 +348,14 @@ fn subset_fonts(
         validate_face_index(font, index)?;
         let glyphs: Vec<u16> = used[index].iter().copied().collect();
         let remapper = GlyphRemapper::new_from_glyphs_sorted(&glyphs);
-        let program =
+        let mut program =
             subsetter::subset(&font.bytes, font.face_index, &remapper).map_err(|error| {
                 PdfOutError::InvalidDocument(format!(
                     "font {} ({}): subsetting failed: {error}",
                     index, font.name
                 ))
             })?;
+        crate::font_box::narrow(&mut program);
         subsets.push(FontSubset { remapper, program });
     }
     Ok(subsets)

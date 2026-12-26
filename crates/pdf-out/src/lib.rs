@@ -33,6 +33,7 @@
 //!
 //! Implemented in T12.
 
+mod font_box;
 mod merge;
 mod numbers;
 mod pdf_form;

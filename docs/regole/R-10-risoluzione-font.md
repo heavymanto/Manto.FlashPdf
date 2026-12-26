@@ -306,3 +306,14 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
   esercita mai: la sorgente sistema copre tutto).
 - **D10 — OMML/`sci-10`**: post-MVP confermato; classe attesa «diverso» per `sci-10` da
   registrare nel registro classi (R-14 §4.3) all'attivazione del confronto PDF di MantoConvertPdf.
+
+## L-FONTBOX — l'ingombro del font incorporato (26 dicembre 2026)
+
+Nel font ridotto che entra nel PDF la tabella `head` dichiara l'**unione degli ingombri dei soli glifi incorporati**, non
+quella del font intero. È ciò che si legge nei PDF di LibreOffice: per `Cambria` −538, −447, 1631, 1442 contro −3020, −5046,
+5873, 6383 del font completo; `Calibri` e `Calibri-Italic` coincidono allo stesso modo, numero per numero.
+
+Conta per chi guarda il PDF: con un ingombro enorme poppler rinuncia a collocare le lettere con precisione inferiore al
+pixel. A 100 dpi la somiglianza dei documenti del banco passa da 0,955-0,980 a 0,9998 con le stesse posizioni nel PDF.
+
+Test: `pdf-out/tests/fonts_embedding.rs`. **Lacuna:** i font con contorni CFF conservano l'ingombro del font intero.
