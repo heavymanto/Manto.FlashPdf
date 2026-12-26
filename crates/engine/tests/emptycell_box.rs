@@ -261,3 +261,13 @@ fn text_rows_keep_the_exit_lead_and_the_empty_degenerate() {
         deltas
     );
 }
+
+#[test]
+fn only_the_last_empty_paragraph_grows_by_the_standard_line() {
+    // `sonda275.py`: the ones above grow by their own line, 440 at
+    // N = 480; the last is 220 + 253. The border adds 10.
+    let dir = TempDir::new("emptycell-box-stack");
+    let marks = mark_para(480).repeat(3);
+    let composed = compose_body(&dir, &table(&[vec![marks]]));
+    assert_eq!(grid_deltas(&composed, 0), vec![440 + 440 + 473 + 10]);
+}
