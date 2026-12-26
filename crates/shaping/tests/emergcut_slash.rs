@@ -354,7 +354,7 @@ fn a_refused_slash_moves_the_word_past_its_hyphens() {
     // L-HYPHENFREE (R-03, `sonda253.py`): "bb-cc/" fits the line but the
     // gate refuses it, so the word moves whole - the hyphen before the
     // slash is no way out. While the slash does not fit, it divides.
-    assert_eq!(texts("aa bb-cc/dddd", 9.5), ["aa", "bb-cc/ddd", "d"]);
+    assert_eq!(texts("aa bb-cc/dddddd", 10.5), ["aa", "bb-cc/dddd", "dd"]);
     assert_eq!(texts("aa bb-cc/dddd", 7.5), ["aa bb-", "cc/dddd"]);
 }
 

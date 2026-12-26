@@ -15,7 +15,7 @@
 // <https://www.gnu.org/licenses/>.
 
 //! The line law R-03 (I-05): break opportunities, greedy on the
-//! rightmost eligible one, the hyphen-division threshold, the
+//! rightmost eligible one, the hyphen divisions, the
 //! emergency cut. The base classifier is `unicode-linebreak`
 //! (ADR-0006), filtered down to what the golden does: only after a
 //! space or a hyphen, never after NBSP, dot or slash.
@@ -23,8 +23,8 @@
 use unicode_linebreak::linebreaks;
 
 use crate::types::{
-    BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_MID_STRETCH,
-    K_PUNCT_PREFIX_CHARS, Line, LineMetrics, ShapedText, TailGlue,
+    BreakKind, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_MID_STRETCH, K_PUNCT_PREFIX_CHARS, Line,
+    LineMetrics, ShapedText, TailGlue,
 };
 
 /// A break opportunity of R-03 par. 4.1, already filtered: strictly
@@ -37,8 +37,8 @@ struct Opportunity {
     /// L-SPACEBREAK: after a space UAX#14 glues to the next sign; it
     /// serves only when that space overflows the line.
     glued: bool,
-    /// `true`: after a hyphen (a division candidate, subject to the
-    /// par. 4.3 threshold); `false`: after a space.
+    /// `true`: after a hyphen (a division whose piece must
+    /// fit); `false`: after a space.
     hyphen: bool,
     /// T31t: after `!` or `?` - the mark rides the line, no
     /// threshold, `BreakKind::Punctuation`.
@@ -357,13 +357,9 @@ impl ShapedText {
         let opportunities = self.opportunities();
         let mut lines = Vec::new();
         let mut start = start;
-        // L-EMERGCUT-SLASH: whether the line being built opens with
-        // a word a space break MOVED here - the LANDED regime (the
-        // word-piece reads the same K_PUNCT_PREFIX_CHARS gate as a
-        // mid-line word; below the gate the landed line char-fills).
-        // The first line of the range is never landed; every other
-        // close kind lands mid-word (the HOME regime, no gate).
-        let mut landed = false;
+        // L-HYPHENFREE: a word past the opening one reads the gate of
+        // the punctuation divisions on every line it reaches.
+        let span_byte = self.glyphs.get(start).map_or(0, |g| g.byte_start);
 
         while start < total {
             // The thread of the line being built: the first line
@@ -419,10 +415,16 @@ impl ShapedText {
             // and whether the admission leaned on the budget (the
             // render's squeeze flag).
             let mut chosen: Option<(usize, usize, BreakKind, bool)> = None;
+            // L-HYPHENFREE: the start of the word a refused punctuation
+            // division moves - no break inside the word is left.
+            let mut moved_word: Option<usize> = None;
             for (index, opportunity) in opportunities.iter().enumerate().rev() {
                 if opportunity.pos <= start_byte {
                     // Everything further left belongs to closed lines.
                     break;
+                }
+                if moved_word.is_some_and(|start| opportunity.pos > start) {
+                    continue;
                 }
                 // The glyph carrying the break character: the last one
                 // starting before the break position.
@@ -482,16 +484,15 @@ impl ShapedText {
                     {
                         continue;
                     }
-                    if opportunity.structural || self.hyphen_eligible(opportunity, width_pt - piece)
-                    {
-                        chosen = Some((
-                            carrier + 1,
-                            carrier + 1,
-                            BreakKind::HyphenDivision,
-                            overfull,
-                        ));
-                        break;
-                    }
+                    // L-HYPHENFREE: a division whose piece fits is
+                    // taken whatever the slack.
+                    chosen = Some((
+                        carrier + 1,
+                        carrier + 1,
+                        BreakKind::HyphenDivision,
+                        overfull,
+                    ));
+                    break;
                 } else if opportunity.punct {
                     // T31t: the mark rides the line - the hyphen's
                     // stay without the division threshold.
@@ -530,57 +531,36 @@ impl ShapedText {
                     // The word this opportunity lives in starts at
                     // `word_start`, just after the last space before
                     // it (0 when the word opens the text). HOME: the
-                    // word opens the line or spans its start (a
-                    // char-fill continuation) - no gate, the
-                    // rightmost fitting opportunity wins, space
-                    // breaks included (probe Q2; Ccont45: a
-                    // 47-character piece taken on a continuation).
-                    // LANDED and PREFIX read the SAME character
-                    // gate: the word-piece must count at least
-                    // K_PUNCT_PREFIX_CHARS characters (the 65/66
-                    // razor, in characters). Below the gate the
-                    // word moves whole (probe P2/D3L2: landed
-                    // refusals at 21 characters); above it the
-                    // moved word divides on the line it lands on
-                    // (the golden L4-093: a moved 82-character URL
-                    // piece breaks at the last slash) and a
-                    // mid-line word divides the line it overflows
-                    // (probe Q2). Errata of the first reading: the
-                    // landed regime is NOT atomic - the measured
-                    // landed refusals never reached the gate.
+                    // word opens the paragraph - no gate, the
+                    // rightmost fitting opportunity wins. Any other
+                    // word reads the character gate, on the line it
+                    // overflows and on every line it reaches
+                    // (L-HYPHENFREE, `sonda253.py` and `sonda254.py`):
+                    // the piece from the WORD's start must count at
+                    // least K_PUNCT_PREFIX_CHARS characters (the
+                    // 65/66 razor, in characters).
                     let word_start = self.text[..opportunity.pos]
                         .rfind(' ')
                         .map(|index| index + 1)
                         .unwrap_or(0);
-                    // The gate's whole-move fallback: a PREFIX
-                    // refusal hands the line to the word's
-                    // preceding space break ("below the gate the
-                    // word moves whole"). When that break does
-                    // not exist the fallback is impossible and
-                    // LibreOffice divides below the gate - UAX#14
-                    // LB13 prohibits the break BEFORE `?`, `!` and
-                    // `/` even after a space, so a token OPENING
-                    // with one of those marks can never move (the
-                    // L5-226 '?' matrix family, the misura-50
-                    // bisect: the golden divides the 46-character
-                    // piece where the gated engine char-filled to
-                    // the filo). A word that opens the line is
-                    // always movable in this sense: LANDED keeps
-                    // the unconditional gate (the measured
-                    // landed refusals char-fill, L2-032's cell),
-                    // HOME never reads the gate.
-                    let movable = word_start <= start_byte
-                        || opportunities.iter().any(|opportunity| {
-                            !opportunity.hyphen
-                                && !opportunity.punct
-                                && opportunity.pos == word_start
-                                && !opportunity.glued
-                        });
-                    if (word_start > start_byte || landed)
+                    // Below the gate the word moves whole, past its own
+                    // hyphens. When no space break precedes it the
+                    // move is impossible and LibreOffice divides below
+                    // the gate - UAX#14 LB13 prohibits the break BEFORE
+                    // `?`, `!` and `/` even after a space (the L5-226
+                    // '?' matrix family).
+                    let movable = opportunities.iter().any(|opportunity| {
+                        !opportunity.hyphen
+                            && !opportunity.punct
+                            && opportunity.pos == word_start
+                            && !opportunity.glued
+                    });
+                    if word_start > span_byte
                         && movable
                         && self.text[word_start..opportunity.pos].chars().count()
                             < K_PUNCT_PREFIX_CHARS
                     {
+                        moved_word = Some(word_start);
                         continue;
                     }
                     chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation, false));
@@ -657,11 +637,6 @@ impl ShapedText {
             if end >= total {
                 kind = close_kind;
             }
-            // L-EMERGCUT-SLASH: only a SPACE close moves a whole
-            // word to the next line (every other close lands
-            // mid-word). A range's final close carries `close_kind`
-            // and ends the loop, so the flag never leaks out.
-            landed = kind == BreakKind::Space;
             lines.push(self.line(start, end, kind, overfull));
             start = next;
         }
@@ -966,13 +941,13 @@ impl ShapedText {
                 continue;
             }
             // L-HYPHENSQUEEZE: a hyphen stays on its line, and it is
-            // an alternative only when the division would be taken.
+            // an alternative only when its piece fits.
             let prev_carrier = if prev.hyphen { at } else { at - 1 };
             if prev_carrier <= start {
                 continue;
             }
             let stretch = width_pt - (self.prefix[prev_carrier] - self.prefix[start]);
-            if prev.hyphen && (stretch < 0.0 || !self.hyphen_eligible(prev, stretch)) {
+            if prev.hyphen && stretch < 0.0 {
                 continue;
             }
             budget = budget.min(K_JUSTIFY_MID_STRETCH * stretch);
@@ -1004,36 +979,6 @@ impl ShapedText {
             }
         }
         ellipsis / spaces >= K_JUSTIFY_ELLIPSIS_CLIFF
-    }
-
-    /// The R-03 par. 4.3 threshold: a hyphen division whose piece fits
-    /// is eligible iff `slack <= run + c`, where `run` is the maximal
-    /// ASCII alphanumeric run that follows the hyphen and `c` scales
-    /// with the body of the run owning the first character after it
-    /// (I-05 Q6).
-    fn hyphen_eligible(&self, opportunity: &Opportunity, slack: f64) -> bool {
-        let first_after = self.first_glyph_at_or_after(opportunity.pos);
-        // The letter run: maximal ASCII alphanumeric sequence after
-        // the hyphen (R-03 par. 5.3: letters and digits ASCII).
-        let mut letter_end = opportunity.pos;
-        for character in self.text[opportunity.pos..].chars() {
-            if character.is_ascii_alphanumeric() {
-                letter_end += character.len_utf8();
-            } else {
-                break;
-            }
-        }
-        let last_after = self.first_glyph_at_or_after(letter_end);
-        let run_width = if first_after < last_after {
-            self.prefix[last_after] - self.prefix[first_after]
-        } else {
-            0.0
-        };
-        // The owner of c: the run of the glyph covering the first
-        // character after the hyphen.
-        let owner = self.glyphs[self.first_glyph_strictly_after(opportunity.pos) - 1].run;
-        let c = K_HYPHEN_DIVISION * self.runs[owner].size_pt;
-        slack <= run_width + c
     }
 
     /// R-03 par. 4.1 opportunities, ascending by position: every
@@ -1068,7 +1013,7 @@ impl ShapedText {
                     // offers the division (probe S2: the reference
                     // moves the whole token where the literal
                     // hyphen divides). The owner lookup mirrors
-                    // `hyphen_eligible`'s (the glyph ending at the
+                    // the break loop's (the glyph ending at the
                     // break position).
                     let carrier = self.first_glyph_at_or_after(pos);
                     if carrier == 0 {
@@ -1397,19 +1342,6 @@ impl ShapedText {
             self.glyphs
                 .iter()
                 .position(|glyph| glyph.byte_start >= pos)
-                .unwrap_or(self.glyphs.len())
-        }
-    }
-
-    /// First glyph index whose text starts strictly after `pos`
-    /// (i.e. one past the glyph covering `pos`).
-    fn first_glyph_strictly_after(&self, pos: usize) -> usize {
-        if self.byte_monotonic {
-            self.glyphs.partition_point(|glyph| glyph.byte_start <= pos)
-        } else {
-            self.glyphs
-                .iter()
-                .position(|glyph| glyph.byte_start > pos)
                 .unwrap_or(self.glyphs.len())
         }
     }
