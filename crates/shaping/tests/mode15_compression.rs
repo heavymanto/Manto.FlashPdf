@@ -221,6 +221,63 @@ fn the_mid_paragraph_refusal_breaks_at_the_previous_word() {
 }
 
 #[test]
+fn a_mid_paragraph_squeeze_is_weighed_space_by_space() {
+    // L-SPACEWEIGH (R-03, `sonda309.py` and `sonda310.py`): the squeezed
+    // space against the stretched one of the shorter line. The piece of 19
+    // words is 498 pt with 18 spaces, the one of 18 is 483 with 17.
+    let shaped = shape_one(&tnr_face(), &case_b_shape());
+    let keeps = |width_pt: f64| {
+        let lines = shaped.break_lines_justify_with(width_pt, width_pt, K_JUSTIFY_COMPRESSION);
+        lines[0].text.ends_with("AB")
+    };
+    // 5.4 pt over with 9.6 to stretch: more than a half, and it holds.
+    assert!(keeps(492.6));
+    assert!(!keeps(492.2), "5.8 over, 9.2 to stretch");
+    // A deep squeeze weighs more: ten spaces, seven letters at the end.
+    let deep = shape_one(&tnr_face(), &format!("{}ABCDEFG X Y", "AB ".repeat(10)));
+    let keeps = |width_pt: f64| {
+        let lines = deep.break_lines_justify_with(width_pt, width_pt, K_JUSTIFY_COMPRESSION);
+        lines[0].text.ends_with("ABCDEFG")
+    };
+    // 192 pt, 147 without the word: the quarter of the spaces rules.
+    assert!(keeps(184.6));
+    assert!(!keeps(184.4));
+}
+
+#[test]
+fn a_last_word_in_its_own_portion_is_not_weighed() {
+    // L-SPACEWEIGH (`sonda311.py`, `sonda312.py`): the last word is 15 pt
+    // with its space, 10 over the thread. Only the quarter of the spaces
+    // (13.5) limits it when it opens a portion, with its space or without.
+    let run = |text: &str| ShapeRun {
+        text: text.to_string(),
+        face: face(&tnr_face()),
+        size_pt: SIZE_PT,
+        kern: false,
+        tracking_pt: 0.0,
+        scale_percent: 100,
+        advance_tw: None,
+        raise_tw: 0,
+        box_size_pt: None,
+        space_advance_em: None,
+        compression_space_pt: None,
+    };
+    let words = "ABCD ".repeat(17);
+    let keeps = |parts: [String; 2]| {
+        let shaped = Shaper::new()
+            .shape(&parts.map(|part| run(&part)))
+            .expect("the fixture face shapes")
+            .with_portions(&[true, true]);
+        let lines = shaped.break_lines_justify_with(488.0, 488.0, K_JUSTIFY_COMPRESSION);
+        lines[0].text.ends_with("AB")
+    };
+    assert!(keeps([format!("{words}ABCD "), "AB X Y".to_owned()]));
+    assert!(keeps([format!("{words}ABCD"), " AB X Y".to_owned()]));
+    // The word before is in the same portion: weighed, and refused.
+    assert!(!keeps([words.clone(), "ABCD AB X Y".to_owned()]));
+}
+
+#[test]
 fn zero_compression_keeps_the_natural_retreat() {
     // The off control (ragged lines, pre-15 modes): the same case-B
     // geometry with the budget off breaks at the previous word in
@@ -272,11 +329,12 @@ fn the_hyphen_squeeze_is_capped_by_half_the_stretch() {
 #[test]
 fn a_fitting_hyphen_is_the_alternative_of_the_whole_word() {
     // The whole word is 160 pt, 5 over the thread; the division
-    // leaves 7 pt of stretch, so only 3.5 pt may be squeezed.
+    // leaves 7 pt of stretch, so only 3.5 pt may be squeezed
+    // (L-SPACEWEIGH, `sonda172.py`).
     let line = hyphen_line("QRST-UV", 155.0, K_JUSTIFY_COMPRESSION);
     assert!(line.text.ends_with("QRST-"), "line: {}", line.text);
-    // One more point of thread: 4 over, 4 allowed.
-    let line = hyphen_line("QRST-UV", 156.0, K_JUSTIFY_COMPRESSION);
+    // More thread: 3.7 over, 4.1 allowed.
+    let line = hyphen_line("QRST-UV", 156.3, K_JUSTIFY_COMPRESSION);
     assert!(line.text.ends_with("QRST-UV"), "line: {}", line.text);
 }
 

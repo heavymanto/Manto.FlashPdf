@@ -533,6 +533,8 @@ impl CascadeTable {
             if theirs.bold.is_some() {
                 mine.bold = theirs.bold;
             }
+            mine.italic = theirs.italic.or(mine.italic);
+            mine.caps = theirs.caps.or(mine.caps);
             if theirs.color.is_some() {
                 mine.color = theirs.color;
             }

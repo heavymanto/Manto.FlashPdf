@@ -23,7 +23,7 @@
 use unicode_linebreak::linebreaks;
 
 use crate::types::{
-    BreakKind, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_MID_STRETCH, K_PUNCT_PREFIX_CHARS, Line,
+    BreakKind, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_SPACE_WEIGHT, K_PUNCT_PREFIX_CHARS, Line,
     LineMetrics, ShapedText, TailGlue,
 };
 
@@ -903,8 +903,9 @@ impl ShapedText {
     /// break (MODE-15, errata T28x-e, the verbale of
     /// `TMP\g3\mode15`, section 2.2): the piece `[start, carrier)`
     /// may exceed the thread by
-    /// `min(compression x space_advance_sum, K_JUSTIFY_MID_STRETCH x
-    /// stretch)` where the stretch is the filo minus the natural
+    /// `compression x space_advance_sum`, or less when the squeezed
+    /// space weighs more than the stretched one (L-SPACEWEIGH, R-03:
+    /// [`K_JUSTIFY_SPACE_WEIGHT`]): the stretch is the filo minus the natural
     /// width of the piece WITHOUT its last word - the alternative
     /// line the wrap would produce, computable from the prefix sums
     /// (the previous space opportunity inside the line closes that
@@ -959,7 +960,21 @@ impl ShapedText {
             if prev.hyphen && stretch < 0.0 {
                 continue;
             }
-            budget = budget.min(K_JUSTIFY_MID_STRETCH * stretch);
+            // L-SPACEWEIGH: a last word in a portion of its own, or cut
+            // by one, is not weighed.
+            let bound = self.portions.partition_point(|&at| at < prev_carrier);
+            if self.portions.get(bound).is_some_and(|&at| at < carrier) {
+                break;
+            }
+            // L-SPACEWEIGH: `natural / squeezed - 1` against the
+            // weighed `stretched / natural - 1`, solved for the squeeze.
+            let weighed = K_JUSTIFY_SPACE_WEIGHT * stretch.max(0.0);
+            let alternative = self.space_advance_sum(start, prev_carrier);
+            budget = if alternative + weighed > 0.0 {
+                budget.min(spaces * weighed / (alternative + weighed))
+            } else {
+                0.0
+            };
             break;
         }
         budget
