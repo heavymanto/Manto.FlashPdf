@@ -399,6 +399,8 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
         ("돋움", 850),
         ("等线", 900),
         ("Noto Sans CJK SC", 900),
+        // The empty name of a theme without an eastAsia face (L-EATHEME).
+        ("", 750),
         // An installed family needs none.
         ("KaiTi", 600),
     ] {
