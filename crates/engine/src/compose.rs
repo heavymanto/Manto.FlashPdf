@@ -1654,7 +1654,7 @@ pub fn assemble_document(
                     .into_iter()
                     // DOCX-NEW causa 3c (law L-HFTXBX): the part
                     // textboxes chain after the body's -
-                    // page-absolute, on every page of the section,
+                    // page-absolute, on the pages of their part,
                     // the lines placed in box space exactly like the
                     // body's (the insets are the box origin, the
                     // box-relative baseline rides the runs).
@@ -1662,9 +1662,14 @@ pub fn assemble_document(
                         // Collected eagerly: the `race` borrow ends
                         // inside this body (a lazy map would let the
                         // capture escape).
+                        let page_number = page_in_section[index];
+                        let variant =
+                            page_hf_variant(section_hf, page_number == 0, (index + 1) as u32);
                         section_hf
                             .textboxes
                             .iter()
+                            .filter(|tb| tb.variant == variant)
+                            .filter(|tb| tb.page.is_none_or(|page| page == page_number))
                             .map(|tb| {
                                 let lines = tb
                                     .lines
@@ -4163,6 +4168,7 @@ pub(crate) fn compose_document(
                                 glue_modern,
                                 document.compatibility_mode.is_some_and(|mode| mode >= 15),
                                 document.default_tab_stop,
+                                None,
                             )?;
                             let degrees = (textbox.position.rotation_60000 / 60_000) % 360;
                             let degrees = if degrees < 0 { degrees + 360 } else { degrees };
@@ -4230,6 +4236,7 @@ pub(crate) fn compose_document(
                             glue_modern,
                             document.compatibility_mode.is_some_and(|mode| mode >= 15),
                             document.default_tab_stop,
+                            None,
                         )?;
                         // C3b (G3): the walk pushes the lines and
                         // the layout box in parallel - the source
@@ -5539,6 +5546,7 @@ pub(crate) fn compose_document(
                 textbox.y_tw,
                 textbox.width_tw,
                 textbox.height_tw,
+                textbox.variant,
             ))
         });
         // G3 (lotto 30, law L-VMFREEFORM): the section's painted
@@ -5893,6 +5901,12 @@ pub struct HfPartTextbox {
     /// The composed lines (the body's `compose_textbox` output: the
     /// box-relative baseline rides the runs).
     pub lines: Vec<TextboxLine>,
+    /// Which slot variant the anchor's part composes for: the box
+    /// renders only on the pages that carry it.
+    pub variant: HfSlotVariant,
+    /// The page of the section (0-based) whose field values the lines
+    /// carry; `None` when the part has no field.
+    pub page: Option<usize>,
 }
 
 /// The static header/footer of one section (T20a, I-08 amendment -
@@ -5930,8 +5944,8 @@ pub struct SectionHf {
     pub floating_images: Vec<HfFloatingImage>,
     /// The VML textboxes of the section's header/footer parts
     /// (DOCX-NEW causa 3c, law L-HFTXBX): page-absolute coordinates,
-    /// rendered on every page of the section. The list is the
-    /// merged, deduplicated union of the slots (the floating-images
+    /// rendered on the pages that carry their slot variant. The list is
+    /// the merged, deduplicated union of the slots (the floating-images
     /// precedent).
     pub textboxes: Vec<HfPartTextbox>,
     /// The painted VML freeforms of the section's header/footer
@@ -6024,6 +6038,7 @@ fn part_carries_fields(part: &HeaderFooterPart) -> bool {
         run.content.iter().any(|content| {
             matches!(content, RunContent::Field(_))
                 || matches!(content, RunContent::Hyperlink(link) if link.runs.iter().any(run_has_field))
+                || matches!(content, RunContent::Textbox(textbox) if textbox.blocks.iter().any(block_has_field))
         })
     }
     fn paragraph_has_field(paragraph: &docx_model::Paragraph) -> bool {
@@ -6798,7 +6813,10 @@ fn hf_slot(
             image.variant = variant;
             floats.push(image);
         }
-        textboxes.extend(part_textboxes);
+        for mut textbox in part_textboxes {
+            textbox.variant = variant;
+            textboxes.push(textbox);
+        }
         // G3 (lotto 30, law L-VMFREEFORM): the painted freeforms
         // carry the variant they compose for, the floats' law.
         for mut freeform in part_freeforms {
@@ -6820,7 +6838,8 @@ fn hf_slot(
         page_fmt: section.page_num_fmt,
         total_pages: 1,
     };
-    let (lines, part_floats, part_textboxes, part_freeforms) = compose_hf_lines(
+    // The boxes wait for the pages, like the lines (L-HFTXBX).
+    let (lines, part_floats, _, part_freeforms) = compose_hf_lines(
         kind,
         Some(name),
         section_index,
@@ -6837,14 +6856,12 @@ fn hf_slot(
     )?;
     // T28x-g: the floats are page-independent (absolute
     // coordinates) - the representative's copy is the one that
-    // renders on every page. DOCX-NEW causa 3c: the part textboxes
-    // follow the same law. G3 (law L-HF-SLOT): the floats carry
+    // renders on every page. G3 (law L-HF-SLOT): the floats carry
     // the variant they compose for.
     for mut image in part_floats {
         image.variant = variant;
         floats.push(image);
     }
-    textboxes.extend(part_textboxes);
     // G3 (lotto 30, law L-VMFREEFORM): the freeforms follow the
     // floats' law - page-independent, variant-tagged.
     for mut freeform in part_freeforms {
@@ -6903,13 +6920,14 @@ pub(crate) fn resolve_hf_pages(
         natural = base.saturating_add(count);
         // T28d: every variant slot composes - the assembly picks
         // which one a page carries.
-        for slot in [
-            &mut section_hf.header,
-            &mut section_hf.footer,
-            &mut section_hf.first_header,
-            &mut section_hf.first_footer,
-            &mut section_hf.even_header,
-            &mut section_hf.even_footer,
+        let mut textboxes = Vec::new();
+        for (variant, slot) in [
+            (HfSlotVariant::Default, &mut section_hf.header),
+            (HfSlotVariant::Default, &mut section_hf.footer),
+            (HfSlotVariant::First, &mut section_hf.first_header),
+            (HfSlotVariant::First, &mut section_hf.first_footer),
+            (HfSlotVariant::Even, &mut section_hf.even_header),
+            (HfSlotVariant::Even, &mut section_hf.even_footer),
         ] {
             let HfSlot::PerPage(per_page) = slot else {
                 continue;
@@ -6923,7 +6941,7 @@ pub(crate) fn resolve_hf_pages(
                 // T28x-g: the per-page recomposition carries the
                 // same page-independent floats as the representative
                 // - already collected there, dropped here.
-                let (lines, _, _, _) = compose_hf_lines(
+                let (lines, _, page_textboxes, _) = compose_hf_lines(
                     per_page.kind,
                     Some(&per_page.part),
                     section_index,
@@ -6939,8 +6957,14 @@ pub(crate) fn resolve_hf_pages(
                     &mut walked.images,
                 )?;
                 per_page.lines.push(lines);
+                for mut textbox in page_textboxes {
+                    textbox.variant = variant;
+                    textbox.page = Some(offset);
+                    textboxes.push(textbox);
+                }
             }
         }
+        section_hf.textboxes.append(&mut textboxes);
     }
     walked.hf = hf;
     Ok(())
@@ -7952,6 +7976,7 @@ fn compose_hf_lines(
                         // L-CELL-COMPRESS (T31x): the explicit gate.
                         document.compatibility_mode.is_some_and(|mode| mode >= 15),
                         document.default_tab_stop,
+                        values,
                     )?;
                     let page_textbox = matches!(
                         textbox.position.v_relative,
@@ -7977,6 +8002,8 @@ fn compose_hf_lines(
                         inset_left_tw: textbox.position.inset_left_tw,
                         inset_right_tw: textbox.position.inset_right_tw,
                         lines,
+                        variant: HfSlotVariant::Default,
+                        page: None,
                     };
                     if page_textbox {
                         textboxes_page.push(part_textbox);
@@ -17563,6 +17590,9 @@ fn compose_textbox(
     // L-TXBX-MARK (G3): the document's default tab stop - the
     // numbering pen law (L-NUMTAB) reads it like the body walk's.
     default_tab_stop: Option<u32>,
+    // The page's field values when a header or footer part carries the
+    // box.
+    values: Option<&FieldValues>,
 ) -> Result<Vec<TextboxLine>, EngineError> {
     // The content box (T22f second cycle, mkt-10 geometry
     // diagnosis): the text wraps at the box width minus the VML
@@ -17650,6 +17680,7 @@ fn compose_textbox(
                     glue_modern,
                     cell_compression,
                     textbox.fill.is_some_and(background_is_dark),
+                    values,
                 )?;
                 // L-TXBX-MARK: the honest reasons of the box's
                 // paragraphs surface once composed (the table branch
@@ -17701,7 +17732,7 @@ fn compose_textbox(
             None,
             Some(wrap_width_tw),
             Some(wrap_width_tw),
-            None,
+            values.copied(),
             // L-NOTETBL: the textbox tables never place note
             // references (the box's own declared lacuna, the part
             // precedent).
@@ -17842,6 +17873,7 @@ fn compose_textbox_paragraph(
     italic_room: bool,
     // L-AUTOCONTRAST: the box is dark, its text without color is white.
     dark_box: bool,
+    values: Option<&FieldValues>,
 ) -> Result<(), EngineError> {
     use shaping::ShapeRun;
 
@@ -18048,7 +18080,7 @@ fn compose_textbox_paragraph(
     // that takes the tab path keeps its images in the chunks.
     let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
     // Split paragraph into segments (hard breaks, etc.)
-    let segment_list = segments_with(para, None, None, tabs_flow, false);
+    let segment_list = segments_with(para, values, None, tabs_flow, false);
 
     // The step law of the box (T22f second cycle, R-02/I-05): the
     // resolved spacing of the content paragraph - the auto multiple
