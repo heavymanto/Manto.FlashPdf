@@ -43,7 +43,9 @@ Il testo della riga di tabella ci sta, lo spazio dopo dell'ultimo paragrafo no:
 
 - la cella con almeno due righe di testo sulla pagina porta **l'ultima** sulla pagina seguente, con il suo spazio dopo;
 - la cella con una sola riga la tiene, e sulla pagina seguente si apre il pezzo vuoto già noto;
-- non contano il numero di paragrafi, l'allineamento verticale e l'altezza minima.
+- non contano il numero di paragrafi, l'allineamento verticale e l'altezza minima già raggiunta.
+
+Estesa e precisata qui sotto (seconda errata).
 
 Evidenza: `sonda173.py`, 45 casi su 46 (nell'altro il pezzo è 0,6 pt più basso).
 Riferimenti 26.2.7.3: L6-237 pagina 19 (da C ad A), L4-114 pagina 1, L5-192.
@@ -90,3 +92,41 @@ residuo dal nostro stesso impaginatore, con 32 twip dichiarati non spiegati: agg
 **Lacuna** (`sonda272.py`): se **tutte** le colonne di una regione sono unite LibreOffice divide le righe riempiendo la pagina
 fino in fondo; noi spostiamo la riga intera. Il testo resta tutto; cambia l'altezza del pezzo e, a volte, la linea su cui si taglia.
 **Lacuna** (`sonda274.py`): con altezza esatta e margini di cella LibreOffice disegna la riga più alta di quella dichiarata.
+
+## L-SPLITLAST, seconda errata — ogni paragrafo della cella (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una riga con più celle, una riga di testo resta sulla pagina solo se ci sta **con l'eccedenza dell'interlinea e lo
+spazio dopo** del suo paragrafo quando è:
+
+- l'**ultima riga di un paragrafo qualsiasi** della cella, non solo dell'ultimo;
+- la **prima riga dell'ultimo paragrafo** della cella.
+
+Vale purché nel pezzo resti un'altra riga della stessa cella, e anche se un'altra cella della riga continua. Alle altre righe
+basta il proprio posto. Se l'altezza minima della riga supera il fondo della pagina, il pezzo arriva comunque fin lì
+(L-SPLITFLOOR) e lo spazio dopo **non conta** (caso reale: L4-149).
+Evidenza: `sonda299.py` (675 su 675), `sonda300.py` (900 su 900), `sonda302.py` (591 su 600, scarti di un passo),
+`sonda305.py` nelle tabelle normali (tutti i casi con paragrafi di 2 e 4 righe). Test: `atsplit.rs`.
+Lacune: paragrafi tutti di una riga su più pagine (5 casi su 26); spazio prima nei documenti senza impostazioni di
+compatibilità, dove LibreOffice somma i due spazi (`sonda301.py`).
+
+## L-EMPTYSPLIT — riga con una cella vuota (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+- La riga passa **intera** finché il segno di paragrafo della cella vuota, con il **suo** spazio dopo, non ci sta. Dopo si divide
+  come tutte le altre: lo spazio delle altre celle non conta.
+- La cella **coperta** da un'unione verticale non è una cella vuota e non trattiene nulla.
+- Se a sforare è solo la cella vuota, per l'eccedenza della sua interlinea, non c'è nulla da dividere: con un'altezza minima
+  la riga passa intera (L2-031, pagina 1).
+
+Errata dell'eccezione L-SPLIT-CONT, che bloccava la divisione con qualunque cella vuota e leggeva lo spazio delle altre.
+Evidenza: `sonda298.py` (300 su 300), `sonda296.py`. Documenti: L2-024 (da B ad A), L4-108. Test: `table_split_fit.rs`, `atsplit.rs`.
+Lacune: soglia più bassa di circa 30 twip con interlinea multipla; cella unita il cui testo finisce proprio in quella riga
+(`sonda294.py`, casi `u5` e `u6`: LibreOffice sposta la riga intera).
+
+## L-FLOATWIDOW — righe isolate nelle tabelle flottanti (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Nelle celle di una tabella **flottante** (`w:tblpPr`) vale il controllo delle righe isolate: un paragrafo lascia almeno due
+righe su ciascuna pagina, altrimenti passa intero; se una cella non può tenere nulla, passa tutta la riga della tabella.
+Con `w:widowControl` a 0 le celle si dividono come nelle tabelle normali, dove il controllo **non** vale mai.
+Evidenza: `sonda303.py` (546 su 546), `sonda304.py` (600 su 600). Documenti: L5-214, L4-101. Test: `atsplit.rs`.
+Lacuna: quando la riga dura più pagine LibreOffice spesso rinuncia al primo pezzo e accorcia il secondo, senza una regola
+riconoscibile; in due casi non termina nemmeno la conversione (`sonda305.py`).
