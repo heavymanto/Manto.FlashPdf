@@ -41,8 +41,19 @@ fn compose(pprs: &[&str]) -> pdf_out::RenderDocument {
         ),
         support::W_NS
     );
+    let level = r#"<w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr>"#;
+    let numbering = format!(
+        concat!(
+            r#"<w:numbering xmlns:w="{}"><w:abstractNum w:abstractNumId="1">"#,
+            r#"<w:lvl w:ilvl="0">{}</w:lvl></w:abstractNum>"#,
+            r#"<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#
+        ),
+        support::W_NS,
+        level
+    );
     let spec = DocxSpec::a4(&[])
         .with_styles(&styles)
+        .with_numbering(&numbering)
         .with_extra_body(&body);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     Engine::new(&EngineOptions {
@@ -226,4 +237,20 @@ fn a_page_does_not_open_a_box_with_between_again() {
     };
     assert_eq!(first_line(&with, 80), 0);
     assert_eq!(first_line(&boxed(), 80), 110);
+}
+
+#[test]
+fn the_box_of_a_list_item_starts_at_its_marker() {
+    // `sonda201.py`: the hanging of the level counts like a declared one,
+    // so the item shares the box of a plain neighbour at the marker.
+    let item = |ind: &str| {
+        let number = r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#;
+        format!("{number}{}{ind}", boxed())
+    };
+    let sides = |second: &str| drawn(&[&boxed(), second]).0;
+    let one_box = sides(&boxed());
+    assert_eq!(one_box.len(), 2);
+    assert_eq!(sides(&item("")), one_box);
+    let apart = sides(&item(r#"<w:ind w:firstLine="0"/>"#));
+    assert_eq!(apart.len(), 4, "a first line drops the hanging");
 }
