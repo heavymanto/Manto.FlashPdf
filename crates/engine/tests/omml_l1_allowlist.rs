@@ -154,10 +154,11 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
 
 /// The shared assertions of the three allowlist falsifiers: the
 /// middle atom of `a<char>c` rides the L1 ITALIC face with the
-/// standard never-merging pen law (`a` pen 0, ink [15, 105], G = 50
-/// tw; the char lsb 30 -> pen 125, ink end 215; `c` pen 250; the
-/// finish normalizes to the ink origin 15 and adds the box left
-/// 720: 125 - 15 + 720 = 830, 250 - 15 + 720 = 955).
+/// standard never-merging pen law, read on the glyph boxes
+/// (L-MATHOBJECT): each box is the advance, 120 tw, seen 13 tw inside
+/// its border, so the pens step by 120 - 26 + 50 = 144 tw from the box
+/// left 720.
+#[track_caller]
 fn assert_rides_the_l1_italic_face(composed: &engine::Composed, expected: char) {
     let math = zone(composed);
     assert_eq!(math.atoms.len(), 3, "a, the allowlist char, c");
@@ -168,8 +169,8 @@ fn assert_rides_the_l1_italic_face(composed: &engine::Composed, expected: char) 
         "the L1 face of the regime (the golden's carrier)"
     );
     assert_eq!(middle.size_pt, 12.0, "the math size");
-    assert_eq!(middle.x_tw.get(), 830, "the never-merging pen");
-    assert_eq!(math.atoms[2].x_tw.get(), 955, "the next pen");
+    assert_eq!(middle.x_tw.get(), 864, "the never-merging pen");
+    assert_eq!(math.atoms[2].x_tw.get(), 1008, "the next pen");
     assert!(!math.unmapped.contains(&expected), "the char renders");
 }
 
@@ -208,6 +209,7 @@ fn allowlist_bullet_operator_renders_from_the_l1_italic_face() {
 }
 
 /// The font of the middle atom of `a<char>c`.
+#[track_caller]
 fn face_of(label: &str, character: char, xml: &str) -> String {
     let dir = TempDir::new(label);
     let body = format!("<m:oMath><m:r><m:t>a{xml}c</m:t></m:r></m:oMath>");

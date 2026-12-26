@@ -432,7 +432,7 @@ fn the_graft_title_stays_on_one_compressed_line() {
 #[test]
 fn the_graft_budget_counts_the_pre_line_spaces() {
     // The p6a arithmetic (scenario B): the post piece alone exceeds
-    // its OWN budget (440 tw over 315 tw of room, own budget 24.2
+    // its OWN budget (440 tw over 315 tw of room, the formula being an object of 120 tw, own budget 24.2
     // tw) but fits through the MERGED budget - the pre line's nine
     // spaces contribute 108.9 tw. Without the graft path reading
     // the merged budget the post wraps.
@@ -443,12 +443,12 @@ fn the_graft_budget_counts_the_pre_line_spaces() {
         r#"<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>"#,
         r#"<w:r><w:t xml:space="preserve">B B B</w:t></w:r></w:p>"#,
     );
-    let composed = compose_justify(&dir, body, 2000, true);
+    let composed = compose_justify(&dir, body, 2030, true);
     let page = &composed.document.pages[0];
     assert_eq!(page.lines.len(), 1, "the merged budget keeps ONE line");
     assert!(page.lines[0].math[0].graft.is_some(), "the zone is grafted");
     let end = line_end_tw(&page.lines[0]);
-    let filo = 720 + 2000;
+    let filo = 720 + 2030;
     assert!(
         end <= filo + 6,
         "the merged line squeezes to the filo: {end} vs {filo}"

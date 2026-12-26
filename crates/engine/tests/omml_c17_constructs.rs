@@ -36,6 +36,11 @@
 //!   offsets of the L5 post-script law (the sup 0.2333 em ABOVE, the
 //!   sub 0.5 em BELOW - the synthetic probe), their ink right edges
 //!   one script-attach left of the base's ink start.
+//!
+//! Since L-MATHOBJECT (R-16) the pens read the glyph boxes - here the
+//! advance, 120 tw for an ink of [15, 105] - and not the bare ink: the
+//! pinned values follow the boxes, the worked sums in the comments below
+//! still show the ink.
 
 mod support;
 
@@ -130,6 +135,7 @@ fn zone(composed: &engine::Composed) -> &RenderMath {
 }
 
 /// One atom summary: (font name, text, size, x_tw, baseline).
+#[track_caller]
 fn summary(
     doc: &pdf_out::RenderDocument,
     atom: &pdf_out::RenderMathAtom,
@@ -167,17 +173,17 @@ fn func_renders_the_name_upright_inline_with_the_argument() {
     // placement adds 720: s 705, i 825, x 965.
     assert_eq!(
         summary(doc, &math.atoms[0]),
-        ("LiberationSerif".to_owned(), 's', 12.0, 705, 0.0),
+        ("LiberationSerif".to_owned(), 's', 12.0, 720, 0.0),
         "the name's first glyph, upright"
     );
     assert_eq!(
         summary(doc, &math.atoms[1]),
-        ("LiberationSerif".to_owned(), 'i', 12.0, 825, 0.0),
+        ("LiberationSerif".to_owned(), 'i', 12.0, 840, 0.0),
         "the name's second glyph, merged pen-to-advance"
     );
     assert_eq!(
         summary(doc, &math.atoms[2]),
-        ("LiberationSerif-Italic".to_owned(), 'x', 12.0, 965, 0.0),
+        ("LiberationSerif-Italic".to_owned(), 'x', 12.0, 984, 0.0),
         "the argument, one G past the name's ink"
     );
 }
@@ -230,13 +236,13 @@ fn radical_renders_the_sign_bar_degree_and_base() {
     let base = &math.atoms[2];
     assert_eq!(doc.fonts[base.font].name, "LiberationSerif-Italic");
     assert_eq!(base.text, 'x');
-    assert_eq!(base.x_tw.get(), 825, "the base one BASE_GAP past the sign");
+    assert_eq!(base.x_tw.get(), 843, "the base one BASE_GAP past the sign");
     // The bar spans [sign ink end, base ink end]: [119.44, 239.44]
     // -> the frame [89.58, 209.58] + the placement 720 -> [810, 930].
     assert_eq!(math.bars.len(), 1, "one radical bar");
     let bar = &math.bars[0];
-    assert_eq!(bar.x0_tw.get(), 810);
-    assert_eq!(bar.x1_tw.get(), 930);
+    assert_eq!(bar.x0_tw.get(), 826);
+    assert_eq!(bar.x1_tw.get(), 950);
     // The degree: script size 7.2, baseline one script size above
     // the sign's.
     let degree = &math.atoms[1];
@@ -281,11 +287,11 @@ fn groupchr_scales_the_char_over_the_group() {
         brace.baseline_pt
     );
     // The horizontal scale: the brace ink [128, 896]/2048 x 360 =
-    // [22.5, 157.5] tw (0.375 em at 18 pt); the group span 210 tw ->
-    // sx = 210 / 135 = 1.556 -> x size 18 x 1.556 = 28.
+    // [22.5, 157.5] tw (0.375 em at 18 pt); the group spans its glyph
+    // boxes (L-MATHOBJECT), 214 tw -> x size 18 x 214 / 135 = 28.533.
     assert!(
-        (brace.x_size_pt - 28.0).abs() < 0.01,
-        "the char scaled to the group's ink span, got {}",
+        (brace.x_size_pt - 28.5333).abs() < 0.01,
+        "the char scaled to the group, got {}",
         brace.x_size_pt
     );
 }
@@ -321,7 +327,7 @@ fn spre_renders_the_pre_scripts_left_of_the_base() {
     // 'n' ink [pen + 9, pen + 63] -> pen = -83.74 -> ink x0 -74.74;
     // the same for 'i'. The zone origin -74.74: the base frame x
     // -15 - (-74.74) = 59.74 + the placement 720 -> 780.
-    assert_eq!(x.x_tw.get(), 780, "the base right of the scripts");
+    assert_eq!(x.x_tw.get(), 792, "the base right of the scripts");
     for (atom, baseline) in [(&math.atoms[1], -2.7996), (&math.atoms[0], 6.0)] {
         assert_eq!(atom.size_pt, 7.2, "the script size");
         assert_eq!(
@@ -373,6 +379,6 @@ fn display_zone_line_takes_the_zone_alignment() {
     let composed = compose(&dir, body);
     let page = &composed.document.pages[0];
     let math = &page.lines[0].math[0];
-    assert_eq!(math.atoms[0].x_tw.get(), 705, "the bare zone keeps left: a");
-    assert_eq!(math.atoms[1].x_tw.get(), 825, "the bare zone keeps left: b");
+    assert_eq!(math.atoms[0].x_tw.get(), 720, "the bare zone keeps left: a");
+    assert_eq!(math.atoms[1].x_tw.get(), 840, "the bare zone keeps left: b");
 }

@@ -126,7 +126,7 @@ fn off_face_delimiters_render_from_the_cascade() {
     // the paren zone (the fixture shares the ink box), so the pens
     // are the omml_multie single-element ones.
     let pens: Vec<i32> = math.atoms.iter().map(|atom| atom.x_tw.get()).collect();
-    assert_eq!(pens, vec![705, 785, 925], "the pen walk");
+    assert_eq!(pens, vec![718, 800, 942], "the pen walk");
     assert_eq!(math.atoms[0].y_size_pt, 11.95, "the grown scale");
 }
 

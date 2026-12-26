@@ -96,10 +96,11 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
     &page.lines[0].math[0]
 }
 
-/// The L8 pavement includes the line gap: the flat zone's line
-/// baseline is 720 + round(1912/2048 x 240) = 944.
+/// L-MATHSEAT corrects the L8 pavement: a formula object has no line gap,
+/// only a twentieth of a point of room: 720 + round((1825/2048 x 12 + 0.05)
+/// x 20) = 935 (`sonda241.py`: the line is 13.40 pt tall, not 13.82).
 #[test]
-fn the_zone_pavement_includes_the_line_gap() {
+fn the_zone_pavement_has_no_line_gap() {
     let dir = TempDir::new("gap-pavement");
     let composed = compose(
         &dir,
@@ -107,7 +108,7 @@ fn the_zone_pavement_includes_the_line_gap() {
     );
     assert_eq!(composed.document.pages.len(), 1, "one page");
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 944, "the pavement reads ascent + line gap");
+    assert_eq!(baseline, 935, "the pavement reads the bare ascent");
 }
 
 /// The fraction's den attaches at the BARE ascent (T31g-4): the
@@ -199,9 +200,9 @@ fn the_row_rooms_carry_one_gap() {
     // T31g-1 "gapped pavement" reading was an inference carried
     // over from T31f's flat-zone law, never a measurement of a
     // matrix zone; the flat zone KEEPS the gapped pavement (the
-    // `the_zone_pavement_includes_the_line_gap` pin).
+    // `the_zone_pavement_has_no_line_gap` pin).
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 934, "the row's bare room anchors the zone line");
+    assert_eq!(baseline, 935, "the row's bare room anchors the zone line");
 }
 
 /// The sci-10 errata (T31r), case 1 - the script's sup room: a row
@@ -233,7 +234,7 @@ fn the_script_sup_room_reads_the_bare_ascent() {
     );
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
     assert_eq!(
-        baseline, 968,
+        baseline, 969,
         "the sup room at the bare ascent (the gapped reading gives 974)"
     );
 }
@@ -266,7 +267,7 @@ fn the_fraction_num_room_reads_the_bare_ascent() {
     );
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
     assert_eq!(
-        baseline, 1071,
+        baseline, 1072,
         "the num room at the bare ascent (the gapped reading gives 1081)"
     );
 }

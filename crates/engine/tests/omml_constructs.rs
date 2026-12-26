@@ -40,6 +40,11 @@
 //!   the base's ink top;
 //! - m:acc: the accent at the script size above, centered, its ink
 //!   bottom on the base's ink top.
+//!
+//! Since L-MATHOBJECT (R-16) the pens read the glyph boxes - here the
+//! advance, 120 tw for an ink of [15, 105] - and not the bare ink: the
+//! pinned values follow the boxes, the worked sums in the comments below
+//! still show the ink.
 
 mod support;
 
@@ -103,6 +108,7 @@ fn zone(composed: &engine::Composed) -> &RenderMath {
 /// face by PostScript name, the glyph id, the text, the twip-
 /// quantized size, the pen x in twips and the baseline in pt).
 #[allow(clippy::too_many_arguments)]
+#[track_caller]
 fn atom(
     doc: &pdf_out::RenderDocument,
     atom: &pdf_out::RenderMathAtom,
@@ -153,7 +159,7 @@ fn subsup_pins_the_paired_scripts() {
         4,
         'c',
         12.0,
-        705,
+        720,
         0.0,
     );
     // The scripts: 7.2 pt, the sup above (negative baseline), the
@@ -248,7 +254,7 @@ fn nary_pins_the_operator_limits_and_base() {
         8,
         '\u{222b}',
         17.5,
-        698,
+        717,
         3.607421875,
     );
     let sup = math
@@ -272,7 +278,7 @@ fn nary_pins_the_operator_limits_and_base() {
         5,
         '2',
         7.2,
-        750,
+        769,
         -20.725,
     );
     // The sub's ROOM top (the ascent room 6.416015625 at 7.2 pt)
@@ -286,7 +292,7 @@ fn nary_pins_the_operator_limits_and_base() {
         5,
         '2',
         7.2,
-        750,
+        769,
         17.4859375,
     );
     // The base follows the operator's ink end + G: pen 153.125 + 50
@@ -303,11 +309,11 @@ fn nary_pins_the_operator_limits_and_base() {
         5,
         'x',
         12.0,
-        886,
+        907,
         0.0,
     );
     // The zone width: the ink span [21.875, 293.125] = 271.25 -> 271.
-    assert_eq!(math.width_tw.get(), 271, "the ink span");
+    assert_eq!(math.width_tw.get(), 307, "the ink span");
 }
 
 #[test]
@@ -352,7 +358,7 @@ fn matrix_pins_the_grid() {
         2,
         'a',
         12.0,
-        705,
+        720,
         0.0,
     );
     atom(
@@ -362,7 +368,7 @@ fn matrix_pins_the_grid() {
         3,
         'b',
         12.0,
-        845,
+        864,
         0.0,
     );
     atom(
@@ -372,7 +378,7 @@ fn matrix_pins_the_grid() {
         4,
         'c',
         12.0,
-        705,
+        720,
         14.3390625,
     );
     atom(
@@ -382,11 +388,11 @@ fn matrix_pins_the_grid() {
         5,
         'x',
         12.0,
-        845,
+        864,
         14.3390625,
     );
     // The zone width: two 90 columns + G = 230.
-    assert_eq!(math.width_tw.get(), 230, "the grid span");
+    assert_eq!(math.width_tw.get(), 264, "the grid span");
 }
 
 #[test]
@@ -424,7 +430,7 @@ fn eqarr_pins_the_stack() {
         2,
         'a',
         12.0,
-        705,
+        720,
         0.0,
     );
     atom(
@@ -434,10 +440,10 @@ fn eqarr_pins_the_stack() {
         3,
         'b',
         12.0,
-        705,
+        720,
         13.8890625,
     );
-    assert_eq!(math.width_tw.get(), 90, "the widest row's ink span");
+    assert_eq!(math.width_tw.get(), 120, "the widest row's ink span");
 }
 
 #[test]
@@ -463,7 +469,7 @@ fn limlow_pins_the_limit_below() {
         5,
         'x',
         12.0,
-        705,
+        720,
         0.0,
     );
     let limit = &math.atoms[1];
@@ -482,7 +488,7 @@ fn limlow_pins_the_limit_below() {
     // zone ink origin is the slot -> pen 24 + 720; its ink top sits
     // on the base's ink bottom (2.25 pt down): baseline = 2.25 +
     // its own up extent 6.3 = 8.55.
-    assert_eq!(limit.x_tw.get(), 744, "the centered pen");
+    assert_eq!(limit.x_tw.get(), 757, "the centered pen");
     assert!(
         (limit.baseline_pt - 8.55).abs() < 1e-9,
         "the limit's ink top on the base's ink bottom: {}",
@@ -514,7 +520,7 @@ fn limupp_pins_the_limit_above() {
         5,
         'x',
         12.0,
-        705,
+        720,
         0.0,
     );
     let limit = &math.atoms[1];
@@ -529,7 +535,7 @@ fn limupp_pins_the_limit_above() {
         5,
         '2',
         7.2,
-        744,
+        757,
         -5.25,
     );
 }
@@ -558,7 +564,7 @@ fn acc_pins_the_accent_above() {
         5,
         'x',
         12.0,
-        705,
+        720,
         0.0,
     );
     let accent = &math.atoms[1];
@@ -584,5 +590,5 @@ fn acc_pins_the_accent_above() {
     // Centered on the base's ink [15, 105] (center 60): the `=`
     // ink [18, 63] at 7.2 pt (center 40.5) -> shift 19.5 from the
     // slot origin -> pen 19.5 + 720.
-    assert_eq!(accent.x_tw.get(), 740, "the centered pen");
+    assert_eq!(accent.x_tw.get(), 757, "the centered pen");
 }

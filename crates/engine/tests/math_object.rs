@@ -86,6 +86,7 @@ fn compose(name: &str, half_points: u32, content: &str) -> engine::Composed {
 }
 
 /// The single line of the single page.
+#[track_caller]
 fn line(composed: &engine::Composed) -> &pdf_out::RenderLine {
     assert_eq!(composed.document.pages.len(), 1, "one page");
     assert_eq!(composed.document.pages[0].lines.len(), 1, "one line");
@@ -102,6 +103,7 @@ const DESCENT: f64 = 443.0 / 2048.0 * 12.0 + 0.05;
 
 /// How far below the text baseline the formula sits when its object is
 /// centred on the box of a Probe line (0.8 em over 0.2 em) of `size`.
+#[track_caller]
 fn drop(size: f64) -> f64 {
     ASCENT - (ASCENT + DESCENT) / 2.0 - 0.3 * size
 }

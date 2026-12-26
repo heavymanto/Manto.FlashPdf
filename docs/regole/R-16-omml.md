@@ -316,3 +316,31 @@ nostra uscita. Il PDF di LibreOffice dello stesso articolo (`TMP/adv1/passo0/lo/
 
 **Lacune:** `m:nor` (tutto dritto in LibreOffice, parentesi comprese), i nomi di funzione scritti nel testo (`sin x`), i caratteri
 matematici speciali (`𝑎`), i caratteri che nessuno dei tre font contiene. Test: `engine/tests/omml_l1_allowlist.rs`.
+
+## L-MATHOBJECT — la formula è un oggetto (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Corregge L7 e L8. Unità: em del corpo della formula (12 pt).
+
+- **Riquadro di un segno** = unione dell'inchiostro allargato di un bordo β e dell'avanzamento `[0, avanzamento]`.
+  β ≈ 0,054 em (0,65 pt a 12). Fra due segni restano 0,1 em fra i riquadri: con l'inchiostro sono i 5/24 di em di L7.
+- Le **parentesi digitate** fra due segni contano il solo inchiostro allargato; ai bordi della formula anche l'avanzamento. In
+  verticale il loro riquadro è l'inchiostro allargato (`(a)` 14,55 pt, `[a]` 13,85 pt).
+- L'oggetto va dal bordo sinistro del primo riquadro al bordo destro dell'ultimo. Una barra di frazione tiene 0,05 em per lato.
+- Un segno che Liberation Serif Italic non ha e che arriva da un altro font è disegnato **inclinato** come il corsivo simulato
+  (matrice 0,3463, L-SYNTHSTYLE); il riquadro segue il contorno inclinato.
+
+Evidenza: `sonda242.py`, 60 formule, larghezze entro 0,1 pt salvo `ℝ` (0,55) e `⊕` (0,25), font diverso. Il disegno di LibreOffice
+sta 0,1 pt più a sinistra del nostro dentro lo stesso riquadro: non imitato.
+
+## L-MATHSEAT — la formula nella riga (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+- L'oggetto è alto quanto il suo contenuto più 0,05 pt sopra e sotto, **senza interlinea del font**: una lettera sola fa 13,40 pt.
+- **Con del testo sulla riga** l'oggetto è centrato sul riquadro del testo (interlinea compresa). Detta H la sua altezza, arriva
+  H/2 + (asc − desc)/2 sopra la base del testo e H/2 − (asc − desc)/2 sotto; la base della formula non è quindi quella del testo.
+- **Da sola nel paragrafo** la riga è alta H, qualunque sia il corpo del segno di paragrafo.
+
+Evidenza: `sonda241.py`, otto formule per dieci corpi del testo, altezze e basi entro 0,1 pt (tranne `m:d` e `m:rad`, sotto).
+
+**Lacune:** due formule sulla riga senza testo (non misurato: ognuna resta sulla propria base); `m:d`, che LibreOffice disegna con
+parentesi OpenSymbol strette in orizzontale (noi 4 pt più larghi); `m:rad`, da noi 1,95 pt più alta.
+Test: `engine/tests/math_object.rs`.

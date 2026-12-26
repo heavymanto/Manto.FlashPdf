@@ -66,7 +66,7 @@ use crate::align::{
     MarkerRun, place_checkboxes, place_images, place_line_reanchors, place_math,
 };
 use crate::labels::LabelRace;
-use crate::math::ComposedMath;
+use crate::math::{ComposedMath, MathSeats};
 use crate::script;
 
 /// The cell math line's room floor (T31i-c-3, law
@@ -4044,6 +4044,7 @@ pub(crate) fn compose_document(
             // (grafting the zone or keeping the own line), and every
             // other shape clears it.
             let mut graft: Option<(usize, i32)> = None;
+            let mut math_seats = MathSeats::default();
             // G3 (law L-IMGLINE, the p4 probe): the image line the
             // last segment pushed - the TEXT that follows an image
             // in the same paragraph grafts onto it (the T29c
@@ -4661,6 +4662,16 @@ pub(crate) fn compose_document(
                                     origin_rel_tw: origin_rel,
                                     width_tw: render.width_tw.get(),
                                 });
+                                let text = (!placed_lines[index].glyphs.is_empty()).then(|| {
+                                    let metrics = flow_lines[index].metrics;
+                                    (metrics.ascent_pt, metrics.descent_pt)
+                                });
+                                let (ascent_pt, descent_pt) = math_seats.push(
+                                    index,
+                                    text,
+                                    (composed.box_ascent_pt, composed.box_descent_pt),
+                                    &mut render,
+                                );
                                 placed_lines[index].math.push(render);
                                 placed_lines[index].width_pt += zone_w_pt;
                                 // T29c v2: the grafted line keeps its
@@ -4674,15 +4685,21 @@ pub(crate) fn compose_document(
                                 flow_lines[index].metrics = merge_metrics(
                                     flow_lines[index].metrics,
                                     LineMetrics {
-                                        ascent_pt: composed.box_ascent_pt,
+                                        ascent_pt,
                                         ambient_ascent_pt: 0.0,
-                                        descent_pt: composed.box_descent_pt,
+                                        descent_pt,
                                         single_tw: 0,
                                         blank_single_tw: 0,
                                     },
                                 );
                                 graft = Some((index, box_w));
                             } else {
+                                math_seats.push(
+                                    flow_lines.len(),
+                                    None,
+                                    (composed.box_ascent_pt, composed.box_descent_pt),
+                                    &mut render,
+                                );
                                 let (flow, placed) = walk.math_line(
                                     render,
                                     composed.box_ascent_pt,
@@ -4982,6 +4999,15 @@ pub(crate) fn compose_document(
                                 metrics.descent_pt -=
                                     image_strut_pt(height_tw, walk.style_single_tw(&mut table)?);
                                 metrics.single_tw = 0;
+                            }
+                            if let Some((ascent_pt, descent_pt)) = math_seats.join_text(
+                                index,
+                                (add_flow.metrics.ascent_pt, add_flow.metrics.descent_pt),
+                                &mut placed_lines[index].math,
+                            ) {
+                                let metrics = &mut flow_lines[index].metrics;
+                                metrics.ascent_pt = ascent_pt;
+                                metrics.descent_pt = descent_pt;
                             }
                             flow_lines[index].metrics =
                                 merge_metrics(flow_lines[index].metrics, add_flow.metrics);
@@ -10862,6 +10888,7 @@ fn compose_cell_paragraph(
         )
     });
     let mut graft: Option<(usize, i32)> = None;
+    let mut math_seats = MathSeats::default();
     let mut produced = false;
     // L-NOTETBL: the (line, flows) pairs of this paragraph's placed
     // lines - the cell twin of the body's `LineNoteRef` push.
@@ -10961,20 +10988,36 @@ fn compose_cell_paragraph(
                             origin_rel_tw: origin_rel,
                             width_tw: render.width_tw.get(),
                         });
+                        let text = (!placed_lines[index].glyphs.is_empty()).then(|| {
+                            let metrics = flow_lines[index].metrics;
+                            (metrics.ascent_pt, metrics.descent_pt)
+                        });
+                        let (ascent_pt, descent_pt) = math_seats.push(
+                            index,
+                            text,
+                            (composed.box_ascent_pt, composed.box_descent_pt),
+                            &mut render,
+                        );
                         placed_lines[index].math.push(render);
                         placed_lines[index].width_pt += zone_w_pt;
                         flow_lines[index].metrics = merge_metrics(
                             flow_lines[index].metrics,
                             LineMetrics {
-                                ascent_pt: composed.box_ascent_pt,
+                                ascent_pt,
                                 ambient_ascent_pt: 0.0,
-                                descent_pt: composed.box_descent_pt,
+                                descent_pt,
                                 single_tw: 0,
                                 blank_single_tw: 0,
                             },
                         );
                         graft = Some((index, box_w));
                     } else {
+                        math_seats.push(
+                            flow_lines.len(),
+                            None,
+                            (composed.box_ascent_pt, composed.box_descent_pt),
+                            &mut render,
+                        );
                         let (flow, placed) = walk.math_line(
                             render,
                             composed.box_ascent_pt,
@@ -11297,6 +11340,15 @@ fn compose_cell_paragraph(
                 // The merged line's last-line state follows the
                 // post's first line (the T29c v2 law).
                 placed_lines[index].last_line = add.last_line;
+                if let Some((ascent_pt, descent_pt)) = math_seats.join_text(
+                    index,
+                    (add_flow.metrics.ascent_pt, add_flow.metrics.descent_pt),
+                    &mut placed_lines[index].math,
+                ) {
+                    let metrics = &mut flow_lines[index].metrics;
+                    metrics.ascent_pt = ascent_pt;
+                    metrics.descent_pt = descent_pt;
+                }
                 flow_lines[index].metrics =
                     merge_metrics(flow_lines[index].metrics, add_flow.metrics);
                 if segment.closes_page && grafted.is_empty() {
@@ -12852,12 +12904,9 @@ impl Walk<'_> {
     /// The flow/placement pair of one math zone's OWN line (T27b,
     /// R-16 Q2; T29c: the caller composes the zone and owns the
     /// guard, this builds the line the sci-10 display form froze):
-    /// the zone is an unbreakable inline box blended with the
-    /// pilcrow exactly like an image line - the ascent grows to
-    /// `max(pilcrow ascent, zone box ascent)`, the descent to
-    /// `max(pilcrow descent, zone box descent)` (the union of the
-    /// ink box, every row's flat hhea box at its own baseline, and
-    /// the main-baseline pavement, NO pad) - but the paragraph's
+    /// the zone is an unbreakable inline box and gives the line its
+    /// own ascent and descent, whatever the size of the pilcrow
+    /// (L-MATHSEAT, `sonda241.py`) - but the paragraph's
     /// line rule keeps its boundary extra: the line carries the
     /// pilcrow's `single_tw`, so a 276-auto paragraph adds
     /// `trunc(0.15 x single)` at the boundary exactly like a text
@@ -12875,9 +12924,10 @@ impl Walk<'_> {
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
         let metrics = LineMetrics {
-            ascent_pt: pilcrow.ascent_pt.max(box_ascent_pt),
+            // L-MATHSEAT: the object alone gives the line its box.
+            ascent_pt: box_ascent_pt,
             ambient_ascent_pt: 0.0,
-            descent_pt: pilcrow.descent_pt.max(box_descent_pt),
+            descent_pt: box_descent_pt,
             single_tw: pilcrow.single_tw,
             blank_single_tw: 0,
         };
@@ -13871,8 +13921,6 @@ impl FontTable {
             // ascent WITH the line gap - the R-02 convention the
             // text lines use (the parametric probe: LibreOffice's
             // flat zone line box is 2355/2048 x 12, gap included).
-            ascent_em: f64::from(metrics.hhea.ascender + metrics.hhea.line_gap)
-                / f64::from(metrics.units_per_em),
             // T31g-4: the bare ascent on its own (the fraction's
             // den attach; T31r: also the off-main row rooms).
             bare_ascent_em: f64::from(metrics.hhea.ascender) / f64::from(metrics.units_per_em),

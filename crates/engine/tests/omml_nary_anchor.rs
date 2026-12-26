@@ -125,6 +125,7 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
     &page.lines[0].math[0]
 }
 
+#[track_caller]
 fn atom(math: &pdf_out::RenderMath, text: char) -> &pdf_out::RenderMathAtom {
     math.atoms
         .iter()

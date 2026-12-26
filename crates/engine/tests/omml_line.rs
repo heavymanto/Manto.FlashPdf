@@ -140,6 +140,7 @@ const ZONE_SUP: &str = concat!(
 
 /// Writes the fixture faces: the two Liberation Serif probes of the
 /// L1 map (italic and regular) plus the paragraph's Probe face.
+#[track_caller]
 fn math_dir(dir: &TempDir) {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     dir.write("LiberationSerif-Italic.ttf", &ttf(&FaceSpec::math_italic()));
@@ -167,6 +168,7 @@ fn compose(dir: &TempDir, body: &str, math_faces: bool) -> engine::Composed {
 }
 
 /// The baselines of one page's lines, in twips.
+#[track_caller]
 fn baselines(composed: &engine::Composed, page: usize) -> Vec<i32> {
     composed.document.pages[page]
         .lines
@@ -176,6 +178,7 @@ fn baselines(composed: &engine::Composed, page: usize) -> Vec<i32> {
 }
 
 /// The decision reasons as "Debug-of-feature@location" strings.
+#[track_caller]
 fn reasons(composed: &engine::Composed) -> Vec<String> {
     match &composed.decision {
         FallbackDecision::Convert => Vec::new(),
@@ -191,21 +194,21 @@ fn flat_zone_sits_on_the_pavement_box() {
     let dir = TempDir::new("omml-line-flat");
     let composed = compose(&dir, &paragraph(ZONE_FLAT), true);
     assert_eq!(composed.document.pages.len(), 1, "one page");
-    assert_eq!(baselines(&composed, 0), vec![934]);
+    assert_eq!(baselines(&composed, 0), vec![935]);
 }
 
 #[test]
 fn fraction_zone_grows_the_box_upward() {
     let dir = TempDir::new("omml-line-fraction");
     let composed = compose(&dir, &paragraph(ZONE_FRACTION), true);
-    assert_eq!(baselines(&composed, 0), vec![1071]);
+    assert_eq!(baselines(&composed, 0), vec![1072]);
 }
 
 #[test]
 fn superscript_zone_grows_the_box_upward() {
     let dir = TempDir::new("omml-line-sup");
     let composed = compose(&dir, &paragraph(ZONE_SUP), true);
-    assert_eq!(baselines(&composed, 0), vec![968]);
+    assert_eq!(baselines(&composed, 0), vec![969]);
 }
 
 #[test]
@@ -213,7 +216,7 @@ fn two_math_paragraphs_pitch_on_the_box_metrics() {
     let dir = TempDir::new("omml-line-pitch");
     let body = format!("{}{}", paragraph(ZONE_LETTERS), paragraph(ZONE_DIGITS));
     let composed = compose(&dir, &body, true);
-    assert_eq!(baselines(&composed, 0), vec![934, 1200]);
+    assert_eq!(baselines(&composed, 0), vec![935, 1203]);
 }
 
 #[test]
@@ -225,7 +228,7 @@ fn fraction_paragraph_pitches_on_the_den_row_hhea_box() {
     // fraction line is the den row's hhea flat box, not the den ink
     // - `10.8494625` against the flat ascent `10.693359375`, pitch
     // 431 tw.
-    assert_eq!(baselines(&composed, 0), vec![1071, 1502]);
+    assert_eq!(baselines(&composed, 0), vec![1072, 1505]);
 }
 
 #[test]
@@ -242,7 +245,7 @@ fn math_boundary_carries_the_paragraph_rule_extra() {
         rule, ZONE_LETTERS, rule, ZONE_DIGITS
     );
     let composed = compose(&dir, &body, true);
-    assert_eq!(baselines(&composed, 0), vec![934, 1233]);
+    assert_eq!(baselines(&composed, 0), vec![935, 1236]);
 }
 
 #[test]

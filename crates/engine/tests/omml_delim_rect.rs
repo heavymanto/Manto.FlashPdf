@@ -102,7 +102,7 @@ fn the_delimiter_rect_inflates_the_line_box() {
     );
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
     assert_eq!(
-        baseline, 961,
+        baseline, 962,
         "the rect at 5% per side (the rooms-only reading gives 934)"
     );
 }

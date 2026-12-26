@@ -64,6 +64,7 @@ fn paragraph(content: &str) -> String {
 }
 
 /// One plain text run on the docDefaults face.
+#[track_caller]
 fn run(text: &str) -> String {
     format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#)
 }

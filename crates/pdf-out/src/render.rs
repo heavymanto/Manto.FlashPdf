@@ -831,9 +831,12 @@ fn end_synthetic(content: &mut Content, synthetic: SyntheticStyle) {
     }
 }
 
+/// How much a simulated italic leans (law L-SYNTHSTYLE).
+const ITALIC_SLANT: f32 = 0.3463;
+
 /// The slant of the text matrix, a simulated italic (law L-SYNTHSTYLE).
 fn slant(synthetic: SyntheticStyle) -> f32 {
-    if synthetic.italic { 0.3463 } else { 0.0 }
+    if synthetic.italic { ITALIC_SLANT } else { 0.0 }
 }
 
 /// Paints the collected strokes, one saved state each.
@@ -1130,7 +1133,8 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 // stretch) - 1.0 on every atom that predates it.
                 let sy = (atom.y_size_pt / atom.size_pt) as f32;
                 let sx = (atom.x_size_pt / atom.size_pt) as f32;
-                content.set_text_matrix([sx, 0.0, 0.0, sy, x as f32, y as f32]);
+                let lean = if atom.slanted { ITALIC_SLANT } else { 0.0 };
+                content.set_text_matrix([sx, 0.0, lean, sy, x as f32, y as f32]);
                 let cid = context.subsets[atom.font]
                     .remapper
                     .get(atom.glyph)

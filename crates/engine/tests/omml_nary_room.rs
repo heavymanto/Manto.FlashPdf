@@ -154,5 +154,5 @@ fn the_zone_box_is_the_limits_envelope() {
     let dir = TempDir::new("nary-box");
     let composed = compose(&dir, &format!("<w:p>{ZONE_NARY}</w:p>"));
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 1263, "the limits' rooms own the line box");
+    assert_eq!(baseline, 1264, "the limits' rooms own the line box");
 }
