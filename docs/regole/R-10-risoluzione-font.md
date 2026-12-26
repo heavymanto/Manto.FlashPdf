@@ -370,6 +370,16 @@ sposta la penna (`sonda215.py`, sei font, modalità 14 e 15). Documenti: L4-144,
 **Lacune:** LibreOffice allarga così anche due o più spazi latini di fila e lo spazio latino prima di un ideogramma, e
 tratta `w:val="0"` come acceso; noi no (nessun documento del corpus). Test: `engine/tests/script_slot.rs`.
 
+## L-MARKRUN — il segno condiviso segue il run prima (26 dicembre 2026)
+
+Un segno usato da entrambe le scritture (`℃`, `→`…) che apre un run, con gli eventuali spazi davanti, prende la classe con cui
+**finisce il run precedente**, qualunque sia il `w:hint` dei due: font orientale dopo un ideogramma o dopo uno spazio con il
+suggerimento, latino dopo una lettera, una cifra o un punto, anche se segue un ideogramma. Solo a inizio paragrafo decide il
+testo che segue (`sonda216.py`, 340 casi su 340). Documento: L6-235.
+
+**Lacuna:** in L6-235 pagina 8 il `℃` dopo `1,100` è nel font orientale in LibreOffice e la sonda non lo riproduce.
+Test: `engine/tests/script_slot.rs`.
+
 ## L-SYNTHSTYLE — grassetto e corsivo simulati (26 dicembre 2026)
 
 Quando il font scelto non ha lo stile chiesto dal testo, LibreOffice 26.2.7.3 lo simula (`sonda191.py`, `sonda192.py`,

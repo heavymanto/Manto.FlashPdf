@@ -222,6 +222,17 @@ fn push_or_extend(result: &mut Vec<(ScriptClass, String)>, class: ScriptClass, t
 /// neutral-only text is Latin (the `w:hint="eastAsia"` text takes
 /// EastAsia). The empty text yields no segment.
 pub fn segments(text: &str, hint: Option<FontHint>) -> Vec<(ScriptClass, String)> {
+    segments_after(text, hint, None)
+}
+
+/// [`segments`] of a run whose line already holds text ending in the
+/// class `previous`: the shared mark opening the run follows it
+/// (L-MARKRUN).
+pub(crate) fn segments_after(
+    text: &str,
+    hint: Option<FontHint>,
+    previous: Option<ScriptClass>,
+) -> Vec<(ScriptClass, String)> {
     let hint_east_asia = matches!(hint, Some(FontHint::EastAsia));
     let mut result: Vec<(ScriptClass, String)> = Vec::new();
     let mut pending = String::new();
@@ -230,8 +241,8 @@ pub fn segments(text: &str, hint: Option<FontHint>) -> Vec<(ScriptClass, String)
             // The mark follows the text before it, at the start the text
             // after it.
             let east_asian = hint_east_asia
-                || match result.last() {
-                    Some((class, _)) => *class == ScriptClass::EastAsia,
+                || match result.last().map(|(class, _)| *class).or(previous) {
+                    Some(class) => class == ScriptClass::EastAsia,
                     None => text[index..]
                         .chars()
                         .find(|&next| !is_shared_mark(next) && !next.is_whitespace())

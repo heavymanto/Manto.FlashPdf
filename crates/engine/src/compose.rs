@@ -12047,6 +12047,7 @@ impl Walk<'_> {
         let mut line_runs = Vec::new();
         let mut checkboxes: CheckBoxRuns = Vec::new();
         let mut last_run: Option<&Run> = None;
+        let mut last_class = None;
         for chunk in chunks {
             // L-PORTIONFIT: only the first piece of a run opens one.
             let mut opens = chunk.run.opens_portion
@@ -12161,10 +12162,11 @@ impl Walk<'_> {
             // segment boundary is lost (the small-caps lacuna's
             // shape).
             let mut pieces: VecDeque<(script::ScriptClass, SymbolPiece)> =
-                script::segments(&text, props.font_hint)
+                script::segments_after(&text, props.font_hint, last_class)
                     .into_iter()
                     .map(|(class, text)| (class, SymbolPiece::Whole(text)))
                     .collect();
+            last_class = pieces.back().map(|(class, _)| *class).or(last_class);
             while let Some((class, piece)) = pieces.pop_front() {
                 // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
                 // in its declared family - the `w:sym` font, not the
