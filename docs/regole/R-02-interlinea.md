@@ -295,3 +295,19 @@ Evidenza: `sonda246.py`, 4 documenti da 51 righe, coincidenza completa. Document
 Test: `engine/tests/c3_line_numbers.rs`.
 
 **Lacuna:** LibreOffice legge il corpo anche dallo stile di carattere «line number»; nessun documento del corpus lo personalizza.
+
+## L-LNMARK e L-LNFLOAT — quali righe si contano (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+`sonda263.py`. Con `w:lnNumType`:
+
+- **L-LNMARK**: il paragrafo vuoto che porta solo l'interruzione di sezione non si conta. Un altro paragrafo vuoto sì, e
+  sì anche l'ultimo della sezione quando contiene testo.
+- **L-LNFLOAT**: la riga d'ancora di una tabella flottante si ripete su ogni pagina da cui la tabella prosegue, e ogni
+  volta prende un numero. Sta sotto le righe della tabella; se lì finisce il corpo della pagina il numero è speso ma non si
+  disegna. Se accanto alla tabella c'è posto sta in cima (nella prima pagina al suo posto naturale). Se la tabella supera
+  entrambi i margini del testo sta sotto l'ultima riga intera.
+
+Evidenza reale: L5-214 (91,5% → 98,4% di righe uguali, classe A), L5-216 (89,9% → 96,2%, classe B).
+
+**Residui**: la larghezza minima del posto accanto (1134 twip) è una stima; dopo una tabella flottante divisa LibreOffice non
+applica il `before` del paragrafo d'ancora (noi sì, 12 pt in `sonda263`), e se c'è posto accanto riprende il testo in cima.

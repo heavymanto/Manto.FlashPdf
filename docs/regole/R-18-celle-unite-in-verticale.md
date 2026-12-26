@@ -49,6 +49,21 @@ L4-150 da B ad A, L5-214 da 28 a 27 pagine come il riferimento.
 **Residui**: con `w:cantSplit` e la prima riga più alta della pagina LibreOffice divide anche
 l'ultima riga (caso `j`); celle unite che contengono tabelle e celle ruotate restano nella loro riga.
 
+## 2-ter. L-BTLR-BOX — il testo ruotato (`w:textDirection btLr`)
+
+`sonda255.py` … `sonda258.py`: 72 casi, nessuno scarto oltre 0,15 pt.
+
+- La cella ruotata non dà altezza alla riga. Il suo testo si spezza sull'altezza delle righe che copre, meno il bordo e i
+  margini, e scorre dal pavimento verso l'alto; `w:jc` e i rientri agiscono in quel verso.
+- Le linee si dispongono da sinistra a destra nella larghezza della cella, secondo `w:vAlign`.
+- Ogni paragrafo è specchiato: ciò che una cella diritta tiene sotto l'ultimo paragrafo (`after`, interlinea in più) sta a
+  sinistra delle linee; ciò che tiene sopra (`before`, più `after` e interlinea del precedente, sommati) sta a destra.
+- Non si disegna un paragrafo le cui spaziature non lasciano posto, né una linea che senza lo spazio alla sua sinistra
+  comincerebbe oltre il bordo.
+
+Casi reali: L5-214 da C a B, L5-219 con tutte le parole. **Residui**: immagini e formule restano diritte; nelle
+intestazioni il testo resta orizzontale (dichiarato in `FallbackDecision`); `tbRl` non è trattato.
+
 ## 3. Ipotesi smentita
 
 Un paragrafo che contiene solo un'interruzione di pagina e non sta nella pagina **apre una pagina
