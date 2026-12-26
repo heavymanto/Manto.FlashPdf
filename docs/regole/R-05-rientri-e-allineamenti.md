@@ -140,6 +140,27 @@ livello, poi segno di paragrafo (`w:pPr/w:rPr`), poi stile di paragrafo. Un valo
 Evidenza: `TMP\confronto\sonde\sonda134.py`, 108 combinazioni, tutte uguali a LibreOffice 26.2.7.3. Documenti:
 L4-088, L4-108. Test: `engine/tests/marker_chain.rs`. Non coperto: `w:themeColor` senza `w:val`.
 
+### 4.9 L'etichetta vuota (L-EMPTYLABEL, 26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Un livello senza testo (`w:lvlText` vuoto, o formato `none` con i soli segnaposto) non disegna nulla ma **apre lo stesso la prima riga**. Il
+testo parte da dove starebbe l'etichetta, `left − hanging` o `left + firstLine`, e da lì agisce `w:suff`:
+
+- `tab` (anche se non dichiarato): avanza **sempre**, al primo fermo **oltre** quel punto, con i fermi di L-NUMSTOP (`left` con
+  geometria sporgente, fermo del livello, fermi del paragrafo, poi griglia);
+- `space`: uno spazio nel font dell'etichetta;
+- `nothing`: nulla;
+- pallino (`bullet`) senza testo: nulla, qualunque sia `w:suff`.
+
+Le righe seguenti stanno a `left`. Vale nel corpo e nelle celle, modalità 14 e 15.
+
+**Rientro non dichiarato.** Quello che il livello non dichiara vale **zero**: `left` e `hanging` senza `w:ind`, `hanging` in un `w:ind` con il solo
+`w:left`. Errata della sonda D di T12f (360/360), non riprodotta neppure con il livello privo di `w:pPr` e lo stile rientrato
+(`sonda319.py`). Il 360 resta per un livello che l'elenco non definisce, non rimisurato.
+
+Evidenza: `sonda316.py`, `sonda317.py`, `sonda318.py`, `sonda319.py`. Nella 316 i casi `space` sembrano scartare di uno spazio perché la
+misura lo conta come inizio del testo; la 317 legge la prima lettera e coincide. Documenti: L4-105 (stili «Def Term» e «Def Level 1»),
+L4-102, L5-231. Test: `engine/tests/empty_label.rs`, `docx-styles/tests/numbering_geometry.rs`.
+
 ## 5. Casi limite
 
 - `firstLine` = `hanging` = assenti: prima riga e seguenti allo stesso filo (D1/D3).
