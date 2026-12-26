@@ -17408,7 +17408,7 @@ fn drawn_runs(shaped: &ShapedText, broken: &shaping::Line, runs: &[LineRun]) -> 
     let last_ink = glyphs()
         .filter(|glyph| !runs[glyph.run].zero_ink && !is_space_cluster(glyph.cluster))
         .map(|glyph| glyph.run)
-        .last();
+        .next_back();
     for glyph in glyphs() {
         if is_space_cluster(glyph.cluster) && last_ink.is_some_and(|last| glyph.run < last) {
             runs[glyph.run].zero_ink = false;
