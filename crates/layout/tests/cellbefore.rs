@@ -124,6 +124,7 @@ fn before_cell(lines: usize, before: i32) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -134,6 +135,7 @@ fn valign_before_cell(lines: usize, before: i32, v_align: VAlign) -> TableCellFl
         v_align,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 

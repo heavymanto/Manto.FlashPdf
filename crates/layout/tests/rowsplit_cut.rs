@@ -121,6 +121,7 @@ fn cell(paras: Vec<CellParagraphFlow>) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 

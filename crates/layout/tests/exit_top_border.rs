@@ -96,6 +96,7 @@ fn row() -> TableRowFlow {
             v_align: docx_model::VAlign::Top,
             vmerge_host: false,
             vmerge_rows: 0,
+            blank: false,
         }],
         tr_height: None,
         tbl_header: false,

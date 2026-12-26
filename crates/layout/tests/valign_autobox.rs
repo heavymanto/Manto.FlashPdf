@@ -120,6 +120,7 @@ fn driver_cell(lines: usize) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -131,6 +132,7 @@ fn valign_cell(lines: usize, v_align: VAlign, rule: LineRule) -> TableCellFlow {
         v_align,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 

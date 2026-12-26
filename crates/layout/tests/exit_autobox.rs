@@ -123,6 +123,7 @@ fn cell(rule: LineRule, v_align: VAlign) -> TableCellFlow {
         v_align,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 

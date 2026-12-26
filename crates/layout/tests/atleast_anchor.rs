@@ -343,6 +343,7 @@ mod cell {
                 v_align: VAlign::Top,
                 vmerge_host: false,
                 vmerge_rows: 0,
+                blank: false,
             }],
             tr_height: None,
             tbl_header: false,

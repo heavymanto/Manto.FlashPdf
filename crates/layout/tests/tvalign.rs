@@ -123,6 +123,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -134,6 +135,7 @@ fn valign_cell(lines: usize, v_align: VAlign) -> TableCellFlow {
         v_align,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -358,6 +360,7 @@ fn the_cell_hosting_a_table_does_not_center() {
         v_align: VAlign::Center,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     };
     let nested = TableFlow {
         floating_y_tw: None,

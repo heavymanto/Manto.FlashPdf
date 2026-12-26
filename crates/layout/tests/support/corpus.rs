@@ -398,6 +398,7 @@ fn compose_table(
                 // builds plain cells, never hosts.
                 vmerge_host: false,
                 vmerge_rows: 0,
+                blank: false,
             });
             column = end;
         }

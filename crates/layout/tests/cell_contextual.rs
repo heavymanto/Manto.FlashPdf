@@ -92,6 +92,7 @@ fn two_paragraph_row(first: CellParagraphFlow, second: CellParagraphFlow) -> Tab
             v_align: VAlign::Top,
             vmerge_host: false,
             vmerge_rows: 0,
+            blank: false,
         }],
         tr_height: None,
         tbl_header: false,

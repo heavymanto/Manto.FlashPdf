@@ -119,6 +119,7 @@ fn row(bt: i32, bb: i32, cb: i32) -> TableRowFlow {
             v_align: VAlign::Top,
             vmerge_host: false,
             vmerge_rows: 0,
+            blank: false,
         }],
         tr_height: None,
         tbl_header: false,
