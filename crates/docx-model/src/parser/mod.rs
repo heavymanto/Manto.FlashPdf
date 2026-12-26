@@ -46,6 +46,7 @@ mod settings;
 mod table;
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesDecl, BytesStart, Event};
@@ -522,6 +523,47 @@ pub(crate) struct Scanner<'a> {
     depth: usize,
     part: String,
     xml_version: quick_xml::XmlVersion,
+    portions: PortionTracker,
+}
+
+/// What divides the text into stretches of equal formatting (law
+/// L-PORTIONFIT, R-03): the declared `w:rPr` of the run being read,
+/// that of the last run with content, and whether something between
+/// them divides the text whatever their formatting.
+#[derive(Default)]
+struct PortionTracker {
+    declared: DefaultHasher,
+    rpr_depth: Option<usize>,
+    last: Option<u64>,
+    divided: bool,
+}
+
+impl PortionTracker {
+    /// An element starts (`depth` counts it) or stands empty.
+    fn enter(&mut self, element: &BytesStart<'_>, depth: Option<usize>) {
+        match element.name().as_ref() {
+            "w:p" => self.last = None,
+            "w:r" => self.declared = DefaultHasher::new(),
+            "w:rPr" => self.rpr_depth = depth.or(self.rpr_depth),
+            "w:bookmarkStart" | "w:bookmarkEnd" | "w:hyperlink" | "w:fldChar" | "w:fldSimple" => {
+                self.divided = true;
+            }
+            "w:noProof" => {}
+            _ if self.rpr_depth.is_some() => {
+                let raw: &str = element;
+                raw.trim_end().hash(&mut self.declared);
+            }
+            _ => {}
+        }
+    }
+
+    /// An element ends; `depth` still counts it.
+    fn leave(&mut self, name: &str, depth: usize) {
+        if self.rpr_depth == Some(depth) {
+            self.rpr_depth = None;
+        }
+        self.divided |= matches!(name, "w:hyperlink" | "w:fldSimple");
+    }
 }
 
 impl<'a> Scanner<'a> {
@@ -531,7 +573,18 @@ impl<'a> Scanner<'a> {
             depth: 0,
             part,
             xml_version: quick_xml::XmlVersion::Implicit1_0,
+            portions: PortionTracker::default(),
         }
+    }
+
+    /// Whether the run just read opens a new stretch of text. Only a
+    /// run with content counts; `plain` tells that it is text alone.
+    pub(crate) fn opens_portion(&mut self, plain: bool) -> bool {
+        let declared = Some(self.portions.declared.finish());
+        let opens = self.portions.divided || self.portions.last != declared;
+        self.portions.last = declared;
+        self.portions.divided = !plain;
+        opens
     }
 
     /// The next event. `Start` grows the depth (checked against
@@ -540,7 +593,7 @@ impl<'a> Scanner<'a> {
     pub(crate) fn next(&mut self) -> Result<Event<'a>, ModelError> {
         let event = self.reader.read_event().map_err(|_| self.xml_error())?;
         match &event {
-            Event::Start(_) => {
+            Event::Start(element) => {
                 self.depth += 1;
                 if self.depth > MAX_ELEMENT_DEPTH {
                     return Err(ModelError::NestingTooDeep {
@@ -549,8 +602,13 @@ impl<'a> Scanner<'a> {
                         limit: MAX_ELEMENT_DEPTH,
                     });
                 }
+                self.portions.enter(element, Some(self.depth));
             }
-            Event::End(_) => self.depth = self.depth.saturating_sub(1),
+            Event::Empty(element) => self.portions.enter(element, None),
+            Event::End(element) => {
+                self.portions.leave(element.name().as_ref(), self.depth);
+                self.depth = self.depth.saturating_sub(1);
+            }
             Event::Decl(decl) => self.xml_version = xml_version_of(decl),
             _ => {}
         }

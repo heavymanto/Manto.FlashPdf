@@ -578,6 +578,13 @@ pub(crate) fn parse_run(
     if run.hidden {
         run.content.clear();
     }
+    if !run.content.is_empty() {
+        let plain = run
+            .content
+            .iter()
+            .all(|content| matches!(content, RunContent::Text(_)));
+        run.opens_portion = scanner.opens_portion(plain);
+    }
     Ok(run)
 }
 

@@ -6980,9 +6980,7 @@ fn ptab_hf_line(
         if shape_runs.is_empty() {
             walk.pilcrow(table)?
         } else {
-            let shaped = walk
-                .shaper
-                .shape_no_break(&shape_runs, &blank_blocked, &no_break)?;
+            let shaped = walk.shape(&shape_runs, &blank_blocked, &no_break)?;
             let broken = shaped
                 .break_lines(f64::INFINITY)
                 .into_iter()
@@ -7010,9 +7008,7 @@ fn ptab_hf_line(
         if shape_runs.is_empty() {
             continue;
         }
-        let shaped = walk
-            .shaper
-            .shape_no_break(&shape_runs, &blank_blocked, &no_break)?;
+        let shaped = walk.shape(&shape_runs, &blank_blocked, &no_break)?;
         let broken = shaped
             .break_lines(f64::INFINITY)
             .into_iter()
@@ -11825,10 +11821,14 @@ impl Walk<'_> {
         &self,
         runs: &[ShapeRun],
         blank_blocked: &[bool],
-        no_break: &[bool],
+        flags: &[RunFlags],
     ) -> Result<ShapedText, EngineError> {
-        let shaped = self.shaper.shape_no_break(runs, blank_blocked, no_break)?;
-        Ok(shaped.with_italic_room(self.italic_room))
+        let no_break: Vec<bool> = flags.iter().map(|flag| flag.no_break).collect();
+        let opens: Vec<bool> = flags.iter().map(|flag| flag.opens).collect();
+        let shaped = self.shaper.shape_no_break(runs, blank_blocked, &no_break)?;
+        Ok(shaped
+            .with_italic_room(self.italic_room)
+            .with_portions(&opens))
     }
 
     /// L-NBSPGLUE (re-diagnosis): the paragraph-end tail machine's
@@ -12014,7 +12014,12 @@ impl Walk<'_> {
         let mut no_break = Vec::new();
         let mut line_runs = Vec::new();
         let mut checkboxes: CheckBoxRuns = Vec::new();
+        let mut last_run: Option<&Run> = None;
         for chunk in chunks {
+            // L-PORTIONFIT: only the first piece of a run opens one.
+            let mut opens = chunk.run.opens_portion
+                && !last_run.is_some_and(|run| std::ptr::eq(run, chunk.run));
+            last_run = Some(chunk.run);
             // G3 (law L-FORMCHECK): the checkbox chunk - the atom is a
             // synthetic NBSP of the CONTROL font (the run that closed
             // the field, the chunk's own run) with its advance
@@ -12062,7 +12067,10 @@ impl Walk<'_> {
                     space_advance_em: None,
                 });
                 blank_blocked.push(false);
-                no_break.push(false);
+                no_break.push(RunFlags {
+                    no_break: false,
+                    opens,
+                });
                 line_runs.push(LineRun {
                     font: font_index,
                     size_pt,
@@ -12272,7 +12280,10 @@ impl Walk<'_> {
                         // L-NOBREAKHYPHEN: the element's '-' is not
                         // lowercase - the flag survives the small-caps
                         // split whole (one segment).
-                        no_break.push(chunk.no_break_hyphen);
+                        no_break.push(RunFlags {
+                            no_break: chunk.no_break_hyphen,
+                            opens: std::mem::take(&mut opens),
+                        });
                         line_runs.push(LineRun {
                             font: font_index,
                             size_pt: segment_size,
@@ -12325,7 +12336,10 @@ impl Walk<'_> {
                     },
                     space_advance_em,
                 });
-                no_break.push(chunk.no_break_hyphen);
+                no_break.push(RunFlags {
+                    no_break: chunk.no_break_hyphen,
+                    opens: std::mem::take(&mut opens),
+                });
                 line_runs.push(LineRun {
                     font: font_index,
                     size_pt: run_size_pt,
@@ -12641,7 +12655,7 @@ impl Walk<'_> {
         if runs.is_empty() {
             return Ok(0);
         }
-        let shaped = self.shaper.shape_no_break(&runs, &blocked, &no_break)?;
+        let shaped = self.shape(&runs, &blocked, &no_break)?;
         let line = shaped.break_lines(f64::INFINITY).into_iter().next();
         Ok(line.map_or(0, |line| round_twips(line.width_pt)))
     }
@@ -14081,6 +14095,15 @@ fn checkbox_marks(
         .collect()
 }
 
+/// What the breaker needs to know of a shaped run: whether its hyphen
+/// never divides (L-NOBREAKHYPHEN) and whether it opens a new stretch
+/// of equal formatting (L-PORTIONFIT).
+#[derive(Clone, Copy)]
+struct RunFlags {
+    no_break: bool,
+    opens: bool,
+}
+
 /// The output of [`Walk::runs`] (G3, law L-SDT-ROOM): the shaper
 /// input, the blank-blocked flags (parallel to it), the
 /// non-breaking-hyphen flags (parallel to it, lotto 19
@@ -14090,7 +14113,7 @@ fn checkbox_marks(
 type RunsOutput = (
     Vec<ShapeRun>,
     Vec<bool>,
-    Vec<bool>,
+    Vec<RunFlags>,
     Vec<LineRun>,
     CheckBoxRuns,
 );
