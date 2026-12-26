@@ -113,6 +113,7 @@ fn cell_para() -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -128,6 +129,7 @@ fn plain_cell(v_align: VAlign) -> TableCellFlow {
         v_align,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 

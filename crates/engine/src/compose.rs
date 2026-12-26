@@ -3280,6 +3280,8 @@ pub struct ComposedCellParagraph {
     /// above the line box top - the vAlign-center stack grows by
     /// it (the L3-072 dagger; zero on ordinary paragraphs, T12d).
     pub ink_exceed_tw: i32,
+    /// `w:widowControl` resolved (L-FLOATWIDOW, R-32).
+    pub widow_control: bool,
     /// The broken lines, pagination-ready (I-06 shape).
     pub flow_lines: Vec<LineFlow>,
     /// The same lines with their glyphs (I-05 amendment).
@@ -9513,6 +9515,7 @@ fn upward_anchor(
         spacing_after_tw: 0,
         border_bottom: None,
         ink_exceed_tw: 0,
+        widow_control: true,
         lead_single_tw: 0,
         flow_lines: vec![flow],
         lines: vec![host.lines[0].clone()],
@@ -10935,17 +10938,9 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 cells_bottom_tw: row.cells_bottom_tw,
                 margin_top_tw: row.margin_top_tw,
                 margin_bottom_tw: row.margin_bottom_tw,
-                // LARGE (law L-SPLIT-CONT): the empty-cell exception
-                // - a row with a text-less cell keeps the OLD
-                // semantics (the pre-L-SPLIT-CONT reading, restored
-                // scoped: the measured A/B bisect): the trailing
-                // after gates the LINE placement too, so the row
-                // moves whole and never splits.
-                has_empty_cell: row.cells.iter().any(|cell| {
-                    cell.paragraphs
-                        .iter()
-                        .all(|p| p.lines.iter().all(|l| l.glyphs.is_empty()))
-                }),
+                // L-EMPTYSPLIT (R-32): a cell with marks only; the one a
+                // vertical merge covers has no paragraphs at all.
+                has_empty_cell: row.cells.iter().any(is_blank),
                 // L-TBLROW-112 (G-1 anchor footprint): the margin-relative
                 // in-cell anchors of this row carry their box - the row
                 // measures at least posOffsetV + extent. Paragraph-relative
@@ -10969,6 +10964,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                             .iter()
                             .map(|paragraph| CellParagraphFlow {
                                 ink_exceed_tw: paragraph.ink_exceed_tw,
+                                widow_control: paragraph.widow_control,
                                 line_rule: paragraph.line_rule,
                                 spacing_before_tw: paragraph.spacing_before_tw,
                                 spacing_after_tw: paragraph.spacing_after_tw,
@@ -10995,6 +10991,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                                 .get(ri + 1)
                                 .is_some_and(|below| row_continues(&row.cells, ci, below)),
                         vmerge_rows: covered_rows(&composed.rows, ri, ci),
+                        blank: is_blank(cell),
                     })
                     .collect(),
             })
@@ -12487,6 +12484,7 @@ fn compose_cell_paragraph(
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
         border_bottom: drawn_rule(&resolved.border_bottom),
         ink_exceed_tw,
+        widow_control: resolved.widow_control.unwrap_or(true),
         flow_lines,
         lines: placed_lines,
         note_flows: line_note_flows,
@@ -19351,6 +19349,13 @@ fn compose_textbox_paragraph(
     }
 
     Ok(())
+}
+
+/// Whether a cell holds paragraph marks only (L-EMPTYSPLIT, R-32).
+fn is_blank(cell: &ComposedTableCell) -> bool {
+    let mut paragraphs = cell.paragraphs.iter();
+    !cell.paragraphs.is_empty()
+        && paragraphs.all(|p| p.lines.iter().all(|line| line.glyphs.is_empty()))
 }
 
 #[cfg(test)]

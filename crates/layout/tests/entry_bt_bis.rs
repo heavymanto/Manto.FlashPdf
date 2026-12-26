@@ -108,6 +108,7 @@ fn cell_para() -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: LineRule::Auto { line: 240 },
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -131,6 +132,7 @@ fn row_va(bt: i32, ct: i32, tr_height: Option<i32>, v_align: VAlign) -> TableRow
             v_align,
             vmerge_host: false,
             vmerge_rows: 0,
+            blank: false,
         }],
         tr_height: tr_height.map(|val| TrHeight {
             val: Twips::new(val),

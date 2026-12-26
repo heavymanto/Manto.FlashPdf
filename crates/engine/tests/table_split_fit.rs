@@ -250,11 +250,11 @@ fn the_last_row_trailing_after_splits_with_an_empty_slot() {
 }
 
 /// A 4-row TWO-COLUMN table (the empty-cell law probe): row 3's
-/// SECOND cell is empty when `empty` (an empty run paragraph), or
+/// SECOND cell is empty when `empty` (a mark with the same spacing), or
 /// filled with text otherwise. Everything else matches `table4`.
 fn table4e(after: i32, empty: bool) -> String {
     let ppr = format!(r#"<w:pPr><w:spacing w:after="{after}"/></w:pPr>"#);
-    let p_empty = r#"<w:p><w:r/></w:p>"#;
+    let p_empty = format!("<w:p>{ppr}</w:p>");
     let row = |c2: &str| {
         format!(
             concat!(
@@ -526,4 +526,60 @@ fn a_row_of_a_single_cell_keeps_its_last_line() {
     let body = format!("{}{}", &body[..second], &body[end..]);
     let composed = compose_table(&TempDir::new("split-one-cell"), &(fillers(63) + &body));
     assert!(baselines(&composed, 0).contains(&15976));
+}
+
+/// `two_line_row` with a second cell of the caller's.
+fn beside(second: &str) -> String {
+    let body = two_line_row(0);
+    let from = body
+        .rfind("<w:p><w:pPr><w:spacing w:after=\"200\"/>")
+        .expect("the second cell");
+    let to = body.rfind("</w:tc>").expect("its end");
+    format!("{}{}{}", &body[..from], second, &body[to..])
+}
+
+#[test]
+fn an_empty_cell_holds_the_row_only_with_its_own_spacing() {
+    // L-EMPTYSPLIT (R-32, `sonda298.py`): the row moves whole while the
+    // mark of the empty cell and its own after do not fit; otherwise it
+    // splits like any row. The page has 538 twips left for the row.
+    let first = |tag: &str, after: i32| {
+        let mark = format!(r#"<w:p><w:pPr><w:spacing w:after="{after}"/></w:pPr></w:p>"#);
+        let composed = compose_table(&TempDir::new(tag), &(fillers(63) + &beside(&mark)));
+        let lines = baselines(&composed, 0);
+        (lines.contains(&15756), lines.contains(&15976))
+    };
+    assert_eq!(first("empty-own-0", 0), (true, false));
+    assert_eq!(first("empty-own-200", 200), (true, false));
+    assert_eq!(first("empty-own-400", 400), (false, false));
+}
+
+#[test]
+fn a_covered_cell_is_not_an_empty_one() {
+    // L-EMPTYSPLIT (`sonda296.py`): the cell a vertical merge covers
+    // holds nothing back; a row of single lines splits beside it.
+    let body = beside(r#"<w:p/>"#).replace("<w:t>uno</w:t><w:br/><w:t>due</w:t>", "<w:t>uno</w:t>");
+    let cells = body.rfind("<w:tcPr>").expect("the second cell") + "<w:tcPr>".len();
+    let width = r#"<w:tcW w:w="4500" w:type="dxa"/>"#;
+    let row = |merge: &str| {
+        let start = body.find("<w:tr>").expect("the row");
+        let end = body.find("</w:tr>").expect("its end") + "</w:tr>".len();
+        let at = cells - start + width.len();
+        let row = &body[start..end];
+        format!("{}{}{}", &row[..at], merge, &row[at..])
+    };
+    let start = body.find("<w:tr>").expect("the row");
+    let end = body.find("</w:tr>").expect("its end") + "</w:tr>".len();
+    let body = format!(
+        "{}{}{}{}",
+        &body[..start],
+        row(r#"<w:vMerge w:val="restart"/>"#),
+        row("<w:vMerge/>"),
+        &body[end..]
+    );
+    // Rows of 420 twips: the line of the second one ends on the page,
+    // its after does not.
+    let composed = compose_table(&TempDir::new("covered-cell"), &(fillers(62) + &body));
+    let lines = baselines(&composed, 0);
+    assert!(lines.contains(&15956), "the covered row stays: {lines:?}");
 }

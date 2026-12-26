@@ -71,6 +71,7 @@ fn anchored_row(tr_val: i32, footprint: Option<i32>) -> TableRowFlow {
                 style_id: None,
                 note_flows: Vec::new(),
                 ink_exceed_tw: 0,
+                widow_control: true,
                 line_rule: LineRule::Auto { line: 240 },
                 spacing_before_tw: 0,
                 spacing_after_tw: 0,
@@ -81,6 +82,7 @@ fn anchored_row(tr_val: i32, footprint: Option<i32>) -> TableRowFlow {
             v_align: VAlign::Top,
             vmerge_host: false,
             vmerge_rows: 0,
+            blank: false,
         }],
         tr_height: Some(TrHeight {
             val: Twips::new(tr_val),

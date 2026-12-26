@@ -139,6 +139,7 @@ fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -155,6 +156,7 @@ fn nested_cell(count: usize) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -208,6 +210,7 @@ fn host_cell(count: usize) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -220,6 +223,7 @@ fn host_cell_table_only() -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -578,6 +582,7 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     };
     let middle = TableFlow {
         floating_y_tw: None,
@@ -694,6 +699,7 @@ fn validation_rejects_incoherent_nested_blocks() {
                     v_align: VAlign::Top,
                     vmerge_host: false,
                     vmerge_rows: 0,
+                    blank: false,
                 },
             ])]),
             nested_table(vec![nested_row(1)]),

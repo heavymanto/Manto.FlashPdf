@@ -160,6 +160,7 @@ fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -176,6 +177,7 @@ fn cell(lines: Vec<LineFlow>) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -187,6 +189,7 @@ fn continue_cell() -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -453,6 +456,7 @@ fn exact_rule_in_a_cell_uses_the_t12a_box() {
             v_align: VAlign::Top,
             vmerge_host: false,
             vmerge_rows: 0,
+            blank: false,
         }]),
         text_row(1),
     ];
@@ -697,6 +701,7 @@ fn validation_rejects_incoherent_tables() {
             style_id: None,
             note_flows: Vec::new(),
             ink_exceed_tw: 0,
+            widow_control: true,
             lines: Vec::new(),
             ..cell_para(Vec::new())
         }],
@@ -704,6 +709,7 @@ fn validation_rejects_incoherent_tables() {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }]);
     let error = err(&doc(
         Vec::new(),

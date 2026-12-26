@@ -94,6 +94,7 @@ fn cell_para(lines: usize) -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -109,6 +110,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -264,6 +266,7 @@ fn nested_host_doc() -> Document {
                     style_id: None,
                     note_flows: Vec::new(),
                     ink_exceed_tw: 0,
+                    widow_control: true,
                     line_rule: single(),
                     spacing_before_tw: 0,
                     spacing_after_tw: 0,
@@ -274,6 +277,7 @@ fn nested_host_doc() -> Document {
                 v_align: VAlign::Top,
                 vmerge_host: false,
                 vmerge_rows: 0,
+                blank: false,
             }],
             tr_height: None,
             tbl_header: false,
@@ -304,6 +308,7 @@ fn nested_host_doc() -> Document {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     };
     let host = TableFlow {
         floating_y_tw: None,

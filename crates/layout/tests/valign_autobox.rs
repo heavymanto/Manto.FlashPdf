@@ -96,6 +96,7 @@ fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: rule,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -120,6 +121,7 @@ fn driver_cell(lines: usize) -> TableCellFlow {
         v_align: VAlign::Top,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 
@@ -131,6 +133,7 @@ fn valign_cell(lines: usize, v_align: VAlign, rule: LineRule) -> TableCellFlow {
         v_align,
         vmerge_host: false,
         vmerge_rows: 0,
+        blank: false,
     }
 }
 

@@ -42,7 +42,7 @@
 use docx_model::{HeightRule, TrHeight, VAlign};
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, SectionFrame, TableCellFlow,
-    TableFlow, TableRowFlow, paginate,
+    TableFlow, TableRowFlow, TopFloat, paginate,
 };
 use mantoconvert_units::Twips;
 use shaping::{LineMetrics, LineRule};
@@ -98,6 +98,7 @@ fn cell_para(lines: usize) -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -116,6 +117,7 @@ fn row(lines: usize, tr_height: Option<TrHeight>) -> TableRowFlow {
             v_align: VAlign::Top,
             vmerge_host: false,
             vmerge_rows: 0,
+            blank: false,
         }],
         tr_height,
         tbl_header: false,
@@ -452,4 +454,150 @@ fn a_margin_overflow_cuts_every_cell_even_beside_an_empty_one() {
         .map(|line| line.cell)
         .collect();
     assert_eq!(cells, [0, 1], "one line of each cell stays");
+}
+
+/// The lines each cell of a last row keeps on the page: the row starts at
+/// 4100, a line takes 300 and the text may run down to 4990.
+fn kept(cells: Vec<TableCellFlow>, tr_height: Option<TrHeight>) -> Option<Vec<usize>> {
+    kept_by(cells, tr_height, None)
+}
+
+fn kept_by(
+    cells: Vec<TableCellFlow>,
+    tr_height: Option<TrHeight>,
+    top_float: Option<TopFloat>,
+) -> Option<Vec<usize>> {
+    let mut last = row(1, tr_height);
+    let count = cells.len();
+    last.has_empty_cell = cells.iter().any(|cell| cell.blank);
+    last.cells = cells;
+    let rows = (0..10).map(|_| row(1, None)).chain([last]).collect();
+    let mut table = table(rows);
+    table.grid = vec![3000; count];
+    table.top_float = top_float;
+    let pages = run(&doc(vec![table]));
+    let piece = pages[0].tables[0].rows.get(10)?;
+    let lines = |cell| piece.lines.iter().filter(|l| l.cell == cell).count();
+    Some((0..count).map(lines).collect())
+}
+
+fn cell(lines: usize, after: i32) -> TableCellFlow {
+    let mut cell = row(lines, None).cells.remove(0);
+    cell.paragraphs[0].spacing_after_tw = after;
+    cell
+}
+
+#[test]
+fn a_finished_cell_reads_its_after_beside_one_that_goes_on() {
+    // L-SPLITLAST (R-32, `sonda299.py`): the after that does not fit takes
+    // the last line along, whether another cell is cut or not.
+    assert_eq!(kept(vec![cell(2, 200), cell(6, 0)], None), Some(vec![2, 2]));
+    assert_eq!(kept(vec![cell(2, 400), cell(6, 0)], None), Some(vec![1, 2]));
+    assert_eq!(kept(vec![cell(1, 900), cell(6, 0)], None), Some(vec![1, 2]));
+}
+
+#[test]
+fn an_empty_cell_alone_does_not_split_a_minimum_height() {
+    // L-EMPTYSPLIT (R-32, the last row of L2-031, page 1): the text all
+    // fits and only the empty cell runs over, by the lead of its line
+    // rule. There is nothing to split, so the minimum height moves whole.
+    let mut blank = cell(1, 570);
+    blank.blank = true;
+    blank.paragraphs[0].line_rule = LineRule::Auto { line: 276 };
+    assert_eq!(kept(vec![blank, cell(1, 0)], atleast(300)), None);
+}
+
+#[test]
+fn every_paragraph_of_a_cell_reads_its_own_after() {
+    // L-SPLITLAST (R-32, `sonda300.py`): the last line of a paragraph in
+    // the middle of the cell goes with its after too, and no line is lost.
+    let cut = |after: i32| {
+        let mut two = cell(2, after);
+        two.paragraphs.push(cell_para(3));
+        let mut last = row(1, None);
+        last.cells = vec![two, cell(6, 0)];
+        let rows = (0..10).map(|_| row(1, None)).chain([last]).collect();
+        let mut table = table(rows);
+        table.grid = vec![3000; 2];
+        let pages = run(&doc(vec![table]));
+        let lines = |page: usize, row: usize| {
+            let lines = &pages[page].tables[0].rows[row].lines;
+            let first = lines.iter().filter(|l| l.cell == 0);
+            first.map(|l| (l.paragraph, l.line)).collect::<Vec<_>>()
+        };
+        (lines(0, 10), lines(1, 0))
+    };
+    let second = vec![(1, 0), (1, 1), (1, 2)];
+    assert_eq!(cut(200), (vec![(0, 0), (0, 1)], second.clone()));
+    assert_eq!(cut(400), (vec![(0, 0)], [vec![(0, 1)], second].concat()));
+}
+
+#[test]
+fn a_following_paragraph_opens_with_its_after() {
+    // L-SPLITLAST (`sonda300.py`): the first line of the second paragraph
+    // ends at 4710; it stays only with the after of its own paragraph.
+    let opens = |after: i32| {
+        let mut two = cell(1, 0);
+        two.paragraphs.push(cell(3, after).paragraphs.remove(0));
+        kept(vec![two, cell(6, 0)], None)
+    };
+    assert_eq!(opens(200), Some(vec![2, 2]));
+    assert_eq!(opens(400), Some(vec![1, 2]));
+    // Only the last one of the cell (`sonda305.py`, the real L5-229).
+    let mut three = cell(1, 0);
+    three.paragraphs.push(cell(3, 400).paragraphs.remove(0));
+    three.paragraphs.push(cell_para(1));
+    assert_eq!(kept(vec![three, cell(6, 0)], None), Some(vec![2, 2]));
+}
+
+#[test]
+fn a_minimum_height_that_runs_over_the_page_ignores_the_after() {
+    // L-SPLITLAST (`sonda301.py`, the real L4-149): the piece runs down to
+    // the page bottom anyway, so a line needs only its own room.
+    let cells = || vec![cell(2, 400), cell(6, 0)];
+    assert_eq!(kept(cells(), atleast(300)), Some(vec![1, 2]));
+    assert_eq!(kept(cells(), atleast(1500)), Some(vec![2, 2]));
+}
+
+#[test]
+fn a_floating_table_leaves_no_line_alone() {
+    // L-FLOATWIDOW (R-32, `sonda304.py`): in a floating table a paragraph
+    // leaves two lines on each page, or moves; a cell that keeps nothing
+    // takes its row along. Two lines have room.
+    let float = Some(TopFloat {
+        x_tw: 0,
+        y_tw: 0,
+        x_page: false,
+        y_page: false,
+        page_height_tw: 6000,
+        width_tw: None,
+    });
+    let after_one = |lines: usize| {
+        let mut cell = cell(1, 0);
+        cell.paragraphs.push(cell_para(lines));
+        cell
+    };
+    let floating = |cells| kept_by(cells, None, float);
+    assert_eq!(floating(vec![cell(5, 0), cell(1, 0)]), Some(vec![2, 1]));
+    assert_eq!(floating(vec![cell(3, 0), cell(1, 0)]), None, "three lines");
+    // The second paragraph would leave a line on this page.
+    assert_eq!(floating(vec![after_one(4), cell(1, 0)]), Some(vec![1, 1]));
+    assert_eq!(kept(vec![after_one(4), cell(1, 0)], None), Some(vec![2, 1]));
+    // A page the row itself opens follows the rule too: thirteen lines
+    // have room, and the fifth paragraph of three would leave one there.
+    let mut long = cell(3, 0);
+    long.paragraphs = (0..9).map(|_| cell_para(3)).collect();
+    let mut table = table(vec![row(1, None)]);
+    table.rows[0].cells = vec![long, cell(1, 0)];
+    table.grid = vec![3000; 2];
+    table.top_float = float;
+    let pages = run(&doc(vec![table]));
+    let first = |page: &layout::Page| {
+        let lines = page.tables[0].rows[0].lines.iter();
+        lines.filter(|l| l.cell == 0).count()
+    };
+    assert_eq!(pages.iter().map(first).collect::<Vec<_>>(), [12, 12, 3]);
+    let mut off = cell(3, 0);
+    off.paragraphs[0].widow_control = false;
+    assert_eq!(floating(vec![off, cell(1, 0)]), Some(vec![2, 1]));
 }
