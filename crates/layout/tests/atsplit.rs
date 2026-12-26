@@ -333,6 +333,22 @@ fn atleast_floor_rides_the_fragments() {
 }
 
 #[test]
+fn a_minimum_height_fits_with_its_bottom_border() {
+    // L-ROWBORDER-FIT (R-32, `sonda273.py`, `sonda274.py`): from 4100 the
+    // box of an 880 row ends at 4990 and its 10 tw border at 5000. The
+    // border of an exact row may hang over.
+    let on_page_one = |tr_height: Option<TrHeight>| {
+        let filler = (0..10).map(|_| row(1, None));
+        let rows = filler.chain([row(1, tr_height)]).collect();
+        run(&doc(vec![table(rows)]))[0].tables[0].rows.len()
+    };
+    assert_eq!(on_page_one(atleast(880)), 11);
+    assert_eq!(on_page_one(atleast(881)), 10, "no room for the border");
+    assert_eq!(on_page_one(exact(900)), 11);
+    assert_eq!(on_page_one(exact(901)), 10);
+}
+
+#[test]
 fn a_split_fragment_stops_at_its_declared_height() {
     // L-SPLITFLOOR (R-32): the declared 700 (box 710) ends before the
     // page bottom, and the rest of the row keeps its own lines only. A
