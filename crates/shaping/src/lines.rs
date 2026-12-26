@@ -359,7 +359,8 @@ impl ShapedText {
         let mut start = start;
         // L-HYPHENFREE: a word past the opening one reads the gate of
         // the punctuation divisions on every line it reaches.
-        let span_byte = self.glyphs.get(start).map_or(0, |g| g.byte_start);
+        let opening = (start..total).find(|&index| !self.is_space_glyph(index));
+        let span_byte = opening.map_or(0, |index| self.glyphs[index].byte_start);
 
         while start < total {
             // The thread of the line being built: the first line
