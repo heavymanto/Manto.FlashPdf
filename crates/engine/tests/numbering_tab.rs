@@ -200,11 +200,20 @@ fn settings_dts(dts: u32) -> String {
 }
 
 fn compose(dir: &TempDir, body: String, settings: Option<&str>) -> engine::Composed {
+    compose_with(dir, body, settings, &numbering())
+}
+
+fn compose_with(
+    dir: &TempDir,
+    body: String,
+    settings: Option<&str>,
+    numbering: &str,
+) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&marker_face()));
     let mut spec = DocxSpec::a4(&[])
         .with_extra_body(&body)
         .with_styles(&styles())
-        .with_numbering(&numbering());
+        .with_numbering(numbering);
     if let Some(xml) = settings {
         spec = spec.with_settings(xml);
     }
@@ -366,4 +375,34 @@ fn hanging_overflow_inside_the_first_grid_cell_reads_the_grid() {
     let dir = TempDir::new("hanging-window");
     let composed = compose(&dir, numbered(47, "kappa"), Some(&settings_dts(708)));
     assert_eq!(first_line_geometry(&composed), (722, 1430));
+}
+
+/// The geometry of the `w:left="720" w:hanging="360"` level with the given
+/// properties between its start and its text ("1." = 165 tw).
+fn hanging_level(name: &str, properties: &str) -> (i32, i32) {
+    let level = format!(
+        concat!(
+            r#"<w:numbering xmlns:w="{}"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0">"#,
+            r#"<w:start w:val="1"/><w:numFmt w:val="decimal"/>{}<w:lvlText w:val="%1."/>"#,
+            r#"<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>"#,
+            r#"<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#
+        ),
+        support::W_NS,
+        properties
+    );
+    let dir = TempDir::new(name);
+    let settings = settings_dts(708);
+    let composed = compose_with(&dir, numbered(1, "eta"), Some(&settings), &level);
+    first_line_geometry(&composed)
+}
+
+#[test]
+fn a_glued_text_does_not_wait_for_the_indent() {
+    // L-SUFFGLUE (`sonda282.py`): inside the hanging zone too, the text
+    // follows the number; only a tab reaches the indent.
+    let space = hanging_level("glue-space", r#"<w:suff w:val="space"/>"#);
+    assert_eq!(space, (1082, 1082 + 165 + 55));
+    let nothing = hanging_level("glue-nothing", r#"<w:suff w:val="nothing"/>"#);
+    assert_eq!(nothing, (1082, 1082 + 165));
+    assert_eq!(hanging_level("glue-tab", ""), (1082, 1442));
 }
