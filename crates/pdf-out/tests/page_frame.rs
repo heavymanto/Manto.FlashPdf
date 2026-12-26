@@ -68,6 +68,7 @@ fn document(frame: RenderPageFrame) -> RenderDocument {
                     }],
                     spans: Vec::new(),
                     revision: None,
+                    text_scale: 1.0,
                 }],
                 checkboxes: Vec::new(),
             }],

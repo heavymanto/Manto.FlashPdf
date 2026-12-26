@@ -38,8 +38,27 @@ Test: `column_deepest.rs`. Caso reale: L5-227.
 
 ## 4. L-WAVG — scala dei caratteri `w:w`
 
-avg = `xAvgCharWidth` / upem × corpo in twip; D = 2·round(avg/2); B = avg arrotondato, dove si sale già da
-una soglia fra 0,415 e 0,422; fattore = ⌊B·N/100⌋ / D. D verificato su 320 casi (4 font × 80 corpi).
+avg = `xAvgCharWidth` / upem × corpo in twip; B = avg arrotondato, dove si sale già da una soglia fra 0,415 e 0,422;
+fattore = ⌊B·N/100⌋ / avg. Il divisore è la larghezza **esatta** (`sonda225.py`, 26 dic 2026: 490 casi su 490 entro 1,6 twip
+su 100 lettere, sette font, sette corpi, dieci scale): la prima stesura usava 2·round(avg/2), con errori fino allo 0,8%.
 Il fattore viene da `shaping::text_scale` (aggiunta a I-05 approvata il 24 dic 2026). 20 documenti usano `w:w`.
 
 Test: `w_scale.rs`. Casi reali: L5-227, L5-200.
+
+## L-WTRACK — spaziatura e giustificazione fuori dalla scala (26 dicembre 2026)
+
+La scala `w:w` moltiplica solo la larghezza naturale dei caratteri. La spaziatura `w:spacing` si aggiunge **dopo**, intera, a
+ogni carattere (`sonda223.py`: +9 twip per lettera all'80% come al 150%); lo stesso vale per lo spazio in più delle righe
+giustificate, che così arrivano al margine. Casi reali: L5-200, L5-227.
+
+Test: `engine/tests/w_scale.rs`.
+
+## L-WSTRETCH — la scala allarga le lettere (26 dicembre 2026)
+
+Con `w:w` LibreOffice stira la **forma** dei caratteri nella direzione della riga, non solo le distanze: il fattore nella
+matrice del testo è ⌊B·N/100⌋ / D con D = 2·round(avg/2) (`sonda225.py`, 490 casi su 490). È vicino a quello delle distanze
+(L-WAVG, divisore esatto) ma non uguale. Prima disegnavamo lettere normali più distanti fra loro.
+
+Casi reali: L5-200, L5-227, L4-091. **Lacuna:** corsivo simulato insieme alla scala non misurato.
+
+Test: `pdf-out/tests/synthetic_style.rs`, `engine/tests/w_scale.rs`.

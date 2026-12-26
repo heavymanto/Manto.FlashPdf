@@ -498,6 +498,7 @@ fn line_number_run(
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     }])?;
     let upem = render_font.units_per_em.max(1);
     let mut glyphs = Vec::with_capacity(shaped.glyph_count());
@@ -535,6 +536,7 @@ fn line_number_run(
         glyphs,
         spans: Vec::new(),
         revision: None,
+        text_scale: 1.0,
     }))
 }
 
@@ -3180,6 +3182,8 @@ pub(crate) fn compose_document(
     // have - the embedded carry serves them too, L-EMB4).
     table.load_embedded(package);
     cell_fonts.load_embedded(package);
+    table.balanced_spaces = document.balance_space_width;
+    cell_fonts.balanced_spaces = document.balance_space_width;
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
     let mut lines: Vec<Vec<ComposedLine>> = Vec::new();
     let mut tables: Vec<ComposedTable> = Vec::new();
@@ -4667,6 +4671,7 @@ pub(crate) fn compose_document(
                                         ambient_ascent_pt: 0.0,
                                         descent_pt: composed.box_descent_pt,
                                         single_tw: 0,
+                                        blank_single_tw: 0,
                                     },
                                 );
                                 graft = Some((index, box_w));
@@ -7139,6 +7144,7 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         LineRule::Auto { line: n } if n < 240 => {
@@ -7148,6 +7154,7 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         _ => line.metrics,
@@ -7689,6 +7696,7 @@ fn compose_hf_lines(
                             ambient_ascent_pt: 0.0,
                             descent_pt: f64::from(height_tw) / 20.0,
                             single_tw: 0,
+                            blank_single_tw: 0,
                         },
                         entries,
                         ink,
@@ -10935,6 +10943,7 @@ fn compose_cell_paragraph(
                                 ambient_ascent_pt: 0.0,
                                 descent_pt: composed.box_descent_pt,
                                 single_tw: 0,
+                                blank_single_tw: 0,
                             },
                         );
                         graft = Some((index, box_w));
@@ -12039,6 +12048,7 @@ impl Walk<'_> {
         let mut line_runs = Vec::new();
         let mut checkboxes: CheckBoxRuns = Vec::new();
         let mut last_run: Option<&Run> = None;
+        let mut last_class = None;
         for chunk in chunks {
             // L-PORTIONFIT: only the first piece of a run opens one.
             let mut opens = chunk.run.opens_portion
@@ -12089,6 +12099,7 @@ impl Walk<'_> {
                     raise_tw: 0,
                     box_size_pt: None,
                     space_advance_em: None,
+                    compression_space_pt: None,
                 });
                 blank_blocked.push(false);
                 no_break.push(RunFlags {
@@ -12107,6 +12118,7 @@ impl Walk<'_> {
                     revision: None,
                     scale: 1.0,
                     zero_ink: true,
+                    glyph_scale: 1.0,
                 });
                 checkboxes.push((
                     line_runs.len() - 1,
@@ -12152,10 +12164,11 @@ impl Walk<'_> {
             // segment boundary is lost (the small-caps lacuna's
             // shape).
             let mut pieces: VecDeque<(script::ScriptClass, SymbolPiece)> =
-                script::segments(&text, props.font_hint)
+                script::segments_after(&text, props.font_hint, last_class)
                     .into_iter()
                     .map(|(class, text)| (class, SymbolPiece::Whole(text)))
                     .collect();
+            last_class = pieces.back().map(|(class, _)| *class).or(last_class);
             while let Some((class, piece)) = pieces.pop_front() {
                 // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
                 // in its declared family - the `w:sym` font, not the
@@ -12170,10 +12183,16 @@ impl Walk<'_> {
                     (SymbolPiece::Borrowed(_, family), _) => (*family).to_string(),
                     (_, Some(declared)) => declared.clone(),
                     (_, None) => match class {
-                        script::ScriptClass::Ctl => props
-                            .font_family_cs
-                            .clone()
-                            .unwrap_or_else(|| script::CTL_DEFAULT_FAMILY.to_string()),
+                        script::ScriptClass::Ctl => match &props.font_family_cs {
+                            Some(family)
+                                if !props.bold_cs.unwrap_or(false)
+                                    && !props.italic_cs.unwrap_or(false) =>
+                            {
+                                table.complex_family(self.store, family)
+                            }
+                            Some(family) => family.clone(),
+                            None => script::CTL_DEFAULT_FAMILY.to_string(),
+                        },
                         script::ScriptClass::EastAsia => match &props.font_family_east_asia {
                             Some(family) => table.east_asian_family(self.store, family),
                             None => ldef_family(&props, self.styles),
@@ -12285,6 +12304,11 @@ impl Walk<'_> {
                             segment_size,
                             props.text_scale.unwrap_or(100),
                         );
+                        let glyph_scale = shaping::glyph_scale(
+                            &face,
+                            segment_size,
+                            props.text_scale.unwrap_or(100),
+                        );
                         shape_runs.push(ShapeRun {
                             text: segment,
                             face: face.clone(),
@@ -12296,6 +12320,7 @@ impl Walk<'_> {
                             raise_tw,
                             box_size_pt: Some(if borrowed { 0.0 } else { run_size_pt }),
                             space_advance_em: None,
+                            compression_space_pt: None,
                         });
                         // L-SDT-ROOM: the small-caps transform keeps the
                         // spaces at full size - a blocked spaces segment
@@ -12321,6 +12346,7 @@ impl Walk<'_> {
                             revision,
                             scale,
                             zero_ink,
+                            glyph_scale,
                         });
                     }
                     continue;
@@ -12338,12 +12364,42 @@ impl Walk<'_> {
                 // L-SSIM-037-QUATER: the eastAsia space of a `w:hint`
                 // run with the eastAsia slot absent advances 0.5 em of
                 // the body (the bench lacks the golden's NSimSun).
+                // L-BALANCESPACE (R-10): any of them, with the switch.
                 let space_advance_em = (class == script::ScriptClass::EastAsia
-                    && props.font_hint == Some(docx_model::FontHint::EastAsia)
-                    && props.font_family_east_asia.is_none())
+                    && (table.balanced_spaces
+                        || props.font_hint == Some(docx_model::FontHint::EastAsia)
+                            && props.font_family_east_asia.is_none()))
                 .then_some(0.5);
+                // L-JUSTLATIN (R-03): the justified compression reads the
+                // space of the Latin font, whatever font sets it.
+                let compression_space_pt = if self.justify_compression
+                    && class == script::ScriptClass::EastAsia
+                    && text.contains(' ')
+                {
+                    let latin = ldef_family(&props, self.styles);
+                    let (face, _) = table.select(self.store, &latin, bold, italic)?;
+                    let space = self.shaper.shape(&[ShapeRun {
+                        text: " ".to_string(),
+                        face,
+                        size_pt: run_size_pt,
+                        kern: false,
+                        tracking_pt: 0.0,
+                        scale_percent: 100,
+                        advance_tw: None,
+                        raise_tw: 0,
+                        box_size_pt: None,
+                        space_advance_em: None,
+                        compression_space_pt: None,
+                    }])?;
+                    let line = space.break_lines(f64::INFINITY).into_iter().next();
+                    line.map(|line| line.width_pt)
+                } else {
+                    None
+                };
                 let scale =
                     shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
+                let glyph_scale =
+                    shaping::glyph_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
                 shape_runs.push(ShapeRun {
                     text,
                     face,
@@ -12359,6 +12415,7 @@ impl Walk<'_> {
                         placement.map(|_| size_pt)
                     },
                     space_advance_em,
+                    compression_space_pt,
                 });
                 no_break.push(RunFlags {
                     no_break: chunk.no_break_hyphen,
@@ -12377,6 +12434,7 @@ impl Walk<'_> {
                     revision,
                     scale,
                     zero_ink,
+                    glyph_scale,
                 });
             }
         }
@@ -12412,6 +12470,7 @@ impl Walk<'_> {
             .map(|kind| vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind));
         let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
         let scale = shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
+        let glyph_scale = shaping::glyph_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
         Ok((
             face,
             LineRun {
@@ -12428,6 +12487,7 @@ impl Walk<'_> {
                 revision: None,
                 scale,
                 zero_ink: false,
+                glyph_scale,
             },
         ))
     }
@@ -12450,7 +12510,8 @@ impl Walk<'_> {
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
-        let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, line_runs, table)?;
+        let line_runs = drawn_runs(shaped, broken_line, line_runs);
+        let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, &line_runs, table)?;
         // G3 (law L-FORMCHECK): the checkbox atoms of this line - one
         // mark per glyph of a checkbox run (the run owns exactly one
         // synthetic NBSP), carrying the square geometry the placement
@@ -12493,7 +12554,7 @@ impl Walk<'_> {
                 compressed: broken_line.compressed,
                 marker: None,
                 anchors: Vec::new(),
-                runs: line_runs.to_vec(),
+                runs: line_runs,
                 glyphs,
                 actual,
                 uses,
@@ -12559,6 +12620,7 @@ impl Walk<'_> {
             ambient_ascent_pt: 0.0,
             descent_pt: excess_pt + image_strut_pt(height_tw, strut_tw),
             single_tw,
+            blank_single_tw: 0,
         };
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
@@ -12635,6 +12697,7 @@ impl Walk<'_> {
                     ambient_ascent_pt: 0.0,
                     descent_pt: f64::from(descent_tw) / 20.0,
                     single_tw: 0,
+                    blank_single_tw: 0,
                 },
                 box_left_tw,
                 box_width_tw,
@@ -12711,6 +12774,7 @@ impl Walk<'_> {
             ambient_ascent_pt: 0.0,
             descent_pt: excess_tw / 20.0,
             single_tw: 0,
+            blank_single_tw: 0,
         };
         let width_tw: i32 = images.iter().map(|image| image.1 + image.3 + image.4).sum();
         Ok((
@@ -12788,6 +12852,7 @@ impl Walk<'_> {
             ambient_ascent_pt: 0.0,
             descent_pt: pilcrow.descent_pt.max(box_descent_pt),
             single_tw: pilcrow.single_tw,
+            blank_single_tw: 0,
         };
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
@@ -12941,6 +13006,7 @@ impl Walk<'_> {
             raise_tw,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         shaped
             .break_lines(self.width_pt)
@@ -12978,6 +13044,7 @@ impl Walk<'_> {
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         let line = shaped.break_lines(f64::INFINITY).into_iter().next();
         Ok(line.map(|line| line.metrics))
@@ -13110,6 +13177,7 @@ impl Walk<'_> {
             )
         };
         let scale = shaping::text_scale(&face, size_pt, props.text_scale.unwrap_or(100));
+        let glyph_scale = shaping::glyph_scale(&face, size_pt, props.text_scale.unwrap_or(100));
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
             // Cloned: the `w:suff space` separator below shapes one
@@ -13126,6 +13194,7 @@ impl Walk<'_> {
             raise_tw,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         // Every marker glyph on one line: the break has no room to
         // act on (an unbreakable prefix).
@@ -13162,6 +13231,7 @@ impl Walk<'_> {
             scale,
             // The marker is real text ("1."), never zero ink.
             zero_ink: false,
+            glyph_scale,
         };
         // The marker never joins the label race (fix4, declared
         // lacuna: a custom `lvlText` can carry precomposed letters,
@@ -13213,6 +13283,7 @@ impl Walk<'_> {
                 raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
+                compression_space_pt: None,
             }])?;
             space
                 .break_lines(f64::INFINITY)
@@ -13389,6 +13460,9 @@ pub(crate) struct FontTable {
     /// the four style slots. Empty for a document without
     /// `word/fontTable.xml` embeds.
     embedded: HashMap<String, EmbeddedFaces>,
+    /// The spaces of an East Asian font are half an em wide in this
+    /// document (L-BALANCESPACE).
+    balanced_spaces: bool,
     /// The parsed OpenSymbol face of the math fallback (T30b),
     /// loaded once on the first math zone. The render font registers
     /// ONLY when a fallback atom actually occurs (the determinism
@@ -13412,6 +13486,7 @@ impl FontTable {
             builders: Vec::new(),
             widths: Vec::new(),
             embedded: HashMap::new(),
+            balanced_spaces: false,
             symbol_face: None,
             symbol_families: HashMap::new(),
             lucida_face: None,
@@ -13468,8 +13543,9 @@ impl FontTable {
         let mut effective = family;
         if !self.embedded.contains_key(family) {
             let resolved = store.resolve(family);
-            let missing =
-                resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort;
+            let missing = script::always_substituted(family)
+                || resolved.class.is_some()
+                || resolved.origin == fonts::FontOrigin::LastResort;
             let substitute = script::east_asian_substitute(family);
             if missing && !store.resolves_to_last_resort(substitute) {
                 effective = substitute;
@@ -13478,6 +13554,20 @@ impl FontTable {
         self.east_asian_families
             .insert(family.to_string(), effective.to_string());
         effective.to_string()
+    }
+
+    /// The effective family of an upright cs slot: a missing one has its
+    /// own substitutes (law L-CTLSUB, R-10).
+    fn complex_family(&self, store: &FontStore, family: &str) -> String {
+        let missing = !self.embedded.contains_key(family) && {
+            let resolved = store.resolve(family);
+            resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort
+        };
+        if missing && !store.resolves_to_last_resort(script::CTL_DEFAULT_FAMILY) {
+            script::CTL_DEFAULT_FAMILY.to_string()
+        } else {
+            family.to_string()
+        }
     }
 
     /// Selects and loads the face for one (family, style) request,
@@ -16073,6 +16163,7 @@ fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         LineRule::Auto { line: n } if n < 240 => {
@@ -16082,6 +16173,7 @@ fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         _ => *metrics,
@@ -16280,6 +16372,7 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: a.descent_pt.max(b.descent_pt),
         single_tw: a.single_tw.max(b.single_tw),
+        blank_single_tw: 0,
     }
 }
 
@@ -16442,6 +16535,7 @@ fn tab_segment(
                     ambient_ascent_pt: 0.0,
                     descent_pt: 0.0,
                     single_tw: 0,
+                    blank_single_tw: 0,
                 },
             );
             // L-IMGLINE (the image_line twin, measured FALSIFIED on
@@ -16540,6 +16634,7 @@ fn tab_segment(
                     raise_tw: 0,
                     box_size_pt: None,
                     space_advance_em: None,
+                    compression_space_pt: None,
                 }],
                 &[true],
             )?;
@@ -16560,6 +16655,7 @@ fn tab_segment(
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         let dot_line = dot
             .break_lines(f64::INFINITY)
@@ -16785,6 +16881,7 @@ fn tab_segment(
                     // begins at the re-served stop.
                     let last_index = served.len() - 1;
                     for (index, line) in served.iter().enumerate() {
+                        let post_runs = drawn_runs(shaped, line, &post_line_runs);
                         let mut cont = ComposedLine {
                             centre_pt: None,
                             alignment: cur_composed.alignment,
@@ -16792,7 +16889,7 @@ fn tab_segment(
                             compressed: false,
                             marker: None,
                             anchors: Vec::new(),
-                            runs: post_line_runs.clone(),
+                            runs: post_runs.clone(),
                             glyphs: Vec::new(),
                             actual: Vec::new(),
                             uses: Vec::new(),
@@ -16802,7 +16899,7 @@ fn tab_segment(
                             checkboxes: Vec::new(),
                         };
                         let (glyphs, spans, uses) =
-                            collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                            collect_glyphs(shaped, line, 0, &post_runs, table)?;
                         cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_checkboxes);
                         cont.glyphs = glyphs;
                         cont.actual = spans;
@@ -16884,6 +16981,7 @@ fn tab_segment(
                         cur_composed.last_line = false;
                         let last_index = rest.len() - 1;
                         for (index, line) in rest.iter().enumerate() {
+                            let post_runs = drawn_runs(shaped, line, &post_line_runs);
                             let mut cont = ComposedLine {
                                 centre_pt: None,
                                 alignment: cur_composed.alignment,
@@ -16891,7 +16989,7 @@ fn tab_segment(
                                 compressed: false,
                                 marker: None,
                                 anchors: Vec::new(),
-                                runs: post_line_runs.clone(),
+                                runs: post_runs.clone(),
                                 glyphs: Vec::new(),
                                 actual: Vec::new(),
                                 uses: Vec::new(),
@@ -16901,7 +16999,7 @@ fn tab_segment(
                                 checkboxes: Vec::new(),
                             };
                             let (glyphs, spans, uses) =
-                                collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                                collect_glyphs(shaped, line, 0, &post_runs, table)?;
                             cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_checkboxes);
                             cont.glyphs = glyphs;
                             cont.actual = spans;
@@ -16966,6 +17064,7 @@ fn tab_segment(
                                 ambient_ascent_pt: 0.0,
                                 descent_pt: 0.0,
                                 single_tw: 0,
+                                blank_single_tw: 0,
                             },
                         );
                         pen_pt = f64::from(stop_x_tw - box_left_tw + width_tw) / 20.0;
@@ -17177,6 +17276,7 @@ fn tab_segment(
                                         ambient_ascent_pt: 0.0,
                                         descent_pt: 0.0,
                                         single_tw: 0,
+                                        blank_single_tw: 0,
                                     },
                                 );
                                 pen_pt += f64::from(width_tw) / 20.0;
@@ -17251,9 +17351,10 @@ fn push_post(
     checkboxes: &CheckBoxRuns,
 ) -> Result<usize, EngineError> {
     let run_offset = composed.runs.len();
-    composed.runs.extend(line_runs.iter().cloned());
+    let line_runs = drawn_runs(shaped, line, line_runs);
     let start = composed.glyphs.len();
-    let (glyphs, spans, uses) = collect_glyphs(shaped, line, run_offset, line_runs, table)?;
+    let (glyphs, spans, uses) = collect_glyphs(shaped, line, run_offset, &line_runs, table)?;
+    composed.runs.extend(line_runs);
     composed
         .checkboxes
         .extend(checkbox_marks(&glyphs, start, run_offset, checkboxes));
@@ -17298,6 +17399,23 @@ fn push_post(
 /// ActualText spans of the `ccmp` decompositions and the label uses
 /// (fix4).
 type CollectedLine = (Vec<LineGlyph>, Vec<LineActualSpan>, Vec<LineUse>);
+
+/// The runs of one line, where a run of spaces with text after it draws
+/// like any other (law L-INNERSPACE, R-03).
+fn drawn_runs(shaped: &ShapedText, broken: &shaping::Line, runs: &[LineRun]) -> Vec<LineRun> {
+    let mut runs = runs.to_vec();
+    let glyphs = || (broken.glyph_start..broken.glyph_end).map(|index| shaped.glyph(index));
+    let last_ink = glyphs()
+        .filter(|glyph| !runs[glyph.run].zero_ink && !is_space_cluster(glyph.cluster))
+        .map(|glyph| glyph.run)
+        .last();
+    for glyph in glyphs() {
+        if is_space_cluster(glyph.cluster) && last_ink.is_some_and(|last| glyph.run < last) {
+            runs[glyph.run].zero_ink = false;
+        }
+    }
+    runs
+}
 
 fn collect_glyphs(
     shaped: &ShapedText,
@@ -18009,6 +18127,7 @@ fn compose_textbox_paragraph(
                 raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
+                compression_space_pt: None,
             }])?;
             let metrics = shaped
                 .break_lines(wrap_width_pt)
@@ -18223,6 +18342,7 @@ fn compose_textbox_paragraph(
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         let metrics = shaped
             .break_lines(wrap_width_pt)

@@ -160,7 +160,9 @@ pub fn boundary_advance_tw(prev: &LineMetrics, next: &LineMetrics, rule_prev: &L
         }
         LineRule::Auto { line } => {
             let natural = round_twips(prev.descent_pt + next.ascent_pt);
-            natural + auto_multiple_extra_tw(prev.single_tw, line)
+            // L-BLANKLEAD: the blanks inside the line count here only.
+            let single = prev.single_tw.max(prev.blank_single_tw);
+            natural + auto_multiple_extra_tw(single, line)
         }
         LineRule::AtLeast { twips } => {
             let natural = round_twips(prev.descent_pt + next.ascent_pt);

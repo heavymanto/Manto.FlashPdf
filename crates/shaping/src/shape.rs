@@ -308,6 +308,7 @@ impl Shaper {
                 // 16.2 pt below on the sz-44 questionnaire coda).
                 metrics_exempt: run.text.bytes().all(|b| b == b' ')
                     && !blank_blocked.get(run_index).copied().unwrap_or(false),
+                compression_space_pt: run.compression_space_pt,
                 // G3 (lotto 19, law L-NOBREAKHYPHEN): the element's
                 // own chunk rides its flag (a missing entry reads
                 // breakable, so every other caller is unchanged).
@@ -354,7 +355,9 @@ impl Shaper {
 
             // L-SSIM-037-QUATER: the eastAsia space advance replaces the
             // face's natural space advance (0.5 em of the body) on the
-            // space glyphs only; letters keep their advance.
+            // space glyphs only; letters keep their advance. The pen
+            // walks the units, so they follow (L-BALANCESPACE).
+            let mut units: Vec<i32> = positions.iter().map(|p| p.x_advance).collect();
             if let Some(space_em) = run.space_advance_em {
                 for (index, advance) in advances.iter_mut().enumerate() {
                     let cluster = glyph_infos[index].cluster as usize;
@@ -369,7 +372,19 @@ impl Shaper {
                             .all(|&b| b == b' ');
                     if space {
                         *advance = space_em * size;
+                        units[index] = (space_em * upem).round() as i32;
                     }
+                }
+            }
+
+            // G3 (law L-WSCALE): the `w:w` text scale multiplies every
+            // natural advance of the run, the kern fold included; the
+            // vertical metrics stay natural and the tracking joins after
+            // it (L-WTRACK, R-24).
+            if run.scale_percent != 100 {
+                let factor = text_scale(&run.face, size, run.scale_percent);
+                for advance in advances.iter_mut() {
+                    *advance *= factor;
                 }
             }
 
@@ -408,18 +423,6 @@ impl Shaper {
             let rtl = glyph_infos
                 .windows(2)
                 .any(|pair| pair[0].cluster > pair[1].cluster);
-
-            // G3 (law L-WSCALE): the `w:w` text scale multiplies
-            // every horizontal advance of the run by N/100 - the
-            // kern fold and the tracking above ride the scaled
-            // advances, the vertical metrics stay natural (the
-            // verbale's W1/W2/W3 probes: the pitch never moves).
-            if run.scale_percent != 100 {
-                let factor = text_scale(&run.face, size, run.scale_percent);
-                for advance in advances.iter_mut() {
-                    *advance *= factor;
-                }
-            }
 
             // G3 (law L-FORMCHECK): the fixed-advance override - the
             // checkbox atom's synthetic NBSP advances the control
@@ -473,7 +476,7 @@ impl Shaper {
                 glyphs.push(Glyph {
                     run: run_info_index,
                     id: info.glyph_id,
-                    advance_units: override_units.unwrap_or(positions[index].x_advance),
+                    advance_units: override_units.unwrap_or(units[index]),
                     x_offset_pt: x_offsets[index],
                     y_offset_pt: positions[index].y_offset as f64 / upem * size,
                     byte_start,
@@ -554,11 +557,26 @@ impl Shaper {
     }
 }
 
-/// The horizontal factor of a `w:w` text scale (law L-WAVG, R-24; I-05
-/// amendment): LibreOffice scales the face's average character width in
-/// whole twips, so the factor is close to `percent / 100` but not equal.
-/// A face without that width scales by the plain percent.
+/// The horizontal factor of the advances under a `w:w` text scale (law
+/// L-WAVG, R-24; I-05 amendment): LibreOffice scales the face's average
+/// character width in whole twips, so the factor is close to
+/// `percent / 100` but not equal. A face without that width scales by the
+/// plain percent.
 pub fn text_scale(face: &FontFace, size_pt: f64, percent: u32) -> f64 {
+    scaled_average(face, size_pt, percent, |average| average)
+}
+
+/// The horizontal factor of the glyph shapes under the same scale (law
+/// L-WSTRETCH, R-24): the same width over the even twips nearest to the
+/// average.
+pub fn glyph_scale(face: &FontFace, size_pt: f64, percent: u32) -> f64 {
+    scaled_average(face, size_pt, percent, |average| {
+        2.0 * (average / 2.0).round()
+    })
+}
+
+/// The scaled average width of `face` over `base` of the plain one.
+fn scaled_average(face: &FontFace, size_pt: f64, percent: u32, base: impl Fn(f64) -> f64) -> f64 {
     let plain = f64::from(percent) / 100.0;
     if percent == 100 {
         return 1.0;
@@ -572,7 +590,7 @@ pub fn text_scale(face: &FontFace, size_pt: f64, percent: u32) -> f64 {
         .and_then(|os2| Some(i16::from_be_bytes([*os2.get(2)?, *os2.get(3)?])))
         .unwrap_or(0);
     let average = f64::from(units) / f64::from(parsed.units_per_em()) * size_pt * 20.0;
-    let base = 2.0 * (average / 2.0).round();
+    let base = base(average);
     if base <= 0.0 {
         return plain;
     }

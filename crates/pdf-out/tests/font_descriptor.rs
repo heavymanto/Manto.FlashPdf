@@ -88,6 +88,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
                     glyphs,
                     spans: Vec::new(),
                     revision: None,
+                    text_scale: 1.0,
                 }],
                 checkboxes: Vec::new(),
             }],

@@ -156,6 +156,10 @@ pub struct RunProps {
     /// The `w:eastAsia` font slot (L-SCRIPTSLOT): the family the CJK
     /// text of the run resolves through.
     pub font_family_east_asia: Option<String>,
+    /// The `w:eastAsiaTheme` reference of the run (I-02 amendment,
+    /// law L-EATHEME): it beats the explicit name beside it when the
+    /// theme resolves it. `docx-styles` consumes it.
+    pub font_theme_east_asia: Option<ThemeFontKind>,
     /// The `w:hint` attribute of `w:rFonts` (L-SCRIPTSLOT): with
     /// `eastAsia` the whitespace resolves through the eastAsia slot
     /// (the `lo-ctl3` case 08).

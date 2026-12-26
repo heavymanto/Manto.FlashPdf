@@ -1041,14 +1041,21 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 if rotated {
                     content.set_text_matrix([
                         0.0,
-                        1.0,
+                        run.text_scale as f32,
                         -1.0,
                         slant,
                         vertical_x as f32,
                         emit_x as f32,
                     ]);
                 } else {
-                    content.set_text_matrix([1.0, 0.0, slant, 1.0, emit_x as f32, y as f32]);
+                    content.set_text_matrix([
+                        run.text_scale as f32,
+                        0.0,
+                        slant,
+                        1.0,
+                        emit_x as f32,
+                        y as f32,
+                    ]);
                 }
                 let cid = context.subsets[run.font]
                     .remapper
@@ -1314,7 +1321,14 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 let slant = slant(synthetic);
                 let mut x = round4(run.x_tw.to_points());
                 for glyph in &run.glyphs {
-                    content.set_text_matrix([1.0, 0.0, slant, 1.0, x as f32, line_baseline as f32]);
+                    content.set_text_matrix([
+                        run.text_scale as f32,
+                        0.0,
+                        slant,
+                        1.0,
+                        x as f32,
+                        line_baseline as f32,
+                    ]);
                     let cid = context.subsets[run.font]
                         .remapper
                         .get(glyph.id)

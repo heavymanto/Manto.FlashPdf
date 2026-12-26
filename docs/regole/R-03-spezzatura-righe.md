@@ -314,3 +314,46 @@ Verifica: 12 larghezze per lingua, giapponese 42 righe su 42, coreano 42 su 42. 
 
 **Lacune:** la lingua si riconosce dalla presenza di kana nel paragrafo, non da `w:lang`; nel testo giustificato LibreOffice
 allarga lo spazio tra tutti i caratteri; restano diversi i casi di `・ ー っ ッ 〜` in un testo cinese.
+
+## L-JUSTLATIN — la compressione conta lo spazio latino (26 dicembre 2026)
+
+In una riga giustificata (modalità 15) LibreOffice 26.2.7.3 accetta un'eccedenza di un quarto degli spazi. La larghezza che
+conta è quella dello spazio nel **font latino** del testo, anche quando gli spazi sono disegnati nel font orientale
+(`w:hint="eastAsia"`): 0,75 pt per spazio a corpo 12 in Times New Roman, con SimSun (6 pt), MS UI Gothic (3,6 pt) e Arial
+Unicode MS (3,3 pt) (`sonda214.py`, 180 larghezze per font). La portano `ShapeRun::compression_space_pt` (I-05) e il motore.
+
+Lacuna: sulle soglie resta mezzo punto di scarto con font il cui spazio non è un numero intero di twip.
+
+Test: `shaping/tests/mode15_compression.rs`, `engine/tests/script_slot.rs`.
+
+## L-INNERSPACE — lo spazio isolato fra le parole si disegna (26 dicembre 2026)
+
+Corregge L-ZEROINK, dedotta da spazi a fine riga ed estesa per errore a tutti. Un run di soli spazi seguito da altro testo
+sulla stessa riga scrive il suo spazio nel PDF, nel font che risolve, con la sua sottolineatura e la sua evidenziazione
+(`sonda219.py`, 600 casi su 600: cinque scritture prima e dopo, font uguali e diversi, uno e due spazi). Senza, il testo
+estratto dal PDF attaccava le parole e la sottolineatura si interrompeva.
+
+A fine riga resta L-ZEROINK: niente spazio, e il suo font non entra nelle risorse.
+
+**Lacune** (`sonda220.py`, senza effetto visibile): a fine riga LibreOffice scrive uno spazio solo nel font del testo prima
+(nel proprio sulle righe giustificate), e scrive quelli di un paragrafo di soli spazi e quelli prima di una tabulazione.
+
+Test: `engine/tests/zero_ink.rs`.
+
+## L-SPACEBREAK, L-DASHBEFORE, L-HYPHENWORD — a capo prima di un segno (26 dicembre 2026)
+
+**Spazio prima di un segno di chiusura** (`/ ! ? ; : . , ) ] }`) o dopo una parentesi aperta. UAX#14 (LB13, LB14) vieta l'a
+capo; LibreOffice lo accetta **solo se quello spazio sporge dalla riga**. Se lo spazio ci sta e il segno no, il segno resta
+unito e si sposta anche la parola prima (`sonda226.py` 438 casi su 438, `sonda229.py` 1220 su 1220, uno o più spazi, a
+sinistra e giustificato).
+
+**Segno decimale**: prima di `.`, `,`, `:` o `;` seguito da una cifra l'a capo è libero (`p =` | `.021`); prima di `...` no
+(`sonda230.py`, 1449 su 1464).
+
+**Lineetta `–`**: se non ci sta, la riga può chiudersi prima di lei (`2010` | `–2020`), come per U+2010.
+
+**Trattino a inizio parola**: resta con la parola (`-due`), non si va a capo dopo.
+
+**Lacune:** `/` e `!` seguiti da cifra (15 casi della `sonda230.py`); indirizzi web in righe strette (`sonda228.py`, 3 casi).
+
+Casi reali: L4-128 (B → A), L4-149 (C → B), L4-123, L4-134, L4-139, L5-191. Test: `shaping/tests/space_break.rs`.

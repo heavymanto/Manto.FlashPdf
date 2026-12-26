@@ -39,6 +39,7 @@ fn body() -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
+        blank_single_tw: 0,
     }
 }
 
@@ -53,6 +54,7 @@ fn natural_term_is_departing_descent_plus_arriving_ascent() {
         ambient_ascent_pt: 0.0,
         descent_pt: 6.0,
         single_tw: 400,
+        blank_single_tw: 0,
     };
     assert_eq!(
         boundary_advance_tw(&prev, &next, &LineRule::Auto { line: 240 }),
@@ -72,12 +74,14 @@ fn auto_extra_is_the_departing_single_not_the_arriving_one() {
         ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 240,
+        blank_single_tw: 0,
     };
     let next = LineMetrics {
         ascent_pt: 10.0,
         ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 480,
+        blank_single_tw: 0,
     };
     assert_eq!(
         boundary_advance_tw(&prev, &next, &LineRule::Auto { line: 276 }),
@@ -118,5 +122,26 @@ fn exact_rule_contributes_no_extra_at_the_boundary() {
     assert_eq!(
         boundary_advance_tw(&body(), &body(), &LineRule::Exact { twips: 500 }),
         300
+    );
+}
+
+#[test]
+fn an_inner_blank_leads_the_next_paragraph() {
+    // L-BLANKLEAD (`sonda211.py`, `sonda212.py`): the proportional part
+    // after the last line reads its tallest blank too, not the steps
+    // inside the paragraph, nor a rule of one line or less.
+    let last = LineMetrics {
+        blank_single_tw: 400,
+        ..body()
+    };
+    let boundary = |line| boundary_advance_tw(&last, &body(), &LineRule::Auto { line });
+    let plain = |line| boundary_advance_tw(&body(), &body(), &LineRule::Auto { line });
+    assert_eq!(boundary(360), 300 + 200);
+    assert_eq!(boundary(240), plain(240));
+    assert_eq!(boundary(200), plain(200));
+    let rule = LineRule::Auto { line: 360 };
+    assert_eq!(
+        shaping::line_advance_tw(&body(), &last, &rule),
+        shaping::line_advance_tw(&body(), &body(), &rule)
     );
 }

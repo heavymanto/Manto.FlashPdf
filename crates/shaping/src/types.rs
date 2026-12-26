@@ -139,6 +139,11 @@ pub struct ShapeRun {
     /// run whose eastAsia slot is absent (the bench fallback of the
     /// golden's NSimSun). Letters keep their natural advance.
     pub space_advance_em: Option<f64>,
+    /// The width a space of the run counts for in the justified
+    /// compression, in points (I-05 amendment, law L-JUSTLATIN):
+    /// the space of the text's Latin font when the run sets its spaces
+    /// in the East Asian one. `None` reads the advance itself.
+    pub compression_space_pt: Option<f64>,
 }
 
 /// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,
@@ -305,6 +310,9 @@ pub(crate) struct RunInfo {
     /// line box (contributes no metrics to the max of R-02 par.
     /// 4.2/4.4).
     pub(crate) metrics_exempt: bool,
+    /// What a space of the run counts for in the justified
+    /// compression, when not its own advance (L-JUSTLATIN).
+    pub(crate) compression_space_pt: Option<f64>,
     /// G3 (lotto 19, law L-NOBREAKHYPHEN): the run carries the
     /// non-breaking hyphen - a '-' (U+002D) that is never a division
     /// point of R-03 par. 4.1. The flag travels parallel to the
@@ -436,6 +444,10 @@ pub struct LineMetrics {
     pub descent_pt: f64,
     /// Max of the run singles, in twips.
     pub single_tw: i32,
+    /// Max of the singles of the blank runs INSIDE the line, which
+    /// `single_tw` leaves out (I-05 amendment, law L-BLANKLEAD): zero
+    /// when there are none.
+    pub blank_single_tw: i32,
 }
 
 /// The paragraph line-spacing rule (I-05): translated by the caller

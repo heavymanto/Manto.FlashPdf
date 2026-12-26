@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L-SPACEBREAK, L-DASHBEFORE and L-HYPHENWORD (R-03, `sonda226.py`,
+//! `sonda228.py`, `sonda229.py`): a line may close after a space that
+//! overflows it, whatever sign follows, and before an en dash; a hyphen
+//! opening a word stays with it.
+
+mod support;
+
+use shaping::{Line, ShapeRun, Shaper};
+use support::{FaceSpec, face};
+
+/// Body size of every shaped run (the probe face advances 1 pt per
+/// character at this size).
+const SIZE: f64 = 10.0;
+
+/// A face where every character of `text` advances 1 pt.
+fn uniform_face(text: &str) -> fonts::FontFace {
+    let mut spec = FaceSpec::new();
+    for character in text.chars() {
+        spec = spec.with_glyph(character, 100);
+    }
+    face(&spec)
+}
+
+/// One run of `text`, every character 1 pt wide, broken on a thread
+/// of `width_pt` points.
+fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
+    let runs = vec![ShapeRun {
+        text: text.to_string(),
+        face: uniform_face(text),
+        size_pt: SIZE,
+        kern: false,
+        tracking_pt: 0.0,
+        scale_percent: 100,
+        advance_tw: None,
+        raise_tw: 0,
+        box_size_pt: None,
+        space_advance_em: None,
+        compression_space_pt: None,
+    }];
+    let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
+    shaped.break_lines(width_pt)
+}
+
+/// The lines of `text` on a thread of `width_pt` characters.
+fn lines(text: &str, width_pt: f64) -> Vec<String> {
+    let lines = break_uniform(text, width_pt);
+    lines.into_iter().map(|line| line.text).collect()
+}
+
+#[test]
+fn a_line_closes_after_an_overflowing_space_before_any_sign() {
+    for sign in ["/", "!", "?", ";", ":", ".", ",", ")", "]", "}"] {
+        let text = format!("aaaa aaaa {sign} bbbb");
+        assert_eq!(
+            lines(&text, 9.5),
+            ["aaaa aaaa", &format!("{sign} bbbb")],
+            "{sign}"
+        );
+    }
+}
+
+#[test]
+fn a_line_closes_after_an_overflowing_space_inside_brackets() {
+    assert_eq!(lines("aaaa ( bbbb )", 6.5), ["aaaa (", "bbbb )"]);
+}
+
+#[test]
+fn a_line_closes_before_an_en_dash() {
+    assert_eq!(
+        lines("aaaa 2010\u{2013}2020", 9.5),
+        ["aaaa 2010", "\u{2013}2020"]
+    );
+    // The dash that fits still rides the line.
+    assert_eq!(
+        lines("aaaa 2010\u{2013}2020", 10.5),
+        ["aaaa 2010\u{2013}", "2020"]
+    );
+}
+
+#[test]
+fn a_hyphen_opening_a_word_stays_with_it() {
+    assert_eq!(lines("aaa -bbb ccc", 5.5), ["aaa", "-bbb", "ccc"]);
+}
+
+#[test]
+fn a_space_that_fits_keeps_its_sign() {
+    // The sign alone overflows: the word before it moves with it.
+    assert_eq!(lines("aaaa bbbb ; ccc", 10.5), ["aaaa", "bbbb ; ccc"]);
+    assert_eq!(lines("aaaa bbbb ( cc )", 12.5), ["aaaa bbbb", "( cc )"]);
+}
+
+#[test]
+fn a_decimal_mark_after_a_space_may_open_a_line() {
+    // `sonda230.py`: the mark of a number is no closing sign.
+    for mark in [".", ",", ":", ";"] {
+        let number = format!("{mark}55 x");
+        assert_eq!(
+            lines(&format!("aa bb = {number}"), 9.5),
+            ["aa bb =", &number],
+            "{mark}"
+        );
+    }
+    assert_eq!(lines("aa bb = ... x", 9.5), ["aa bb", "= ... x"]);
+}

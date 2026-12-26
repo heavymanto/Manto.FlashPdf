@@ -375,7 +375,7 @@ fn the_sdt_raise_keeps_the_space_advance() {
     );
     assert_eq!(
         placed(&sdt).len(),
-        4,
-        "Q and the three checkbox runs land on the coda line"
+        6,
+        "Q, the three checkbox runs and the two spaces (L-INNERSPACE)"
     );
 }

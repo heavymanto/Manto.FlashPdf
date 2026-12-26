@@ -35,6 +35,7 @@ fn line(sum_pt: f64) -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: sum_pt * 0.4,
         single_tw: (sum_pt * 20.0).round() as i32,
+        blank_single_tw: 0,
     }
 }
 

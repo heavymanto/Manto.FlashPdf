@@ -77,6 +77,7 @@ fn highlighted_run() -> PlacedRun {
         }],
         spans: Vec::new(),
         revision: None,
+        text_scale: 1.0,
     }
 }
 
@@ -167,6 +168,7 @@ fn highlighted_run_template(spec: &FaceSpec) -> PlacedRun {
         }],
         spans: Vec::new(),
         revision: None,
+        text_scale: 1.0,
     }
 }
 

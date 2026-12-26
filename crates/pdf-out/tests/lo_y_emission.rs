@@ -109,6 +109,7 @@ fn simple_run(spec: &FaceSpec, x_tw: i32, underline: bool) -> PlacedRun {
         }],
         spans: Vec::new(),
         revision: None,
+        text_scale: 1.0,
     }
 }
 

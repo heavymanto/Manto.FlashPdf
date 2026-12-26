@@ -62,6 +62,7 @@ fn body() -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
+        blank_single_tw: 0,
     }
 }
 
@@ -177,6 +178,7 @@ fn intra_paragraph_steps_follow_per_line_metrics() {
             ambient_ascent_pt: 0.0,
             descent_pt: 6.0,
             single_tw: 400,
+            blank_single_tw: 0,
         }),
         line(body()),
     ])]));
@@ -253,6 +255,7 @@ fn boundary_extra_uses_the_departing_paragraph_single() {
                 ambient_ascent_pt: 0.0,
                 descent_pt: 5.0,
                 single_tw: 240,
+                blank_single_tw: 0,
             })])
         },
         para(vec![line(LineMetrics {
@@ -260,6 +263,7 @@ fn boundary_extra_uses_the_departing_paragraph_single() {
             ambient_ascent_pt: 0.0,
             descent_pt: 5.0,
             single_tw: 480,
+            blank_single_tw: 0,
         })]),
     ]));
     assert_eq!(baselines(&pages[0]), vec![1200, 1536]);
@@ -906,6 +910,7 @@ fn line_taller_than_the_page_is_placed_anyway() {
         ambient_ascent_pt: 0.0,
         descent_pt: 50.0,
         single_tw: 1200,
+        blank_single_tw: 0,
     };
     let paragraphs = vec![para(vec![line(tall), line(tall)])];
     let doc = Document {
@@ -961,18 +966,21 @@ fn sweep_three_hundred_paragraphs_keeps_invariants() {
             ambient_ascent_pt: 0.0,
             descent_pt: 5.0,
             single_tw: 300,
+            blank_single_tw: 0,
         },
         LineMetrics {
             ascent_pt: 12.0,
             ambient_ascent_pt: 0.0,
             descent_pt: 6.0,
             single_tw: 360,
+            blank_single_tw: 0,
         },
         LineMetrics {
             ascent_pt: 8.0,
             ambient_ascent_pt: 0.0,
             descent_pt: 4.0,
             single_tw: 240,
+            blank_single_tw: 0,
         },
     ];
     let mut paragraphs = Vec::new();

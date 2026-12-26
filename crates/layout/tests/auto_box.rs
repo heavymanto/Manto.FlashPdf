@@ -68,6 +68,7 @@ fn body() -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: 1.9,
         single_tw: 207,
+        blank_single_tw: 0,
     }
 }
 

@@ -79,6 +79,7 @@ fn shape_one(spec: &FaceSpec, text: &str) -> shaping::ShapedText {
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])
         .expect("the fixture face shapes")
 }
@@ -277,4 +278,31 @@ fn a_fitting_hyphen_is_the_alternative_of_the_whole_word() {
     // One more point of thread: 4 over, 4 allowed.
     let line = hyphen_line("QRST-UV", 156.0, K_JUSTIFY_COMPRESSION);
     assert!(line.text.ends_with("QRST-UV"), "line: {}", line.text);
+}
+
+#[test]
+fn a_space_of_another_font_counts_as_the_latin_one() {
+    // L-JUSTLATIN (`sonda214.py`): four words and three spaces, 57 pt.
+    // A quarter of the declared width per space, not of the 3 pt drawn.
+    let lines = |compression_space_pt: Option<f64>, width_pt: f64| {
+        let run = ShapeRun {
+            text: "AB CD EF GH".to_string(),
+            face: face(&tnr_face()),
+            size_pt: SIZE_PT,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+            compression_space_pt,
+        };
+        let shaped = Shaper::new().shape(&[run]).expect("the fixture shapes");
+        shaped
+            .break_lines_justify_with(width_pt, width_pt, K_JUSTIFY_COMPRESSION)
+            .len()
+    };
+    assert_eq!((lines(None, 55.5), lines(Some(1.0), 55.5)), (1, 2));
+    assert_eq!((lines(None, 54.5), lines(Some(4.0), 54.5)), (2, 1));
 }

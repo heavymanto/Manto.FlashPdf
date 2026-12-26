@@ -51,6 +51,7 @@ fn run(font: usize) -> LineRun {
         revision: None,
         scale: 1.0,
         zero_ink: false,
+        glyph_scale: 1.0,
     }
 }
 
@@ -248,6 +249,7 @@ fn the_run_style_travels_to_the_placed_run() {
         revision: None,
         scale: 1.0,
         zero_ink: false,
+        glyph_scale: 1.0,
     }];
     let placed = place_line(&line, BOX_LEFT, BOX_WIDTH);
     assert_eq!(placed[0].font, 2);

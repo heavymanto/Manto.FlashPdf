@@ -43,6 +43,7 @@ fn lines(text: &str, advance: u16, room_tw: f64) -> usize {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     };
     let shaped = Shaper::new().shape(&[run]).expect("shaping succeeds");
     shaped.break_lines(room_tw / 20.0).len()

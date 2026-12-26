@@ -67,11 +67,18 @@ pub fn east_asian_substitute(family: &str) -> &'static str {
     match family {
         "黑体" | "SimHei" => "SimSun",
         "楷体" | "FangSong" | "MingLiU" | "PMingLiU" | "新細明體" | "MS Mincho" | "ＭＳ 明朝"
-        | "MS PMincho" | "Batang" | "바탕" => "Arial Unicode MS",
+        | "MS PMincho" | "Batang" | "바탕" | "" => "Arial Unicode MS",
         "Meiryo" => "MS Gothic",
         "Gulim" | "돋움" => "Malgun Gothic",
         _ => "MS UI Gothic",
     }
+}
+
+/// Whether the eastAsia slot replaces `family` whatever the machine
+/// holds: the empty name of a theme, and the Korean name LibreOffice
+/// never finds (L-EATHEME, R-10).
+pub fn always_substituted(family: &str) -> bool {
+    matches!(family, "" | "맑은 고딕")
 }
 
 /// Whether `face` maps every non-whitespace character of `text`
@@ -215,6 +222,17 @@ fn push_or_extend(result: &mut Vec<(ScriptClass, String)>, class: ScriptClass, t
 /// neutral-only text is Latin (the `w:hint="eastAsia"` text takes
 /// EastAsia). The empty text yields no segment.
 pub fn segments(text: &str, hint: Option<FontHint>) -> Vec<(ScriptClass, String)> {
+    segments_after(text, hint, None)
+}
+
+/// [`segments`] of a run whose line already holds text ending in the
+/// class `previous`: the shared mark opening the run follows it
+/// (L-MARKRUN).
+pub(crate) fn segments_after(
+    text: &str,
+    hint: Option<FontHint>,
+    previous: Option<ScriptClass>,
+) -> Vec<(ScriptClass, String)> {
     let hint_east_asia = matches!(hint, Some(FontHint::EastAsia));
     let mut result: Vec<(ScriptClass, String)> = Vec::new();
     let mut pending = String::new();
@@ -223,8 +241,8 @@ pub fn segments(text: &str, hint: Option<FontHint>) -> Vec<(ScriptClass, String)
             // The mark follows the text before it, at the start the text
             // after it.
             let east_asian = hint_east_asia
-                || match result.last() {
-                    Some((class, _)) => *class == ScriptClass::EastAsia,
+                || match result.last().map(|(class, _)| *class).or(previous) {
+                    Some(class) => class == ScriptClass::EastAsia,
                     None => text[index..]
                         .chars()
                         .find(|&next| !is_shared_mark(next) && !next.is_whitespace())

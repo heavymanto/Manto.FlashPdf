@@ -67,6 +67,7 @@ fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
 
                     spans: Vec::new(),
                     revision: None,
+                    text_scale: 1.0,
                 }],
                 checkboxes: Vec::new(),
             }],

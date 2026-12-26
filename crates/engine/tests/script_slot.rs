@@ -34,7 +34,7 @@
 //!   back to a face with coverage - the L5-174 golden renders the
 //!   `w:iCs` runs from Tahoma because the bench's Arial Italic
 //!   carries no Arabic glyphs (`font-coverage.txt`);
-//! * a missing family substitutes per-script: Mangal -> Nirmala UI
+//! * a missing styled family falls back per script: Mangal -> Nirmala UI
 //!   (the L5-179 golden's body face).
 //!
 //! RED stage: runtime - the cs/eastAsia slots and the hint are not
@@ -116,7 +116,7 @@ fn probe_decoy() -> FaceSpec {
     .with_glyph(DEVA, 111)
 }
 
-/// The Nirmala substitute of the Mangal row: the Devanagari probe
+/// The Devanagari fallback of a styled Mangal: the Devanagari probe
 /// at 850 units.
 fn probe_nirmala() -> FaceSpec {
     FaceSpec {
@@ -125,6 +125,15 @@ fn probe_nirmala() -> FaceSpec {
         ..FaceSpec::probe()
     }
     .with_glyph(DEVA, 850)
+}
+
+/// The plain default of a missing family: no Devanagari.
+fn probe_liberation() -> FaceSpec {
+    FaceSpec {
+        family: "Liberation Serif".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
 }
 
 /// The CTL default face (the law's constant family): the Arabic
@@ -171,7 +180,12 @@ fn paragraph(rfonts: &str, extra_rpr: &str, text: &str) -> String {
 fn compose_body(dir: &TempDir, body: &str) -> engine::Composed {
     let spec = DocxSpec::a4(&[])
         .with_extra_body(body)
-        .with_styles(&styles());
+        .with_styles(&styles())
+        .with_theme(concat!(
+            r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="t">"#,
+            r#"<a:themeElements><a:fontScheme name="f"><a:minorFont><a:latin typeface="Probe"/>"#,
+            r#"<a:ea typeface=""/></a:minorFont></a:fontScheme></a:themeElements></a:theme>"#,
+        ));
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
@@ -312,21 +326,20 @@ fn italic_without_coverage_falls_back_to_the_ladder() {
 }
 
 #[test]
-fn mangal_substitutes_nirmala_ui() {
-    // The L5-179 law: the missing Mangal family substitutes to
-    // Nirmala UI (the reference's CTL substitution, the golden's
-    // body face) - the Devanagari renders from the substitute
-    // (850 units = 9.35), never notdef.
+fn a_styled_missing_complex_family_falls_back_by_script() {
+    // L-CTLSUB (`sonda217.py`): with `w:bCs` the missing Mangal draws
+    // its Devanagari from Nirmala UI, never from the first font at hand.
     let dir = TempDir::new("l-slot-mangal");
     dir.write("Probe.ttf", &ttf(&probe_latin()));
     dir.write("AaaDecoy.ttf", &ttf(&probe_decoy()));
     dir.write("NirmalaUI.ttf", &ttf(&probe_nirmala()));
+    dir.write("LiberationSerif.ttf", &ttf(&probe_liberation()));
     let composed = compose_body(
         &dir,
         &paragraph(
             r#"w:ascii="Mangal" w:hAnsi="Mangal" w:cs="Mangal""#,
-            "",
-            "क",
+            "<w:bCs/>",
+            &DEVA.to_string(),
         ),
     );
     assert_advances(&composed, &[at(850, 11.0)]);
@@ -399,11 +412,239 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
         ("돋움", 850),
         ("等线", 900),
         ("Noto Sans CJK SC", 900),
+        // Never the installed Malgun Gothic, nor the SimSun of the ascii slot.
+        ("맑은 고딕", 900),
         // An installed family needs none.
         ("KaiTi", 600),
     ] {
         let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="{declared}""#);
         let composed = compose_body(&dir, &paragraph(&slots, "", "移a"));
         assert_advances(&composed, &[at(units, 11.0), at(500, 11.0)]);
+    }
+    // The empty name of a theme without an eastAsia face (L-EATHEME).
+    let slots = r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsiaTheme="minorEastAsia""#;
+    let composed = compose_body(&dir, &paragraph(slots, "", "移a"));
+    assert_advances(&composed, &[at(750, 11.0), at(500, 11.0)]);
+}
+
+#[test]
+fn the_east_asian_spaces_squeeze_like_the_latin_ones() {
+    // L-JUSTLATIN (`sonda214.py`): four words and three 11 pt spaces are
+    // 77 pt wide. In 73 pt a quarter of the drawn spaces would fit them,
+    // a quarter of the Latin ones (2.75 pt each) does not.
+    let dir = TempDir::new("l-slot-justify");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    let wide = FaceSpec {
+        family: "ProbeEA".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    };
+    dir.write("ProbeEA.ttf", &ttf(&wide.with_glyph(' ', 1000)));
+    let settings = format!(
+        concat!(
+            r#"<w:settings xmlns:w="{}"><w:compat><w:compatSetting w:name="compatibilityMode" "#,
+            r#"w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+        ),
+        support::W_NS
+    );
+    let lines = |width_tw: i32| {
+        let body = format!(
+            concat!(
+                r#"<w:p><w:pPr><w:ind w:right="{}"/><w:jc w:val="both"/></w:pPr><w:r><w:rPr>"#,
+                r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA" w:hint="eastAsia"/>"#,
+                r#"</w:rPr><w:t>aa aa aa aa</w:t></w:r></w:p>"#
+            ),
+            9906 - width_tw
+        );
+        let spec = DocxSpec::a4(&[])
+            .with_extra_body(&body)
+            .with_styles(&styles())
+            .with_settings(&settings)
+            .with_sectpr(concat!(
+                r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+                r#"<w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/></w:sectPr>"#
+            ));
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let composed = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds")
+        .compose(&docx)
+        .expect("the fixture composes");
+        composed.document.pages[0].lines.len()
+    };
+    assert_eq!(lines(1560), 1, "78 pt hold the text");
+    assert_eq!(lines(1510), 1, "1.5 pt squeeze");
+    assert_eq!(lines(1460), 2, "4 pt do not");
+}
+
+#[test]
+fn the_balanced_width_gives_east_asian_spaces_half_an_em() {
+    // L-BALANCESPACE (`sonda215.py`): with the compatibility switch, in
+    // any East Asian font, the Latin spaces of one keep their width.
+    let dir = TempDir::new("l-slot-balance");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("ProbeEA.ttf", &ttf(&probe_east_asia()));
+    let spaces = |compat: &str, hint: &str| {
+        let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA"{hint}"#);
+        let spec = DocxSpec::a4(&[])
+            .with_extra_body(&paragraph(&slots, "", "a a"))
+            .with_styles(&styles())
+            .with_settings(&format!(
+                r#"<w:settings xmlns:w="{}"><w:compat>{compat}</w:compat></w:settings>"#,
+                support::W_NS
+            ));
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let engine = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds");
+        engine.compose(&docx).expect("the fixture composes")
+    };
+    let (on, hint) = (
+        "<w:balanceSingleByteDoubleByteWidth/>",
+        r#" w:hint="eastAsia""#,
+    );
+    for (compat, hint, units) in [("", hint, 300), (on, hint, 500), (on, "", 250)] {
+        let line = spaces(compat, hint);
+        assert_advances(&line, &[at(500, 11.0), at(units, 11.0), at(500, 11.0)]);
+    }
+}
+
+#[test]
+fn a_shared_mark_follows_the_run_before_it() {
+    // L-MARKRUN (`sonda216.py`): the mark opening a run, spaces before
+    // it included, takes the class the previous run ends with.
+    let dir = TempDir::new("l-slot-mark-run");
+    dir.write("Probe.ttf", &ttf(&probe_latin().with_glyph('→', 400)));
+    dir.write("ProbeEA.ttf", &ttf(&probe_east_asia().with_glyph('→', 900)));
+    let run = |text: &str, hint: &str| {
+        format!(
+            concat!(
+                r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA"{}/>"#,
+                r#"</w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#
+            ),
+            hint, text
+        )
+    };
+    let hint = r#" w:hint="eastAsia""#;
+    let (ideograph, letter, east, latin) = (800, 500, 900, 400);
+    for (before, hinted, mark, after, units) in [
+        ("移", hint, "→", "a", vec![ideograph, east, letter]),
+        ("移", hint, " →", "a", vec![ideograph, 300, east, letter]),
+        ("a ", hint, "→", "a", vec![letter, 300, east, letter]),
+        // The Latin end of the run before beats the ideograph after.
+        ("a", hint, "→", "移", vec![letter, latin, ideograph]),
+        (
+            "移a",
+            hint,
+            "→",
+            "a",
+            vec![ideograph, letter, latin, letter],
+        ),
+        // At the start of the paragraph the text after it still decides.
+        ("", "", "→", "移", vec![east, ideograph]),
+    ] {
+        let runs = format!(
+            "{}{}",
+            run(before, hinted),
+            run(&format!("{mark}{after}"), "")
+        );
+        let composed = compose_body(&dir, &format!("<w:p>{runs}</w:p>"));
+        let expected: Vec<f64> = units.into_iter().map(|units| at(units, 11.0)).collect();
+        assert_advances(&composed, &expected);
+    }
+}
+
+#[test]
+fn a_missing_complex_family_reads_the_default_one_when_upright() {
+    // L-CTLSUB (`sonda217.py`, `sonda218.py`): an unknown complex-script
+    // family is Arial Unicode MS in the regular style, whatever the
+    // script; bold and italic fall back by script as before.
+    let dir = TempDir::new("l-slot-complex-substitute");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("LiberationSerif.ttf", &ttf(&probe_liberation()));
+    for (family, units) in [
+        ("Nirmala UI", 850),
+        ("Arial Unicode MS", 900),
+        ("Tahoma", 750),
+        ("Kokila", 600),
+    ] {
+        let spec = FaceSpec {
+            family: family.to_string(),
+            subfamily: "Regular".to_string(),
+            ..FaceSpec::probe()
+        }
+        .with_glyph(DEVA, units);
+        dir.write(&format!("{family}.ttf"), &ttf(&spec));
+    }
+    for (declared, style, units) in [
+        ("Mangal", "", 900),
+        ("Raavi", "", 900),
+        ("Foobar", "<w:b/>", 900),
+        // The Thai families of Windows have their own.
+        ("Angsana New", "", 750),
+        // An installed family needs none.
+        ("Kokila", "", 600),
+        ("Mangal", "<w:bCs/>", 850),
+        ("Mangal", "<w:iCs/>", 850),
+    ] {
+        let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:cs="{declared}""#);
+        let composed = compose_body(&dir, &paragraph(&slots, style, &DEVA.to_string()));
+        assert_advances(&composed, &[at(units, 11.0)]);
+    }
+}
+
+#[test]
+fn the_latin_text_of_a_missing_complex_family_reads_the_plain_default() {
+    // L-CTLSUB (`sonda222.py`): the complex-script substitute never
+    // serves the Latin text of the same family.
+    let dir = TempDir::new("l-slot-complex-latin");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    for (family, units) in [
+        ("Nirmala UI", 850),
+        ("Liberation Serif", 600),
+        ("Tahoma", 750),
+        ("Arial Unicode MS", 900),
+    ] {
+        let spec = FaceSpec {
+            family: family.to_string(),
+            subfamily: "Regular".to_string(),
+            ..FaceSpec::probe()
+        }
+        .with_glyph('a', units);
+        dir.write(&format!("{family}.ttf"), &ttf(&spec));
+    }
+    for (declared, units) in [("Mangal", 600), ("Foobar", 600), ("Angsana New", 750)] {
+        let slots = format!(r#"w:ascii="{declared}" w:hAnsi="{declared}" w:cs="{declared}""#);
+        let composed = compose_body(&dir, &paragraph(&slots, "", "a"));
+        assert_advances(&composed, &[at(units, 11.0)]);
+    }
+}
+
+#[test]
+fn a_missing_open_sans_reads_the_symbol_face() {
+    // L-OPENSANS (`sonda231.py`): the upright regular Open Sans is
+    // OpenSymbol; the bold one is not.
+    let dir = TempDir::new("l-slot-open-sans");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    for (family, units) in [("Liberation Serif", 600), ("OpenSymbol", 750)] {
+        let spec = FaceSpec {
+            family: family.to_string(),
+            subfamily: "Regular".to_string(),
+            ..FaceSpec::probe()
+        }
+        .with_glyph('1', units);
+        dir.write(&format!("{family}.ttf"), &ttf(&spec));
+    }
+    for (family, extra, units) in [
+        ("Open Sans", "", 750),
+        ("OpenSans", "", 750),
+        ("Open Sans", "<w:b/>", 600),
+        ("Foobar", "", 600),
+    ] {
+        let slots = format!(r#"w:ascii="{family}" w:hAnsi="{family}""#);
+        let composed = compose_body(&dir, &paragraph(&slots, extra, "1"));
+        assert_advances(&composed, &[at(units, 11.0)]);
     }
 }

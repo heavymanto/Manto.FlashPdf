@@ -124,6 +124,7 @@ fn text_line(baseline: i32) -> RenderLine {
             }],
             spans: Vec::new(),
             revision: None,
+            text_scale: 1.0,
         }],
         images: Vec::new(),
         checkboxes: Vec::new(),

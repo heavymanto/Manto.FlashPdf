@@ -10,6 +10,7 @@ fn metrics(single_tw: i32) -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: 0.0,
         single_tw,
+        blank_single_tw: 0,
     }
 }
 

@@ -49,7 +49,7 @@ use crate::numbering::NumberingInstance;
 use crate::part::{self, Declaration, RawStyle, StylesPart};
 use crate::report::{StyleNote, StyleReport, StyleType, ThemeSlot};
 use crate::theme::Theme;
-use crate::theme::theme_font_bidi_lang;
+use crate::theme::theme_font_langs;
 use crate::xml::{Scanner, attribute, attribute_u32};
 
 /// Styles and theme of one package, ready for resolution (I-03):
@@ -261,20 +261,23 @@ impl Styles {
         let mut report = StyleReport::default();
 
         // The theme part, when related: it resolves the `w:rFonts`
-        // references (R-01 par. 4.4). The themeFontLang bidi
-        // binding of the settings part (L-MAJORBIDI) travels with
-        // it: the bidi theme references resolve the per-script
-        // entries keyed by that language. The settings part is
+        // references (R-01 par. 4.4). The themeFontLang bindings of
+        // the settings part (L-MAJORBIDI, L-EATHEME) travel with it:
+        // the theme references resolve the per-script entries keyed
+        // by those languages. The settings part is
         // optional - unreadable or absent means no binding, never
         // a construction error.
-        let bidi_lang = pkg.settings_part().and_then(|part| {
-            let xml = read_as_text(pkg, &part.name).ok()?;
-            theme_font_bidi_lang(&xml, &part.name)
-        });
+        let langs = pkg
+            .settings_part()
+            .and_then(|part| {
+                let xml = read_as_text(pkg, &part.name).ok()?;
+                Some(theme_font_langs(&xml, &part.name))
+            })
+            .unwrap_or_default();
         let theme = match pkg.theme_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
-                Theme::parse(&xml, &part.name, bidi_lang)?
+                Theme::parse(&xml, &part.name, langs)?
             }
             None => Theme::empty(),
         };
@@ -1467,10 +1470,7 @@ fn collect_declaration(report: &mut StyleReport, declaration: &Declaration, them
     let Some(fonts) = &declaration.fonts else {
         return;
     };
-    let ascii = fonts
-        .ascii
-        .as_ref()
-        .and_then(|slot| resolved_slot(theme, slot));
+    let ascii = fonts.ascii.as_ref().and_then(|slot| slot.resolve(theme));
     for (slot, reference) in [
         (ThemeSlot::Ascii, &fonts.ascii),
         (ThemeSlot::HAnsi, &fonts.h_ansi),
@@ -1480,7 +1480,7 @@ fn collect_declaration(report: &mut StyleReport, declaration: &Declaration, them
         let Some(reference) = reference else {
             continue;
         };
-        let Some(value) = resolved_slot(theme, reference) else {
+        let Some(value) = reference.resolve(theme) else {
             // Empty theme slot or missing theme: the reference
             // stays unresolved (R-01 par. 4.4).
             report.note(StyleNote::ThemeFontUnresolved { slot });
@@ -1491,15 +1491,6 @@ fn collect_declaration(report: &mut StyleReport, declaration: &Declaration, them
         if slot != ThemeSlot::Ascii && ascii.is_some_and(|ascii| ascii != value) {
             report.note(StyleNote::FontSlotDivergence { slot });
         }
-    }
-}
-
-/// The typeface one slot declaration resolves to, `None` when the
-/// theme reference cannot be resolved.
-fn resolved_slot<'a>(theme: &'a Theme, slot: &'a SlotRef) -> Option<&'a str> {
-    match slot {
-        SlotRef::Explicit(name) => Some(name),
-        SlotRef::Theme(kind) => theme.resolve(*kind),
     }
 }
 

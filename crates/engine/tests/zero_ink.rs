@@ -13,31 +13,14 @@
 // Affero General Public License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! L1 end-to-end test of the zero-ink font law (G3 campaign, law
-//! L-ZEROINK, `TMP\g3\diag-geom\verbale.md` LEGGE 2): a font used
-//! ONLY by runs that draw no glyphs - the lone-space runs Word
-//! writes between rsid chunks, resolving the docDefaults face while
-//! the letters around them carry an explicit family - never joins
-//! the page resources, and the space glyph U+0020 never emits as a
-//! text op. LibreOffice follows both halves on every measured
-//! document; we register the face always (18 documents carry a
-//! phantom font with ZERO text-ops - e.g. L4-125's /F2 Calibri on
-//! 18 pages - the "FONT solo" group that keeps 9 documents out of
-//! class B) and sometimes emit the lone space (L5-197: one Calibri
-//! space at y=408.8; L1-009: one TNR space at y=339.2, no LO span
-//! there).
+//! L-ZEROINK, corrected by L-INNERSPACE (R-03, `sonda219.py`,
+//! `sonda220.py`): a run made of spaces only draws its spaces, its
+//! underline and its highlight when text follows on the line, in the
+//! face it resolves. At the end of a line it places nothing and its
+//! face never joins the page resources (L4-125, L5-197, L1-009).
 //!
-//! Fixture (the verbale's proposed RED, hermetic): docDefaults give
-//! the Ghost face at 11 pt (the theme-minor Calibri of the real
-//! drivers) while the letter runs explicitly request Probe (the
-//! body Arial) - the spaces-only run between them carries NO rPr,
-//! so it resolves Ghost exactly like the real drivers do. The probe
-//! letters advance 5.5 pt; the Ghost twin maps the same glyphs.
-//!
-//! RED stage: runtime - today the space run selects Ghost, the
-//! `FontTable` registers the face on first sight and the glyph
-//! lands in `to_unicode`, so both assertions fail (2 fonts, 1
-//! space op).
+//! Fixture: docDefaults give the Ghost face at 11 pt while the letter
+//! runs request Probe, so the spaces-only run resolves Ghost.
 
 mod support;
 
@@ -72,25 +55,20 @@ fn styles() -> String {
     )
 }
 
-/// The body: three runs - "hello"/"world" explicitly request Probe,
-/// the spaces-only run between them carries NO rPr and resolves the
-/// docDefaults Ghost face (the real drivers' lone-space shape).
-fn body() -> String {
-    format!(
-        concat!(
-            r#"<w:p>"#,
-            r#"<w:r>{}<w:t xml:space="preserve">hello</w:t></w:r>"#,
-            r#"<w:r><w:t xml:space="preserve"> </w:t></w:r>"#,
-            r#"<w:r>{}<w:t xml:space="preserve">world</w:t></w:r>"#,
-            r#"</w:p>"#,
-        ),
-        RPR, RPR
-    )
+/// A letter run in the Probe face.
+fn word(text: &str) -> String {
+    format!(r#"<w:r>{RPR}<w:t xml:space="preserve">{text}</w:t></w:r>"#)
 }
 
-/// Composes the fixture: the probe face plus its Ghost twin (same
+/// A spaces-only run in the docDefaults face.
+fn spaces(properties: &str) -> String {
+    format!(r#"<w:r><w:rPr>{properties}</w:rPr><w:t xml:space="preserve"> </w:t></w:r>"#)
+}
+
+/// Composes one paragraph: the probe face plus its Ghost twin (same
 /// glyphs, different name table) in the hermetic store.
-fn compose(dir: &TempDir) -> engine::Composed {
+fn compose(runs: &str) -> engine::Composed {
+    let dir = TempDir::new("l-zeroink");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     dir.write(
         "Ghost.ttf",
@@ -100,59 +78,79 @@ fn compose(dir: &TempDir) -> engine::Composed {
         }),
     );
     let spec = DocxSpec::a4(&[])
-        .with_extra_body(&body())
+        .with_extra_body(&format!("<w:p>{runs}</w:p>"))
         .with_styles(&styles());
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
-        fonts: font_config(dir),
+        fonts: font_config(&dir),
     })
     .expect("the hermetic engine builds");
-    engine.compose(&docx).expect("the fixture composes")
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    composed
+}
+
+/// The font name of every space placed on the page.
+fn placed_spaces(composed: &engine::Composed) -> Vec<String> {
+    let document = &composed.document;
+    document.pages[0]
+        .lines
+        .iter()
+        .flat_map(|line| &line.runs)
+        .flat_map(|run| {
+            let font = &document.fonts[run.font];
+            run.glyphs
+                .iter()
+                .filter(|glyph| font.to_unicode.get(&glyph.id).map(String::as_str) == Some(" "))
+                .map(|_| font.name.clone())
+        })
+        .collect()
+}
+
+fn font_names(composed: &engine::Composed) -> Vec<&str> {
+    let fonts = &composed.document.fonts;
+    fonts.iter().map(|font| font.name.as_str()).collect()
 }
 
 #[test]
-fn a_spaces_only_run_registers_no_font_and_emits_no_space() {
-    // The law's two halves, on the real drivers' shape: (a) the
-    // face a spaces-only run resolves never joins the font table -
-    // LibreOffice's page resources carry no phantom Calibri/TNR on
-    // the 18 measured documents; (b) the space glyph U+0020 never
-    // emits as a text op - the golden has no span where we draw the
-    // lone space (L5-197 y=408.8, L1-009 y=339.2). Today the
-    // FontTable registers Ghost at select time and the glyph lands
-    // in its to_unicode, so both assertions fail.
-    let dir = TempDir::new("l-zeroink");
-    let composed = compose(&dir);
-    assert_eq!(
-        composed.decision,
-        FallbackDecision::Convert,
-        "the lone space is a legal shape, no honest reason"
-    );
-    let document = &composed.document;
-    let names: Vec<&str> = document
-        .fonts
+fn a_spaces_only_run_between_words_draws_its_space() {
+    let composed = compose(&format!("{}{}{}", word("hello"), spaces(""), word("world")));
+    assert_eq!(placed_spaces(&composed), ["Ghost-Regular"]);
+    assert_eq!(font_names(&composed).len(), 2);
+}
+
+#[test]
+fn a_spaces_only_run_opening_the_line_draws_its_space() {
+    let composed = compose(&format!("{}{}", spaces(""), word("world")));
+    assert_eq!(placed_spaces(&composed), ["Ghost-Regular"]);
+}
+
+#[test]
+fn an_underlined_space_between_words_keeps_its_line() {
+    let properties = r#"<w:u w:val="single"/>"#;
+    let composed = compose(&format!(
+        "{}{}{}",
+        word("hello"),
+        spaces(properties),
+        word("world")
+    ));
+    let underlined = composed.document.pages[0]
+        .lines
         .iter()
-        .map(|font| font.name.as_str())
-        .collect();
-    assert_eq!(
-        document.fonts.len(),
-        1,
-        "the zero-ink face never joins the font table, found {names:?}"
-    );
-    assert_eq!(
-        document.fonts[0].name, "Probe-Regular",
-        "the ink-bearing face stays registered"
-    );
-    for line in &document.pages[0].lines {
-        for run in &line.runs {
-            let font = &document.fonts[run.font];
-            for glyph in &run.glyphs {
-                assert_ne!(
-                    font.to_unicode.get(&glyph.id).map(String::as_str),
-                    Some(" "),
-                    "the space glyph U+0020 never emits as a text op (glyph {})",
-                    glyph.id
-                );
-            }
-        }
+        .flat_map(|line| &line.runs)
+        .filter(|run| run.underline)
+        .count();
+    assert_eq!(underlined, 1);
+}
+
+#[test]
+fn a_spaces_only_run_closing_the_line_registers_no_font() {
+    for runs in [
+        format!("{}{}", word("hello"), spaces("")),
+        format!("{}{}{}", word("hello"), spaces(""), spaces("<w:b/>")),
+    ] {
+        let composed = compose(&runs);
+        assert_eq!(placed_spaces(&composed), Vec::<String>::new());
+        assert_eq!(font_names(&composed), ["Probe-Regular"]);
     }
 }

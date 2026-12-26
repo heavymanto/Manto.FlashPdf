@@ -67,6 +67,7 @@ fn document(checkboxes: Vec<RenderCheckBox>) -> RenderDocument {
 
                     spans: Vec::new(),
                     revision: None,
+                    text_scale: 1.0,
                 }],
             }],
             rules: Vec::new(),

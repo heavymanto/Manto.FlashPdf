@@ -119,6 +119,9 @@ pub struct LineRun {
     /// the placed advances and the pen of this run, never the law's
     /// inputs. 1.0 = no scale.
     pub scale: f64,
+    /// The horizontal factor of the glyph shapes under `w:w` (law
+    /// L-WSTRETCH, R-24), close to `scale` but not equal; 1.0 = none.
+    pub glyph_scale: f64,
     /// L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
     /// run's entire text is ASCII spaces - it draws no ink. The run
     /// still shapes and advances the pen (the breaks and the
@@ -586,6 +589,16 @@ fn glyph_tracking(glyph: &LineGlyph, tracking_tw: i32) -> i32 {
     }
 }
 
+/// The whole twips `natural_tw` of a run take under its text scale; its
+/// tracking and its stretch join after the scale (law L-WTRACK, R-24).
+fn scaled_tw(natural_tw: i64, run: &LineRun) -> i64 {
+    if run.scale == 1.0 {
+        natural_tw
+    } else {
+        (natural_tw as f64 * run.scale).round() as i64
+    }
+}
+
 /// The per-glyph justify stretch of one line (T22g, verbale section
 /// 9): the integer e-rule. `e = floor((box_width + 1 - N)/ng)` with
 /// `N` the sum over runs of the floored natural pen over the
@@ -630,14 +643,16 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         let mut cur_run: Option<usize> = None;
         let mut pen_num: i64 = 0;
         let mut pen_den: i64 = 1;
+        let mut tracked: i64 = 0;
         for (i, glyph) in line.glyphs.iter().enumerate() {
             if cur_run != Some(glyph.run) {
-                if cur_run.is_some() {
-                    pen_total += pen_num.div_euclid(pen_den);
+                if let Some(run) = cur_run {
+                    pen_total += scaled_tw(pen_num.div_euclid(pen_den), &line.runs[run]) + tracked;
                 }
                 cur_run = Some(glyph.run);
                 pen_den = i64::from(line.runs[glyph.run].units_per_em);
                 pen_num = 0;
+                tracked = 0;
             }
             for anchor in &line.anchors {
                 if anchor.glyph_index == i {
@@ -646,8 +661,8 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
             }
             let run = &line.runs[glyph.run];
             let t = t_multiplier(run.size_pt);
-            pen_num += i64::from(glyph.advance_units) * 2 * t
-                + i64::from(glyph_tracking(glyph, run.tracking_tw)) * pen_den;
+            pen_num += i64::from(glyph.advance_units) * 2 * t;
+            tracked += i64::from(glyph_tracking(glyph, run.tracking_tw));
         }
         jumps
     };
@@ -688,20 +703,20 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     // N: per-run floor sums over the content glyphs (the exact
     // rationals share the run's upem denominator, so the sum stays
     // integral in the numerator).
-    let mut run_sums: Vec<Option<(i64, i64)>> = vec![None; line.runs.len()];
+    let mut run_sums: Vec<Option<(i64, i64, i64)>> = vec![None; line.runs.len()];
     for glyph in &glyphs[..content] {
         let run = &line.runs[glyph.run];
         let upem = i64::from(run.units_per_em);
         let t = t_multiplier(run.size_pt);
-        let num = i64::from(glyph.advance_units) * 2 * t
-            + i64::from(glyph_tracking(glyph, run.tracking_tw)) * upem;
-        let entry = run_sums[glyph.run].get_or_insert((0, upem));
-        entry.0 += num;
+        let entry = run_sums[glyph.run].get_or_insert((0, upem, 0));
+        entry.0 += i64::from(glyph.advance_units) * 2 * t;
+        entry.2 += i64::from(glyph_tracking(glyph, run.tracking_tw));
     }
     let n_total: i64 = run_sums
         .iter()
-        .flatten()
-        .map(|(num, den)| num.div_euclid(*den))
+        .zip(&line.runs)
+        .filter_map(|(sums, run)| sums.map(|sums| (sums, run)))
+        .map(|((num, den, tracked), run)| scaled_tw(num.div_euclid(den), run) + tracked)
         .sum();
     let ng = gaps.len() as i64;
     // L-COMPR-LAST + MODE-15: the compressed line's e goes NEGATIVE -
@@ -793,6 +808,7 @@ fn push_span(
         glyphs: std::mem::take(span_glyphs),
         spans: local_spans(line, first, end),
         revision: run.revision,
+        text_scale: run.glyph_scale,
     });
 }
 
@@ -853,6 +869,7 @@ fn place_line_law(
             glyphs,
             spans,
             revision: marker.run.revision,
+            text_scale: marker.run.glyph_scale,
         });
     }
     if line.glyphs.is_empty() {
@@ -897,6 +914,7 @@ fn place_line_law(
         let t = t_multiplier(size);
         let run_origin = origin_cursor;
         let mut pen_num: i64 = 0;
+        // The tracking and the justify stretch, both outside the scale.
         let mut stretch_run: i64 = 0;
         let mut span_origin: Option<i32> = None;
         let mut span_glyphs: Vec<PlacedGlyph> = Vec::new();
@@ -911,8 +929,8 @@ fn place_line_law(
                 // glyph joins a placed run (the reference draws no
                 // text op for the lone spaces).
                 let tracking = i64::from(glyph_tracking(glyph, run.tracking_tw));
-                pen_num += i64::from(glyph.advance_units) * 2 * t + tracking * upem;
-                stretch_run += i64::from(stretch[i]);
+                pen_num += i64::from(glyph.advance_units) * 2 * t;
+                stretch_run += tracking + i64::from(stretch[i]);
                 i += 1;
                 continue;
             }
@@ -933,8 +951,8 @@ fn place_line_law(
                 push_span(&mut placed, line, run, origin, first, i, &mut span_glyphs);
             }
             if span_origin.is_none() {
-                span_origin =
-                    Some(run_origin + pen_num.div_euclid(upem) as i32 + stretch_run as i32);
+                let pen_tw = scaled_tw(pen_num.div_euclid(upem), run) + stretch_run;
+                span_origin = Some(run_origin + pen_tw as i32);
             }
             if is_mark(glyph) {
                 span_glyphs.push(PlacedGlyph {
@@ -962,15 +980,16 @@ fn place_line_law(
                 continue;
             }
             let tracking = i64::from(glyph_tracking(glyph, run.tracking_tw));
-            let contrib_num = i64::from(glyph.advance_units) * 2 * t + tracking * upem;
+            let contrib_num = i64::from(glyph.advance_units) * 2 * t;
             let a = contrib_num.div_euclid(upem);
             let alpha = contrib_num.rem_euclid(upem);
             let phi = pen_num.rem_euclid(upem);
             let carry = i64::from(phi + alpha >= upem);
             pen_num += contrib_num;
-            let st = i64::from(stretch[i]);
+            let st = tracking + i64::from(stretch[i]);
             stretch_run += st;
-            let tl = a + carry + st;
+            let scaled = run.scale != 1.0;
+            let tl = a + carry + if scaled { 0 } else { st };
             let w_pm = (i64::from(glyph.advance_units) * 1000).div_euclid(upem);
             let d = law_advance(size, w_pm, tl);
             // A base followed by a mark keeps its plain W advance
@@ -982,9 +1001,10 @@ fn place_line_law(
             };
             // G3 (law L-WSCALE): the `w:w` text scale - LibreOffice
             // multiplies the law-quantized natural advance (the Tm
-            // matrix sx), the law's inputs stay natural.
-            let advance_pt = if run.scale != 1.0 {
-                advance_pt * run.scale
+            // matrix sx), the law's inputs stay natural and the
+            // tracking and the stretch join after it (L-WTRACK).
+            let advance_pt = if scaled {
+                advance_pt * run.scale + st as f64 / 20.0
             } else {
                 advance_pt
             };
@@ -1022,13 +1042,8 @@ fn place_line_law(
         // G3 (law L-WSCALE): the run's pen scales with the same
         // factor as its placed advances (the matrix moves the whole
         // run uniformly) - the next run's origin follows.
-        let pen_tw = pen_num.div_euclid(upem) as i32 + stretch_run as i32;
-        origin_cursor = run_origin
-            + if run.scale != 1.0 {
-                (f64::from(pen_tw) * run.scale).round() as i32
-            } else {
-                pen_tw
-            };
+        let pen_tw = scaled_tw(pen_num.div_euclid(upem), run) + stretch_run;
+        origin_cursor = run_origin + pen_tw as i32;
     }
     placed
 }
@@ -1079,6 +1094,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             glyphs,
             spans,
             revision: marker.run.revision,
+            text_scale: marker.run.glyph_scale,
         });
     }
     if line.glyphs.is_empty() {
@@ -1177,6 +1193,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             glyphs,
             spans: local_spans(line, first, index),
             revision: run.revision,
+            text_scale: run.glyph_scale,
         });
     }
     placed

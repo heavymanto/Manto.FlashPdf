@@ -793,6 +793,7 @@ fn segment_lines(
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         });
     }
     if runs.is_empty() {
@@ -844,6 +845,7 @@ fn pilcrow_metrics(
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])
         .unwrap_or_else(|err| panic!("{label}: pilcrow shape failed: {err}"));
     shaped

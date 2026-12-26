@@ -72,6 +72,12 @@ pub(crate) fn split_page_break(package: &Package) -> bool {
     switched_on(package, "w:splitPgBreakAndParaMark")
 }
 
+/// Whether `w:balanceSingleByteDoubleByteWidth` is switched on
+/// (L-BALANCESPACE).
+pub(crate) fn balance_space_width(package: &Package) -> bool {
+    switched_on(package, "w:balanceSingleByteDoubleByteWidth")
+}
+
 /// The first `name` switch of the settings part (ST_OnOff).
 fn switched_on(package: &Package, name: &str) -> bool {
     let Some(info) = package.settings_part() else {

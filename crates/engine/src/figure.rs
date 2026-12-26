@@ -279,6 +279,7 @@ pub(crate) fn shape_line(
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     }])?)
 }
 
@@ -385,6 +386,7 @@ fn place(
                 glyphs,
                 spans: Vec::new(),
                 revision: None,
+                text_scale: 1.0,
             }],
             images: Vec::new(),
             math: Vec::new(),

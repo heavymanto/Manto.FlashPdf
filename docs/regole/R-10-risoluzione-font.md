@@ -332,13 +332,66 @@ qualunque sia `w:lang` (`sonda190.py`, 33 nomi, cinque lingue):
 | ogni altro (等线, DengXian, KaiTi, Yu Mincho, Noto Sans CJK…) | MS UI Gothic |
 
 I caratteri che il sostituto non ha seguono il ripiego per singolo carattere già in uso. Se nemmeno il sostituto c'è (un
-altro PC, Linux) resta la scelta di prima. Restano le righe già misurate sui documenti veri per `맑은 고딕` e `宋体`.
+altro PC, Linux) resta la scelta di prima. Resta la riga già misurata sui documenti veri per `宋体`; `맑은 고딕` nello slot
+orientale è sempre MS UI Gothic, mentre nello slot latino resta SimSun (numeri di riga di L4-144).
 
 **Segni in comune:** virgolette tipografiche, lineette, `…`, frecce, simboli e forme (U+2010-2BFF) usano il font orientale
 se seguono un carattere orientale, se aprono un testo orientale, o se il run ha `w:hint="eastAsia"`. I segni di Latin-1
 (`· × ÷ ° ± § © £ ½`), il greco e il cirillico mai. Lacuna: `€` e `²`, che LibreOffice tratta come segni in comune.
 
 Test: `engine/tests/script_slot.rs`.
+
+## L-EATHEME — font orientale preso dal tema (26 dicembre 2026)
+
+LibreOffice 26.2.7.3, `sonda209.py` (72 documenti) e `sonda213.py` (precedenze). `w:eastAsiaTheme` (`majorEastAsia`,
+`minorEastAsia`) si risolve così:
+
+1. `w:themeFontLang w:eastAsia` delle impostazioni sceglie la voce `a:font` dello script: `zh-CN` → `Hans`, `zh-TW` (e
+   `HK`, `MO`, `Hant`) → `Hant`, `ja` → `Jpan`, `ko` → `Hang`. La voce **vince anche su un `a:ea` dichiarato**;
+2. senza lingua, o senza la voce, vale `a:ea`;
+3. un `a:ea` vuoto è il nome vuoto, che LibreOffice rende con Arial Unicode MS.
+
+Al nome trovato si applica poi L-EASTASIASUB. Nello slot orientale **il riferimento al tema vince sul nome esplicito**
+scritto accanto, sul testo e negli stili (il contrario di quanto facciamo per lo slot latino, D1); il nome esplicito vale
+quando il tema non risolve nulla (lettura dichiarata, non misurata). Il riferimento scritto sul testo viaggia in
+`RunProps::font_theme_east_asia` (I-02).
+
+Misurate le lingue `zh-CN`, `zh-TW`, `ja-JP`, `ko-KR`, `en-US`; `HK`, `MO` e `Hant` sono dedotte. Lacuna: senza alcuna
+dichiarazione orientale LibreOffice usa NSimSun, noi il ripiego di prima.
+
+Test: `docx-styles/tests/east_asia_theme.rs`, `engine/tests/script_slot.rs`.
+
+## L-BALANCESPACE — spazi orientali larghi mezzo em (26 dicembre 2026)
+
+Con l'impostazione di compatibilità `w:balanceSingleByteDoubleByteWidth` lo spazio disegnato nel font orientale è largo
+**mezzo em** qualunque sia il font (più la spaziatura del testo); il glifo e la sua larghezza nel PDF non cambiano, si
+sposta la penna (`sonda215.py`, sei font, modalità 14 e 15). Documenti: L4-144, L2-037.
+
+**Lacune:** LibreOffice allarga così anche due o più spazi latini di fila e lo spazio latino prima di un ideogramma, e
+tratta `w:val="0"` come acceso; noi no (nessun documento del corpus). Test: `engine/tests/script_slot.rs`.
+
+## L-MARKRUN — il segno condiviso segue il run prima (26 dicembre 2026)
+
+Un segno usato da entrambe le scritture (`℃`, `→`…) che apre un run, con gli eventuali spazi davanti, prende la classe con cui
+**finisce il run precedente**, qualunque sia il `w:hint` dei due: font orientale dopo un ideogramma o dopo uno spazio con il
+suggerimento, latino dopo una lettera, una cifra o un punto, anche se segue un ideogramma. Solo a inizio paragrafo decide il
+testo che segue (`sonda216.py`, 340 casi su 340). Documento: L6-235.
+
+**Lacuna:** in L6-235 pagina 8 il `℃` dopo `1,100` è nel font orientale in LibreOffice e la sonda non lo riproduce.
+Test: `engine/tests/script_slot.rs`.
+
+## L-CTLSUB — famiglia complessa mancante (26 dicembre 2026)
+
+Una famiglia sconosciuta nello slot `w:cs` (`Mangal`, `Raavi`, `Latha`, `Traditional Arabic`, `TH SarabunPSK`…) è resa con
+**Arial Unicode MS** quando il testo complesso non è né grassetto né corsivo (`w:bCs`, `w:iCs`; `w:b` da solo non conta),
+qualunque sia la scrittura. `Angsana New`, `Cordia New` e `Browallia New` → Tahoma. Con uno stile si ripiega per scrittura:
+Nirmala UI per le indiane, come prima. I nomi con un sostituto della tabella metrica (`Helvetica`, `Verdana Pro`) non
+cambiano (`sonda217.py`, `sonda218.py`). Il sostituto vale solo per il testo complesso: il testo **latino** della stessa
+famiglia segue la regola generale delle famiglie mancanti (`sonda222.py`, 50 casi su 50), tranne le tre thailandesi, sempre
+Tahoma. La vecchia riga `Mangal` → Nirmala UI della tabella valeva per tutto ed è stata tolta. Documento: L5-179 (D → B).
+
+**Lacune** (nessun documento del corpus): thailandese con stile (LibreOffice: Microsoft Sans Serif), arabo ed ebraico con
+stile in una famiglia mancante, nessuna famiglia dichiarata. Test: `engine/tests/script_slot.rs`.
 
 ## L-SYNTHSTYLE — grassetto e corsivo simulati (26 dicembre 2026)
 
@@ -356,3 +409,13 @@ sottoinsieme, altra etichetta).
 i font incorporati nel documento e le equazioni non sono coperti.
 
 Test: `pdf-out/tests/synthetic_style.rs`, `engine/tests/synthetic_style.rs`.
+
+## L-OPENSANS — Open Sans mancante diventa OpenSymbol (26 dicembre 2026)
+
+`Open Sans` (e `OpenSans`) non installato, né grassetto né corsivo, si risolve in **OpenSymbol**: spazi, cifre e simboli
+vengono da lì, le lettere che gli mancano da Segoe UI. Grassetto e corsivo seguono la regola generale
+(`sonda231.py`, 16 famiglie). Documento: L2-037, dove tutto si riduce a uno spazio.
+
+**Lacuna:** anche una famiglia di nome `Symbolic` fa lo stesso; altri nomi simili non misurati.
+
+Test: `engine/tests/script_slot.rs`.

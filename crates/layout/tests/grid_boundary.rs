@@ -34,6 +34,7 @@ fn metrics() -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
+        blank_single_tw: 0,
     }
 }
 

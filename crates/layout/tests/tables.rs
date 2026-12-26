@@ -86,6 +86,7 @@ fn body() -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt: 5.0,
         single_tw: 300,
+        blank_single_tw: 0,
     }
 }
 
@@ -600,6 +601,7 @@ fn the_progress_rule_places_a_line_that_fits_no_page() {
         ambient_ascent_pt: 0.0,
         descent_pt: 240.0,
         single_tw: 300,
+        blank_single_tw: 0,
     };
     let line = LineFlow {
         metrics: huge,

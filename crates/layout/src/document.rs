@@ -979,6 +979,7 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         shaping::LineRule::Auto { line: n } if n < 240 => {
@@ -988,6 +989,7 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
                 ambient_ascent_pt: 0.0,
                 descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
+                blank_single_tw: 0,
             }
         }
         _ => line.metrics,
@@ -1037,7 +1039,8 @@ fn departing_extra(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
         // (the font law's negative extra was the measured defect).
         shaping::LineRule::Auto { line } if line < 240 => 0,
         shaping::LineRule::Auto { line } => {
-            (((line - 240) as f64 / 240.0) * metrics.single_tw as f64).trunc() as i32
+            let single = metrics.single_tw.max(metrics.blank_single_tw);
+            (((line - 240) as f64 / 240.0) * single as f64).trunc() as i32
         }
         shaping::LineRule::AtLeast { twips } => {
             let box_tw = if metrics.single_tw == 0 {
