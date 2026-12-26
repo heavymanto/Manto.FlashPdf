@@ -43,7 +43,9 @@ use docx_model::{
     RunProps, Section, TabAlignment, TabStop, Table, TableCell, TableWidth, VMerge, VertAlign,
     WrapKind,
 };
-use docx_styles::{NumberSuffix, NumberingFormat, NumberingInstance, Styles, TableResolution};
+use docx_styles::{
+    NumberSide, NumberSuffix, NumberingFormat, NumberingInstance, Styles, TableResolution,
+};
 use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
 use layout::{
     CellBlock, CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, LineNoteRef,
@@ -14101,6 +14103,19 @@ impl Walk<'_> {
         } else {
             0
         };
+        // L-LVLJC (R-05): the number ends on its position or straddles
+        // it, the glued space included.
+        let width_tw: i32 = glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum::<i32>()
+            + space_tw;
+        let x_offset_tw = x_offset_tw
+            - match level.number_side {
+                NumberSide::Start => 0,
+                NumberSide::Center => width_tw / 2,
+                NumberSide::End => width_tw,
+            };
         Ok(Some(MarkerRun {
             run: marker_run,
             glyphs,

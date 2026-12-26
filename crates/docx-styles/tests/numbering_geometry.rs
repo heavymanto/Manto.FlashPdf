@@ -233,6 +233,7 @@ fn numbering_instance_exposes_the_parsed_levels() {
             first_line_tw: None,
             tab_stop_tw: None,
             suffix: docx_styles::NumberSuffix::Tab,
+            number_side: docx_styles::NumberSide::Start,
             start: 1,
             marker_font: None,
             marker_size: None,
