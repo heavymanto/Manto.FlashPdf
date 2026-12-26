@@ -2752,17 +2752,19 @@ fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
     }
 }
 
-/// G3 (law L-FILETTO-RSIDE): the constant of the mode-15 wrap-room
-/// floor, `max(cm_l + cm_r, f_l/2 + 5)` - the `+ 5` measured at two
-/// left filetti (herm10: sz-4 floors at 10, sz-16 at 25).
-const FILETTO_RSIDE_FLOOR_TW: i32 = 5;
-
 /// Half the left border of the table's first cell (law L-HALFPEN, R-39):
 /// what LibreOffice moves a table by.
 fn half_first_border_tw(table: &Table, table_left: &Option<docx_model::Border>) -> i32 {
     let first = table.rows.first().and_then(|row| row.cells.first());
     let own = first.and_then(|cell| cell.borders.left.as_ref());
     side_pitch_tw(&own.or(table_left.as_ref()).cloned()) / 2
+}
+
+/// Half the right border of the same cell (law L-CELLROOM, R-39).
+fn half_first_right_border_tw(table: &Table, table_right: &Option<docx_model::Border>) -> i32 {
+    let first = table.rows.first().and_then(|row| row.cells.first());
+    let own = first.and_then(|cell| cell.borders.right.as_ref());
+    side_pitch_tw(&own.or(table_right.as_ref()).cloned()) / 2
 }
 
 /// The left margin of the table's first cell.
@@ -10056,6 +10058,7 @@ fn compose_table<'w>(
     // L-HALFPEN (R-39): the whole table - text, fills and strokes - moves
     // by half its first left border.
     let half_tw = half_first_border_tw(table, &resolution.borders.left);
+    let half_right_tw = half_first_right_border_tw(table, &resolution.borders.right);
     let aligned = matches!(
         table.props.alignment,
         Some(docx_model::TableAlignment::Center) | Some(docx_model::TableAlignment::Right)
@@ -10288,7 +10291,10 @@ fn compose_table<'w>(
                 right: cell.cell_margins.right.unwrap_or(margins.right),
             };
             let left_pad_tw = cell_margins.left.get().max(half_tw);
-            let margins_tw = cell_margins.left.get() + cell_margins.right.get();
+            // L-CELLROOM (R-39): what the margins and the first cell's
+            // borders take from the width of the text.
+            let inset_tw = (cell_margins.left.get() + cell_margins.right.get().max(half_right_tw))
+                .max(half_tw + half_right_tw);
             let start_tw: i32 = grid[..start].iter().map(|tw| tw.get()).sum();
             let width_tw: i32 = grid[start..end].iter().map(|tw| tw.get()).sum();
             // G3 (law L-SHD-SET): the conditional fill this cell
@@ -10412,19 +10418,7 @@ fn compose_table<'w>(
                     // L-HALFPEN (R-39): the text stands at the cell margin
                     // from the border, or past half a thicker first one.
                     left_pad_tw,
-                    // G3 (law L-FILETTO-RSIDE, herm10/herm11): from
-                    // mode 15 the wrap room of an in-flow cell is
-                    // `grid - ind - max(cm_l + cm_r, f_l/2 + 5)`; the
-                    // left pad moves the pen without narrowing it.
-                    if legacy_cellmar
-                        || floating.is_some()
-                        || (table.props.floating.is_some() && host.is_none())
-                    {
-                        margins_tw - left_pad_tw
-                    } else {
-                        margins_tw.max(side_border_tw(&borders.left) / 2 + FILETTO_RSIDE_FLOOR_TW)
-                            - left_pad_tw
-                    },
+                    inset_tw - left_pad_tw,
                     left_offset_tw,
                     page_right_rel,
                 )?;
