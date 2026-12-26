@@ -729,3 +729,69 @@ fn validation_rejects_incoherent_nested_blocks() {
     ));
     assert!(matches!(error, LayoutError::InvalidDocument(_)));
 }
+
+// --- L-NESTSPLIT: the nested table splits by rows ------------------------------
+
+/// The nested rows of every page: `(row, split, continuation, lines)`.
+fn nested_rows(pages: &[layout::Page]) -> Vec<Vec<(usize, bool, bool, usize)>> {
+    pages
+        .iter()
+        .map(|page| {
+            page.tables
+                .iter()
+                .filter(|table| table.table == 1)
+                .flat_map(|table| &table.rows)
+                .map(|row| (row.row, row.split, row.continuation, row.lines.len()))
+                .collect()
+        })
+        .collect()
+}
+
+/// A host cell with one paragraph and a nested table of `rows`, in a frame
+/// ending at 2500: three one-line rows fit under the paragraph.
+fn split_document(rows: Vec<TableRowFlow>) -> Document {
+    doc_with(
+        frame_bottom(2500),
+        Vec::new(),
+        vec![
+            host_table(vec![host_row(vec![host_cell(1)])]),
+            nested_table(rows),
+        ],
+        vec![FlowBlock::Table(0)],
+    )
+}
+
+#[test]
+fn a_nested_table_splits_between_its_rows() {
+    let pages = run(&split_document((0..5).map(|_| nested_row(1)).collect()));
+    let whole = |row| (row, false, false, 1);
+    assert_eq!(
+        nested_rows(&pages),
+        vec![vec![whole(0), whole(1), whole(2)], vec![whole(3), whole(4)]]
+    );
+    assert!(pages[0].tables[0].rows[0].split);
+    assert!(pages[1].tables[0].rows[0].continuation);
+    assert_eq!(pages[1].tables[1].rows[0].top_tw, 1010);
+}
+
+#[test]
+fn a_nested_row_splits_between_its_lines() {
+    let pages = run(&split_document(vec![nested_row(1), nested_row(5)]));
+    let rows = nested_rows(&pages);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0][0], (0, false, false, 1));
+    assert_eq!((rows[0][1].0, rows[0][1].1, rows[0][1].2), (1, true, false));
+    assert_eq!((rows[1][0].0, rows[1][0].1, rows[1][0].2), (1, false, true));
+    assert_eq!(rows[0][1].3 + rows[1][0].3, 5);
+}
+
+#[test]
+fn a_nested_cant_split_row_moves_whole() {
+    let mut tall = nested_row(5);
+    tall.cant_split = true;
+    let pages = run(&split_document(vec![nested_row(1), tall]));
+    assert_eq!(
+        nested_rows(&pages),
+        vec![vec![(0, false, false, 1)], vec![(1, false, false, 5)]]
+    );
+}
