@@ -112,3 +112,17 @@ fn an_ellipsis_or_a_chinese_percent_sign_may_open_a_line() {
 fn korean_breaks_at_its_spaces() {
     assert_eq!(lines("한국어 문장은", 45.0), ["한국어", "문장은"]);
 }
+
+#[test]
+fn a_line_breaks_outside_the_curly_quotes() {
+    // After a closing quote and before an opening one, never inside.
+    let nine = &TEN[..27];
+    assert_eq!(
+        lines(&format!("{nine}”丐丑"), 106.0),
+        [format!("{nine}”"), "丐丑".to_string()]
+    );
+    assert_eq!(lines(&format!("{TEN}“丐丑”"), 116.0), [TEN, "“丐丑”"]);
+    assert_eq!(lines(&format!("{TEN}”丐"), 106.0), [nine, "与”丐"]);
+    // Latin words keep theirs.
+    assert_eq!(lines("aa bb”cc", 27.0), ["aa", "bb”cc"]);
+}
