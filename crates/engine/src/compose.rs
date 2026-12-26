@@ -499,6 +499,109 @@ fn body_line_height_tw(document: &layout::Document, placed: &layout::PageLine) -
     )
 }
 
+/// Whether an empty paragraph is the one that ends its section: the
+/// next one belongs to another.
+fn is_section_mark(document: &layout::Document, index: usize) -> bool {
+    let next = document.paragraphs.get(index + 1);
+    next.is_some_and(|next| next.section > document.paragraphs[index].section)
+        && document.mark_only.contains(&index)
+}
+
+/// The line of a floating table's anchor on a page the table goes on
+/// from (L-LNFLOAT, R-02).
+struct AnchorLine {
+    baseline_tw: i32,
+    height_tw: i32,
+    /// Whether the body of the page holds it: past the bottom its
+    /// number is spent and not drawn.
+    fits: bool,
+}
+
+/// The anchor lines `page` repeats: one for every paragraph whose
+/// floating table goes on to the `next` page while its own text is still
+/// to come. Where the line stands depends on the room beside the table:
+/// with some, or when the table passes both edges of the text, at its
+/// own place on the first page and at the top on the others - for the
+/// second kind below the last whole row; otherwise below the rows.
+fn repeated_anchor_lines(
+    document: &layout::Document,
+    page: &Page,
+    next: Option<&Page>,
+) -> Vec<AnchorLine> {
+    /// The least room a line of text takes beside a table, an estimate.
+    const LEAST_ROOM_TW: i32 = 1134;
+    let (Some(next), Some(frame)) = (next, document.sections.get(page.section)) else {
+        return Vec::new();
+    };
+    let mut anchors: Vec<usize> = Vec::new();
+    let mut lines = Vec::new();
+    for fragment in &page.tables {
+        let table = &document.tables[fragment.table];
+        let Some(float) = table.top_float else {
+            continue;
+        };
+        if !next
+            .tables
+            .iter()
+            .any(|other| other.table == fragment.table)
+        {
+            continue;
+        }
+        let block =
+            |block: &FlowBlock| matches!(block, FlowBlock::Table(at) if *at == fragment.table);
+        let Some(at) = document.blocks.iter().position(block) else {
+            continue;
+        };
+        let anchor = document.blocks[at..].iter().find_map(|block| match block {
+            FlowBlock::Paragraph(index) => Some(*index),
+            _ => None,
+        });
+        let Some(anchor) = anchor else {
+            continue;
+        };
+        let paragraph = &document.paragraphs[anchor];
+        let (Some(line), Some(first), Some(last)) = (
+            paragraph.lines.first(),
+            fragment.rows.first(),
+            fragment.rows.last(),
+        ) else {
+            continue;
+        };
+        let placed = page.lines.iter().any(|line| line.paragraph == anchor);
+        if placed || anchors.contains(&anchor) {
+            continue;
+        }
+        anchors.push(anchor);
+        let left = fragment.left_tw - frame.text_left_tw;
+        let right = frame.column_width_tw - left - table.grid.iter().sum::<i32>();
+        let past_both = left < 0 && right < 0;
+        let below_tw = last.top_tw + last.height_tw;
+        let top_tw = if !past_both && left.max(right) < LEAST_ROOM_TW {
+            below_tw
+        } else if first.row == 0 && !first.continuation && !float.y_page {
+            let above = page
+                .lines
+                .last()
+                .map(|line| &document.paragraphs[line.paragraph]);
+            let after_tw = above.map_or(0, |above| above.spacing_after_tw);
+            first.top_tw - float.y_tw + (paragraph.spacing_before_tw - after_tw).max(0)
+        } else if past_both {
+            let whole = fragment.rows.iter().rfind(|row| !row.split);
+            whole.map_or(frame.text_top_tw, |row| row.top_tw + row.height_tw)
+        } else {
+            frame.text_top_tw
+        };
+        let metrics = hf_effective_metrics(&paragraph.line_rule, line);
+        let height_tw = ascent_tw(&metrics) + descent_tw(&metrics);
+        lines.push(AnchorLine {
+            baseline_tw: top_tw + ascent_tw(&metrics),
+            height_tw: numbered_height_tw(&paragraph.line_rule, height_tw),
+            fits: top_tw + height_tw <= frame.text_bottom_tw,
+        });
+    }
+    lines
+}
+
 /// Builds the number run of one numbered line (C3a, law L-LN4):
 /// the value's digits shaped on the line's face - kern off, the
 /// number is a run of its own - right-aligned at the column's
@@ -1047,6 +1150,11 @@ pub fn assemble_document(
                 (numbering, number_shaper, number_font)
             {
                 for placed in &page.lines {
+                    // L-LNMARK: the empty section mark is no line.
+                    if is_section_mark(layout_doc, placed.paragraph) {
+                        body_numbers.push(None);
+                        continue;
+                    }
                     body_counter += 1;
                     let number = if body_counter.is_multiple_of(numbering.count_by as u64) {
                         line_number_run(
@@ -1062,6 +1170,33 @@ pub fn assemble_document(
                         None
                     };
                     body_numbers.push(number);
+                }
+                // L-LNFLOAT: the anchor line of a floating table repeats
+                // on every page the table goes on from.
+                for line in repeated_anchor_lines(layout_doc, page, pages.get(index + 1)) {
+                    body_counter += 1;
+                    if !line.fits || !body_counter.is_multiple_of(numbering.count_by as u64) {
+                        continue;
+                    }
+                    let size_pt = line_number_size_pt(size_pt, line.height_tw);
+                    if let Some(run) = line_number_run(
+                        shaper,
+                        body_counter,
+                        font,
+                        size_pt,
+                        &fonts,
+                        number_right_tw,
+                        &mut digit_notes,
+                    )? {
+                        lines.push(RenderLine {
+                            rotated: false,
+                            baseline_tw: Twips::new(line.baseline_tw),
+                            runs: vec![run],
+                            images: Vec::new(),
+                            math: Vec::new(),
+                            checkboxes: Vec::new(),
+                        });
+                    }
                 }
             }
             lines.extend(page.lines.iter().enumerate().map(|(line_index, placed)| {
