@@ -34,6 +34,9 @@ struct Opportunity {
     /// Byte position: the break happens after the character ending
     /// here.
     pos: usize,
+    /// L-SPACEBREAK: after a space UAX#14 glues to the next sign; it
+    /// serves only when that space overflows the line.
+    glued: bool,
     /// `true`: after a hyphen (a division candidate, subject to the
     /// par. 4.3 threshold); `false`: after a space.
     hyphen: bool,
@@ -571,6 +574,7 @@ impl ShapedText {
                             !opportunity.hyphen
                                 && !opportunity.punct
                                 && opportunity.pos == word_start
+                                && !opportunity.glued
                         });
                     if (word_start > start_byte || landed)
                         && movable
@@ -617,7 +621,10 @@ impl ShapedText {
                         width_pt,
                         compression,
                     );
-                    if piece + self.italic_room_pt(start, hang_end) > width_pt + budget {
+                    let fits = self.prefix[carrier + 1] - self.prefix[start] <= width_pt;
+                    if opportunity.glued && fits
+                        || piece + self.italic_room_pt(start, hang_end) > width_pt + budget
+                    {
                         continue;
                     }
                     let next = self.first_glyph_at_or_after(opportunity.pos);
@@ -1043,10 +1050,18 @@ impl ShapedText {
             match self.text[..pos].chars().next_back() {
                 Some(' ') => out.push(Opportunity {
                     pos,
+                    glued: false,
                     hyphen: false,
                     punct: false,
                     structural: false,
                 }),
+                // L-HYPHENWORD: a hyphen opening a word stays with it.
+                Some('-')
+                    if self.text[..pos - 1]
+                        .chars()
+                        .next_back()
+                        .is_none_or(char::is_whitespace)
+                        && self.text[pos..].starts_with(char::is_alphabetic) => {}
                 Some('-') => {
                     // G3 (lotto 19, law L-NOBREAKHYPHEN): the
                     // element's hyphen is glue - a flagged run never
@@ -1068,6 +1083,7 @@ impl ShapedText {
                     }
                     out.push(Opportunity {
                         pos,
+                        glued: false,
                         hyphen: true,
                         punct: false,
                         // L-HYPHEN-CELL: the letter-following hyphen
@@ -1084,14 +1100,14 @@ impl ShapedText {
                 // no numeric context needed ('ab–cd', 'aaa–01' divide
                 // where the ASCII twins glue or gate), token-opening
                 // included ('zzz –' | '01…' beats the space break).
-                // Never a break BEFORE it (BA, not B2 - the dash rides
-                // the line down, 'mmmmmm–nnn' → '–nnn'); the EM DASH
-                // U+2014 (B2, breaks both sides) is a declared lacuna.
+                // The BEFORE position comes from the direct scan below
+                // (L-DASHBEFORE).
                 // The element's flagged hyphen never renders U+2013
                 // (L-NOBREAKHYPHEN emits U+002D), so no guard mirrors
                 // the ASCII branch here.
                 Some('\u{2013}') => out.push(Opportunity {
                     pos,
+                    glued: false,
                     hyphen: true,
                     punct: false,
                     structural: true,
@@ -1106,6 +1122,7 @@ impl ShapedText {
                     | '\u{3000}',
                 ) => out.push(Opportunity {
                     pos,
+                    glued: false,
                     hyphen: true,
                     punct: false,
                     structural: true,
@@ -1134,6 +1151,7 @@ impl ShapedText {
                 // position comes from the fallthrough arm below.
                 Some('\u{2014}') => out.push(Opportunity {
                     pos,
+                    glued: false,
                     hyphen: true,
                     punct: false,
                     structural: true,
@@ -1151,6 +1169,7 @@ impl ShapedText {
                 Some('!' | '?' | '/') if !self.text[pos..].starts_with(is_east_asian) => {
                     out.push(Opportunity {
                         pos,
+                        glued: false,
                         hyphen: false,
                         punct: true,
                         structural: false,
@@ -1176,6 +1195,7 @@ impl ShapedText {
                 // opportunities.
                 _ if pos > 0 && self.text[pos..].starts_with('\u{2014}') => out.push(Opportunity {
                     pos,
+                    glued: false,
                     hyphen: true,
                     punct: false,
                     structural: true,
@@ -1189,12 +1209,34 @@ impl ShapedText {
                 {
                     out.push(Opportunity {
                         pos,
+                        glued: false,
                         hyphen: true,
                         punct: false,
                         structural: true,
                     });
                 }
                 _ => {}
+            }
+        }
+        // L-SPACEBREAK (R-03): the spaces UAX#14 glues to the next sign
+        // (LB13, LB14) close a line too, when they overflow it.
+        for (pos, character) in self.text.char_indices() {
+            let joined = matches!(character, ' ' | '\u{2060}' | '\u{feff}');
+            if !joined
+                && self.text[..pos].ends_with(' ')
+                && !out.iter().any(|opportunity| opportunity.pos == pos)
+            {
+                // A decimal mark opens a line freely.
+                let mut next = self.text[pos..].chars();
+                let decimal = matches!(next.next(), Some('.' | ',' | ':' | ';'))
+                    && next.next().is_some_and(|digit| digit.is_ascii_digit());
+                out.push(Opportunity {
+                    pos,
+                    glued: !decimal,
+                    hyphen: false,
+                    punct: false,
+                    structural: false,
+                });
             }
         }
         // L-HYPHEN-CELL (law A, G3 lotto 20): UAX#14 LB25 glues every
@@ -1226,6 +1268,7 @@ impl ShapedText {
             }
             out.push(Opportunity {
                 pos,
+                glued: false,
                 hyphen: true,
                 punct: false,
                 structural: true,
@@ -1258,6 +1301,7 @@ impl ShapedText {
             {
                 out.push(Opportunity {
                     pos: index,
+                    glued: false,
                     hyphen: true,
                     punct: false,
                     structural: true,
@@ -1266,11 +1310,17 @@ impl ShapedText {
             before = Some(character);
         }
         for (index, character) in self.text.char_indices() {
-            if character != '\u{2010}' || index == 0 || self.text[..index].ends_with(' ') {
+            // L-DASHBEFORE: the en dash that does not fit opens the next
+            // line the same way.
+            if !matches!(character, '\u{2010}' | '\u{2013}')
+                || index == 0
+                || self.text[..index].ends_with(' ')
+            {
                 continue;
             }
             out.push(Opportunity {
                 pos: index,
+                glued: false,
                 hyphen: true,
                 punct: false,
                 structural: true,

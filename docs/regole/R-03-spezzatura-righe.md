@@ -339,3 +339,21 @@ A fine riga resta L-ZEROINK: niente spazio, e il suo font non entra nelle risors
 (nel proprio sulle righe giustificate), e scrive quelli di un paragrafo di soli spazi e quelli prima di una tabulazione.
 
 Test: `engine/tests/zero_ink.rs`.
+
+## L-SPACEBREAK, L-DASHBEFORE, L-HYPHENWORD — a capo prima di un segno (26 dicembre 2026)
+
+**Spazio prima di un segno di chiusura** (`/ ! ? ; : . , ) ] }`) o dopo una parentesi aperta. UAX#14 (LB13, LB14) vieta l'a
+capo; LibreOffice lo accetta **solo se quello spazio sporge dalla riga**. Se lo spazio ci sta e il segno no, il segno resta
+unito e si sposta anche la parola prima (`sonda226.py` 438 casi su 438, `sonda229.py` 1220 su 1220, uno o più spazi, a
+sinistra e giustificato).
+
+**Segno decimale**: prima di `.`, `,`, `:` o `;` seguito da una cifra l'a capo è libero (`p =` | `.021`); prima di `...` no
+(`sonda230.py`, 1449 su 1464).
+
+**Lineetta `–`**: se non ci sta, la riga può chiudersi prima di lei (`2010` | `–2020`), come per U+2010.
+
+**Trattino a inizio parola**: resta con la parola (`-due`), non si va a capo dopo.
+
+**Lacune:** `/` e `!` seguiti da cifra (15 casi della `sonda230.py`); indirizzi web in righe strette (`sonda228.py`, 3 casi).
+
+Casi reali: L4-128 (B → A), L4-149 (C → B), L4-123, L4-134, L4-139, L5-191. Test: `shaping/tests/space_break.rs`.

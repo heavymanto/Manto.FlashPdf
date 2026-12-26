@@ -15,9 +15,9 @@
 // <https://www.gnu.org/licenses/>.
 
 //! L-SPACEBREAK, L-DASHBEFORE and L-HYPHENWORD (R-03, `sonda226.py`,
-//! `sonda228.py`): a line may close after any space, whatever sign
-//! follows it, and before an en dash; a hyphen opening a word stays with
-//! it.
+//! `sonda228.py`, `sonda229.py`): a line may close after a space that
+//! overflows it, whatever sign follows, and before an en dash; a hyphen
+//! opening a word stays with it.
 
 mod support;
 
@@ -64,7 +64,7 @@ fn lines(text: &str, width_pt: f64) -> Vec<String> {
 }
 
 #[test]
-fn a_line_closes_after_a_space_before_any_sign() {
+fn a_line_closes_after_an_overflowing_space_before_any_sign() {
     for sign in ["/", "!", "?", ";", ":", ".", ",", ")", "]", "}"] {
         let text = format!("aaaa aaaa {sign} bbbb");
         assert_eq!(
@@ -76,7 +76,7 @@ fn a_line_closes_after_a_space_before_any_sign() {
 }
 
 #[test]
-fn a_line_closes_after_a_space_inside_brackets() {
+fn a_line_closes_after_an_overflowing_space_inside_brackets() {
     assert_eq!(lines("aaaa ( bbbb )", 6.5), ["aaaa (", "bbbb )"]);
 }
 
@@ -96,4 +96,25 @@ fn a_line_closes_before_an_en_dash() {
 #[test]
 fn a_hyphen_opening_a_word_stays_with_it() {
     assert_eq!(lines("aaa -bbb ccc", 5.5), ["aaa", "-bbb", "ccc"]);
+}
+
+#[test]
+fn a_space_that_fits_keeps_its_sign() {
+    // The sign alone overflows: the word before it moves with it.
+    assert_eq!(lines("aaaa bbbb ; ccc", 10.5), ["aaaa", "bbbb ; ccc"]);
+    assert_eq!(lines("aaaa bbbb ( cc )", 12.5), ["aaaa bbbb", "( cc )"]);
+}
+
+#[test]
+fn a_decimal_mark_after_a_space_may_open_a_line() {
+    // `sonda230.py`: the mark of a number is no closing sign.
+    for mark in [".", ",", ":", ";"] {
+        let number = format!("{mark}55 x");
+        assert_eq!(
+            lines(&format!("aa bb = {number}"), 9.5),
+            ["aa bb =", &number],
+            "{mark}"
+        );
+    }
+    assert_eq!(lines("aa bb = ... x", 9.5), ["aa bb", "= ... x"]);
 }
