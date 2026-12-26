@@ -14,35 +14,45 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! The canonical page box (task L-DIAG-196, law measured on the
-//! LibreOffice golden master of the G3 corpus): LibreOffice emits a
-//! page whose literal `w:pgSz` lies within a few twips of a standard
-//! paper size at the canonical size of that paper. A landscape A4
-//! declared as 16840 x 11900 is emitted as 16838 x 11906 (841.8898 x
-//! 595.3039 pt), the 16840 x 11900 literal being a sloppy A4. The
-//! census of the 43 landscape documents of the G3 corpus pins the
-//! tolerance: the largest deviation of a true A4 variant is 14 twips
-//! (11920), and no Letter or other size lies within 20 twips of A4.
+//! The paper sides (law L-PAPERSIDE, R-12): LibreOffice moves each
+//! side of a declared `w:pgSz`, on its own, to the side of a standard
+//! paper within 0.43 mm, and lays the text out on the result: a page
+//! 11899 tw wide is an A4, 11906 tw. The sides and their order were
+//! measured by scanning every size from 3000 to 31680 tw
+//! (`sonda177.py`, `sonda178.py`).
 
-/// The canonical A4 short and long sides, in twips.
-const A4_SHORT_TW: i32 = 11906;
-const A4_LONG_TW: i32 = 16838;
+use mantoconvert_units::Twips;
 
-/// Largest per-side deviation, in twips, that LibreOffice folds to
-/// the canonical size. Pinned by the census of the G3 corpus.
-const CANONICAL_TOLERANCE_TW: i32 = 20;
+/// Largest deviation from a paper side, in hundredths of a millimetre.
+const TOLERANCE: i32 = 43;
 
-/// The page box LibreOffice emits for a declared `(width, height)`
-/// in twips: the canonical A4 when both sides are within the
-/// tolerance of A4 in either orientation, the declared size
-/// otherwise.
-pub(crate) fn canonical_page_size(width_tw: i32, height_tw: i32) -> (i32, i32) {
-    let near = |value: i32, target: i32| (value - target).abs() <= CANONICAL_TOLERANCE_TW;
-    if near(width_tw, A4_SHORT_TW) && near(height_tw, A4_LONG_TW) {
-        (A4_SHORT_TW, A4_LONG_TW)
-    } else if near(width_tw, A4_LONG_TW) && near(height_tw, A4_SHORT_TW) {
-        (A4_LONG_TW, A4_SHORT_TW)
-    } else {
-        (width_tw, height_tw)
+/// The declared sides the scan covered, in twips.
+const SCANNED_TW: std::ops::RangeInclusive<i32> = 3000..=31680;
+
+/// The paper sides, in hundredths of a millimetre. Where two are within
+/// reach the first one wins, whatever the distance: hence the first six
+/// and the last four are out of order.
+#[rustfmt::skip]
+const PAPER_SIDES: [i32; 78] = [
+    14000, 22900, 11400, 21590, 27940, 45800, 5700, 6200, 7400, 8100,
+    8800, 9208, 9842, 10000, 10478, 11000, 11430, 12065, 12500, 12800,
+    13000, 13970, 14288, 14800, 15750, 15875, 16200, 16510, 17500, 17600,
+    18000, 18200, 18415, 19050, 19500, 19700, 20000, 20300, 21000, 21519,
+    22000, 22542, 22700, 22860, 23000, 24130, 25000, 25400, 25700, 26000,
+    26352, 26670, 27000, 27300, 27517, 28000, 29210, 29700, 30500, 32233,
+    32400, 33020, 33867, 35300, 35560, 36400, 37782, 38100, 42000, 43180,
+    45720, 48700, 50000, 55880, 10500, 30480, 33000, 35600,
+];
+
+/// The side, in twips, LibreOffice uses for a declared one.
+pub(crate) fn paper_side(side: Twips) -> Twips {
+    let tw = side.get();
+    if !SCANNED_TW.contains(&tw) {
+        return side;
     }
+    let declared = (tw * 127 + 36) / 72;
+    PAPER_SIDES
+        .iter()
+        .find(|paper| (declared - **paper).abs() <= TOLERANCE)
+        .map_or(side, |paper| Twips::new((paper * 72 + 63) / 127))
 }
