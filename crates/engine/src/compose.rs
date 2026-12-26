@@ -16465,6 +16465,29 @@ fn merge_ink(mark: &mut Option<LineMetrics>, line: LineMetrics, ink: LineMetrics
     }
 }
 
+/// Breaks the text after a tab (law L-TABSQUEEZE, R-03): the line of the
+/// tab keeps its natural spaces, the following ones read the justified
+/// budget of the paragraph.
+fn break_after_tab(
+    walk: &Walk<'_>,
+    shaped: &ShapedText,
+    first_width_pt: f64,
+    rest_width_pt: f64,
+) -> Vec<shaping::Line> {
+    let glue = walk.tail_glue(true);
+    let compression = walk.compression();
+    let lines = shaped.break_lines_tail_glue_with(first_width_pt, rest_width_pt, 0.0, glue);
+    let second = lines.get(1).map(|line| line.glyph_start);
+    match second {
+        Some(second) if compression > 0.0 => lines
+            .into_iter()
+            .take(1)
+            .chain(shaped.break_lines_from_tail_glue(second, rest_width_pt, compression, glue))
+            .collect(),
+        _ => lines,
+    }
+}
+
 /// The tab path of T18c (campaign «50 uguali», cause C3 of the T18
 /// diagnosis - the signature lines and the price lists; black-box
 /// law in `TMP\t18\t18c\passo0\verbale-passo0.md`, no LibreOffice
@@ -16883,13 +16906,13 @@ fn tab_segment(
                 // paragraph's flow - the tail machine follows the
                 // walk's gates (zero census carriers take the tab
                 // path; the C3c wrapped post is the only break here).
-                // The compression stays zero - the frozen tab
-                // pipeline never read the budget.
-                let broken = shaped.break_lines_tail_glue_with(
+                // L-TABSQUEEZE (R-03): the line of the tab keeps its
+                // natural spaces, the following ones squeeze.
+                let broken = break_after_tab(
+                    walk,
+                    shaped,
                     avail_first_pt.max(1.0),
                     f64::from(cont_width_tw) / 20.0,
-                    0.0,
-                    walk.tail_glue(true),
                 );
                 let (first, rest) = broken
                     .split_first()
@@ -16930,11 +16953,11 @@ fn tab_segment(
                     let stop_rel_cont_tw = reserve_pos_tw.map_or(0, |pos| pos - cont_left_tw);
                     let reserve_room_pt =
                         (f64::from(cont_width_tw) - f64::from(stop_rel_cont_tw)) / 20.0;
-                    let reserved = shaped.break_lines_tail_glue_with(
+                    let reserved = break_after_tab(
+                        walk,
+                        shaped,
                         reserve_room_pt.max(1.0),
                         f64::from(cont_width_tw) / 20.0,
-                        0.0,
-                        walk.tail_glue(true),
                     );
                     let anchored = reserve_pos_tw.is_some()
                         && reserved.first().is_some_and(|line| {
@@ -16946,7 +16969,7 @@ fn tab_segment(
                         shaped.break_lines_tail_glue_with(
                             f64::from(cont_width_tw) / 20.0,
                             f64::from(cont_width_tw) / 20.0,
-                            0.0,
+                            walk.compression(),
                             walk.tail_glue(true),
                         )
                     };
@@ -16961,7 +16984,7 @@ fn tab_segment(
                             centre_pt: None,
                             alignment: cur_composed.alignment,
                             last_line: index == last_index,
-                            compressed: false,
+                            compressed: line.compressed,
                             marker: None,
                             anchors: Vec::new(),
                             runs: post_runs.clone(),
@@ -17061,7 +17084,7 @@ fn tab_segment(
                                 centre_pt: None,
                                 alignment: cur_composed.alignment,
                                 last_line: index == last_index,
-                                compressed: false,
+                                compressed: line.compressed,
                                 marker: None,
                                 anchors: Vec::new(),
                                 runs: post_runs.clone(),
