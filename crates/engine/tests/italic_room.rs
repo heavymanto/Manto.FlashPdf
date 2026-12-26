@@ -21,6 +21,8 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 const PAGE_TW: i32 = 10466;
 /// "ABAB ABAB" at 11 pt: eight letters of 110 tw and a space of 56.
 const TWO_WORDS_TW: i32 = 936;
+/// The space is the first glyph of the probe face.
+const SPACE_ID: u16 = 1;
 /// A twelfth of the 220 tw line, rounded down.
 const ROOM_TW: i32 = 18;
 
@@ -72,7 +74,9 @@ fn lines_with(mode: &str, ppr: &str, runs: &str, room_tw: i32) -> Vec<usize> {
     .expect("the fixture composes");
     let letters = |line: &pdf_out::RenderLine| {
         let glyphs = line.runs.iter().flat_map(|run| &run.glyphs);
-        glyphs.filter(|glyph| glyph.advance_pt > 5.0).count()
+        // The two letters of the fixture against the space, whose width a
+        // justified line changes.
+        glyphs.filter(|glyph| glyph.id != SPACE_ID).count()
     };
     composed.document.pages[0]
         .lines
@@ -117,8 +121,9 @@ fn only_the_last_letter_counts() {
 #[test]
 fn a_justified_italic_line_needs_the_room_too() {
     // `sonda267.py`, `sonda269.py`. Five words of 440 tw and four spaces
-    // of 56 tw, a quarter of which can go: 56 tw.
-    let five_tw = 5 * 440 + 4 * 56;
+    // of 55 tw, a quarter of which can go: 55 tw. The upright text needs
+    // one twip more than its 2420 to fit.
+    let five_tw = 5 * 440 + 4 * 55 + 1;
     let justified = |text: &str, room_tw: i32| {
         let ppr = r#"<w:jc w:val="both"/>"#;
         lines_with("15", ppr, &run(ITALIC, text), room_tw)
@@ -129,13 +134,13 @@ fn a_justified_italic_line_needs_the_room_too() {
     assert_eq!(justified(six, five_tw + ROOM_TW - 1), [16, 8]);
     assert_eq!(justified(six, five_tw + 1), [16, 8]);
     // The letters overflow: the squeeze pays for the room as well.
-    assert_eq!(justified(six, five_tw - 56 + ROOM_TW), [20, 4]);
-    assert_eq!(justified(six, five_tw - 57 + ROOM_TW), [16, 8]);
+    assert_eq!(justified(six, five_tw - 55 + ROOM_TW), [20, 4]);
+    assert_eq!(justified(six, five_tw - 56 + ROOM_TW), [16, 8]);
     // The last line squeezes in both cases.
     let five = "ABAB ABAB ABAB ABAB ABAB";
     assert_eq!(justified(five, five_tw + 1), [20]);
-    assert_eq!(justified(five, five_tw - 56 + ROOM_TW), [20]);
-    assert_eq!(justified(five, five_tw - 57 + ROOM_TW), [16, 4]);
+    assert_eq!(justified(five, five_tw - 55 + ROOM_TW), [20]);
+    assert_eq!(justified(five, five_tw - 56 + ROOM_TW), [16, 4]);
 }
 
 #[test]
