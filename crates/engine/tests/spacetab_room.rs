@@ -167,11 +167,10 @@ fn a_big_tab_space_run_rides_the_line_box() {
     // units of 1000 at 22 pt = 110 tw). Two tabs run before it (the
     // plain one and the coda run's own), so the E lands at the
     // SECOND default stop (the margin 720 + 2 x 720) plus the space.
-    let e_run = page.lines[1]
-        .runs
-        .iter()
-        .find(|placed| placed.x_tw.get() > 1440)
-        .expect("the post run after the stop");
+    // The space itself draws at the stop (L-INNERSPACE).
+    let runs = &page.lines[1].runs;
+    let e_run = runs.last().expect("the post run after the stop");
+    assert_eq!(runs[runs.len() - 2].x_tw.get(), 720 + 720 + 720);
     assert_eq!(
         e_run.x_tw.get(),
         720 + 720 + 720 + 110,
