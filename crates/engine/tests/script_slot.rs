@@ -585,3 +585,30 @@ fn a_missing_complex_family_reads_the_default_one_when_upright() {
         assert_advances(&composed, &[at(units, 11.0)]);
     }
 }
+
+#[test]
+fn the_latin_text_of_a_missing_complex_family_reads_the_plain_default() {
+    // L-CTLSUB (`sonda222.py`): the complex-script substitute never
+    // serves the Latin text of the same family.
+    let dir = TempDir::new("l-slot-complex-latin");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    for (family, units) in [
+        ("Nirmala UI", 850),
+        ("Liberation Serif", 600),
+        ("Tahoma", 750),
+        ("Arial Unicode MS", 900),
+    ] {
+        let spec = FaceSpec {
+            family: family.to_string(),
+            subfamily: "Regular".to_string(),
+            ..FaceSpec::probe()
+        }
+        .with_glyph('a', units);
+        dir.write(&format!("{family}.ttf"), &ttf(&spec));
+    }
+    for (declared, units) in [("Mangal", 600), ("Foobar", 600), ("Angsana New", 750)] {
+        let slots = format!(r#"w:ascii="{declared}" w:hAnsi="{declared}" w:cs="{declared}""#);
+        let composed = compose_body(&dir, &paragraph(&slots, "", "a"));
+        assert_advances(&composed, &[at(units, 11.0)]);
+    }
+}
