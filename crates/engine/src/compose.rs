@@ -11266,10 +11266,13 @@ fn snap_lines(lines: &mut [LineFlow], rule: LineRule, pitch_tw: i32) {
         let natural_tw = round_twips(metrics.ascent_pt + metrics.descent_pt);
         let cells = natural_tw.saturating_add(pitch_tw - 1) / pitch_tw;
         let box_tw = cells.max(1).saturating_mul(pitch_tw).max(floor_tw);
-        let half_pt = f64::from(box_tw - natural_tw) / 40.0;
-        metrics.ascent_pt += half_pt;
-        metrics.ambient_ascent_pt += half_pt;
-        metrics.descent_pt += half_pt;
+        // Whole twips: the odd one goes below (`sonda271.py`).
+        let spare_tw = box_tw - natural_tw;
+        let above_tw = spare_tw.div_euclid(2);
+        let above_pt = f64::from(above_tw) / 20.0;
+        metrics.ascent_pt += above_pt;
+        metrics.ambient_ascent_pt += above_pt;
+        metrics.descent_pt += f64::from(spare_tw - above_tw) / 20.0;
         metrics.single_tw = metrics.single_tw.max(floor_tw);
     }
 }
@@ -12187,7 +12190,12 @@ fn compose_cell_paragraph(
         && line > 240
         && let Some(first) = flow_lines.first()
     {
-        let box_tw = (f64::from(line) * f64::from(first.metrics.single_tw) / 240.0).trunc() as i32;
+        // The multiple's share is the standard line's at the size of the
+        // mark, whatever its face (`sonda271.py`).
+        let mark = paragraph.mark.clone().unwrap_or_default();
+        let standard_tw = standard_single_tw(ctx.styles, paragraph, &mark);
+        let share_tw = (f64::from(line - 240) * f64::from(standard_tw) / 240.0).trunc() as i32;
+        let box_tw = first.metrics.single_tw + share_tw;
         // The exact-box convention (the layout's
         // `effective_metrics` reads the same split from the rule).
         let ascent_tw = (f64::from(box_tw) * 0.8).round() as i32;
@@ -12244,7 +12252,12 @@ fn compose_cell_paragraph(
 /// default of `ldef_size` (the five no-size goldens' dominant `Tf`
 /// - the L2-051 regression read it and lost 3 tw per row).
 fn paragraph_lead_single_tw(styles: &Styles, paragraph: &Paragraph) -> i32 {
-    let props = styles.resolve_run(paragraph, &docx_model::Run::default());
+    standard_single_tw(styles, paragraph, &docx_model::Run::default())
+}
+
+/// The standard-metrics single line at the size `run` resolves to.
+fn standard_single_tw(styles: &Styles, paragraph: &Paragraph, run: &docx_model::Run) -> i32 {
+    let props = styles.resolve_run(paragraph, run);
     let size_pt = props.font_size.map_or(11.0, |size| size.to_points());
     (2355.0 / 2048.0 * size_pt * 20.0).round() as i32
 }
