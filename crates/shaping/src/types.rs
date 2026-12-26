@@ -274,6 +274,10 @@ pub(crate) struct RunInfo {
     /// The index of the run the caller gave (the empty ones are not
     /// shaped).
     pub(crate) source: usize,
+    /// Whether the run has pair kerning or letter spacing (law
+    /// L-PORTIONFIT).
+    pub(crate) kern: bool,
+    pub(crate) tracked: bool,
     /// The face the run was shaped with (I-05 amendment: the
     /// composition needs it back).
     pub(crate) face: FontFace,

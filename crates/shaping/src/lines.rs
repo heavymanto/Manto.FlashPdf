@@ -260,7 +260,8 @@ impl ShapedText {
     /// What the closed stretches of equal formatting in `[start, end)`
     /// lose (law L-PORTIONFIT, R-03): LibreOffice keeps the width of
     /// each one in whole twips, rounded down. The last one keeps its
-    /// exact width.
+    /// exact width, and so does one with kerning. A line with letter
+    /// spacing loses nothing (it follows another law, not found).
     fn portion_loss_pt(&self, start: usize, end: usize) -> f64 {
         let first = self.portions.partition_point(|&at| at <= start);
         let mut from = start;
@@ -269,7 +270,13 @@ impl ShapedText {
             let width_tw = (self.prefix[at] - self.prefix[from]) * 20.0;
             // The margin keeps a whole number whole whatever the sums
             // round to.
-            loss_tw += (width_tw - (width_tw + 1e-6).floor()).max(0.0);
+            let run = &self.runs[self.glyphs[from].run];
+            if run.tracked {
+                return 0.0;
+            }
+            if !run.kern {
+                loss_tw += (width_tw - (width_tw + 1e-6).floor()).max(0.0);
+            }
             from = at;
         }
         loss_tw / 20.0

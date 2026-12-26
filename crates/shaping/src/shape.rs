@@ -284,6 +284,8 @@ impl Shaper {
             let run_info_index = infos.len();
             infos.push(RunInfo {
                 source: run_index,
+                kern: run.kern,
+                tracked: run.tracking_pt != 0.0,
                 face: run.face.clone(),
                 size_pt: size,
                 ascent_pt,
