@@ -359,3 +359,49 @@ fn body_complex_field_flows_the_cached_result() {
         "a body field with a cached result reports nothing"
     );
 }
+
+/// One field run: its properties and its content.
+fn field_run(rpr: &str, content: &str) -> String {
+    format!("<w:r><w:rPr>{rpr}</w:rPr>{content}</w:r>")
+}
+
+/// A complex PAGE field whose runs declare the given properties; without
+/// a separator the cached result is missing too.
+fn formatted_field(instr: &str, separate: Option<&str>, end: &str) -> String {
+    let mut field = field_run(
+        r#"<w:sz w:val="70"/>"#,
+        r#"<w:fldChar w:fldCharType="begin"/>"#,
+    );
+    field += &field_run(instr, "<w:instrText> PAGE </w:instrText>");
+    if let Some(separate) = separate {
+        field += &field_run(separate, r#"<w:fldChar w:fldCharType="separate"/>"#);
+        field += &field_run(r#"<w:sz w:val="80"/>"#, "<w:t>7</w:t>");
+    }
+    field += &field_run(end, r#"<w:fldChar w:fldCharType="end"/>"#);
+    format!("<w:p>{field}</w:p>")
+}
+
+#[test]
+fn the_page_number_wears_the_format_of_its_instruction() {
+    // L-FIELDFORMAT (R-13, `sonda233.py`, `sonda234.py`): the properties
+    // of the instruction, completed by those of the separator, or of the
+    // end when there is none. The cached result never counts.
+    let size = |half_points: u32| format!(r#"<w:sz w:val="{half_points}"/>"#);
+    let format = |instr: &str, separate: Option<&str>, end: &str| {
+        let document = parse_footer(&formatted_field(instr, separate, end));
+        let runs = &footer_paragraph(&document).runs;
+        let run = runs
+            .iter()
+            .find(|run| matches!(run.content[..], [RunContent::Field(_)]))
+            .expect("the placeholder");
+        (run.props.font_size.map(|size| size.get()), run.props.bold)
+    };
+    let bold = "<w:b/>";
+    let (a, b, c) = (size(20), size(30), size(40));
+    assert_eq!(format(&a, Some(&b), &c), (Some(20), None));
+    assert_eq!(format("", Some(&b), &c), (Some(30), None));
+    assert_eq!(format("", Some(""), &c), (None, None));
+    assert_eq!(format(bold, Some(&b), &c), (Some(30), Some(true)));
+    assert_eq!(format(&a, Some(bold), &c), (Some(20), Some(true)));
+    assert_eq!(format("", None, &c), (Some(40), None));
+}
