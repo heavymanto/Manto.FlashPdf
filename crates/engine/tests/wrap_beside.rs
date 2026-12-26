@@ -400,3 +400,44 @@ fn a_top_and_bottom_barrier_pushes_the_line_above_too() {
     // heading's rhythm below it), the image rides at +0 offset.
     assert_eq!(images[0].y_tw, Twips::new(973));
 }
+
+/// The paragraph with `w:ind` declared.
+fn indented(paragraph: &str, ind: &str) -> String {
+    let spacing = r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#;
+    paragraph.replacen(spacing, &format!("{spacing}<w:ind {ind}/>"), 1)
+}
+
+#[test]
+fn every_line_beside_the_figure_applies_its_own_indent_again() {
+    // L-BESIDEINDENT (R-29, `sonda194.py`): the thread starts at the right
+    // of the figure, 720 + 2000 + 180 = 2900 (+2 emission bias), and each line adds its indent.
+    let dir = TempDir::new("wrapbeside-indent");
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let host = left_wrap_paragraph(square, &words(20));
+    let first = |body: String| first_runs(&compose(&dir, &body));
+
+    let runs = first(indented(&host, r#"w:left="1000" w:firstLine="400""#));
+    assert_eq!([runs[0].0, runs[1].0], [4302, 3902]);
+    // 8286 tw less the indent: 9 words and 10, where the plain thread has 11.
+    assert_eq!([runs[0].1, runs[1].1], [9 * 7 - 1, 10 * 7 - 1]);
+
+    let hanging = first(indented(&host, r#"w:left="1000" w:hanging="400""#));
+    assert_eq!([hanging[0].0, hanging[1].0], [3502, 3902]);
+
+    // The paragraphs after the host have indents of their own.
+    let next = indented(&text_paragraph(&words(20)), r#"w:left="1000""#);
+    let runs = first(left_wrap_paragraph(square, "aaaaaa") + &next);
+    assert_eq!([runs[0].0, runs[1].0, runs[2].0], [2902, 3902, 3902]);
+}
+
+#[test]
+fn an_indent_at_the_left_of_the_figure_narrows_the_thread() {
+    // L-BESIDEINDENT: the figure ends the thread, the indent starts it.
+    let dir = TempDir::new("wrapbeside-indent-left");
+    let dists = r#"distT="0" distB="0" distL="114300" distR="0""#;
+    let host = wrap_paragraph(r#"<wp:wrapSquare wrapText="bothSides"/>"#, dists, "aaaaaa");
+    let next = indented(&text_paragraph(&words(20)), r#"w:left="1000""#);
+    let runs = first_runs(&compose(&dir, &(host + &next)));
+    assert_eq!([runs[0].0, runs[1].0, runs[2].0], [722, 1722, 1722]);
+    assert_eq!(runs[1].1, 10 * 7 - 1);
+}

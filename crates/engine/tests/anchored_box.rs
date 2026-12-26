@@ -253,3 +253,12 @@ fn a_box_placed_on_the_page_sends_the_text_below_too() {
     assert_eq!(place("page", 1488), 2400);
     assert_eq!(place("margin", 488), 2400);
 }
+
+#[test]
+fn an_empty_host_stays_beside_the_box_with_little_room() {
+    // 62 tw at the right of the box (`sonda193.py`): the empty paragraphs
+    // run beside it, the text under them too when they pass the box.
+    let empty = par("", "").repeat(4);
+    let body = par("", WORD) + &par("", &text_box(0, 9664)) + &empty + &par("", WORD);
+    assert_eq!(last_top(&compose(&body)), 400 * 6);
+}
