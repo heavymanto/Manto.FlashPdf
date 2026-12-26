@@ -340,6 +340,9 @@ pub struct CellParagraphFlow {
     /// line METRICS stay untouched - only the centering stack reads
     /// the exceed).
     pub ink_exceed_tw: i32,
+    /// `w:widowControl` resolved: on unless explicitly turned off. Only
+    /// the cells of a floating table read it (L-FLOATWIDOW, R-32).
+    pub widow_control: bool,
     /// The broken lines, in order, with table-relative boxes. Never
     /// empty: the composition synthesizes one line for an empty
     /// paragraph (R-04 D3).

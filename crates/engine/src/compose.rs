@@ -3280,6 +3280,8 @@ pub struct ComposedCellParagraph {
     /// above the line box top - the vAlign-center stack grows by
     /// it (the L3-072 dagger; zero on ordinary paragraphs, T12d).
     pub ink_exceed_tw: i32,
+    /// `w:widowControl` resolved (L-FLOATWIDOW, R-32).
+    pub widow_control: bool,
     /// The broken lines, pagination-ready (I-06 shape).
     pub flow_lines: Vec<LineFlow>,
     /// The same lines with their glyphs (I-05 amendment).
@@ -9513,6 +9515,7 @@ fn upward_anchor(
         spacing_after_tw: 0,
         border_bottom: None,
         ink_exceed_tw: 0,
+        widow_control: true,
         lead_single_tw: 0,
         flow_lines: vec![flow],
         lines: vec![host.lines[0].clone()],
@@ -10961,6 +10964,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                             .iter()
                             .map(|paragraph| CellParagraphFlow {
                                 ink_exceed_tw: paragraph.ink_exceed_tw,
+                                widow_control: paragraph.widow_control,
                                 line_rule: paragraph.line_rule,
                                 spacing_before_tw: paragraph.spacing_before_tw,
                                 spacing_after_tw: paragraph.spacing_after_tw,
@@ -12480,6 +12484,7 @@ fn compose_cell_paragraph(
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
         border_bottom: drawn_rule(&resolved.border_bottom),
         ink_exceed_tw,
+        widow_control: resolved.widow_control.unwrap_or(true),
         flow_lines,
         lines: placed_lines,
         note_flows: line_note_flows,

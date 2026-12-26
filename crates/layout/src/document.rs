@@ -2637,15 +2637,7 @@ fn place_row_lines(
         height.rule == HeightRule::AtLeast && content_top.saturating_add(height.val.get()) > bottom
     });
     if cursor.is_empty() && !page_empty && empty_cell_overflows(row, content_top, bottom) {
-        return RowPlacement {
-            lines,
-            nested,
-            content_bottom,
-            remaining: (0..row.cells.len())
-                .map(|cell| CellCursor::at(cell, 0, 0))
-                .collect(),
-            trailing_split: false,
-        };
+        return whole_row(row, content_bottom);
     }
     while ci < row.cells.len() {
         // G3 (law L-ROWSPLIT-CUT law 2): on a continuation only the
@@ -2782,11 +2774,12 @@ fn place_row_lines(
                         // ride the region - they never gate the
                         // row's fit nor grow its content bottom.
                         // L-SPLITLAST (R-32, `sonda300.py`): the last
-                        // line of every paragraph, and the first of a
-                        // following one, fits with its lead and after, as long as another line of the cell
+                        // line of every paragraph, and the first of the
+                        // last one, fits with its lead and after, as long as another line of the cell
                         // stays. A row of a single cell keeps it: the
                         // 26.2.7.3 reference of L4-163 (declared lacuna).
-                        let after = if (cl == 0 || cl + 1 == para.lines.len())
+                        let opens_last = cl == 0 && cb + 1 == block_list.len();
+                        let after = if (opens_last || cl + 1 == para.lines.len())
                             && row.cells.len() > 1
                             && !fills_page
                             && lines.iter().any(|l: &PageCellLine| l.cell == ci)
@@ -2844,6 +2837,29 @@ fn place_row_lines(
                                     remaining: vec![CellCursor::at(ci, cb, cl)],
                                     trailing_split: false,
                                 };
+                            }
+                            // L-FLOATWIDOW (R-32, `sonda304.py`): in a
+                            // floating table a paragraph leaves two lines
+                            // on each page; the others split anywhere.
+                            if table.top_float.is_some() && para.widow_control {
+                                let kept = two_line_split(cl, para.lines.len());
+                                // An empty page always takes a line.
+                                let floor = usize::from(page_empty);
+                                for _ in kept..cl {
+                                    let own = lines.iter().filter(|l| l.cell == ci).count();
+                                    if own > floor && lines.last().is_some_and(|l| l.cell == ci) {
+                                        lines.pop();
+                                        cl -= 1;
+                                    }
+                                }
+                                let empty = !page_empty
+                                    && !cell.vmerge_host
+                                    && cursor.is_empty()
+                                    && nested.is_empty()
+                                    && lines.last().is_none_or(|l| l.cell != ci);
+                                if empty {
+                                    return whole_row(row, content_top - row_bt(table, ri));
+                                }
                             }
                             remaining.push(CellCursor::at(ci, cb, cl));
                             break 'blocks;
@@ -3088,7 +3104,7 @@ fn place_row_lines(
     // The text of a merged cell runs beside the row and does not count.
     let own = |cell: usize| !row.cells[cell].vmerge_host;
     let goes_on = remaining.iter().any(|c| own(c.cell));
-    if cut && goes_on && nested.is_empty() && row.cells.len() > 1 {
+    if cut && goes_on && nested.is_empty() && (row.cells.len() > 1 || table.top_float.is_some()) {
         let ends = lines
             .iter()
             .filter(|l| own(l.cell))
@@ -3106,6 +3122,28 @@ fn place_row_lines(
         },
         remaining,
         trailing_split,
+    }
+}
+
+/// The placement of a row that leaves nothing on the page.
+fn whole_row(row: &TableRowFlow, content_bottom: i32) -> RowPlacement {
+    RowPlacement {
+        lines: Vec::new(),
+        nested: Vec::new(),
+        content_bottom,
+        remaining: (0..row.cells.len())
+            .map(|cell| CellCursor::at(cell, 0, 0))
+            .collect(),
+        trailing_split: false,
+    }
+}
+
+/// How many of the `fitting` lines of a paragraph of `count` stay on the
+/// page when both sides want two lines (L-FLOATWIDOW, R-32).
+fn two_line_split(fitting: usize, count: usize) -> usize {
+    match fitting.min(count.saturating_sub(2)) {
+        1 => 0,
+        kept => kept,
     }
 }
 
