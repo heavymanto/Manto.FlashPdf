@@ -20,7 +20,10 @@ Per un riquadro di testo DrawingML (`wps`) ancorato con `wp:wrapSquare`:
    testo e meno di 200 twip accanto si tratta come al punto 3; i 30 twip valgono solo per l'ospite vuoto (sonda
    `sonda135.py`, LibreOffice 26.2.7.3: 20, 40, 120 e 220 twip, testo sopra o accanto al riquadro).
 
-**Stato del codice:** 1-5 implementati (il 4 con `empty_box_hosts`, I-06).
+6. i punti 3 e 5 valgono anche se la posizione verticale si conta dalla pagina o dal margine
+   (26 dicembre 2026, `sonda179.py`: 98 casi su 175; i 77 restanti sono le lacune qui sotto). Documenti: L5-217, L5-218, L5-222.
+
+**Stato del codice:** 1-6 implementati (il 4 con `empty_box_hosts`, I-06).
 
 **Lacune dichiarate:** i paragrafi dopo il primo usano lo spazio calcolato sul rientro del primo; oltre i 200 twip
 una parola più larga dello spazio viene spezzata, in LibreOffice scende sotto; dopo un ospite vuoto con 30-200

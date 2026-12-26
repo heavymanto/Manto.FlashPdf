@@ -4288,8 +4288,13 @@ pub(crate) fn compose_document(
                                             } else {
                                                 MIN_BOX_TEXT_LANE_TW
                                             }
-                                            && textbox.position.v_relative
-                                                == docx_model::TextboxRelative::Text =>
+                                            && (textbox.position.v_relative
+                                                == docx_model::TextboxRelative::Text
+                                                || (matches!(
+                                                    textbox.position.v_relative,
+                                                    docx_model::TextboxRelative::Page
+                                                        | docx_model::TextboxRelative::Margin
+                                                ) && textbox.position.v_align.is_none())) =>
                                     {
                                         if let Some(shape) = all_textboxes.last_mut() {
                                             shape.position.wrap =
