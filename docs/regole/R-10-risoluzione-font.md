@@ -317,3 +317,25 @@ Conta per chi guarda il PDF: con un ingombro enorme poppler rinuncia a collocare
 pixel. A 100 dpi la somiglianza dei documenti del banco passa da 0,955-0,980 a 0,9998 con le stesse posizioni nel PDF.
 
 Test: `pdf-out/tests/fonts_embedding.rs`. **Lacuna:** i font con contorni CFF conservano l'ingombro del font intero.
+
+## L-EASTASIASUB — font orientali mancanti e segni in comune (26 dicembre 2026)
+
+Quando il font di `w:eastAsia` non è installato né incorporato, LibreOffice 26.2.7.3 lo sostituisce **in base al nome**,
+qualunque sia `w:lang` (`sonda190.py`, 33 nomi, cinque lingue):
+
+| Font dichiarato | Sostituto |
+|---|---|
+| 黑体, SimHei | SimSun |
+| 楷体, FangSong, MingLiU, PMingLiU, 新細明體, MS Mincho, ＭＳ 明朝, MS PMincho, Batang, 바탕 | Arial Unicode MS |
+| Meiryo | MS Gothic |
+| Gulim, 돋움 | Malgun Gothic |
+| ogni altro (等线, DengXian, KaiTi, Yu Mincho, Noto Sans CJK…) | MS UI Gothic |
+
+I caratteri che il sostituto non ha seguono il ripiego per singolo carattere già in uso. Se nemmeno il sostituto c'è (un
+altro PC, Linux) resta la scelta di prima. Restano le righe già misurate sui documenti veri per `맑은 고딕` e `宋体`.
+
+**Segni in comune:** virgolette tipografiche, lineette, `…`, frecce, simboli e forme (U+2010-2BFF) usano il font orientale
+se seguono un carattere orientale, se aprono un testo orientale, o se il run ha `w:hint="eastAsia"`. I segni di Latin-1
+(`· × ÷ ° ± § © £ ½`), il greco e il cirillico mai. Lacuna: `€` e `²`, che LibreOffice tratta come segni in comune.
+
+Test: `engine/tests/script_slot.rs`.

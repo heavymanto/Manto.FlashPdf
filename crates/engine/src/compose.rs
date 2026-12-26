@@ -12157,10 +12157,10 @@ impl Walk<'_> {
                             .font_family_cs
                             .clone()
                             .unwrap_or_else(|| script::CTL_DEFAULT_FAMILY.to_string()),
-                        script::ScriptClass::EastAsia => props
-                            .font_family_east_asia
-                            .clone()
-                            .unwrap_or_else(|| ldef_family(&props, self.styles)),
+                        script::ScriptClass::EastAsia => match &props.font_family_east_asia {
+                            Some(family) => table.east_asian_family(self.store, family),
+                            None => ldef_family(&props, self.styles),
+                        },
                         _ => ldef_family(&props, self.styles),
                     },
                 };
@@ -13355,6 +13355,8 @@ enum SymbolPiece {
 pub(crate) struct FontTable {
     /// The ladder family of each missing symbol (law L-SYMFALL).
     symbol_families: HashMap<(char, bool, bool), Option<&'static str>>,
+    /// The effective family of each eastAsia slot (law L-EASTASIASUB).
+    east_asian_families: HashMap<String, String>,
     by_request: HashMap<(String, bool, bool), usize>,
     by_face: HashMap<(String, String), usize>,
     faces: Vec<FontFace>,
@@ -13384,6 +13386,7 @@ pub(crate) struct FontTable {
 impl FontTable {
     pub(crate) fn new() -> Self {
         Self {
+            east_asian_families: HashMap::new(),
             by_request: HashMap::new(),
             by_face: HashMap::new(),
             faces: Vec::new(),
@@ -13436,6 +13439,28 @@ impl FontTable {
     /// The vertical metrics of the face behind a render font index.
     pub(crate) fn face_metrics(&self, index: usize) -> FontMetrics {
         self.metrics[index]
+    }
+
+    /// The family that renders an eastAsia slot: the declared one when the
+    /// document embeds it or the machine has it, else its substitute (law
+    /// L-EASTASIASUB). The store records the missing family.
+    fn east_asian_family(&mut self, store: &FontStore, family: &str) -> String {
+        if let Some(effective) = self.east_asian_families.get(family) {
+            return effective.clone();
+        }
+        let mut effective = family;
+        if !self.embedded.contains_key(family) {
+            let resolved = store.resolve(family);
+            let missing =
+                resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort;
+            let substitute = script::east_asian_substitute(family);
+            if missing && !store.resolves_to_last_resort(substitute) {
+                effective = substitute;
+            }
+        }
+        self.east_asian_families
+            .insert(family.to_string(), effective.to_string());
+        effective.to_string()
     }
 
     /// Selects and loads the face for one (family, style) request,

@@ -373,12 +373,12 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
     dir.write("Probe.ttf", &ttf(&probe_latin()));
     let faces = [
         ("AaaDecoy", 111),
-        ("SimSun", 810),
-        ("Arial Unicode MS", 820),
-        ("MS Gothic", 830),
-        ("Malgun Gothic", 840),
-        ("MS UI Gothic", 850),
-        ("KaiTi", 860),
+        ("SimSun", 700),
+        ("Arial Unicode MS", 750),
+        ("MS Gothic", 800),
+        ("Malgun Gothic", 850),
+        ("MS UI Gothic", 900),
+        ("KaiTi", 600),
     ];
     for (family, units) in faces {
         let spec = FaceSpec {
@@ -390,17 +390,17 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
         dir.write(&format!("{family}.ttf"), &ttf(&spec));
     }
     for (declared, units) in [
-        ("黑体", 810),
-        ("SimHei", 810),
-        ("楷体", 820),
-        ("PMingLiU", 820),
-        ("바탕", 820),
-        ("Meiryo", 830),
-        ("돋움", 840),
-        ("等线", 850),
-        ("Noto Sans CJK SC", 850),
+        ("黑体", 700),
+        ("SimHei", 700),
+        ("楷体", 750),
+        ("PMingLiU", 750),
+        ("바탕", 750),
+        ("Meiryo", 800),
+        ("돋움", 850),
+        ("等线", 900),
+        ("Noto Sans CJK SC", 900),
         // An installed family needs none.
-        ("KaiTi", 860),
+        ("KaiTi", 600),
     ] {
         let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="{declared}""#);
         let composed = compose_body(&dir, &paragraph(&slots, "", "移a"));

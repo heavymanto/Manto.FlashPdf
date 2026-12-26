@@ -61,6 +61,19 @@ pub const CTL_FALLBACK_LADDER: [&str; 7] = [
     "Ebrima",
 ];
 
+/// The family that stands in for a missing `family` of the eastAsia slot
+/// (law L-EASTASIASUB, R-10), whatever the language of the text.
+pub fn east_asian_substitute(family: &str) -> &'static str {
+    match family {
+        "黑体" | "SimHei" => "SimSun",
+        "楷体" | "FangSong" | "MingLiU" | "PMingLiU" | "新細明體" | "MS Mincho" | "ＭＳ 明朝"
+        | "MS PMincho" | "Batang" | "바탕" => "Arial Unicode MS",
+        "Meiryo" => "MS Gothic",
+        "Gulim" | "돋움" => "Malgun Gothic",
+        _ => "MS UI Gothic",
+    }
+}
+
 /// Whether `face` maps every non-whitespace character of `text`
 /// through its cmap (the coverage test of the ladder).
 pub fn covered(face: &fonts::FontFace, text: &str) -> bool {
