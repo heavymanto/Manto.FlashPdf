@@ -406,3 +406,19 @@ fn a_glued_text_does_not_wait_for_the_indent() {
     assert_eq!(nothing, (1082, 1082 + 165));
     assert_eq!(hanging_level("glue-tab", ""), (1082, 1442));
 }
+
+#[test]
+fn the_number_aligns_on_its_position() {
+    // L-LVLJC (`sonda283.py`): the position is the end of a right number
+    // and the middle of a centered one; a glued space counts, the text
+    // after a tab does not move.
+    let jc = |name: &str, value: &str, suffix: &str| {
+        hanging_level(name, &format!(r#"{suffix}<w:lvlJc w:val="{value}"/>"#))
+    };
+    assert_eq!(jc("jc-left", "left", ""), (1082, 1442));
+    assert_eq!(jc("jc-right", "right", ""), (1082 - 165, 1442));
+    assert_eq!(jc("jc-end", "end", ""), (1082 - 165, 1442));
+    assert_eq!(jc("jc-center", "center", ""), (1082 - 82, 1442));
+    let space = r#"<w:suff w:val="space"/>"#;
+    assert_eq!(jc("jc-space", "right", space), (1082 - 220, 1082));
+}
