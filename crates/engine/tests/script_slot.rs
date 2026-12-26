@@ -364,3 +364,46 @@ fn shared_marks_follow_the_east_asian_text() {
         );
     }
 }
+
+#[test]
+fn a_missing_east_asian_family_has_its_own_substitutes() {
+    // L-EASTASIASUB (R-10): the name decides, MS UI Gothic takes the
+    // rest. Each face maps the ideograph at a width of its own.
+    let dir = TempDir::new("l-slot-east-asia-substitute");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    let faces = [
+        ("AaaDecoy", 111),
+        ("SimSun", 810),
+        ("Arial Unicode MS", 820),
+        ("MS Gothic", 830),
+        ("Malgun Gothic", 840),
+        ("MS UI Gothic", 850),
+        ("KaiTi", 860),
+    ];
+    for (family, units) in faces {
+        let spec = FaceSpec {
+            family: family.to_string(),
+            subfamily: "Regular".to_string(),
+            ..FaceSpec::probe()
+        }
+        .with_glyph(CJK, units);
+        dir.write(&format!("{family}.ttf"), &ttf(&spec));
+    }
+    for (declared, units) in [
+        ("黑体", 810),
+        ("SimHei", 810),
+        ("楷体", 820),
+        ("PMingLiU", 820),
+        ("바탕", 820),
+        ("Meiryo", 830),
+        ("돋움", 840),
+        ("等线", 850),
+        ("Noto Sans CJK SC", 850),
+        // An installed family needs none.
+        ("KaiTi", 860),
+    ] {
+        let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="{declared}""#);
+        let composed = compose_body(&dir, &paragraph(&slots, "", "移a"));
+        assert_advances(&composed, &[at(units, 11.0), at(500, 11.0)]);
+    }
+}
