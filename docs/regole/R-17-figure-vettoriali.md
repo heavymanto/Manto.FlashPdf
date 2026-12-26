@@ -71,3 +71,33 @@ previsti (superficie, radar, bolle, azioni) restano un motivo `chart: …`.
 - Nei gruppi DrawingML `a:noFill` dentro `a:ln` spegne la linea; la linea «nascosta» in `a:extLst` non conta.
 
 Evidenza: L5-198 (da C ad A), L5-200, L5-204. Test: `docx-model/tests/vml_freeform.rs`, `group_lines.rs`, `engine/tests/vml_freeform.rs`.
+
+## L-ZORDER — ordine di sovrapposizione delle caselle (26 dicembre 2026)
+
+- Le caselle di testo ancorate di una pagina si dipingono in ordine crescente di `relativeHeight` (`z-index` nel VML);
+  a parità vale l'ordine del documento.
+- Con `behindDoc="1"` il valore passa sotto zero e conserva l'ordine relativo.
+
+**Lacuna dichiarata**: l'ordine vale fra le caselle; fra immagini, caselle e figure resta quello fisso del disegno.
+
+Evidenza: L5-204 pag. 3, L5-196 (SSIM 0,9824 → 0,9958). Test: `engine/tests/anchored_box.rs`.
+
+## L-BOXTURN — caselle ruotate di un quarto di giro (26 dicembre 2026)
+
+Misure: `sonda277.py` (DrawingML, 21 casi) e `sonda278.py` (VML, 18 casi).
+
+- A 90° e 270° il contorno ruota attorno al proprio centro: larghezza e altezza si scambiano.
+- Il testo **non** ruota: resta orizzontale, sulla larghezza e con l'allineamento verticale che aveva, e parte
+  dall'angolo in alto a sinistra del contorno ruotato. Può quindi uscire dal riempimento.
+- Il taglio delle righe in eccesso (L-BOXCLIP, R-29) usa l'altezza di prima della rotazione.
+- A 180° non cambia nulla.
+- La rotazione la dà la `mc:Choice`, anche quando a servire la casella è il gemello VML. La sola proprietà
+  `rotation` dello stile VML non ha effetto su una casella di testo.
+
+**Lacuna dichiarata**: gli altri angoli (la casella si disegna diritta).
+
+**Misurato, non ancora implementato** (`sonda279.py`, `sonda280.py`; nessun documento del corpus): in una casella VML
+senza gemello DrawingML lo spessore del bordo (`strokeweight`) si somma al margine interno su tutti e quattro i lati;
+con `mso-fit-shape-to-text:t` il contorno cresce fino a contenere il testo, il margine e il bordo.
+
+Evidenza: L5-204 (da C ad A). Test: `engine/tests/anchored_box.rs`.
