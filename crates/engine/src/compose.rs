@@ -17463,7 +17463,16 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt,
         single_tw,
-        blank_single_tw: 0,
+        blank_single_tw: a.blank_single_tw.max(b.blank_single_tw),
+    }
+}
+
+/// Whether the line still holds the paragraph mark alone, whatever its
+/// tabs count in the lead (L-TABLEAD).
+fn is_mark(mark: LineMetrics, line: LineMetrics) -> bool {
+    mark == LineMetrics {
+        blank_single_tw: mark.blank_single_tw,
+        ..line
     }
 }
 
@@ -17473,8 +17482,9 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
 /// already grew keeps the mark (the T30e signature shape).
 fn merge_ink(mark: &mut Option<LineMetrics>, line: LineMetrics, ink: LineMetrics) -> LineMetrics {
     match mark.take() {
-        Some(mark) if mark == line => LineMetrics {
+        Some(mark) if is_mark(mark, line) => LineMetrics {
             ambient_ascent_pt: 0.0,
+            blank_single_tw: line.blank_single_tw.max(ink.blank_single_tw),
             ..ink
         },
         _ => merge_metrics(line, ink),
@@ -17729,6 +17739,10 @@ fn tab_segment(
         // glyph and its pitch (probe-tabs p2 - a Cambria bold tab
         // run draws Cambria bold dots).
         let (face, tab_line_run) = walk.tab_run(tab_chunk.run, table)?;
+        // L-TABLEAD (R-02): the face of the tab never raises the line,
+        // but it counts in the lead a proportional rule adds below it.
+        let tab_single_tw = walk.pilcrow_metrics_of(tab_chunk.run, table)?.single_tw;
+        line_metrics.blank_single_tw = line_metrics.blank_single_tw.max(tab_single_tw);
         // G3 (law L-SDT-ROOM): a BLOCKED tab chunk counts its own
         // R-02 metrics in the combined line's box (probe 1 S4: a
         // tabs-only sz-44 run between sdt boxes raises the line
@@ -17855,7 +17869,7 @@ fn tab_segment(
             let own = walk.pilcrow_metrics_of(tab_chunk.run, table)?;
             if blank && reach_tw >= cur_flow.box_width_tw && !(last && reach_tw > area_tw) {
                 cur_flow.metrics = match mark {
-                    Some(mark) if mark == line_metrics => tab_row.unwrap_or(own),
+                    Some(mark) if is_mark(mark, line_metrics) => tab_row.unwrap_or(own),
                     _ => line_metrics,
                 };
                 if !metrics_flushed {
@@ -18295,7 +18309,6 @@ fn tab_segment(
                                 x_offset_pt: 0.0,
                             });
                         }
-                        line_metrics = merge_ink(&mut mark, line_metrics, dot_line.metrics);
                     }
                     // The post, right-aligned with its right edge at
                     // the stop.
