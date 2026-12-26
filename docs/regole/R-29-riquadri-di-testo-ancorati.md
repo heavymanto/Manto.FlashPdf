@@ -123,3 +123,20 @@ Evidenza: `sonda166e.py`, `sonda166f.py`. Documento: L5-182 (da C ad A).
 lascia lì, da noi scende sotto; con 300000 EMU coincidono.
 
 Test: `engine/tests/{textbox,txbx_after,anchored_box}.rs`.
+
+## L-BESIDEBEFORE — lo spazio sotto un ostacolo (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Quando un'immagine o un riquadro ancorati spingono sotto di sé una riga (`wrapTopAndBottom`, o nessun posto ai lati):
+
+1. la **prima riga di un paragrafo successivo** all'ospite conserva sotto l'ostacolo la parte di `spacing before` che supera
+   lo `spacing after` del paragrafo precedente;
+2. il paragrafo che ospita l'ancora non la riaggiunge: l'ostacolo parte già sotto il suo spazio;
+3. la riga conserva la sua **interlinea proporzionale** (anche l'ospite, anche in cima alla pagina), come L-FLOATLEAD.
+
+Sonde: `sonda196.py` 48/48, `sonda199.py` 24/24, `sonda198.py` 20/24. Documento: L5-230 (titolo «6. Loans», 12 pt).
+Il punto 3 corregge un valore atteso di `wrap_beside.rs` che era calcolato (2720 + 176), non misurato.
+
+**Lacune dichiarate:** un ospite con `spacing before` e l'ostacolo spostato in basso (20 pt) in LibreOffice scende sotto anche
+se la riga entrerebbe sopra, da noi resta sopra (i 4 casi mancanti). Nei file **senza `word/settings.xml`** LibreOffice somma
+gli spazi prima e dopo invece di prendere il maggiore, noi prendiamo sempre il maggiore (`sonda197.py`; nessun documento del
+corpus è in questo stato).
