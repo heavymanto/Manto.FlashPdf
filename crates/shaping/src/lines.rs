@@ -900,7 +900,9 @@ impl ShapedText {
             if self.text.is_char_boundary(glyph.byte_start)
                 && self.text[glyph.byte_start..].starts_with(' ')
             {
-                sum += self.prefix[index + 1] - self.prefix[index];
+                sum += self.runs[glyph.run]
+                    .compression_space_pt
+                    .unwrap_or(self.prefix[index + 1] - self.prefix[index]);
             }
         }
         sum

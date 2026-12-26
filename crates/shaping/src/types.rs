@@ -310,6 +310,9 @@ pub(crate) struct RunInfo {
     /// line box (contributes no metrics to the max of R-02 par.
     /// 4.2/4.4).
     pub(crate) metrics_exempt: bool,
+    /// What a space of the run counts for in the justified
+    /// compression, when not its own advance (L-JUSTLATIN).
+    pub(crate) compression_space_pt: Option<f64>,
     /// G3 (lotto 19, law L-NOBREAKHYPHEN): the run carries the
     /// non-breaking hyphen - a '-' (U+002D) that is never a division
     /// point of R-03 par. 4.1. The flag travels parallel to the

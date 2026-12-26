@@ -314,3 +314,14 @@ Verifica: 12 larghezze per lingua, giapponese 42 righe su 42, coreano 42 su 42. 
 
 **Lacune:** la lingua si riconosce dalla presenza di kana nel paragrafo, non da `w:lang`; nel testo giustificato LibreOffice
 allarga lo spazio tra tutti i caratteri; restano diversi i casi di `・ ー っ ッ 〜` in un testo cinese.
+
+## L-JUSTLATIN — la compressione conta lo spazio latino (26 dicembre 2026)
+
+In una riga giustificata (modalità 15) LibreOffice 26.2.7.3 accetta un'eccedenza di un quarto degli spazi. La larghezza che
+conta è quella dello spazio nel **font latino** del testo, anche quando gli spazi sono disegnati nel font orientale
+(`w:hint="eastAsia"`): 0,75 pt per spazio a corpo 12 in Times New Roman, con SimSun (6 pt), MS UI Gothic (3,6 pt) e Arial
+Unicode MS (3,3 pt) (`sonda214.py`, 180 larghezze per font). La portano `ShapeRun::compression_space_pt` (I-05) e il motore.
+
+Lacuna: sulle soglie resta mezzo punto di scarto con font il cui spazio non è un numero intero di twip.
+
+Test: `shaping/tests/mode15_compression.rs`, `engine/tests/script_slot.rs`.

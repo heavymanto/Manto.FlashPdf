@@ -308,6 +308,7 @@ impl Shaper {
                 // 16.2 pt below on the sz-44 questionnaire coda).
                 metrics_exempt: run.text.bytes().all(|b| b == b' ')
                     && !blank_blocked.get(run_index).copied().unwrap_or(false),
+                compression_space_pt: run.compression_space_pt,
                 // G3 (lotto 19, law L-NOBREAKHYPHEN): the element's
                 // own chunk rides its flag (a missing entry reads
                 // breakable, so every other caller is unchanged).

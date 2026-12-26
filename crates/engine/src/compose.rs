@@ -12350,6 +12350,32 @@ impl Walk<'_> {
                     && props.font_hint == Some(docx_model::FontHint::EastAsia)
                     && props.font_family_east_asia.is_none())
                 .then_some(0.5);
+                // L-JUSTLATIN (R-03): the justified compression reads the
+                // space of the Latin font, whatever font sets it.
+                let compression_space_pt = if self.justify_compression
+                    && class == script::ScriptClass::EastAsia
+                    && text.contains(' ')
+                {
+                    let latin = ldef_family(&props, self.styles);
+                    let (face, _) = table.select(self.store, &latin, bold, italic)?;
+                    let space = self.shaper.shape(&[ShapeRun {
+                        text: " ".to_string(),
+                        face,
+                        size_pt: run_size_pt,
+                        kern: false,
+                        tracking_pt: 0.0,
+                        scale_percent: 100,
+                        advance_tw: None,
+                        raise_tw: 0,
+                        box_size_pt: None,
+                        space_advance_em: None,
+                        compression_space_pt: None,
+                    }])?;
+                    let line = space.break_lines(f64::INFINITY).into_iter().next();
+                    line.map(|line| line.width_pt)
+                } else {
+                    None
+                };
                 let scale =
                     shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
                 shape_runs.push(ShapeRun {
@@ -12367,7 +12393,7 @@ impl Walk<'_> {
                         placement.map(|_| size_pt)
                     },
                     space_advance_em,
-                    compression_space_pt: None,
+                    compression_space_pt,
                 });
                 no_break.push(RunFlags {
                     no_break: chunk.no_break_hyphen,
