@@ -3382,6 +3382,20 @@ fn parse_wps_choice(
                         // EMU verbatim (absent = 0, the ECMA
                         // default). The anchor stays transparent -
                         // its children flow as their own events.
+                        // L-ZORDER (R-17): the stacking height, below
+                        // zero when the shape lies behind the text.
+                        let height = scanner
+                            .attribute(element, "relativeHeight")?
+                            .and_then(|raw| raw.parse::<u32>().ok())
+                            .map_or(0, |raw| i32::try_from(raw).unwrap_or(i32::MAX));
+                        let behind = scanner
+                            .attribute(element, "behindDoc")?
+                            .is_some_and(|raw| raw == "1" || raw == "true");
+                        position.z_index = if behind {
+                            (height - i32::MAX).min(-1)
+                        } else {
+                            height
+                        };
                         position.dist_top = Emu::new(
                             scanner
                                 .attribute(element, "distT")?
@@ -4748,6 +4762,11 @@ fn parse_alternate_content(
         }
         textbox.position.fits_text |= wps.position.fits_text;
         textbox.position.effect_extent = wps.position.effect_extent;
+        // L-BOXTURN (R-17): the Choice owns the turn; the `rotation` of
+        // the VML style alone turns nothing.
+        if !wps.position.inline {
+            textbox.position.rotation_60000 = wps.position.rotation_60000;
+        }
         if wps.position.text_middle_anchored {
             textbox.position.text_middle_anchored = true;
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;

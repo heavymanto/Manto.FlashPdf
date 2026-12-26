@@ -262,3 +262,106 @@ fn an_empty_host_stays_beside_the_box_with_little_room() {
     let body = par("", WORD) + &par("", &text_box(0, 9664)) + &empty + &par("", WORD);
     assert_eq!(last_top(&compose(&body)), 400 * 6);
 }
+
+#[test]
+fn boxes_stack_by_their_relative_height() {
+    // L-ZORDER (R-17): the real L5-204 declares its boxes out of order and
+    // LibreOffice paints them by `relativeHeight`; equal heights keep the
+    // order of the document.
+    let at = |height: u32, x: i32| {
+        let place = format!(r#"relativeHeight="{height}" behindDoc="0""#);
+        par("", &text_box(x, 500).replace(r#"behindDoc="0""#, &place))
+    };
+    let body = at(251_658_259, 3000) + &at(251_658_242, 1000) + &at(251_658_259, 2000);
+    let composed = compose(&body);
+    let lefts: Vec<i32> = composed.document.pages[0]
+        .textboxes
+        .iter()
+        .map(|shape| shape.x_tw.get())
+        .collect();
+    let first = lefts[0];
+    let steps: Vec<i32> = lefts.iter().map(|left| left - first).collect();
+    assert_eq!(steps, [0, 2000, 1000]);
+}
+
+#[test]
+fn a_quarter_turn_moves_the_text_with_the_corner() {
+    // L-BOXTURN (`sonda277.py`): the outline turns around its centre; the
+    // text stays upright, on the width it had, from the corner of the
+    // turned outline.
+    let boxes = |rotation: i64| {
+        let turned = format!(r#"<wps:spPr><a:xfrm rot="{rotation}"/>"#);
+        let shape = text_box(1000, 3000)
+            .replace("<wps:spPr>", &turned)
+            .replace("<w:p/>", "<w:p><w:r><w:t>word</w:t></w:r></w:p>");
+        let composed = compose(&par("", &shape));
+        let page = &composed.document.pages[0];
+        let place = |shape: &pdf_out::RenderTextbox| {
+            let at = (shape.x_tw.get(), shape.y_tw.get());
+            (at, shape.width_tw.get(), shape.height_tw.get())
+        };
+        page.textboxes
+            .iter()
+            .map(|shape| (place(shape), shape.fill.is_some(), shape.lines.len()))
+            .collect::<Vec<_>>()
+    };
+    let ((x, y), width, height) = boxes(0)[0].0;
+    assert_eq!((width, height), (3000, 1440));
+    let corner = (x + 780, y - 780);
+    for quarter in [5_400_000, 16_200_000] {
+        let expected = [
+            ((corner, 1440, 3000), true, 0),
+            ((corner, 3000, 1440), false, 1),
+        ];
+        assert_eq!(boxes(quarter), expected);
+    }
+}
+
+/// The box of `text_box` turned by `rotation`, with one line per word.
+fn turned_box(rotation: i64, words: usize) -> String {
+    let line = par("", WORD).repeat(words);
+    text_box(1000, 3000)
+        .replace(
+            "<wps:spPr>",
+            &format!(r#"<wps:spPr><a:xfrm rot="{rotation}"/>"#),
+        )
+        .replace("<w:p/>", &line)
+}
+
+#[test]
+fn a_turned_box_drops_the_lines_below_its_own_height() {
+    // `sonda277.py`, case `r90molte`: the clip of L-BOXCLIP reads the
+    // height before the turn.
+    let lines = |rotation: i64| {
+        let composed = compose(&par("", &turned_box(rotation, 6)));
+        let boxes = &composed.document.pages[0].textboxes;
+        boxes.last().expect("the text").lines.len()
+    };
+    assert_eq!(lines(0), 4);
+    assert_eq!(lines(5_400_000), 4);
+}
+
+#[test]
+fn the_vml_twin_turns_with_its_choice() {
+    // The real L5-204: the fallback serves the box, the Choice owns the
+    // turn. The VML `rotation` alone turns nothing (`sonda278.py`).
+    let twin = concat!(
+        r#"</mc:Choice><mc:Fallback><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" "#,
+        r#"style="position:absolute;margin-left:50pt;margin-top:4.4pt;width:150pt;height:72pt;"#,
+        r#"rotation:-90;z-index:5"><v:textbox><w:txbxContent><w:p><w:r><w:t>word</w:t></w:r></w:p>"#,
+        r#"</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"#
+    );
+    let widths = |rotation: i64| {
+        let shape = turned_box(rotation, 1)
+            .replace(r#"<wp:wrapSquare wrapText="bothSides"/>"#, "<wp:wrapNone/>")
+            .replace("</mc:Choice>", twin);
+        let composed = compose(&par("", &shape));
+        let boxes = &composed.document.pages[0].textboxes;
+        boxes
+            .iter()
+            .map(|shape| shape.width_tw.get())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(widths(0), [3000]);
+    assert_eq!(widths(16_200_000), [1440, 3000]);
+}

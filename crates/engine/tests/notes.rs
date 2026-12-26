@@ -52,7 +52,7 @@ fn notes_face() -> FaceSpec {
     for digit in "123".chars() {
         face = face.with_glyph(digit, 500);
     }
-    face
+    face.with_glyph('.', 250)
 }
 
 /// The fixture styles: docDefaults give the default run the probe face
@@ -543,4 +543,149 @@ fn a_reference_after_equal_runs_keeps_its_note() {
         .map(|line| line_text(&notes_face(), line))
         .collect();
     assert!(texts.iter().any(|text| text.ends_with("Uno")), "{texts:?}");
+}
+
+/// The x and the text of the runs of every note line, for notes made of
+/// one-word paragraphs with the given properties.
+fn note_runs(name: &str, notes: &[&[&str]]) -> Vec<Vec<(i32, String)>> {
+    let dir = TempDir::new(name);
+    let mut references = String::new();
+    let mut entries = String::new();
+    for (index, properties) in notes.iter().enumerate() {
+        let id = index as u32 + 1;
+        references += &paragraph(&(run(RPR, "Nota") + &reference("footnote", id)));
+        let content: String = properties
+            .iter()
+            .map(|ppr| paragraph(&format!("<w:pPr>{ppr}</w:pPr>{}", run(RPR, "Uno"))))
+            .collect();
+        entries += &footnote_entry(id as i32, &content);
+    }
+    let level = concat!(
+        r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+        r#"<w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>"#
+    );
+    let numbering = format!(
+        concat!(
+            r#"<w:numbering xmlns:w="{}"><w:abstractNum w:abstractNumId="1">{}</w:abstractNum>"#,
+            r#"<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#
+        ),
+        support::W_NS,
+        level
+    );
+    dir.write("Probe.ttf", &ttf(&notes_face()));
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&references)
+        .with_styles(&styles())
+        .with_numbering(&numbering)
+        .with_footnotes(&footnotes_part(&entries));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let count: usize = notes.iter().map(|note| note.len()).sum();
+    let mut lines: Vec<&RenderLine> = composed.document.pages[0].lines.iter().collect();
+    lines.sort_by_key(|line| line.baseline_tw.get());
+    lines[lines.len() - count..]
+        .iter()
+        .map(|line| {
+            let runs = line.runs.iter().map(|run| {
+                let alone = RenderLine {
+                    runs: vec![run.clone()],
+                    ..(*line).clone()
+                };
+                (run.x_tw.get() - 722, line_text(&notes_face(), &alone))
+            });
+            runs.collect()
+        })
+        .collect()
+}
+
+fn placed(runs: &[(i32, &str)]) -> Vec<(i32, String)> {
+    runs.iter()
+        .map(|(x, text)| (*x, text.to_string()))
+        .collect()
+}
+
+#[test]
+fn the_first_line_of_a_note_reads_its_indent() {
+    // L-NOTEINDENT (R-27, `sonda281.py`).
+    let first = r#"<w:ind w:firstLine="400"/>"#;
+    let hanging = r#"<w:ind w:left="400" w:hanging="300"/>"#;
+    let lines = note_runs("note-indent", &[&[first, first], &[hanging, hanging]]);
+    let starts: Vec<i32> = lines.iter().map(|runs| runs[0].0).collect();
+    assert_eq!(starts, [400, 400, 100, 100]);
+}
+
+#[test]
+fn the_mark_takes_the_place_of_the_first_number_of_a_note() {
+    // L-NOTENUM (R-27, `sonda281.py`): the number counts but the mark
+    // stands in its place; the notes share one sequence.
+    let item = r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#;
+    let lines = note_runs("note-number", &[&[item, item], &["", item]]);
+    assert_eq!(lines[0], placed(&[(360, "1"), (720, "Uno")]));
+    assert_eq!(lines[1], placed(&[(360, "2."), (720, "Uno")]));
+    assert_eq!(lines[2][0], (0, "2".to_string()));
+    assert_eq!(lines[3], placed(&[(360, "3."), (720, "Uno")]));
+}
+
+#[test]
+fn a_direct_superscript_does_not_reach_the_note_mark() {
+    // L-NOTEMARK (`sonda281.py`): only the styles shape the mark.
+    let dir = TempDir::new("note-direct-superscript");
+    let body = paragraph(&(run(RPR, "Nota") + &reference("footnote", 1)));
+    let mark = format!("<w:r>{SUP_RPR}<w:footnoteRef/></w:r>");
+    let note = footnote_entry(1, &paragraph(&(mark + &run(RPR, "Uno"))));
+    let composed = compose(&dir, &body, Some(&footnotes_part(&note)), None);
+    let mark = &line_at(&composed.document.pages[0], 16074).runs[0];
+    assert_eq!((mark.size_pt, mark.baseline_offset_tw.get()), (11.0, 0));
+}
+
+#[test]
+fn the_named_style_shapes_every_note_mark() {
+    // L-NOTEMARK (`sonda284.py`-`sonda286.py`): the style NAMED "footnote
+    // reference" answers for every mark, whatever the run declares.
+    let dir = TempDir::new("note-mark-style");
+    let styled = |id: &str, name: &str, props: &str| {
+        format!(
+            r#"<w:style w:type="character" w:styleId="{id}"><w:name w:val="{name}"/><w:rPr>{props}</w:rPr></w:style>"#
+        )
+    };
+    let extra = styled(
+        "Rif",
+        "footnote reference",
+        r#"<w:vertAlign w:val="superscript"/>"#,
+    ) + &styled("Big", "Big", r#"<w:sz w:val="44"/>"#);
+    let sheet = styles().replace("</w:styles>", &format!("{extra}</w:styles>"));
+    let marks = [
+        "",
+        r#"<w:rStyle w:val="Big"/>"#,
+        r#"<w:color w:val="FF0000"/>"#,
+    ];
+    let mut body = String::new();
+    let mut entries = String::new();
+    for (index, mark) in marks.iter().enumerate() {
+        let id = index as u32 + 1;
+        body += &reference("footnote", id);
+        let mark = format!("<w:r><w:rPr>{mark}</w:rPr><w:footnoteRef/></w:r>");
+        entries += &footnote_entry(id as i32, &paragraph(&(mark + &run(RPR, "Uno"))));
+    }
+    dir.write("Probe.ttf", &ttf(&notes_face()));
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&paragraph(&(run(RPR, "Nota") + &body)))
+        .with_styles(&sheet)
+        .with_footnotes(&footnotes_part(&entries));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    for line in &lines[lines.len() - 3..] {
+        let mark = &line.runs[0];
+        assert_eq!((mark.size_pt, mark.baseline_offset_tw.get()), (6.4, 74));
+        assert_eq!(mark.color, line.runs[1].color);
+    }
 }

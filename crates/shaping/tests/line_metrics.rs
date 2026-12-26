@@ -373,3 +373,71 @@ fn an_inner_blank_keeps_its_single_apart() {
     let last = metrics_of(vec![run("aa", 10.0), run(" ", 20.0)]);
     assert_eq!((last.single_tw, last.blank_single_tw), (200, 0));
 }
+
+#[test]
+fn an_east_asian_box_grows_after_its_rounding() {
+    // `sonda276.py`, six faces at 52 sizes: the whole-twip box of
+    // L-FONTBOX times 1.27, cut to the twip. MS Gothic, 220/-36 on 256
+    // units: size, first baseline, pitch.
+    for (size_pt, ascent_tw, single_tw) in [
+        (10.0, 218, 254),
+        (10.5, 229, 266),
+        (11.0, 240, 279),
+        (12.0, 261, 304),
+        (14.0, 306, 355),
+        (15.0, 327, 381),
+    ] {
+        let mut spec = FaceSpec::new()
+            .with_units_per_em(256)
+            .with_hhea(220, -36, 0)
+            .with_glyph('H', 128);
+        spec.code_pages = Some(1 << 17);
+        let metrics = metrics_of(vec![ShapeRun {
+            text: "H".to_string(),
+            face: face(&spec),
+            size_pt,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+            compression_space_pt: None,
+        }]);
+        let measured = (metrics.ascent_pt * 20.0).round() as i32;
+        assert_eq!(
+            (measured, metrics.single_tw),
+            (ascent_tw, single_tw),
+            "{size_pt} pt"
+        );
+    }
+}
+
+#[test]
+fn fonts_of_different_shape_make_one_box() {
+    // L-MIXBOX (R-02, `sonda288.py`): the single of a mixed line is the
+    // highest ascent plus the lowest descent, higher than either font.
+    // At 10 pt: 180 + 20 and 120 + 80 twips.
+    let run = |letter: char, ascender: i16, descender: i16| {
+        let spec = FaceSpec::new()
+            .with_hhea(ascender, descender, 0)
+            .with_glyph(letter, 100);
+        ShapeRun {
+            text: letter.to_string(),
+            face: face(&spec),
+            size_pt: 10.0,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+            compression_space_pt: None,
+        }
+    };
+    let metrics = metrics_of(vec![run('a', 900, -100), run('b', 600, -400)]);
+    assert!(approx(metrics.ascent_pt, 9.0) && approx(metrics.descent_pt, 4.0));
+    assert_eq!(metrics.single_tw, 260);
+}

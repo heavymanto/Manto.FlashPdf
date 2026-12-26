@@ -198,3 +198,20 @@ L4-088, L4-108. Test: `engine/tests/marker_chain.rs`. Non coperto: `w:themeColor
 Evidenza: `sonda169.py`, `sonda169b.py`, `sonda169c.py`. Documenti: L4-089, L4-090, L6-235.
 Test: `docx-styles/tests/numbering_style_indent.rs`.
 **Lacuna:** quelli scritti in uno stile non sono letti; in LibreOffice vincono anche sul `w:left` diretto.
+
+## L-SUFFGLUE — testo incollato al numero (26 dicembre 2026)
+
+Con `w:suff="space"` il testo comincia uno spazio dopo il numero, con `nothing` subito dopo, anche quando il numero
+finisce prima del rientro. Solo la tabulazione porta al rientro. Le righe seguenti restano al rientro.
+Vale nel corpo, nelle celle, nelle caselle e nelle note. Evidenza: `sonda282.py`, 18 casi su 18.
+
+## L-LVLJC — allineamento del numero (26 dicembre 2026)
+
+La posizione del numero (`left − hanging`, o `left + firstLine`) è il suo inizio, la sua metà con `center`, la sua fine
+con `right` o `end`. La larghezza comprende lo spazio di `w:suff="space"`. Il numero può uscire dal margine. Dopo una
+tabulazione il testo segue la legge di sempre (L-NUMSTOP), misurata dalla nuova fine del numero.
+Evidenza: `sonda282.py`, `sonda283.py`. Documento: L4-105 (righe corrette da 67% a 87%).
+**Lacuna:** se il numero a destra finisce esattamente sul rientro (`hanging` zero) il riferimento salta alla
+tabulazione seguente, da noi il testo resta al rientro.
+
+Test: `engine/tests/numbering_tab.rs`.

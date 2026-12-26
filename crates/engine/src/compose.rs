@@ -43,7 +43,9 @@ use docx_model::{
     RunProps, Section, TabAlignment, TabStop, Table, TableCell, TableWidth, VMerge, VertAlign,
     WrapKind,
 };
-use docx_styles::{NumberSuffix, NumberingFormat, NumberingInstance, Styles, TableResolution};
+use docx_styles::{
+    NumberSide, NumberSuffix, NumberingFormat, NumberingInstance, Styles, TableResolution,
+};
 use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
 use layout::{
     CellBlock, CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, LineNoteRef,
@@ -1795,10 +1797,9 @@ pub fn assemble_document(
                             })
                     }))
                     .collect(),
-                textboxes: page
-                    .textboxes
-                    .iter()
-                    .map(|tb| {
+                textboxes: stacked(&page.textboxes)
+                    .into_iter()
+                    .flat_map(|tb| {
                         // C3b (G3): the composed lines of a textbox
                         // are its OWN - the walk's parallel vectors
                         // pair by source index. The old
@@ -1850,7 +1851,7 @@ pub fn assemble_document(
                                 }
                             })
                             .collect();
-                        pdf_out::RenderTextbox {
+                        let shape = pdf_out::RenderTextbox {
                             x_tw: mantoconvert_units::Twips::new(tb.x_tw),
                             y_tw: mantoconvert_units::Twips::new(tb.y_tw),
                             width_tw: mantoconvert_units::Twips::new(tb.width_tw),
@@ -1870,7 +1871,8 @@ pub fn assemble_document(
                                 &tb.position,
                             )),
                             lines,
-                        }
+                        };
+                        turned(shape, tb.position.rotation_60000)
                     })
                     .collect::<Vec<_>>()
                     .into_iter()
@@ -4020,8 +4022,8 @@ pub(crate) fn compose_document(
                 // never see a zero step.
                 let dts = document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
                 let pen = match numbering_suffix {
-                    NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
-                    NumberSuffix::Nothing => marker_end.max(left),
+                    NumberSuffix::Space => marker_end + marker.space_tw,
+                    NumberSuffix::Nothing => marker_end,
                     NumberSuffix::Tab => {
                         number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
                     }
@@ -5535,6 +5537,17 @@ pub(crate) fn compose_document(
     // flow, no font, no reason - the layout vocabulary stays empty
     // and the certified bytes cannot move.
     let notes_start = paragraphs.len();
+    // L-NOTENUM (R-27): the notes count apart from the body.
+    let mut note_counters = HashMap::new();
+    let mut note_resets = std::collections::HashSet::new();
+    let mut note_numbering = CellNumbering {
+        counters: &mut note_counters,
+        fired_resets: &mut note_resets,
+        reasons: Vec::new(),
+        location: String::new(),
+        default_tab_stop: document.default_tab_stop,
+        html_space: HtmlSpace::of(document),
+    };
     let mut footnote_flows: Vec<NoteFlow> = Vec::with_capacity(footnote_drafts.len());
     for draft in &footnote_drafts {
         footnote_flows.push(compose_note_flow(
@@ -5551,6 +5564,7 @@ pub(crate) fn compose_document(
             &mut fallback_reasons,
             glue_modern,
             cell_compression,
+            &mut note_numbering,
         )?);
     }
     let mut endnote_flows: Vec<NoteFlow> = Vec::with_capacity(endnote_drafts.len());
@@ -5569,6 +5583,7 @@ pub(crate) fn compose_document(
             &mut fallback_reasons,
             glue_modern,
             cell_compression,
+            &mut note_numbering,
         )?);
     }
 
@@ -6589,8 +6604,6 @@ struct NoteFlowDraft<'a> {
     text: String,
     /// The entry's paragraphs, in order.
     paragraphs: &'a [Paragraph],
-    /// The marker run's character properties (T31x, law L6bis).
-    mark_props: Option<&'a Run>,
     /// The section of the paragraph carrying the first reference.
     section: usize,
 }
@@ -6769,7 +6782,6 @@ fn assign_note_numbers<'a>(
                     id: entry.id,
                     text,
                     paragraphs: &entry.paragraphs,
-                    mark_props: entry.mark_props.as_ref(),
                     section: section_index,
                 };
                 if is_endnote {
@@ -6813,15 +6825,36 @@ fn paragraph_dangling_notes(paragraph: &Paragraph, numbers: &NoteNumbers) -> Not
     notes
 }
 
+/// The mark of a numbered note as the number of its first line.
+fn note_mark(
+    walk: &Walk<'_>,
+    paragraph: &Paragraph,
+    table: &mut FontTable,
+) -> Result<Option<MarkerRun>, EngineError> {
+    let segments = segments_with(paragraph, None, None, false, false);
+    let Some(segment) = segments.first() else {
+        return Ok(None);
+    };
+    let pairs = compose_segment(walk, &segment.chunks, 0, None, table, false)?;
+    Ok(pairs.into_iter().next().and_then(|(flow, line)| {
+        Some(MarkerRun {
+            run: line.runs.into_iter().next()?,
+            glyphs: line.glyphs,
+            actual: line.actual,
+            marker_metrics: flow.metrics,
+            x_offset_tw: 0,
+            space_tw: 0,
+        })
+    }))
+}
+
 /// Composes one note flow (T21b, laws L5/L6): the entry's paragraphs
 /// join the tail of the walk output - the same `ParagraphFlow` shape
 /// the body composes, on the section of the note's first reference -
 /// with the auto-mark prepended: a synthetic default run carrying
 /// the sequence number, full size at the head of the note's first
 /// paragraph, the author content right after it (the measured
-/// golden shape). The plain path only: tabs mirror, no first-line
-/// box, no numbering markers (declared lacunae, zero instances - the
-/// campaign notes are default paragraphs). A reference nested inside
+/// golden shape). The tabs mirror (a declared lacuna). A reference nested inside
 /// the note renders nothing and reports one honest reason at the
 /// note's own location.
 #[allow(clippy::too_many_arguments)] // the composition consumes the
@@ -6844,6 +6877,7 @@ fn compose_note_flow(
     glue_modern: bool,
     // L-SLANTFIT: the explicit >= 15 gate.
     italic_room: bool,
+    numbering: &mut CellNumbering<'_>,
 ) -> Result<NoteFlow, EngineError> {
     let location = format!("{kind_name}s[{}]", draft.id);
     for original in draft.paragraphs {
@@ -6861,6 +6895,10 @@ fn compose_note_flow(
             push_reason_once(fallback_reasons, Feature::Math(name), &location);
         }
     }
+    numbering.location.clone_from(&location);
+    let mark_style = styles
+        .note_mark_style(kind_name == "endnote")
+        .map(str::to_string);
     let mut flow = NoteFlow {
         paragraphs: Vec::with_capacity(draft.paragraphs.len()),
     };
@@ -6870,24 +6908,29 @@ fn compose_note_flow(
         // marker's own character style (`footnotemark` in the L4-162
         // golden) - the cascade default when the entry carries none.
         let mut cloned = original.clone();
-        if index == 0 {
-            let mut marker = draft.mark_props.cloned().unwrap_or_default();
-            // R-27 (L-NOTEMARK): the styles give the mark its font and
-            // size, never the run that carries it.
-            marker.props.font_family = None;
-            marker.props.font_theme = None;
-            marker.props.font_size = None;
-            cloned.runs.insert(
-                0,
-                Run {
-                    style_id: marker.style_id,
-                    props: marker.props,
-                    content: vec![RunContent::Text(draft.text.clone())],
-                    ..Run::default()
-                },
-            );
-        }
         let resolved = styles.resolve_paragraph(&cloned);
+        let numbered = resolved
+            .numbering
+            .filter(|number| number.num_id != 0)
+            .is_some_and(|number| styles.numbering_instance(number.num_id).is_some());
+        let mut number_mark: Option<Paragraph> = None;
+        if index == 0 {
+            // R-27 (L-NOTEMARK): the named style gives the mark its look,
+            // never the run that carries it.
+            let mark = Run {
+                style_id: mark_style.clone(),
+                content: vec![RunContent::Text(draft.text.clone())],
+                ..Run::default()
+            };
+            if numbered {
+                number_mark = Some(Paragraph {
+                    runs: vec![mark],
+                    ..cloned.clone()
+                });
+            } else {
+                cloned.runs.insert(0, mark);
+            }
+        }
         // T31j stage 2 (the T22a declared gap closed): the note
         // threads wrap at the COLUMN width of the section that
         // carries the reference - the notes render inside the
@@ -6897,8 +6940,8 @@ fn compose_note_flow(
         // single-column corpus).
         let (filo_tw, filo_pt) = wrap_widths[draft.section];
         let thread = thread(&resolved, filo_tw, filo_pt);
-        let walk = Walk {
-            paragraph: &cloned,
+        let walk_of = |paragraph| Walk {
+            paragraph,
             styles,
             shaper,
             store,
@@ -6913,6 +6956,23 @@ fn compose_note_flow(
             glue_modern,
             italic_room,
         };
+        let walk = walk_of(&cloned);
+
+        // L-NOTENUM: the mark of a numbered note, composed by itself.
+        let mark = match &number_mark {
+            Some(paragraph) => note_mark(&walk_of(paragraph), paragraph, table)?,
+            None => None,
+        };
+        let start = if numbered {
+            number_start(&walk, &resolved, &thread, mark, numbering, table)?
+        } else {
+            NumberStart {
+                marker: None,
+                first: thread.first.clone(),
+                marker_x_tw: 0,
+            }
+        };
+        fallback_reasons.append(&mut numbering.reasons);
 
         let mut flow_lines: Vec<LineFlow> = Vec::new();
         let mut placed_lines: Vec<ComposedLine> = Vec::new();
@@ -6930,7 +6990,7 @@ fn compose_note_flow(
             .last()
             .is_some_and(|segment| !segment.chunks.is_empty());
         if kept.is_empty() {
-            let pairs = compose_segment(&walk, &[], 0, None, table, false)?;
+            let pairs = compose_segment(&walk, &[], 0, start.first.as_ref(), table, false)?;
             for (flow_line, placed) in pairs {
                 flow_lines.push(flow_line);
                 placed_lines.push(placed);
@@ -6940,8 +7000,8 @@ fn compose_note_flow(
             let pairs = compose_segment(
                 &walk,
                 &mirror_tabs(&segment.chunks),
-                0,
-                None,
+                number,
+                start.first.as_ref(),
                 table,
                 glue_final && number + 1 == kept.len(),
             )?;
@@ -6950,13 +7010,21 @@ fn compose_note_flow(
                 placed_lines.push(placed);
             }
         }
+        if let Some(mut marker) = start.marker
+            && let (Some(flow_line), Some(placed)) =
+                (flow_lines.first_mut(), placed_lines.first_mut())
+        {
+            flow_line.metrics = merge_metrics(flow_line.metrics, marker.marker_metrics);
+            marker.x_offset_tw = start.marker_x_tw - flow_line.box_left_tw;
+            placed.marker = Some(marker);
+        }
         // R-27 (L-NOTEMARK): the full line of the mark's own font - not
         // the raised glyph's - counts in the first line of the note.
         if index == 0
             && let Some(first) = flow_lines.first_mut()
         {
             let probe = Run {
-                style_id: draft.mark_props.and_then(|mark| mark.style_id.clone()),
+                style_id: mark_style.clone(),
                 ..Run::default()
             };
             let mark = walk.pilcrow_metrics_of(&probe, table)?;
@@ -11226,6 +11294,191 @@ fn tabs_before_text(chunks: &[Chunk<'_>]) -> bool {
             .any(|chunk| !chunk.tab && (!chunk.text.trim().is_empty() || chunk.checkbox.is_some()))
 }
 
+/// The boxes of a page from the lowest to the highest (L-ZORDER, R-17);
+/// equal heights keep the order of the document.
+fn stacked(textboxes: &[layout::Textbox]) -> Vec<&layout::Textbox> {
+    let mut order: Vec<_> = textboxes.iter().collect();
+    order.sort_by_key(|textbox| textbox.position.z_index);
+    order
+}
+
+/// A box after a quarter turn (L-BOXTURN, R-17): the outline turns around
+/// its centre, the text stays upright on the width it had and starts from
+/// the corner of the turned outline. Any other angle is a declared lacuna.
+fn turned(mut shape: pdf_out::RenderTextbox, rotation: i64) -> Vec<pdf_out::RenderTextbox> {
+    const QUARTER: i64 = 90 * 60_000;
+    if !matches!(rotation.rem_euclid(4 * QUARTER), q if q == QUARTER || q == 3 * QUARTER) {
+        return vec![shape];
+    }
+    let shift = (shape.width_tw.get() - shape.height_tw.get()) / 2;
+    shape.x_tw = Twips::new(shape.x_tw.get() + shift);
+    shape.y_tw = Twips::new(shape.y_tw.get() - shift);
+    let outline = pdf_out::RenderTextbox {
+        width_tw: shape.height_tw,
+        height_tw: shape.width_tw,
+        lines: Vec::new(),
+        ..shape.clone()
+    };
+    shape.fill = None;
+    shape.stroke = None;
+    vec![outline, shape]
+}
+
+/// The start of a numbered paragraph outside the body: the number, the
+/// box its first line breaks against and the x of the number.
+struct NumberStart {
+    marker: Option<MarkerRun>,
+    first: Option<FirstLineBox>,
+    marker_x_tw: i32,
+}
+
+/// The numbering of a paragraph of a text box or of a note. `mark` is the
+/// mark of a note, which takes the place of the number (L-NOTENUM, R-27):
+/// the number counts, the text starts at the indent or behind the mark.
+fn number_start(
+    walk: &Walk<'_>,
+    resolved: &ParagraphProps,
+    thread: &Thread,
+    mark: Option<MarkerRun>,
+    numbering: &mut CellNumbering<'_>,
+    table: &mut FontTable,
+) -> Result<NumberStart, EngineError> {
+    // L-TXBX-MARK (G3, the A4 half of L-TXBX-PAR): the numbering of
+    // this box paragraph - the counter update and the marker of its
+    // first line, the body walk's T16c/T28i machinery mirrored
+    // verbatim (the cell precedent L-CELLMARK). The counters are the
+    // BOX's own (the part precedent, declared unmeasured on the
+    // golden): a fresh map per textbox, the body's document-wide
+    // sequence never leaks in. A DECIMAL (or letter/roman) level
+    // counts; a BULLET level renders its literal lvlText; everything
+    // else - any other format, an empty bullet lvlText, a level the
+    // abstract does not define - keeps the honest reason at the
+    // textbox's location. A dangling numId (T12f) touches nothing
+    // here.
+    let mut marker: Option<MarkerRun> = None;
+    // The synthetic first-line box of the numbered paragraph (the
+    // tab pen, L-NUMTAB mirrored) and the marker's x in walk
+    // coordinates.
+    let mut numbering_first: Option<FirstLineBox> = None;
+    let mut marker_x_tw: i32 = 0;
+    let mut numbering_suffix = NumberSuffix::Tab;
+    let mut numbering_tab_stop: Option<i32> = None;
+    if let Some(num) = resolved.numbering.filter(|n| n.num_id != 0)
+        && let Some(instance) = walk.styles.numbering_instance(num.num_id)
+    {
+        let ilvl = num.level;
+        let format = instance.levels.get(&ilvl).map(|level| &level.num_fmt);
+        let counts = format.is_some_and(NumberingFormat::is_counter);
+        let bullet = matches!(format, Some(NumberingFormat::Bullet))
+            && instance
+                .levels
+                .get(&ilvl)
+                .is_some_and(|level| !level.lvl_text.is_empty());
+        let literal = matches!(format, Some(NumberingFormat::Literal));
+        if counts || bullet || literal {
+            let level = &instance.levels[&ilvl];
+            // Law L-SHAREDCOUNTER on the box's own map: the counters
+            // live on the abstract, the box's paragraphs continue
+            // one sequence; a startOverride resets it at its numId's
+            // first use of the level.
+            let counters = numbering.counters.entry(instance.abstract_id).or_default();
+            if let Some(reset) = instance.start_overrides.get(&ilvl)
+                && !numbering.fired_resets.contains(&(num.num_id, ilvl))
+            {
+                counters.insert(ilvl, *reset);
+                numbering.fired_resets.insert((num.num_id, ilvl));
+            }
+            let value = match counters.get(&ilvl) {
+                Some(value) => *value,
+                None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
+            };
+            marker = walk.marker(instance, ilvl, value, counters, table)?;
+            numbering_suffix = level.suffix;
+            numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
+            if counts || literal {
+                // Use-then-increment, the shallower paragraph
+                // resets the deeper levels (law L2). G3 (law
+                // L-NONE-RESET): a `none` level participates like a
+                // counting one (advance + reset), the bullet does
+                // not - the body-walk law mirrored verbatim.
+                counters.insert(ilvl, value + 1);
+                counters.retain(|&lvl, _| lvl <= ilvl);
+            }
+            if marker.is_none() && !level.lvl_text.is_empty() {
+                // The level text references a level the instance
+                // does not define: honest. An EMPTY lvlText (law
+                // L-EMPTYMARK) shapes to nothing by design.
+                push_reason_once(
+                    &mut numbering.reasons,
+                    Feature::Other("numbering: marker".to_string()),
+                    &numbering.location,
+                );
+            }
+        } else {
+            let name = match format {
+                Some(NumberingFormat::Bullet) => "bullet".to_string(),
+                Some(NumberingFormat::Other(raw)) => raw.clone(),
+                _ => "none".to_string(),
+            };
+            push_reason_once(
+                &mut numbering.reasons,
+                Feature::Other(format!("numbering: {name}")),
+                &numbering.location,
+            );
+        }
+    }
+    // L-NUMTAB mirrored (the body law, thread-relative coordinates -
+    // the wrap origin is the box's content border): the tab pen of
+    // the numbered first line - where the text after the marker
+    // starts and what it wraps against. The pen is the FIRST STOP
+    // past the marker's pen end: the implicit stop at `left` when
+    // the marker fits its zone, else the first stop of the default
+    // grid `k * defaultTabStop` (the document's declaration, the
+    // 709 tw LibreOffice metric fallback when absent). `w:suff`
+    // decides the separator (the body law).
+    let is_mark = mark.is_some();
+    if let Some(mark) = mark {
+        let x_offset_tw = marker.map_or(0, |number| number.x_offset_tw);
+        marker = Some(MarkerRun {
+            x_offset_tw,
+            ..mark
+        });
+    }
+    if let Some(marker) = &marker {
+        let left = thread.left_tw;
+        marker_x_tw = left + marker.x_offset_tw;
+        let advance: i32 = marker
+            .glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum();
+        let marker_end = marker_x_tw + advance;
+        let dts = numbering.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
+        let pen = match numbering_suffix {
+            _ if is_mark => marker_end.max(left),
+            NumberSuffix::Space => marker_end + marker.space_tw,
+            NumberSuffix::Nothing => marker_end,
+            NumberSuffix::Tab => {
+                number_tab_stop_tw(resolved, marker_end, left, numbering_tab_stop, dts)
+            }
+        };
+        // The pen never leaves the thread box (declared edge, zero
+        // measured instances).
+        let pen = pen.min(left + thread.width_tw);
+        let first_width_tw = thread.width_tw - (pen - left);
+        numbering_first = Some(FirstLineBox {
+            left_tw: pen,
+            width_tw: first_width_tw,
+            width_pt: first_width_tw as f64 / 20.0,
+        });
+    }
+    Ok(NumberStart {
+        marker,
+        first: numbering_first,
+        marker_x_tw,
+    })
+}
+
 /// Puts the lines of the sections with a document grid on it (law
 /// L-GRIDBOX, R-37), and turns the grid off for the paginator.
 fn snap_to_grid(mut layout: LayoutDocument) -> LayoutDocument {
@@ -11494,8 +11747,8 @@ fn compose_cell_paragraph(
             .filter(|v| *v > 0)
             .unwrap_or(709) as i32;
         let pen = match numbering_suffix {
-            NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
-            NumberSuffix::Nothing => marker_end.max(left),
+            NumberSuffix::Space => marker_end + marker.space_tw,
+            NumberSuffix::Nothing => marker_end,
             NumberSuffix::Tab => {
                 number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
             }
@@ -14071,6 +14324,19 @@ impl Walk<'_> {
         } else {
             0
         };
+        // L-LVLJC (R-05): the number ends on its position or straddles
+        // it, the glued space included.
+        let width_tw: i32 = glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum::<i32>()
+            + space_tw;
+        let x_offset_tw = x_offset_tw
+            - match level.number_side {
+                NumberSide::Start => 0,
+                NumberSide::Center => width_tw / 2,
+                NumberSide::End => width_tw,
+            };
         Ok(Some(MarkerRun {
             run: marker_run,
             glyphs,
@@ -17142,11 +17408,22 @@ fn compose_segment(
 /// the tab line carries the pre text plus its leader and post, so
 /// its box grows to the tallest ink.
 fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
+    let ascent_pt = a.ascent_pt.max(b.ascent_pt);
+    let descent_pt = a.descent_pt.max(b.descent_pt);
+    // L-MIXBOX (R-02): two boxes of text make one; an image or a grid
+    // keeps a single of its own.
+    let height_tw = |ascent: f64, descent: f64| ((ascent + descent) * 20.0).round() as i32;
+    let text = |line: &LineMetrics| line.single_tw == height_tw(line.ascent_pt, line.descent_pt);
+    let single_tw = if text(&a) && text(&b) {
+        height_tw(ascent_pt, descent_pt)
+    } else {
+        a.single_tw.max(b.single_tw)
+    };
     LineMetrics {
-        ascent_pt: a.ascent_pt.max(b.ascent_pt),
+        ascent_pt,
         ambient_ascent_pt: 0.0,
-        descent_pt: a.descent_pt.max(b.descent_pt),
-        single_tw: a.single_tw.max(b.single_tw),
+        descent_pt,
+        single_tw,
         blank_single_tw: 0,
     }
 }
@@ -18585,7 +18862,8 @@ fn compose_textbox(
     // L-BOXCLIP (R-29): LibreOffice does not write a line that starts
     // below the text area of a fixed box.
     let position = &textbox.position;
-    if !position.fits_text && position.height_tw > 0 && position.rotation_60000 == 0 {
+    let upright = position.rotation_60000 == 0 || !position.inline;
+    if !position.fits_text && position.height_tw > 0 && upright {
         let bottom_tw = position.height_tw - position.inset_bottom_tw - corner_tw;
         composed_lines.retain(|line| line.top_tw < bottom_tw);
     }
@@ -18689,126 +18967,11 @@ fn compose_textbox_paragraph(
         italic_room,
     };
 
-    // L-TXBX-MARK (G3, the A4 half of L-TXBX-PAR): the numbering of
-    // this box paragraph - the counter update and the marker of its
-    // first line, the body walk's T16c/T28i machinery mirrored
-    // verbatim (the cell precedent L-CELLMARK). The counters are the
-    // BOX's own (the part precedent, declared unmeasured on the
-    // golden): a fresh map per textbox, the body's document-wide
-    // sequence never leaks in. A DECIMAL (or letter/roman) level
-    // counts; a BULLET level renders its literal lvlText; everything
-    // else - any other format, an empty bullet lvlText, a level the
-    // abstract does not define - keeps the honest reason at the
-    // textbox's location. A dangling numId (T12f) touches nothing
-    // here.
-    let mut marker: Option<MarkerRun> = None;
-    // The synthetic first-line box of the numbered paragraph (the
-    // tab pen, L-NUMTAB mirrored) and the marker's x in walk
-    // coordinates.
-    let mut numbering_first: Option<FirstLineBox> = None;
-    let mut marker_x_tw: i32 = 0;
-    let mut numbering_suffix = NumberSuffix::Tab;
-    let mut numbering_tab_stop: Option<i32> = None;
-    if let Some(num) = resolved.numbering.filter(|n| n.num_id != 0)
-        && let Some(instance) = styles.numbering_instance(num.num_id)
-    {
-        let ilvl = num.level;
-        let format = instance.levels.get(&ilvl).map(|level| &level.num_fmt);
-        let counts = format.is_some_and(NumberingFormat::is_counter);
-        let bullet = matches!(format, Some(NumberingFormat::Bullet))
-            && instance
-                .levels
-                .get(&ilvl)
-                .is_some_and(|level| !level.lvl_text.is_empty());
-        let literal = matches!(format, Some(NumberingFormat::Literal));
-        if counts || bullet || literal {
-            let level = &instance.levels[&ilvl];
-            // Law L-SHAREDCOUNTER on the box's own map: the counters
-            // live on the abstract, the box's paragraphs continue
-            // one sequence; a startOverride resets it at its numId's
-            // first use of the level.
-            let counters = numbering.counters.entry(instance.abstract_id).or_default();
-            if let Some(reset) = instance.start_overrides.get(&ilvl)
-                && !numbering.fired_resets.contains(&(num.num_id, ilvl))
-            {
-                counters.insert(ilvl, *reset);
-                numbering.fired_resets.insert((num.num_id, ilvl));
-            }
-            let value = match counters.get(&ilvl) {
-                Some(value) => *value,
-                None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
-            };
-            marker = walk.marker(instance, ilvl, value, counters, table)?;
-            numbering_suffix = level.suffix;
-            numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
-            if counts || literal {
-                // Use-then-increment, the shallower paragraph
-                // resets the deeper levels (law L2). G3 (law
-                // L-NONE-RESET): a `none` level participates like a
-                // counting one (advance + reset), the bullet does
-                // not - the body-walk law mirrored verbatim.
-                counters.insert(ilvl, value + 1);
-                counters.retain(|&lvl, _| lvl <= ilvl);
-            }
-            if marker.is_none() && !level.lvl_text.is_empty() {
-                // The level text references a level the instance
-                // does not define: honest. An EMPTY lvlText (law
-                // L-EMPTYMARK) shapes to nothing by design.
-                push_reason_once(
-                    &mut numbering.reasons,
-                    Feature::Other("numbering: marker".to_string()),
-                    &numbering.location,
-                );
-            }
-        } else {
-            let name = match format {
-                Some(NumberingFormat::Bullet) => "bullet".to_string(),
-                Some(NumberingFormat::Other(raw)) => raw.clone(),
-                _ => "none".to_string(),
-            };
-            push_reason_once(
-                &mut numbering.reasons,
-                Feature::Other(format!("numbering: {name}")),
-                &numbering.location,
-            );
-        }
-    }
-    // L-NUMTAB mirrored (the body law, thread-relative coordinates -
-    // the wrap origin is the box's content border): the tab pen of
-    // the numbered first line - where the text after the marker
-    // starts and what it wraps against. The pen is the FIRST STOP
-    // past the marker's pen end: the implicit stop at `left` when
-    // the marker fits its zone, else the first stop of the default
-    // grid `k * defaultTabStop` (the document's declaration, the
-    // 709 tw LibreOffice metric fallback when absent). `w:suff`
-    // decides the separator (the body law).
-    if let Some(marker) = &marker {
-        let left = thread.left_tw;
-        marker_x_tw = left + marker.x_offset_tw;
-        let advance: i32 = marker
-            .glyphs
-            .iter()
-            .map(|glyph| round_twips(glyph.advance_pt))
-            .sum();
-        let marker_end = marker_x_tw + advance;
-        let dts = numbering.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
-        let pen = match numbering_suffix {
-            NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
-            NumberSuffix::Nothing => marker_end.max(left),
-            NumberSuffix::Tab => {
-                number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
-            }
-        };
-        // The pen never leaves the thread box (declared edge, zero
-        // measured instances).
-        let pen = pen.min(left + thread.width_tw);
-        let first_width_tw = thread.width_tw - (pen - left);
-        numbering_first = Some(FirstLineBox {
-            left_tw: pen,
-            width_tw: first_width_tw,
-            width_pt: first_width_tw as f64 / 20.0,
-        });
-    }
+    let NumberStart {
+        mut marker,
+        first: numbering_first,
+        marker_x_tw,
+    } = number_start(&walk, &resolved, &thread, None, numbering, table)?;
     // T18a (I-08 amendment) mirrored: the numbered paragraph takes
     // the synthetic pen box when its marker composed, the resolved
     // first-line box otherwise (a dangling numId keeps the T12f

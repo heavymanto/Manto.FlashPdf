@@ -200,6 +200,8 @@ pub struct NumberingLevel {
     /// (golden L5-60: one space past the pen end) and `nothing`
     /// (golden L3-112: the text at the pen end).
     pub suffix: NumberSuffix,
+    /// The `w:lvlJc` side of the number on its position (L-LVLJC).
+    pub number_side: NumberSide,
     /// The `w:start` counter value.
     pub start: u32,
     /// The marker's font family from the level `w:rPr`
@@ -240,6 +242,28 @@ pub enum NumberSuffix {
     Space,
     /// `w:suff w:val="nothing"`.
     Nothing,
+}
+
+/// Which part of the number sits on its position (`w:lvlJc`, law
+/// L-LVLJC): its start, its middle or its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NumberSide {
+    /// `left`, `start` and every other value.
+    Start,
+    /// `center`.
+    Center,
+    /// `right` and `end`.
+    End,
+}
+
+impl NumberSide {
+    fn from_raw(value: &str) -> Self {
+        match value {
+            "right" | "end" => NumberSide::End,
+            "center" => NumberSide::Center,
+            _ => NumberSide::Start,
+        }
+    }
 }
 
 impl NumberSuffix {
@@ -487,6 +511,7 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
         first_line_tw: None,
         tab_stop_tw: None,
         suffix: NumberSuffix::Tab,
+        number_side: NumberSide::Start,
         start: 1,
         marker_font: None,
         marker_size: None,
@@ -564,6 +589,12 @@ fn parse_level_fields(
             "w:suff" => {
                 if let Some(value) = attribute(scanner, element, "w:val")? {
                     level.suffix = NumberSuffix::from_raw(&value);
+                }
+                scanner.skip_content(self_empty)?;
+            }
+            "w:lvlJc" => {
+                if let Some(value) = attribute(scanner, element, "w:val")? {
+                    level.number_side = NumberSide::from_raw(&value);
                 }
                 scanner.skip_content(self_empty)?;
             }
