@@ -195,15 +195,16 @@ impl Shaper {
 
             // R-02 par. 4.1: hhea per run, the line gap folded into
             // the ascent, on whole twips (L-FONTBOX).
-            let scale = east_asian_scale(&face);
-            let ascender = f64::from(face.ascender()) * scale;
-            let descender = -f64::from(face.descender()) * scale;
+            let east_asian = declares_east_asian(&face);
+            let ascender = f64::from(face.ascender());
+            let descender = -f64::from(face.descender());
             let gap = f64::from(face.line_gap());
             let size = run.size_pt;
             let box_size = run.box_size_pt.unwrap_or(size);
             // L-POSITION: the shift joins the side it moves to.
             let raise_pt = f64::from(run.raise_tw) / 20.0;
-            let font_box = |size| crate::font_box::font_box(ascender, gap, descender, upem, size);
+            let font_box =
+                |size| crate::font_box::font_box(ascender, gap, descender, upem, size, east_asian);
             let own = font_box(box_size);
             let ascent_pt = f64::from(own.ascent_tw) / 20.0 + raise_pt.max(0.0);
             let ambient_ascent_pt = if run.box_size_pt.is_some() {
@@ -583,10 +584,10 @@ fn scaled_average(face: &FontFace, size_pt: f64, percent: u32, base: impl Fn(f64
     (width * f64::from(percent) / 100.0).floor() / base
 }
 
-/// How much taller than its metrics a face that declares an East Asian
-/// code page stands (law L-CJKLINE, R-02): ascender and descender grow,
-/// the gap does not. The declaration counts, not the glyphs.
-fn east_asian_scale(face: &rustybuzz::Face) -> f64 {
+/// Whether a face declares an East Asian code page and so stands taller
+/// than its metrics (law L-CJKLINE, R-02). The declaration counts, not the
+/// glyphs.
+fn declares_east_asian(face: &rustybuzz::Face) -> bool {
     /// Bits 17-21 of `ulCodePageRange1`: Japanese, simplified Chinese,
     /// Korean Wansung, traditional Chinese, Korean Johab.
     const EAST_ASIAN: u32 = 0b1_1111 << 17;
@@ -598,5 +599,5 @@ fn east_asian_scale(face: &rustybuzz::Face) -> f64 {
         .map_or(0, |raw| {
             u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]])
         });
-    if ranges & EAST_ASIAN == 0 { 1.0 } else { 1.27 }
+    ranges & EAST_ASIAN != 0
 }

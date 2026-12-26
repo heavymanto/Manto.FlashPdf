@@ -26,21 +26,31 @@ pub(crate) struct FontBox {
 }
 
 /// The box of a font at `size_pt`: ascender, line gap and descender (a
-/// positive depth) in units of `upem` to the em.
+/// positive depth) in units of `upem` to the em. The box of an `east_asian`
+/// face grows by 27 percent, the gap apart, and loses the fraction
+/// (L-CJKLINE, `sonda276.py`).
 pub(crate) fn font_box(
     ascender: f64,
     line_gap: f64,
     descender: f64,
     upem: f64,
     size_pt: f64,
+    east_asian: bool,
 ) -> FontBox {
     let sixths = |units: f64| (units * size_pt * 120.0 / upem).round();
     #[expect(clippy::cast_possible_truncation, reason = "whole twips")]
     let twips = |sixths: f64| (sixths / 6.0).round() as i32;
+    let grown = |twips: i32| {
+        if east_asian {
+            (i64::from(twips) * 127 / 100) as i32
+        } else {
+            twips
+        }
+    };
     let gap_tw = twips(sixths(line_gap));
     let ascent = sixths(ascender);
     FontBox {
-        ascent_tw: twips(ascent) + gap_tw,
-        single_tw: twips(ascent + sixths(descender)) + gap_tw,
+        ascent_tw: grown(twips(ascent)) + gap_tw,
+        single_tw: grown(twips(ascent + sixths(descender))) + gap_tw,
     }
 }

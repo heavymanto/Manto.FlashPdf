@@ -256,6 +256,8 @@ com'è**. Vale per ogni testo scritto con quel font, anche latino.
 | Microsoft YaHei | 1,0581 / 0,2617 / 0 | 1,3438 / 0,3324 | 1,3435 / 0,3325 |
 | Arial Unicode MS | 1,0688 / 0,2710 / 0 | 1,3574 / 0,3442 | 1,3575 / 0,3440 |
 
+- **Arrotondamento** (`sonda276.py`, sei caratteri per 52 corpi, 312 misure senza scarti): il fattore si applica ad ascesa e
+  altezza **già arrotondate** secondo L-FONTBOX, senza il gap, e il risultato si **tronca** al twip; poi si somma il gap.
 - **Decide la dichiarazione, non i caratteri:** su 230 font installati la regola non ha eccezioni; `MingLiU-ExtB` cresce
   senza avere nessuno degli ideogrammi di base, `Nirmala UI` (indiano) no.
 - **Dipende dalla versione:** LibreOffice 26.8.3.1 mette tutto sopra la riga, 0,27 × (ascendente + discendente + gap). Si segue
@@ -324,7 +326,7 @@ Ascendente, discendente e line gap si arrotondano **prima** di formare la riga, 
 - la discesa è la differenza fra le due.
 
 Sostituisce L-LINEQ, una tabella di casi con «un twip in più» che la formula spiega per intero, e precisa §4.1 e §4.9: la
-scatola non è più in virgola mobile. La scala asiatica (L-CJKLINE) si applica ad ascendente e discendente prima dell'arrotondamento.
+scatola non è più in virgola mobile. La scala asiatica si applica dopo (L-CJKLINE).
 
 Evidenza: `sonda270.py`, 12 caratteri per 52 corpi, 624 misure e nessuno scarto. Nel corpus le righe del testo coincidono con
 LibreOffice al twip in quasi tutte le pagine. Test: `shaping/tests/lineq.rs`, `shaping/tests/line_metrics.rs`.
