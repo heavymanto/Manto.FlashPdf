@@ -4020,8 +4020,8 @@ pub(crate) fn compose_document(
                 // never see a zero step.
                 let dts = document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
                 let pen = match numbering_suffix {
-                    NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
-                    NumberSuffix::Nothing => marker_end.max(left),
+                    NumberSuffix::Space => marker_end + marker.space_tw,
+                    NumberSuffix::Nothing => marker_end,
                     NumberSuffix::Tab => {
                         number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
                     }
@@ -11524,8 +11524,8 @@ fn compose_cell_paragraph(
             .filter(|v| *v > 0)
             .unwrap_or(709) as i32;
         let pen = match numbering_suffix {
-            NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
-            NumberSuffix::Nothing => marker_end.max(left),
+            NumberSuffix::Space => marker_end + marker.space_tw,
+            NumberSuffix::Nothing => marker_end,
             NumberSuffix::Tab => {
                 number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
             }
@@ -18824,8 +18824,8 @@ fn compose_textbox_paragraph(
         let marker_end = marker_x_tw + advance;
         let dts = numbering.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
         let pen = match numbering_suffix {
-            NumberSuffix::Space => (marker_end + marker.space_tw).max(left),
-            NumberSuffix::Nothing => marker_end.max(left),
+            NumberSuffix::Space => marker_end + marker.space_tw,
+            NumberSuffix::Nothing => marker_end,
             NumberSuffix::Tab => {
                 number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
             }
