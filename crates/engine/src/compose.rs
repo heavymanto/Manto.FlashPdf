@@ -2433,12 +2433,13 @@ fn is_double(style: &docx_model::BorderStyle) -> bool {
 
 /// A paragraph rule with the pen its style draws (law L-BSTYLE).
 /// The sides and the fill of a paragraph box (R-26, laws L-PBDRSIDE and
-/// L-PARASHD).
-fn box_sides(resolved: &ParagraphProps) -> layout::BoxSides {
+/// L-PARASHD). `level_hanging_tw` is the hanging of the list level, which
+/// serves when the paragraph declares none.
+fn box_sides(resolved: &ParagraphProps, level_hanging_tw: i32) -> layout::BoxSides {
     let indent = resolved.indent.unwrap_or_default();
     let first = match (indent.first_line, indent.hanging) {
         (Some(first_line), _) => first_line.get(),
-        (None, hanging) => -hanging.map_or(0, |tw| tw.get()),
+        (None, hanging) => -hanging.map_or(level_hanging_tw, |tw| tw.get()),
     };
     let fill = match resolved.shading {
         Some(ParagraphFill::Solid(color)) => Some(color),
@@ -3623,7 +3624,7 @@ pub(crate) fn compose_document(
                 justify_compression: resolved.alignment == Some(Alignment::Justify)
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
                 cond_run: Default::default(),
-                dark_cell: box_sides(&resolved).fill.is_some_and(background_is_dark),
+                dark_cell: box_sides(&resolved, 0).fill.is_some_and(background_is_dark),
                 in_cell: false,
                 // L-NBSPGLUE (re-diagnosis): the document's mode gate.
                 glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
@@ -3647,6 +3648,7 @@ pub(crate) fn compose_document(
             let mut numbering_first: Option<FirstLineBox> = None;
             let mut marker_x_tw: i32 = 0;
             let mut numbering_suffix = NumberSuffix::Tab;
+            let mut level_hanging_tw = 0;
             let mut numbering_tab_stop: Option<i32> = None;
             if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
                 && let Some(instance) = styles.numbering_instance(numbering.num_id)
@@ -3687,6 +3689,7 @@ pub(crate) fn compose_document(
                     };
                     marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
                     numbering_suffix = level.suffix;
+                    level_hanging_tw = level.hanging_tw.get();
                     numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
                     if counts || literal {
                         // Use-then-increment: the marker just shaped
@@ -5184,7 +5187,7 @@ pub(crate) fn compose_document(
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: drawn_rule(&resolved.border_bottom),
                     border_top: drawn_rule(&resolved.border_top),
-                    sides: box_sides(&resolved),
+                    sides: box_sides(&resolved, level_hanging_tw),
                     out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
                     frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
@@ -5217,7 +5220,7 @@ pub(crate) fn compose_document(
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: drawn_rule(&resolved.border_bottom),
                     border_top: drawn_rule(&resolved.border_top),
-                    sides: box_sides(&resolved),
+                    sides: box_sides(&resolved, level_hanging_tw),
                     out_of_flow: frame_leaves_flow(resolved.frame.as_ref()),
                     frame_at: frame_position(resolved.frame.as_ref()),
                     mark_revision: paragraph.mark_revision,
@@ -6714,7 +6717,7 @@ fn compose_note_flow(
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: drawn_rule(&resolved.border_bottom),
             border_top: drawn_rule(&resolved.border_top),
-            sides: box_sides(&resolved),
+            sides: box_sides(&resolved, 0),
             out_of_flow: false,
             frame_at: None,
             mark_revision: cloned.mark_revision,

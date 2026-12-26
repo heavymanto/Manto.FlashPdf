@@ -23,6 +23,8 @@
 3. I fili vanno dal bordo esterno alto al bordo esterno basso; dentro uno stesso riquadro non si interrompono,
    nemmeno nello spazio fra i paragrafi. Se ci sono i lati, le linee alta e bassa arrivano al loro bordo esterno.
 4. Per stare nello stesso riquadro devono essere uguali anche i lati.
+5. Nelle voci di elenco il limite sinistro è il segno: conta la sporgenza del livello di numerazione quando il paragrafo non
+   ne dichiara una (26 dicembre 2026, LibreOffice 26.2.7.3, `sonda201.py`, 24 casi). Documento: L4-111.
 
 ## L-PARASHD — lo sfondo (25 dicembre 2026)
 
