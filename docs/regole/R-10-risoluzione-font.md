@@ -409,3 +409,13 @@ sottoinsieme, altra etichetta).
 i font incorporati nel documento e le equazioni non sono coperti.
 
 Test: `pdf-out/tests/synthetic_style.rs`, `engine/tests/synthetic_style.rs`.
+
+## L-OPENSANS — Open Sans mancante diventa OpenSymbol (26 dicembre 2026)
+
+`Open Sans` (e `OpenSans`) non installato, né grassetto né corsivo, si risolve in **OpenSymbol**: spazi, cifre e simboli
+vengono da lì, le lettere che gli mancano da Segoe UI. Grassetto e corsivo seguono la regola generale
+(`sonda231.py`, 16 famiglie). Documento: L2-037, dove tutto si riduce a uno spazio.
+
+**Lacuna:** anche una famiglia di nome `Symbolic` fa lo stesso; altri nomi simili non misurati.
+
+Test: `engine/tests/script_slot.rs`.

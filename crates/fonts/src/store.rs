@@ -217,7 +217,25 @@ const ASIAN_DEFAULT_FAMILIES: [&str; 1] = ["맑은 고딕"];
 /// approximation for style usages outside the measured shapes -
 /// G3 L-SUBST measured the Aptos bold+italic row, the empty-name
 /// bold-italic stays unmeasured).
-const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 2] = [
+const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 4] = [
+    // L-OPENSANS (R-10): the upright regular Open Sans reads OpenSymbol;
+    // the letters it lacks fall back glyph by glyph.
+    (
+        "Open Sans",
+        FontStyle {
+            bold: false,
+            italic: false,
+        },
+        "OpenSymbol",
+    ),
+    (
+        "OpenSans",
+        FontStyle {
+            bold: false,
+            italic: false,
+        },
+        "OpenSymbol",
+    ),
     // G3 L-EMPTYFONT (8 Dec 2026, `TMP\g3\diag-render` verbale L2):
     // the empty family name + BOLD reads Bodoni MT Black too - the
     // same style-aware fallback measured for the absent theme
