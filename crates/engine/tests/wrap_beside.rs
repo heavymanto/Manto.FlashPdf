@@ -460,3 +460,28 @@ fn a_figure_without_room_at_its_sides_sends_the_text_below() {
     assert!(lines[0].baseline_tw.get() >= 720 + 2000);
     assert_eq!(first_runs(&composed)[0].0, 722);
 }
+
+#[test]
+fn a_page_break_leaves_the_figure_on_its_page() {
+    // L-BESIDEPAGE (R-29, L5-230): the text of the new page has the full
+    // thread, whoever carries the break.
+    let dir = TempDir::new("wrapbeside-page");
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let host = left_wrap_paragraph(square, "aaaaaa");
+    let next = text_paragraph(&words(20));
+    let page = r#"<w:r><w:br w:type="page"/></w:r></w:p>"#;
+    let first = |body: String| {
+        let composed = compose(&dir, &body);
+        let page = composed.document.pages.last().unwrap();
+        (
+            composed.document.pages.len(),
+            page.lines[0].runs[0].x_tw.get(),
+        )
+    };
+    let inside = host.replacen("</w:p>", page, 1);
+    assert_eq!(first(inside + &next), (2, 722));
+    let own = format!("<w:p>{page}");
+    assert_eq!(first(host.clone() + &own + &next), (2, 722));
+    let before = next.replacen("<w:pPr>", "<w:pPr><w:pageBreakBefore/>", 1);
+    assert_eq!(first(host + &before), (2, 722));
+}
