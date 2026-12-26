@@ -40,7 +40,7 @@ use crate::types::{
 /// spellings of Arial, "Courier" the GDI map to Courier New. They
 /// exist because real documents (DOCK-ADV) steer whole styles
 /// through them and LibreOffice resolves them to the real families.
-const SUBSTITUTIONS: [(&str, &str); 26] = [
+const SUBSTITUTIONS: [(&str, &str); 28] = [
     ("Calibri", "Carlito"),
     ("Cambria", "Caladea"),
     ("Arial", "Liberation Sans"),
@@ -105,12 +105,11 @@ const SUBSTITUTIONS: [(&str, &str); 26] = [
     // bench cascade hits `宋体` directly - L-LOCALNAME).
     ("맑은 고딕", "SimSun"),
     ("宋体", "SimSun"),
-    // G3 SCRIPT-COMPLESSI (law L-SCRIPTSLOT): the missing Mangal
-    // substitutes to Nirmala UI - the reference's complex-script
-    // substitution, the L5-179 golden's body face (the verbale's
-    // probe1: NirmalaUI-Bold carries the Devanagari body while our
-    // notdef count was 73.7%).
-    ("Mangal", "Nirmala UI"),
+    // L-CTLSUB (R-10): the Thai families of Windows; every other missing
+    // complex-script family is the engine's business.
+    ("Angsana New", "Tahoma"),
+    ("Cordia New", "Tahoma"),
+    ("Browallia New", "Tahoma"),
 ];
 
 /// The THEME-ONLY flat rows (G3 L-FONTTABLE (b), the verdict's

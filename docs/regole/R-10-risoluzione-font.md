@@ -386,7 +386,9 @@ Una famiglia sconosciuta nello slot `w:cs` (`Mangal`, `Raavi`, `Latha`, `Traditi
 **Arial Unicode MS** quando il testo complesso non è né grassetto né corsivo (`w:bCs`, `w:iCs`; `w:b` da solo non conta),
 qualunque sia la scrittura. `Angsana New`, `Cordia New` e `Browallia New` → Tahoma. Con uno stile si ripiega per scrittura:
 Nirmala UI per le indiane, come prima. I nomi con un sostituto della tabella metrica (`Helvetica`, `Verdana Pro`) non
-cambiano (`sonda217.py`, `sonda218.py`). Documento: L5-179.
+cambiano (`sonda217.py`, `sonda218.py`). Il sostituto vale solo per il testo complesso: il testo **latino** della stessa
+famiglia segue la regola generale delle famiglie mancanti (`sonda222.py`, 50 casi su 50), tranne le tre thailandesi, sempre
+Tahoma. La vecchia riga `Mangal` → Nirmala UI della tabella valeva per tutto ed è stata tolta. Documento: L5-179 (D → B).
 
 **Lacune** (nessun documento del corpus): thailandese con stile (LibreOffice: Microsoft Sans Serif), arabo ed ebraico con
 stile in una famiglia mancante, nessuna famiglia dichiarata. Test: `engine/tests/script_slot.rs`.

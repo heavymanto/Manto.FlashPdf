@@ -74,15 +74,6 @@ pub fn east_asian_substitute(family: &str) -> &'static str {
     }
 }
 
-/// The family that stands in for a missing upright `family` of the cs
-/// slot (law L-CTLSUB, R-10), whatever the script of the text.
-pub fn complex_substitute(family: &str) -> &'static str {
-    match family {
-        "Angsana New" | "Cordia New" | "Browallia New" => "Tahoma",
-        _ => CTL_DEFAULT_FAMILY,
-    }
-}
-
 /// Whether the eastAsia slot replaces `family` whatever the machine
 /// holds: the empty name of a theme, and the Korean name LibreOffice
 /// never finds (L-EATHEME, R-10).

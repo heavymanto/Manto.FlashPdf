@@ -13561,13 +13561,10 @@ impl FontTable {
     fn complex_family(&self, store: &FontStore, family: &str) -> String {
         let missing = !self.embedded.contains_key(family) && {
             let resolved = store.resolve(family);
-            resolved.class.is_some()
-                || resolved.origin == fonts::FontOrigin::LastResort
-                || (family == "Mangal" && resolved.family != family)
+            resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort
         };
-        let substitute = script::complex_substitute(family);
-        if missing && !store.resolves_to_last_resort(substitute) {
-            substitute.to_string()
+        if missing && !store.resolves_to_last_resort(script::CTL_DEFAULT_FAMILY) {
+            script::CTL_DEFAULT_FAMILY.to_string()
         } else {
             family.to_string()
         }

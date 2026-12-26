@@ -34,7 +34,7 @@
 //!   back to a face with coverage - the L5-174 golden renders the
 //!   `w:iCs` runs from Tahoma because the bench's Arial Italic
 //!   carries no Arabic glyphs (`font-coverage.txt`);
-//! * a missing family substitutes per-script: Mangal -> Nirmala UI
+//! * a missing styled family falls back per script: Mangal -> Nirmala UI
 //!   (the L5-179 golden's body face).
 //!
 //! RED stage: runtime - the cs/eastAsia slots and the hint are not
@@ -116,7 +116,7 @@ fn probe_decoy() -> FaceSpec {
     .with_glyph(DEVA, 111)
 }
 
-/// The Nirmala substitute of the Mangal row: the Devanagari probe
+/// The Devanagari fallback of a styled Mangal: the Devanagari probe
 /// at 850 units.
 fn probe_nirmala() -> FaceSpec {
     FaceSpec {
@@ -125,6 +125,15 @@ fn probe_nirmala() -> FaceSpec {
         ..FaceSpec::probe()
     }
     .with_glyph(DEVA, 850)
+}
+
+/// The plain default of a missing family: no Devanagari.
+fn probe_liberation() -> FaceSpec {
+    FaceSpec {
+        family: "Liberation Serif".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
 }
 
 /// The CTL default face (the law's constant family): the Arabic
@@ -317,21 +326,20 @@ fn italic_without_coverage_falls_back_to_the_ladder() {
 }
 
 #[test]
-fn mangal_substitutes_nirmala_ui() {
-    // The L5-179 law: the missing Mangal family substitutes to
-    // Nirmala UI (the reference's CTL substitution, the golden's
-    // body face) - the Devanagari renders from the substitute
-    // (850 units = 9.35), never notdef.
+fn a_styled_missing_complex_family_falls_back_by_script() {
+    // L-CTLSUB (`sonda217.py`): with `w:bCs` the missing Mangal draws
+    // its Devanagari from Nirmala UI, never from the first font at hand.
     let dir = TempDir::new("l-slot-mangal");
     dir.write("Probe.ttf", &ttf(&probe_latin()));
     dir.write("AaaDecoy.ttf", &ttf(&probe_decoy()));
     dir.write("NirmalaUI.ttf", &ttf(&probe_nirmala()));
+    dir.write("LiberationSerif.ttf", &ttf(&probe_liberation()));
     let composed = compose_body(
         &dir,
         &paragraph(
             r#"w:ascii="Mangal" w:hAnsi="Mangal" w:cs="Mangal""#,
-            "",
-            "क",
+            "<w:bCs/>",
+            &DEVA.to_string(),
         ),
     );
     assert_advances(&composed, &[at(850, 11.0)]);
@@ -555,6 +563,7 @@ fn a_missing_complex_family_reads_the_default_one_when_upright() {
     // script; bold and italic fall back by script as before.
     let dir = TempDir::new("l-slot-complex-substitute");
     dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("LiberationSerif.ttf", &ttf(&probe_liberation()));
     for (family, units) in [
         ("Nirmala UI", 850),
         ("Arial Unicode MS", 900),
