@@ -4862,7 +4862,23 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let top = baseline - ascent_tw(&eff);
                         let bottom = baseline + descent_tw(&eff);
                         if top < region_bottom && bottom > region_top {
-                            baseline = region_bottom + ascent_tw(&eff);
+                            // L-BESIDEBEFORE (R-29): below the region the
+                            // paragraph keeps the space before that its
+                            // neighbour's space after does not cover; the
+                            // region already hangs below the host's own.
+                            let before_tw = match &last {
+                                Some(LastUnit::Para { paragraph, .. })
+                                    if li == 0 && !barriers.contains_key(&pi) =>
+                                {
+                                    para.spacing_before_tw
+                                        - doc.paragraphs[*paragraph].spacing_after_tw.max(0)
+                                }
+                                _ => 0,
+                            };
+                            baseline = region_bottom + before_tw.max(0) + ascent_tw(&eff);
+                            // A line inside a paragraph takes no leading
+                            // there (`sonda207.py`).
+                            below_float = li == 0;
                             // L-BOXHOST: the mark needs no room.
                             if region_bottom <= area_bottom && doc.empty_box_hosts.contains(&pi) {
                                 baseline = baseline.min(area_bottom - descent_tw(&eff));
@@ -6464,10 +6480,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let exact_row = table.rows[active]
                         .tr_height
                         .is_some_and(|tr| tr.rule == HeightRule::Exact);
+                    // L-FLOATMIN (R-32): in a floating table a row splits
+                    // only when its minimum height fits.
+                    let floating_minimum = top_float.is_some()
+                        && table.rows[active].tr_height.is_some_and(|tr| {
+                            tr.rule == HeightRule::AtLeast && b + tr.val.get() > fit_bottom
+                        });
                     let would_split = !placement.remaining.is_empty() || placement.trailing_split;
                     if ((declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
                         && (cant_split_row
                             || exact_row
+                            || floating_minimum
                             || (placement.remaining.is_empty() && !placement.trailing_split)))
                         || (cant_split_row && would_split))
                         && current.len() > column.start

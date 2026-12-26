@@ -205,3 +205,55 @@ fn a_clearing_break_without_a_table_is_a_plain_line_break() {
     let text = growing(&format!("{WORD}{CLEAR}{WORD}"));
     assert_eq!(last(String::new(), &text), (2, 2));
 }
+
+/// The baseline of the last text line after a paragraph that holds only
+/// `content`, with natural lines and a mark of 20 pt.
+fn after_empty_lines(table: String, content: &str) -> i32 {
+    let natural = |text: String| text.replace(r#" w:line="400" w:lineRule="exact""#, "");
+    let holder = natural(format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/>"#,
+            r#"<w:rPr><w:sz w:val="40"/></w:rPr></w:pPr>{}</w:p>"#
+        ),
+        content
+    ));
+    let composed = compose(&format!(
+        "{}{table}{holder}{}",
+        natural(par("", "<w:t>top</w:t>")),
+        natural(par("", WORD))
+    ));
+    let lines = &composed.document.pages[0].lines;
+    let word = lines.iter().rfind(|line| !line.runs.is_empty());
+    word.expect("the text line").baseline_tw.get()
+}
+
+#[test]
+fn a_bare_break_line_beside_the_table_keeps_its_own_size() {
+    // L-SSIM-002 beside a table: the line of the break takes the size of
+    // its run, only the line after it the size of the mark.
+    let line = "<w:r><w:br/></w:r>";
+    assert_eq!(
+        after_empty_lines(float(3000, 0, 6), line),
+        after_empty_lines(String::new(), line)
+    );
+}
+
+#[test]
+fn a_clearing_break_leaves_the_mark_below_the_table() {
+    // L-BRCLEAR: the empty line under the table has the size of the
+    // mark, the line of the break the size of the text around it: the
+    // size of the break counts for neither.
+    let clear = |size: &str| format!("<w:r><w:rPr>{size}</w:rPr>{CLEAR}</w:r>");
+    let below = |content: &str| after_empty_lines(float(3000, 0, 6), content);
+    // The mark: 20 pt against the 11 pt of the text, a line of 1 em.
+    // The table is 2400 high and starts 1 lower.
+    let small = below(&clear("")) - 2401;
+    let plain = after_empty_lines(String::new(), "");
+    assert_eq!(small, plain, "the mark is the only line under the table");
+    let big = r#"<w:sz w:val="72"/>"#;
+    assert_eq!(below(&clear(big)), below(&clear("")));
+    assert_eq!(
+        after_empty_lines(String::new(), &clear(big)),
+        after_empty_lines(String::new(), &clear(""))
+    );
+}

@@ -23,6 +23,11 @@ use mantoconvert_units::Twips;
 pub(crate) fn split_document(model: &mut Document, styles: &Styles) -> BTreeSet<(usize, usize)> {
     let mut cleared = BTreeSet::new();
     for (section_index, section) in model.sections.iter_mut().enumerate() {
+        for block in &mut section.body {
+            if let Block::Paragraph(paragraph) = block {
+                paragraph.runs.iter_mut().for_each(strip_bare_clear);
+            }
+        }
         let mut behind_float = false;
         let mut index = 0;
         while index < section.body.len() {
@@ -40,6 +45,16 @@ pub(crate) fn split_document(model: &mut Document, styles: &Styles) -> BTreeSet<
         }
     }
     cleared
+}
+
+/// A clearing break alone in its run ignores the formatting of the run.
+fn strip_bare_clear(run: &mut Run) {
+    if matches!(
+        run.content.as_slice(),
+        [RunContent::Break(BreakKind::LineClear)]
+    ) {
+        run.props = Default::default();
+    }
 }
 
 /// Cuts a paragraph at its first clearing break and returns what follows
@@ -67,15 +82,13 @@ fn split(paragraph: &mut Paragraph, styles: &Styles) -> Option<Paragraph> {
     rest.runs[0].content.drain(..=at);
     paragraph.runs.truncate(run_index + 1);
     paragraph.runs[run_index].content.truncate(at);
-    // An empty half keeps the line height of the run with the break.
-    let mark = Run {
-        content: Vec::new(),
-        ..paragraph.runs[run_index].clone()
-    };
-    for half in [&mut *paragraph, &mut rest] {
-        if half.runs.iter().all(|run| run.content.is_empty()) {
-            half.mark = Some(mark.clone());
-        }
+    // The line of a bare break takes the height of the break's run; an
+    // empty line after it stays with the mark of the paragraph.
+    if paragraph.runs.iter().all(|run| run.content.is_empty()) {
+        paragraph.mark = Some(Run {
+            content: Vec::new(),
+            ..paragraph.runs[run_index].clone()
+        });
     }
     paragraph.props.spacing_after = Some(Twips::new(0));
     paragraph.props.after_autospacing = Some(false);

@@ -156,6 +156,7 @@ fn textbox_document() -> RenderDocument {
             },
             to_unicode: to_unicode(&spec),
             widths: widths(&spec),
+            synthetic: Default::default(),
         }],
         metadata: pdf_out::Metadata {
             title: None,

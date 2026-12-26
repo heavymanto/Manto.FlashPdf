@@ -62,6 +62,7 @@ fn carlito_font() -> (RenderFont, FaceSpec) {
         },
         to_unicode: to_unicode(&spec),
         widths: widths(&spec),
+        synthetic: Default::default(),
     };
     (font, spec)
 }

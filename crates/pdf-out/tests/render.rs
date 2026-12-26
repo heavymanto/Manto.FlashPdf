@@ -109,6 +109,7 @@ fn probe_font(spec: &FaceSpec, name: &str) -> RenderFont {
         },
         to_unicode: to_unicode(spec),
         widths: widths(spec),
+        synthetic: Default::default(),
     }
 }
 

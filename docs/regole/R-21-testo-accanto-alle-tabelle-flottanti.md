@@ -40,3 +40,7 @@ Test: `float_beside.rs`.
 - Testo su entrambi i lati della stessa riga: noi usiamo un lato solo.
 - Spazio sotto i 300 twip con a capo nel paragrafo: LibreOffice lascia accanto la prima riga.
 - Paragrafi con tabulazioni, immagini, formule o note: vanno sotto, non misurati.
+- **Tabella flottante divisa tra due pagine** (26 dic 2026, LibreOffice 26.2.7.3, `sonda187.py`, 22 casi su 30 non riprodotti):
+  il paragrafo che la segue comincia **in cima alla pagina nuova, accanto al pezzo continuato**, se c'è posto a sinistra o a
+  destra; vale anche con `horzAnchor="margin"`. Noi lo mettiamo sotto la tabella. Serve sapere dove cade il salto pagina
+  prima di spezzare le righe, quindi un secondo passaggio di composizione. Caso reale: L5-175, 13,6 pt a pagina 4.

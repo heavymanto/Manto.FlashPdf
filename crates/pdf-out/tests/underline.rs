@@ -93,6 +93,7 @@ fn law_font(upem: u16, position: i16, thickness: i16) -> RenderFont {
         },
         to_unicode: to_unicode(&spec),
         widths: widths(&spec),
+        synthetic: Default::default(),
     }
 }
 
@@ -186,6 +187,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
             },
             to_unicode: to_unicode(&spec),
             widths: widths(&spec),
+            synthetic: Default::default(),
         }],
         metadata: Metadata {
             title: None,

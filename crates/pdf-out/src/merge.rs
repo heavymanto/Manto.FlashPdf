@@ -52,7 +52,9 @@ pub fn merge(documents: &[RenderDocument]) -> Result<RenderDocument, PdfOutError
         let mut remap = Vec::with_capacity(document.fonts.len());
         for font in &document.fonts {
             let merged = match fonts.iter().position(|existing| {
-                existing.face_index == font.face_index && existing.bytes == font.bytes
+                existing.face_index == font.face_index
+                    && existing.synthetic == font.synthetic
+                    && existing.bytes == font.bytes
             }) {
                 Some(index) => {
                     // Same face met through another document: the

@@ -331,3 +331,79 @@ fn mangal_substitutes_nirmala_ui() {
     );
     assert_advances(&composed, &[at(850, 11.0)]);
 }
+
+#[test]
+fn shared_marks_follow_the_east_asian_text() {
+    // L-SCRIPTSLOT: the marks both scripts use (quotes, dashes, the
+    // ellipsis, arrows, shapes) take the eastAsia slot after an East
+    // Asian character, at the start before one, and under the hint;
+    // the Latin-1 signs, Greek and Cyrillic never do.
+    use docx_model::FontHint;
+    use engine::script::{ScriptClass, segments};
+    let east_asian = |text: &str, hint: Option<FontHint>| -> String {
+        segments(text, hint)
+            .into_iter()
+            .filter(|(class, _)| *class == ScriptClass::EastAsia)
+            .map(|(_, text)| text)
+            .collect()
+    };
+    for mark in "“”‘’…—–→■●★①Ⅰ─†‰℃№≤√".chars() {
+        assert_eq!(east_asian(&format!("中{mark}a"), None), format!("中{mark}"));
+        assert_eq!(east_asian(&format!("{mark}中a"), None), format!("{mark}中"));
+        assert_eq!(east_asian(&format!("a{mark}中"), None), "中");
+        assert_eq!(east_asian(&format!("a{mark}a"), None), "");
+        let hint = Some(FontHint::EastAsia);
+        assert_eq!(east_asian(&format!("a{mark}a"), hint), mark.to_string());
+    }
+    for sign in "·×÷°±§©£½αБ".chars() {
+        let text = format!("中{sign}中");
+        assert_eq!(
+            east_asian(&text, Some(FontHint::EastAsia)),
+            "中中",
+            "{sign}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_east_asian_family_has_its_own_substitutes() {
+    // L-EASTASIASUB (R-10): the name decides, MS UI Gothic takes the
+    // rest. Each face maps the ideograph at a width of its own.
+    let dir = TempDir::new("l-slot-east-asia-substitute");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    let faces = [
+        ("AaaDecoy", 111),
+        ("SimSun", 700),
+        ("Arial Unicode MS", 750),
+        ("MS Gothic", 800),
+        ("Malgun Gothic", 850),
+        ("MS UI Gothic", 900),
+        ("KaiTi", 600),
+    ];
+    for (family, units) in faces {
+        let spec = FaceSpec {
+            family: family.to_string(),
+            subfamily: "Regular".to_string(),
+            ..FaceSpec::probe()
+        }
+        .with_glyph(CJK, units);
+        dir.write(&format!("{family}.ttf"), &ttf(&spec));
+    }
+    for (declared, units) in [
+        ("黑体", 700),
+        ("SimHei", 700),
+        ("楷体", 750),
+        ("PMingLiU", 750),
+        ("바탕", 750),
+        ("Meiryo", 800),
+        ("돋움", 850),
+        ("等线", 900),
+        ("Noto Sans CJK SC", 900),
+        // An installed family needs none.
+        ("KaiTi", 600),
+    ] {
+        let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="{declared}""#);
+        let composed = compose_body(&dir, &paragraph(&slots, "", "移a"));
+        assert_advances(&composed, &[at(units, 11.0), at(500, 11.0)]);
+    }
+}

@@ -65,6 +65,9 @@ pub struct FaceSpec {
     /// ascending codepoint order starting from 1; `.notdef` (glyph
     /// 0) advances 0.
     pub glyphs: Vec<(char, u16)>,
+    /// (character, [xMin, yMin, xMax, yMax]): the box in the header of
+    /// the glyph's outline. The other glyphs are empty.
+    pub outlines: Vec<(char, [i16; 4])>,
 }
 
 impl FaceSpec {
@@ -77,7 +80,14 @@ impl FaceSpec {
             post: (-100, 50),
             win: (900, 200),
             glyphs: Vec::new(),
+            outlines: Vec::new(),
         }
+    }
+
+    /// Gives `character` an outline with this header box.
+    pub fn with_outline(mut self, character: char, bounds: [i16; 4]) -> Self {
+        self.outlines.push((character, bounds));
+        self
     }
 
     /// Maps `character` to a glyph advancing `units` font units.
@@ -171,14 +181,14 @@ pub fn widths(spec: &FaceSpec) -> BTreeMap<u16, u16> {
 /// A single-face TrueType file with the tables a subsetter reads.
 pub fn ttf(spec: &FaceSpec) -> Vec<u8> {
     let num_glyphs = 1 + spec.glyphs.len() as u16;
+    let (glyf, loca) = outline_tables(spec, num_glyphs);
     let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
         (*b"cmap", cmap_table(&spec.glyphs)),
-        // Empty outlines: every loca offset equal, glyf of length 0.
-        (*b"glyf", Vec::new()),
+        (*b"glyf", glyf),
         (*b"head", head_table(spec.units_per_em)),
         (*b"hhea", hhea_table(spec, num_glyphs)),
         (*b"hmtx", hmtx_table(&spec.glyphs)),
-        (*b"loca", loca_table(num_glyphs)),
+        (*b"loca", loca),
         (*b"maxp", maxp_table(num_glyphs)),
         (*b"name", name_table()),
         (*b"post", post_table(spec)),
@@ -299,14 +309,26 @@ fn hmtx_table(glyphs: &[(char, u16)]) -> Vec<u8> {
     b.0
 }
 
-/// Short loca format: `num_glyphs + 1` offsets, all zero (every
-/// glyph empty, glyf of length 0).
-fn loca_table(num_glyphs: u16) -> Vec<u8> {
-    let mut b = Buf::new();
-    for _ in 0..=num_glyphs {
-        b.u16(0);
+/// The `glyf` table and its short `loca`: one contour of one point for
+/// every glyph with an outline, nothing for the others.
+fn outline_tables(spec: &FaceSpec, num_glyphs: u16) -> (Vec<u8>, Vec<u8>) {
+    let (mut glyf, mut loca) = (Buf::new(), Buf::new());
+    for id in 0..num_glyphs {
+        loca.u16((glyf.0.len() / 2) as u16);
+        let outline = spec
+            .outlines
+            .iter()
+            .find(|(character, _)| glyph_id(spec, *character) == id && id != 0);
+        if let Some((_, bounds)) = outline {
+            glyf.i16(1); // number of contours
+            bounds.iter().for_each(|value| glyf.i16(*value));
+            glyf.u16(0); // last point of the contour
+            glyf.u16(0); // no instructions
+            glyf.bytes(&[0x31, 0]); // one point at the origin, padding
+        }
     }
-    b.0
+    loca.u16((glyf.0.len() / 2) as u16);
+    (glyf.0, loca.0)
 }
 
 fn maxp_table(num_glyphs: u16) -> Vec<u8> {

@@ -90,6 +90,7 @@ fn document(frame: RenderPageFrame) -> RenderDocument {
             },
             to_unicode: to_unicode(&spec),
             widths: widths(&spec),
+            synthetic: Default::default(),
         }],
         metadata: Metadata {
             title: None,

@@ -20,12 +20,37 @@ Per un riquadro di testo DrawingML (`wps`) ancorato con `wp:wrapSquare`:
    testo e meno di 200 twip accanto si tratta come al punto 3; i 30 twip valgono solo per l'ospite vuoto (sonda
    `sonda135.py`, LibreOffice 26.2.7.3: 20, 40, 120 e 220 twip, testo sopra o accanto al riquadro).
 
-**Stato del codice:** 1-5 implementati (il 4 con `empty_box_hosts`, I-06).
+6. i punti 3 e 5 valgono anche se la posizione verticale si conta dalla pagina o dal margine
+   (26 dicembre 2026, `sonda179.py`: 98 casi su 175; i 77 restanti sono le lacune qui sotto). Documenti: L5-217, L5-218, L5-222.
 
-**Lacune dichiarate:** i paragrafi dopo il primo usano lo spazio calcolato sul rientro del primo; oltre i 200 twip
-una parola più larga dello spazio viene spezzata, in LibreOffice scende sotto; dopo un ospite vuoto con 30-200
-twip accanto il testo seguente parte una riga più in basso che in LibreOffice; un ospite con testo il cui riquadro
-non entra nella pagina in LibreOffice passa alla pagina seguente, da noi no.
+**Stato del codice:** 1-6 implementati (il 4 con `empty_box_hosts`, I-06).
+
+7. i punti 3 e 5 valgono anche per le **immagini** ancorate (26 dicembre 2026, `sonda195.py`: 39 casi su 56). Documento: L5-230.
+
+**Lacune dichiarate:** oltre i 200 twip una parola più larga dello spazio viene spezzata, in LibreOffice scende sotto;
+un ospite con testo il cui riquadro non entra nella pagina in LibreOffice passa alla pagina seguente, da noi no; con posto
+su entrambi i lati LibreOffice riempie prima il sinistro e poi il destro della stessa riga, noi solo il più largo
+(`sonda193.py`, casi «pieno»).
+
+## L-BESIDEINDENT — i rientri accanto a un ostacolo (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Accanto a un'immagine o a un riquadro ancorati (`wrapSquare`, `wrapTight`) **ogni riga applica il rientro del suo paragrafo a
+partire dal bordo dell'ostacolo**, non solo dal margine:
+
+- a destra dell'ostacolo la riga comincia a *bordo destro + distanza + rientro* (di prima riga o sporgente per la prima);
+- a sinistra comincia al rientro e finisce al bordo sinistro meno la distanza; il rientro destro conta dalla colonna;
+- vale per il paragrafo che ospita l'ancora e per tutti quelli che incontrano l'ostacolo, ognuno coi propri rientri;
+- il testo dopo un'immagine ancorata apre il paragrafo e ha il rientro di prima riga;
+- un allineamento (`wp:align`) sull'asse `margin` conta dalla colonna, sull'asse `column` dai rientri del paragrafo.
+
+Se così resta meno di 200 twip il rientro si applica una volta sola (LibreOffice manderebbe la riga sotto). Le tabelle
+flottanti seguono invece R-21. Lacuna: asse `column` con rientro sporgente, l'immagine parte dal rientro della prima riga.
+
+**L-BESIDEPAGE:** un'interruzione di pagina (`w:br` o `w:pageBreakBefore`) chiude la zona accanto all'ostacolo: il testo della
+pagina nuova ha tutta la larghezza (L5-230, pagina 14). Lacuna: un cambio di pagina naturale.
+
+Sonde: `sonda194.py` (189 casi su 192, erano 6 su 60), `sonda193.py`. Documenti: L5-175 (6 pagine, erano 7), L5-185.
+Test: `wrap_beside.rs`, `anchored_box.rs`.
 
 ## L-BOXINK
 
@@ -98,3 +123,22 @@ Evidenza: `sonda166e.py`, `sonda166f.py`. Documento: L5-182 (da C ad A).
 lascia lì, da noi scende sotto; con 300000 EMU coincidono.
 
 Test: `engine/tests/{textbox,txbx_after,anchored_box}.rs`.
+
+## L-BESIDEBEFORE — lo spazio sotto un ostacolo (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Quando un'immagine o un riquadro ancorati spingono sotto di sé una riga (`wrapTopAndBottom`, o nessun posto ai lati):
+
+1. la **prima riga di un paragrafo successivo** all'ospite conserva sotto l'ostacolo la parte di `spacing before` che supera
+   lo `spacing after` del paragrafo precedente;
+2. il paragrafo che ospita l'ancora non la riaggiunge: l'ostacolo parte già sotto il suo spazio;
+3. la **prima riga di un paragrafo** conserva la sua interlinea proporzionale (anche l'ospite, anche in cima alla pagina),
+   come L-FLOATLEAD; una riga interna del paragrafo spinta sotto non la riceve.
+
+Sonde: `sonda196.py` 48/48, `sonda199.py` 24/24, `sonda207.py` 48/48, `sonda208.py`, `sonda198.py` 20/24. Documento: L5-230 (titolo «6. Loans», 12 pt).
+Il punto 3 corregge i valori attesi di `wrap_beside.rs`, `wps_wrap.rs`, `vml_txbx_barrier.rs` e `vml_line_barrier.rs`, che erano
+calcolati (fondo + 176), non misurati.
+
+**Lacune dichiarate:** un ospite con `spacing before` e l'ostacolo spostato in basso (20 pt) in LibreOffice scende sotto anche
+se la riga entrerebbe sopra, da noi resta sopra (i 4 casi mancanti). Nei file **senza `word/settings.xml`** LibreOffice somma
+gli spazi prima e dopo invece di prendere il maggiore, noi prendiamo sempre il maggiore (`sonda197.py`; nessun documento del
+corpus è in questo stato).

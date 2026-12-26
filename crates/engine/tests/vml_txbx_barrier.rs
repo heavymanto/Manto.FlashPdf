@@ -179,7 +179,8 @@ fn a_vml_top_and_bottom_shape_pushes_its_lines_below_the_region() {
     // default, every censused instance) -> [720, 2720] from the
     // paragraph top 720. The anchor paragraph's first line
     // (natural baseline 896) intersects the region: it lands BELOW
-    // the region bottom at 2720 + 176 = 2896, the following lines
+    // the region bottom at 2720 + 176 + 33 = 2929 (the
+    // 276 leading, L-BESIDEBEFORE), the following lines
     // keep the rhythm, and the shape itself stays at the natural
     // anchor (the L-W5 natural-top map, the L-ANCH-V placement).
     let dir = TempDir::new("vml-txbx-topbot");
@@ -197,10 +198,10 @@ fn a_vml_top_and_bottom_shape_pushes_its_lines_below_the_region() {
 
     let b = baselines(&composed);
     assert_eq!(
-        b[0], 2896,
+        b[0], 2929,
         "the anchor paragraph's first line is pushed below the region bottom"
     );
-    assert_eq!(b[1], 3149, "the following lines keep the rhythm");
+    assert_eq!(b[1], 3182, "the following lines keep the rhythm");
 }
 
 #[test]

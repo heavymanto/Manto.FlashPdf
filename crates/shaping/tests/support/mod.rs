@@ -58,6 +58,9 @@ pub struct FaceSpec {
     /// the marks, when non-empty (verified on a scratch probe before
     /// the RED, `TMP\t22\fix3\gpos-probe.txt`).
     pub mark_pairs: Vec<(char, char, i16, i16)>,
+    /// `ulCodePageRange1` of a version 1 `OS/2` table; the face has
+    /// no such table when `None`.
+    pub code_pages: Option<u32>,
 }
 
 impl FaceSpec {
@@ -70,7 +73,15 @@ impl FaceSpec {
             glyphs: Vec::new(),
             kern_pairs: Vec::new(),
             mark_pairs: Vec::new(),
+            code_pages: None,
         }
+    }
+
+    /// Declares the code pages of the face.
+    #[allow(dead_code)]
+    pub fn with_code_pages(mut self, ranges: u32) -> Self {
+        self.code_pages = Some(ranges);
+        self
     }
 
     /// Maps `character` to a glyph advancing `units` font units;
@@ -157,6 +168,15 @@ pub fn ttf(spec: &FaceSpec) -> Vec<u8> {
     if !spec.mark_pairs.is_empty() {
         tables.push((*b"GDEF", gdef_table(&spec.glyphs, &spec.mark_pairs)));
         tables.push((*b"GPOS", gpos_table(&spec.glyphs, &spec.mark_pairs)));
+    }
+    if let Some(ranges) = spec.code_pages {
+        // Version 1: 78 bytes of fields left at zero, then the ranges.
+        let mut b = Buf::new();
+        b.u16(1);
+        b.bytes(&[0; 76]);
+        b.u32(ranges);
+        b.u32(0);
+        tables.push((*b"OS/2", b.0));
     }
     // The table directory must be sorted by tag.
     tables.sort_by_key(|table| table.0);

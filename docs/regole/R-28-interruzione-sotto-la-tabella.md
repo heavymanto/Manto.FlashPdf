@@ -9,6 +9,11 @@
 Accanto a una tabella flottante, la riga dopo `<w:br w:clear="all"/>` comincia sotto il fondo della tabella,
 da qualunque lato stia il testo. Se l'interruzione chiude il paragrafo, sotto la tabella va la sua riga vuota.
 
+**Altezza delle righe vuote** (26 dic 2026, LibreOffice 26.2.7.3, `sonda185.py` e `sonda186`): la riga vuota sotto la tabella
+ha il corpo del **segno di paragrafo**; quella che contiene solo l'interruzione ha il corpo del testo del paragrafo, qualunque
+corpo dichiari il run di `w:clear="all"`. Con un'interruzione semplice conta invece il corpo del suo run, anche accanto a
+una tabella flottante.
+
 **Lacune dichiarate** (misurate, non implementate):
 
 - `clear="left"` vale solo se il testo sta alla destra della tabella e a sinistra non c'è spazio;

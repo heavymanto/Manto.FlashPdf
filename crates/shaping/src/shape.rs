@@ -196,8 +196,9 @@ impl Shaper {
             // R-02 par. 4.1: hhea per run, the line gap folded into
             // the ascent; f64 pt, no rounding here (par. 4.9 - the
             // twip is where rounding happens).
-            let ascender = f64::from(face.ascender());
-            let descender = f64::from(face.descender());
+            let scale = east_asian_scale(&face);
+            let ascender = f64::from(face.ascender()) * scale;
+            let descender = f64::from(face.descender()) * scale;
             let gap = f64::from(face.line_gap());
             let size = run.size_pt;
             let box_size = run.box_size_pt.unwrap_or(size);
@@ -579,4 +580,22 @@ pub fn text_scale(face: &FontFace, size_pt: f64, percent: u32) -> f64 {
     // 0.415 and 0.422).
     let width = (average + 0.58).floor();
     (width * f64::from(percent) / 100.0).floor() / base
+}
+
+/// How much taller than its metrics a face that declares an East Asian
+/// code page stands (law L-CJKLINE, R-02): ascender and descender grow,
+/// the gap does not. The declaration counts, not the glyphs.
+fn east_asian_scale(face: &rustybuzz::Face) -> f64 {
+    /// Bits 17-21 of `ulCodePageRange1`: Japanese, simplified Chinese,
+    /// Korean Wansung, traditional Chinese, Korean Johab.
+    const EAST_ASIAN: u32 = 0b1_1111 << 17;
+    let ranges = face
+        .raw_face()
+        .table(rustybuzz::ttf_parser::Tag::from_bytes(b"OS/2"))
+        .filter(|table| table.get(..2) != Some(&[0, 0]))
+        .and_then(|table| table.get(78..82))
+        .map_or(0, |raw| {
+            u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]])
+        });
+    if ranges & EAST_ASIAN == 0 { 1.0 } else { 1.27 }
 }

@@ -678,6 +678,16 @@ pub struct RenderFont {
     /// (size-independent); keyed by the original glyph id, like
     /// `to_unicode`, and translated to the subset ids at emission.
     pub widths: BTreeMap<u16, u16>,
+    /// The styles the renderer simulates (law L-SYNTHSTYLE, R-10).
+    pub synthetic: SyntheticStyle,
+}
+
+/// The styles a run asks for and its face lacks (law L-SYNTHSTYLE, R-10):
+/// a bold is a stroke around the glyphs, an italic a slant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SyntheticStyle {
+    pub bold: bool,
+    pub italic: bool,
 }
 
 /// The post header underline metrics, in font units (I-04

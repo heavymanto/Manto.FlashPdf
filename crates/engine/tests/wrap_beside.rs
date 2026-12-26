@@ -328,7 +328,8 @@ fn a_top_and_bottom_anchor_pushes_its_lines_below_the_region() {
     // lands BELOW the region bottom - the image stays at the
     // natural anchor. Region: extent 2000 tw, offset 0, distT/B 0
     // -> [720, 2720] from the paragraph top 720; the natural first
-    // baseline 896 is inside, pushed to 2720 + 176 = 2896.
+    // baseline 896 is inside, pushed to 2720 + 176, plus the 33 tw of
+    // its 276 leading (L-BESIDEBEFORE, `sonda199.py`): 2929.
     let dir = TempDir::new("wrap-topbot-push");
     let body = wrap_paragraph(
         r#"<wp:wrapTopAndBottom/>"#,
@@ -356,10 +357,10 @@ fn a_top_and_bottom_anchor_pushes_its_lines_below_the_region() {
         .map(|line| line.baseline_tw.get())
         .collect();
     assert_eq!(
-        baselines[0], 2896,
+        baselines[0], 2929,
         "the anchor paragraph's first line is pushed below the region bottom"
     );
-    assert_eq!(baselines[1], 3149, "the following lines keep the rhythm");
+    assert_eq!(baselines[1], 3182, "the following lines keep the rhythm");
 }
 
 #[test]
@@ -399,4 +400,124 @@ fn a_top_and_bottom_barrier_pushes_the_line_above_too() {
     // The natural anchor top of the second paragraph: 973 (the
     // heading's rhythm below it), the image rides at +0 offset.
     assert_eq!(images[0].y_tw, Twips::new(973));
+}
+
+/// The paragraph with `w:ind` declared.
+fn indented(paragraph: &str, ind: &str) -> String {
+    let spacing = r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#;
+    paragraph.replacen(spacing, &format!("{spacing}<w:ind {ind}/>"), 1)
+}
+
+#[test]
+fn every_line_beside_the_figure_applies_its_own_indent_again() {
+    // L-BESIDEINDENT (R-29, `sonda194.py`): the thread starts at the right
+    // of the figure, 720 + 2000 + 180 = 2900 (+2 emission bias), and each line adds its indent.
+    let dir = TempDir::new("wrapbeside-indent");
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let host = left_wrap_paragraph(square, &words(20));
+    let first = |body: String| first_runs(&compose(&dir, &body));
+
+    let runs = first(indented(&host, r#"w:left="1000" w:firstLine="400""#));
+    assert_eq!([runs[0].0, runs[1].0], [4302, 3902]);
+    // 8286 tw less the indent: 9 words and 10, where the plain thread has 11.
+    assert_eq!([runs[0].1, runs[1].1], [9 * 7 - 1, 10 * 7 - 1]);
+
+    let hanging = first(indented(&host, r#"w:left="1000" w:hanging="400""#));
+    assert_eq!([hanging[0].0, hanging[1].0], [3502, 3902]);
+
+    // The paragraphs after the host have indents of their own.
+    let next = indented(&text_paragraph(&words(20)), r#"w:left="1000""#);
+    let runs = first(left_wrap_paragraph(square, "aaaaaa") + &next);
+    assert_eq!([runs[0].0, runs[1].0, runs[2].0], [2902, 3902, 3902]);
+}
+
+#[test]
+fn an_indent_at_the_left_of_the_figure_narrows_the_thread() {
+    // L-BESIDEINDENT: the figure ends the thread, the indent starts it.
+    let dir = TempDir::new("wrapbeside-indent-left");
+    let dists = r#"distT="0" distB="0" distL="114300" distR="0""#;
+    let host = wrap_paragraph(r#"<wp:wrapSquare wrapText="bothSides"/>"#, dists, "aaaaaa");
+    let next = indented(&text_paragraph(&words(20)), r#"w:left="1000""#);
+    let runs = first_runs(&compose(&dir, &(host + &next)));
+    assert_eq!([runs[0].0, runs[1].0, runs[2].0], [722, 1722, 1722]);
+    assert_eq!(runs[1].1, 10 * 7 - 1);
+}
+
+#[test]
+fn a_figure_without_room_at_its_sides_sends_the_text_below() {
+    // L-ANCBOX (R-29) on a picture (`sonda195.py`): 6645000 EMU are the
+    // 10466 tw of the column, 1270000 the 2000 tw of its height.
+    let dir = TempDir::new("wrapbeside-full");
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let wide = |text: &str| {
+        left_wrap_paragraph(square, text)
+            .replace(r#"cx="1270000""#, r#"cx="6645910""#)
+            .replace(r#"distR="114300""#, r#"distR="0""#)
+    };
+    let composed = compose(&dir, &(wide("aaaaaa") + &text_paragraph("bbbbbb")));
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 2, "no word is cut");
+    assert!(lines[0].baseline_tw.get() >= 720 + 2000);
+    assert_eq!(first_runs(&composed)[0].0, 722);
+}
+
+#[test]
+fn a_page_break_leaves_the_figure_on_its_page() {
+    // L-BESIDEPAGE (R-29, L5-230): the text of the new page has the full
+    // thread, whoever carries the break.
+    let dir = TempDir::new("wrapbeside-page");
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let host = left_wrap_paragraph(square, "aaaaaa");
+    let next = text_paragraph(&words(20));
+    let page = r#"<w:r><w:br w:type="page"/></w:r></w:p>"#;
+    let first = |body: String| {
+        let composed = compose(&dir, &body);
+        let page = composed.document.pages.last().unwrap();
+        (
+            composed.document.pages.len(),
+            page.lines[0].runs[0].x_tw.get(),
+        )
+    };
+    let inside = host.replacen("</w:p>", page, 1);
+    assert_eq!(first(inside + &next), (2, 722));
+    let own = format!("<w:p>{page}");
+    assert_eq!(first(host.clone() + &own + &next), (2, 722));
+    let before = next.replacen("<w:pPr>", "<w:pPr><w:pageBreakBefore/>", 1);
+    assert_eq!(first(host + &before), (2, 722));
+}
+
+#[test]
+fn the_text_below_a_figure_keeps_its_space_before() {
+    // L-BESIDEBEFORE (R-29, `sonda196.py`, `sonda198.py`): the figure
+    // hangs 400 tw under the top of its empty host, which stays above.
+    let dir = TempDir::new("wrapbeside-before");
+    let top = |before: u32| {
+        let host = left_wrap_paragraph("<wp:wrapTopAndBottom/>", "")
+            .replacen(
+                r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
+                r#"<w:spacing w:before="0" w:after="120"/>"#,
+                1,
+            )
+            .replacen(
+                r#"relativeFrom="paragraph"><wp:posOffset>0<"#,
+                r#"relativeFrom="paragraph"><wp:posOffset>254000<"#,
+                1,
+            );
+        let next = text_paragraph("bbbbbb").replacen(
+            r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
+            &format!(
+                r#"<w:spacing w:before="{before}" w:after="0" w:line="240" w:lineRule="auto"/>"#
+            ),
+            1,
+        );
+        let composed = compose(&dir, &(text_paragraph("aaaaaa") + &host + &next));
+        let lines = &composed.document.pages[0].lines;
+        lines.last().unwrap().baseline_tw.get()
+    };
+    // The leading of the pushed line itself is the 2929 of
+    // `a_top_and_bottom_anchor_pushes_its_lines_below_the_region`.
+    let plain = top(0);
+    assert_eq!(top(120), plain, "the space after covers it");
+    assert_eq!(top(360), plain + 240);
 }

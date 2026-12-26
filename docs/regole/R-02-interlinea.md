@@ -241,3 +241,25 @@ Stesso paragrafo con `exact 280`: passo = 280 tw fissi (extra = 280 − 258 = 22
 | D7 | atLeast: extra = max(0, N − single_tw(riga successiva)) | confronto col passo naturale |
 | D8 | exact: passo = N, extra può essere negativo | clamp a 0 |
 | D9 | vertAlign sup/sub senza effetto sui metrici di riga | metrica ridotta del glifo apice/pedice |
+
+## L-CJKLINE — i font dell'Asia orientale sono più alti (26 dicembre 2026)
+
+Se il font dichiara una code page dell'Asia orientale (`OS/2`, `ulCodePageRange1`, bit 17-21: giapponese, cinese semplificato,
+coreano, cinese tradizionale, johab), **ascendente e discendente `hhea` valgono 1,27 volte tanto; l'interlinea del font resta
+com'è**. Vale per ogni testo scritto con quel font, anche latino.
+
+| Font | hhea asc / disc / gap | Atteso asc / disc | LibreOffice 26.2.7.3 |
+|---|---|---|---|
+| SimSun | 0,8594 / 0,1406 / 0,1406 | 1,2320 / 0,1786 | 1,2320 / 0,1785 |
+| Yu Gothic | 0,8799 / 0,2222 / 0,5 | 1,6175 / 0,2822 | 1,6175 / 0,2820 |
+| Microsoft YaHei | 1,0581 / 0,2617 / 0 | 1,3438 / 0,3324 | 1,3435 / 0,3325 |
+| Arial Unicode MS | 1,0688 / 0,2710 / 0 | 1,3574 / 0,3442 | 1,3575 / 0,3440 |
+
+- **Decide la dichiarazione, non i caratteri:** su 230 font installati la regola non ha eccezioni; `MingLiU-ExtB` cresce
+  senza avere nessuno degli ideogrammi di base, `Nirmala UI` (indiano) no.
+- **Dipende dalla versione:** LibreOffice 26.8.3.1 mette tutto sopra la riga, 0,27 × (ascendente + discendente + gap). Si segue
+  la 26.2.7.3, quella dei riferimenti: in L5-175 le due differiscono di 3,7 pt a riga.
+- **Il carattere sostitutivo** preso da un altro font per i segni mancanti non alza la riga (Arial con ideogrammi: 55,2 pt).
+
+Test: `shaping/tests/line_metrics.rs`; sonde 181-184. **Lacune:** apici, pedici, `w:position`, caselle ed equazioni usano
+ancora le metriche del font senza il fattore.

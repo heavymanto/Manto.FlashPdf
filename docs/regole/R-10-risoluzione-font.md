@@ -306,3 +306,53 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
   esercita mai: la sorgente sistema copre tutto).
 - **D10 — OMML/`sci-10`**: post-MVP confermato; classe attesa «diverso» per `sci-10` da
   registrare nel registro classi (R-14 §4.3) all'attivazione del confronto PDF di MantoConvertPdf.
+
+## L-FONTBOX — l'ingombro del font incorporato (26 dicembre 2026)
+
+Nel font ridotto che entra nel PDF la tabella `head` dichiara l'**unione degli ingombri dei soli glifi incorporati**, non
+quella del font intero. È ciò che si legge nei PDF di LibreOffice: per `Cambria` −538, −447, 1631, 1442 contro −3020, −5046,
+5873, 6383 del font completo; `Calibri` e `Calibri-Italic` coincidono allo stesso modo, numero per numero.
+
+Conta per chi guarda il PDF: con un ingombro enorme poppler rinuncia a collocare le lettere con precisione inferiore al
+pixel. A 100 dpi la somiglianza dei documenti del banco passa da 0,955-0,980 a 0,9998 con le stesse posizioni nel PDF.
+
+Test: `pdf-out/tests/fonts_embedding.rs`. **Lacuna:** i font con contorni CFF conservano l'ingombro del font intero.
+
+## L-EASTASIASUB — font orientali mancanti e segni in comune (26 dicembre 2026)
+
+Quando il font di `w:eastAsia` non è installato né incorporato, LibreOffice 26.2.7.3 lo sostituisce **in base al nome**,
+qualunque sia `w:lang` (`sonda190.py`, 33 nomi, cinque lingue):
+
+| Font dichiarato | Sostituto |
+|---|---|
+| 黑体, SimHei | SimSun |
+| 楷体, FangSong, MingLiU, PMingLiU, 新細明體, MS Mincho, ＭＳ 明朝, MS PMincho, Batang, 바탕 | Arial Unicode MS |
+| Meiryo | MS Gothic |
+| Gulim, 돋움 | Malgun Gothic |
+| ogni altro (等线, DengXian, KaiTi, Yu Mincho, Noto Sans CJK…) | MS UI Gothic |
+
+I caratteri che il sostituto non ha seguono il ripiego per singolo carattere già in uso. Se nemmeno il sostituto c'è (un
+altro PC, Linux) resta la scelta di prima. Restano le righe già misurate sui documenti veri per `맑은 고딕` e `宋体`.
+
+**Segni in comune:** virgolette tipografiche, lineette, `…`, frecce, simboli e forme (U+2010-2BFF) usano il font orientale
+se seguono un carattere orientale, se aprono un testo orientale, o se il run ha `w:hint="eastAsia"`. I segni di Latin-1
+(`· × ÷ ° ± § © £ ½`), il greco e il cirillico mai. Lacuna: `€` e `²`, che LibreOffice tratta come segni in comune.
+
+Test: `engine/tests/script_slot.rs`.
+
+## L-SYNTHSTYLE — grassetto e corsivo simulati (26 dicembre 2026)
+
+Quando il font scelto non ha lo stile chiesto dal testo, LibreOffice 26.2.7.3 lo simula (`sonda191.py`, `sonda192.py`,
+35 famiglie):
+
+- **grassetto**, se il font ha un peso (`usWeightClass`) sotto 600 e non è a peso variabile: i glifi sono riempiti e
+  contornati nel colore del testo, con un tratto largo **corpo / 30** (corpo effettivo, anche negli apici);
+- **corsivo**, se il font non è corsivo: matrice del testo inclinata di **0,34625**.
+
+Gli avanzamenti e le altezze di riga non cambiano. Il font simulato è un font a parte nel PDF (stesso programma, altro
+sottoinsieme, altra etichetta).
+
+**Lacune:** LibreOffice non simula il grassetto quando il carattere arriva da un ripiego coreano (`한` in Arial grassetto);
+i font incorporati nel documento e le equazioni non sono coperti.
+
+Test: `pdf-out/tests/synthetic_style.rs`, `engine/tests/synthetic_style.rs`.

@@ -76,6 +76,7 @@ fn math_font(spec: &FaceSpec) -> RenderFont {
         },
         to_unicode: to_unicode(spec),
         widths: widths(spec),
+        synthetic: Default::default(),
     }
 }
 
