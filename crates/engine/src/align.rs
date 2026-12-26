@@ -808,7 +808,7 @@ fn push_span(
         glyphs: std::mem::take(span_glyphs),
         spans: local_spans(line, first, end),
         revision: run.revision,
-        text_scale: 1.0,
+        text_scale: run.glyph_scale,
     });
 }
 
@@ -869,7 +869,7 @@ fn place_line_law(
             glyphs,
             spans,
             revision: marker.run.revision,
-            text_scale: 1.0,
+            text_scale: marker.run.glyph_scale,
         });
     }
     if line.glyphs.is_empty() {
@@ -1094,7 +1094,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             glyphs,
             spans,
             revision: marker.run.revision,
-            text_scale: 1.0,
+            text_scale: marker.run.glyph_scale,
         });
     }
     if line.glyphs.is_empty() {
@@ -1193,7 +1193,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             glyphs,
             spans: local_spans(line, first, index),
             revision: run.revision,
-            text_scale: 1.0,
+            text_scale: run.glyph_scale,
         });
     }
     placed

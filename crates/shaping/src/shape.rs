@@ -557,11 +557,26 @@ impl Shaper {
     }
 }
 
-/// The horizontal factor of a `w:w` text scale (law L-WAVG, R-24; I-05
-/// amendment): LibreOffice scales the face's average character width in
-/// whole twips, so the factor is close to `percent / 100` but not equal.
-/// A face without that width scales by the plain percent.
+/// The horizontal factor of the advances under a `w:w` text scale (law
+/// L-WAVG, R-24; I-05 amendment): LibreOffice scales the face's average
+/// character width in whole twips, so the factor is close to
+/// `percent / 100` but not equal. A face without that width scales by the
+/// plain percent.
 pub fn text_scale(face: &FontFace, size_pt: f64, percent: u32) -> f64 {
+    scaled_average(face, size_pt, percent, |average| average)
+}
+
+/// The horizontal factor of the glyph shapes under the same scale (law
+/// L-WSTRETCH, R-24): the same width over the even twips nearest to the
+/// average.
+pub fn glyph_scale(face: &FontFace, size_pt: f64, percent: u32) -> f64 {
+    scaled_average(face, size_pt, percent, |average| {
+        2.0 * (average / 2.0).round()
+    })
+}
+
+/// The scaled average width of `face` over `base` of the plain one.
+fn scaled_average(face: &FontFace, size_pt: f64, percent: u32, base: impl Fn(f64) -> f64) -> f64 {
     let plain = f64::from(percent) / 100.0;
     if percent == 100 {
         return 1.0;
@@ -575,13 +590,14 @@ pub fn text_scale(face: &FontFace, size_pt: f64, percent: u32) -> f64 {
         .and_then(|os2| Some(i16::from_be_bytes([*os2.get(2)?, *os2.get(3)?])))
         .unwrap_or(0);
     let average = f64::from(units) / f64::from(parsed.units_per_em()) * size_pt * 20.0;
-    if average <= 0.0 {
+    let base = base(average);
+    if base <= 0.0 {
         return plain;
     }
     // The width rounds up from a fraction of 0.42 (measured between
     // 0.415 and 0.422).
     let width = (average + 0.58).floor();
-    (width * f64::from(percent) / 100.0).floor() / average
+    (width * f64::from(percent) / 100.0).floor() / base
 }
 
 /// How much taller than its metrics a face that declares an East Asian

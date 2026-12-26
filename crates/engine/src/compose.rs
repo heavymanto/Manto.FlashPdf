@@ -12304,6 +12304,11 @@ impl Walk<'_> {
                             segment_size,
                             props.text_scale.unwrap_or(100),
                         );
+                        let glyph_scale = shaping::glyph_scale(
+                            &face,
+                            segment_size,
+                            props.text_scale.unwrap_or(100),
+                        );
                         shape_runs.push(ShapeRun {
                             text: segment,
                             face: face.clone(),
@@ -12341,7 +12346,7 @@ impl Walk<'_> {
                             revision,
                             scale,
                             zero_ink,
-                            glyph_scale: 1.0,
+                            glyph_scale,
                         });
                     }
                     continue;
@@ -12393,6 +12398,8 @@ impl Walk<'_> {
                 };
                 let scale =
                     shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
+                let glyph_scale =
+                    shaping::glyph_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
                 shape_runs.push(ShapeRun {
                     text,
                     face,
@@ -12427,7 +12434,7 @@ impl Walk<'_> {
                     revision,
                     scale,
                     zero_ink,
-                    glyph_scale: 1.0,
+                    glyph_scale,
                 });
             }
         }
@@ -12463,6 +12470,7 @@ impl Walk<'_> {
             .map(|kind| vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind));
         let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
         let scale = shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
+        let glyph_scale = shaping::glyph_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
         Ok((
             face,
             LineRun {
@@ -12479,7 +12487,7 @@ impl Walk<'_> {
                 revision: None,
                 scale,
                 zero_ink: false,
-                glyph_scale: 1.0,
+                glyph_scale,
             },
         ))
     }
@@ -13169,6 +13177,7 @@ impl Walk<'_> {
             )
         };
         let scale = shaping::text_scale(&face, size_pt, props.text_scale.unwrap_or(100));
+        let glyph_scale = shaping::glyph_scale(&face, size_pt, props.text_scale.unwrap_or(100));
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
             // Cloned: the `w:suff space` separator below shapes one
@@ -13222,7 +13231,7 @@ impl Walk<'_> {
             scale,
             // The marker is real text ("1."), never zero ink.
             zero_ink: false,
-            glyph_scale: 1.0,
+            glyph_scale,
         };
         // The marker never joins the label race (fix4, declared
         // lacuna: a custom `lvlText` can carry precomposed letters,
