@@ -139,6 +139,11 @@ pub struct ShapeRun {
     /// run whose eastAsia slot is absent (the bench fallback of the
     /// golden's NSimSun). Letters keep their natural advance.
     pub space_advance_em: Option<f64>,
+    /// The width a space of the run counts for in the justified
+    /// compression, in points (I-05 amendment, law L-JUSTLATIN):
+    /// the space of the text's Latin font when the run sets its spaces
+    /// in the East Asian one. `None` reads the advance itself.
+    pub compression_space_pt: Option<f64>,
 }
 
 /// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,

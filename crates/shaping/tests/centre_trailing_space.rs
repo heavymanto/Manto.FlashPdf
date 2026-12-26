@@ -31,6 +31,7 @@ fn run(text: &str) -> ShapeRun {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     }
 }
 

@@ -43,6 +43,7 @@ fn shaped(texts: &[&str], kern: bool) -> ShapedText {
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         })
         .collect();
     Shaper::new().shape(&runs).expect("the fixture face shapes")

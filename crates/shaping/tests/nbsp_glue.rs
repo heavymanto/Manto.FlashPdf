@@ -96,6 +96,7 @@ fn shape_one(text: &str) -> shaping::ShapedText {
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])
         .expect("the fixture face shapes")
 }
@@ -238,6 +239,7 @@ fn ghost_line_carries_the_run_metrics() {
                 raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
+                compression_space_pt: None,
             },
             ShapeRun {
                 text: "\u{a0} ".to_string(),
@@ -250,6 +252,7 @@ fn ghost_line_carries_the_run_metrics() {
                 raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
+                compression_space_pt: None,
             },
         ])
         .expect("the fixture face shapes");

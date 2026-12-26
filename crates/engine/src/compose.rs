@@ -498,6 +498,7 @@ fn line_number_run(
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     }])?;
     let upem = render_font.units_per_em.max(1);
     let mut glyphs = Vec::with_capacity(shaped.glyph_count());
@@ -12094,6 +12095,7 @@ impl Walk<'_> {
                     raise_tw: 0,
                     box_size_pt: None,
                     space_advance_em: None,
+                    compression_space_pt: None,
                 });
                 blank_blocked.push(false);
                 no_break.push(RunFlags {
@@ -12301,6 +12303,7 @@ impl Walk<'_> {
                             raise_tw,
                             box_size_pt: Some(if borrowed { 0.0 } else { run_size_pt }),
                             space_advance_em: None,
+                            compression_space_pt: None,
                         });
                         // L-SDT-ROOM: the small-caps transform keeps the
                         // spaces at full size - a blocked spaces segment
@@ -12364,6 +12367,7 @@ impl Walk<'_> {
                         placement.map(|_| size_pt)
                     },
                     space_advance_em,
+                    compression_space_pt: None,
                 });
                 no_break.push(RunFlags {
                     no_break: chunk.no_break_hyphen,
@@ -12950,6 +12954,7 @@ impl Walk<'_> {
             raise_tw,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         shaped
             .break_lines(self.width_pt)
@@ -12987,6 +12992,7 @@ impl Walk<'_> {
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         let line = shaped.break_lines(f64::INFINITY).into_iter().next();
         Ok(line.map(|line| line.metrics))
@@ -13135,6 +13141,7 @@ impl Walk<'_> {
             raise_tw,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         // Every marker glyph on one line: the break has no room to
         // act on (an unbreakable prefix).
@@ -13222,6 +13229,7 @@ impl Walk<'_> {
                 raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
+                compression_space_pt: None,
             }])?;
             space
                 .break_lines(f64::INFINITY)
@@ -16554,6 +16562,7 @@ fn tab_segment(
                     raise_tw: 0,
                     box_size_pt: None,
                     space_advance_em: None,
+                    compression_space_pt: None,
                 }],
                 &[true],
             )?;
@@ -16574,6 +16583,7 @@ fn tab_segment(
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         let dot_line = dot
             .break_lines(f64::INFINITY)
@@ -18025,6 +18035,7 @@ fn compose_textbox_paragraph(
                 raise_tw: 0,
                 box_size_pt: None,
                 space_advance_em: None,
+                compression_space_pt: None,
             }])?;
             let metrics = shaped
                 .break_lines(wrap_width_pt)
@@ -18239,6 +18250,7 @@ fn compose_textbox_paragraph(
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])?;
         let metrics = shaped
             .break_lines(wrap_width_pt)

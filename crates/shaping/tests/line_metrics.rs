@@ -67,6 +67,7 @@ fn cambria_metrics() -> LineMetrics {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     }])
 }
 
@@ -111,6 +112,7 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     };
     let large = ShapeRun {
         text: "bb".to_string(),
@@ -123,6 +125,7 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     };
     let metrics = metrics_of(vec![small, large]);
     assert!(
@@ -158,6 +161,7 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     };
     let space = ShapeRun {
         text: " ".to_string(),
@@ -170,6 +174,7 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     };
     let metrics = metrics_of(vec![text, space]);
     assert!(
@@ -210,6 +215,7 @@ fn an_all_whitespace_line_keeps_its_metrics() {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     };
     let metrics = metrics_of(vec![space]);
     assert!(
@@ -326,6 +332,7 @@ fn a_face_with_an_east_asian_code_page_stands_taller() {
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         }])
     };
     let (plain, tall) = (100.0, (1.27 * 220.0 + 36.0) / 256.0 * 100.0);
@@ -362,6 +369,7 @@ fn an_inner_blank_keeps_its_single_apart() {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     };
     let inner = metrics_of(vec![run("a", 10.0), run(" ", 20.0), run("a", 10.0)]);
     assert_eq!((inner.single_tw, inner.blank_single_tw), (200, 400));

@@ -52,6 +52,7 @@ fn shape_one(size_pt: f64, text: &str, space_advance_em: Option<f64>) -> shaping
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em,
+            compression_space_pt: None,
         }])
         .expect("the fixture face shapes")
 }

@@ -75,6 +75,7 @@ fn run(text: &str) -> ShapeRun {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     }
 }
 
@@ -92,6 +93,7 @@ fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
         raise_tw: 0,
         box_size_pt: None,
         space_advance_em: None,
+        compression_space_pt: None,
     }];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
     shaped.break_lines(width_pt)
@@ -211,6 +213,7 @@ fn no_break_hyphen_wins_over_the_numeric_context() {
             raise_tw: 0,
             box_size_pt: None,
             space_advance_em: None,
+            compression_space_pt: None,
         })
         .collect();
     let shaped = Shaper::new()
