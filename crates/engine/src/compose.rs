@@ -9133,6 +9133,19 @@ fn grow_regions(tables: &[ComposedTable], rows: &mut [ComposedTableRow]) {
     }
 }
 
+/// How many rows below `ri` the merged region of its cell `ci` covers.
+/// A rotated cell keeps its text in its own row (R-18).
+fn covered_rows(rows: &[ComposedTableRow], ri: usize, ci: usize) -> usize {
+    let cell = &rows[ri].cells[ci];
+    if cell.v_merge != VMerge::Restart || cell.rotated {
+        return 0;
+    }
+    rows[ri + 1..]
+        .iter()
+        .take_while(|below| row_continues(&rows[ri].cells, ci, below))
+        .count()
+}
+
 /// [`continues_at`] for the composed cell `ci` of a row.
 fn row_continues(cells: &[ComposedTableCell], ci: usize, below: &ComposedTableRow) -> bool {
     let column = cells[..ci].iter().map(|c| c.span.max(1) as usize).sum();
@@ -10321,6 +10334,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                                 .rows
                                 .get(ri + 1)
                                 .is_some_and(|below| row_continues(&row.cells, ci, below)),
+                        vmerge_rows: covered_rows(&composed.rows, ri, ci),
                     })
                     .collect(),
             })

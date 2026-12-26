@@ -128,6 +128,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         blocks: Vec::new(),
         v_align: VAlign::Top,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 

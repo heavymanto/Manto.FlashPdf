@@ -2760,6 +2760,7 @@ fn place_row_lines(
                                 width_tw: line.box_width_tw,
                                 height_tw: ascent_tw(&eff) + descent_tw(&eff),
                             },
+                            host_row: None,
                         });
                         // C3c (L-VMERGE-HEIGHT): a host cell's lines
                         // never grow the row's bottoms (the region

@@ -287,6 +287,7 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
                 blocks: Vec::new(),
                 v_align: VAlign::Top,
                 vmerge_host: false,
+                vmerge_rows: 0,
             }],
             tr_height: None,
             tbl_header: false,

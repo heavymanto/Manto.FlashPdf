@@ -130,6 +130,7 @@ fn row_va(bt: i32, ct: i32, tr_height: Option<i32>, v_align: VAlign) -> TableRow
             blocks: Vec::new(),
             v_align,
             vmerge_host: false,
+            vmerge_rows: 0,
         }],
         tr_height: tr_height.map(|val| TrHeight {
             val: Twips::new(val),

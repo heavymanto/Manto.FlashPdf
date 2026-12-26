@@ -91,6 +91,7 @@ fn two_paragraph_row(first: CellParagraphFlow, second: CellParagraphFlow) -> Tab
             blocks: Vec::new(),
             v_align: VAlign::Top,
             vmerge_host: false,
+            vmerge_rows: 0,
         }],
         tr_height: None,
         tbl_header: false,

@@ -115,6 +115,7 @@ fn row(lines: usize, tr_height: Option<TrHeight>) -> TableRowFlow {
             blocks: Vec::new(),
             v_align: VAlign::Top,
             vmerge_host: false,
+            vmerge_rows: 0,
         }],
         tr_height,
         tbl_header: false,

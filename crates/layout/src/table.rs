@@ -298,6 +298,10 @@ pub struct TableCellFlow {
     /// everywhere else: a continue cell has no content, a plain cell
     /// or a region-less restart keeps the T28f reading.
     pub vmerge_host: bool,
+    /// L-VMERGE-PAGES (R-18): how many rows below this one the merged
+    /// region of a `vmerge_host` covers. Zero keeps the cell's text
+    /// inside its own row.
+    pub vmerge_rows: usize,
 }
 
 /// One block of a cell's content (I-06 amendment, T22b): a

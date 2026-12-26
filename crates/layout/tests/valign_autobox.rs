@@ -119,6 +119,7 @@ fn driver_cell(lines: usize) -> TableCellFlow {
         blocks: Vec::new(),
         v_align: VAlign::Top,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 
@@ -129,6 +130,7 @@ fn valign_cell(lines: usize, v_align: VAlign, rule: LineRule) -> TableCellFlow {
         blocks: Vec::new(),
         v_align,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 

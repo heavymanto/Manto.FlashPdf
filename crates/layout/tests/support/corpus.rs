@@ -396,6 +396,7 @@ fn compose_table(
                 // C3c (L-VMERGE): the region-host flag - the mirror
                 // builds plain cells, never hosts.
                 vmerge_host: false,
+                vmerge_rows: 0,
             });
             column = end;
         }

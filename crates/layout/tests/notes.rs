@@ -599,6 +599,7 @@ fn table(count: usize) -> TableFlow {
                     blocks: Vec::new(),
                     v_align: VAlign::Top,
                     vmerge_host: false,
+                    vmerge_rows: 0,
                 }],
                 tr_height: None,
                 tbl_header: false,
