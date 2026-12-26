@@ -331,3 +331,36 @@ fn mangal_substitutes_nirmala_ui() {
     );
     assert_advances(&composed, &[at(850, 11.0)]);
 }
+
+#[test]
+fn shared_marks_follow_the_east_asian_text() {
+    // L-SCRIPTSLOT: the marks both scripts use (quotes, dashes, the
+    // ellipsis, arrows, shapes) take the eastAsia slot after an East
+    // Asian character, at the start before one, and under the hint;
+    // the Latin-1 signs, Greek and Cyrillic never do.
+    use docx_model::FontHint;
+    use engine::script::{ScriptClass, segments};
+    let east_asian = |text: &str, hint: Option<FontHint>| -> String {
+        segments(text, hint)
+            .into_iter()
+            .filter(|(class, _)| *class == ScriptClass::EastAsia)
+            .map(|(_, text)| text)
+            .collect()
+    };
+    for mark in "“”‘’…—–→■●★①Ⅰ─†‰℃№≤√".chars() {
+        assert_eq!(east_asian(&format!("中{mark}a"), None), format!("中{mark}"));
+        assert_eq!(east_asian(&format!("{mark}中a"), None), format!("{mark}中"));
+        assert_eq!(east_asian(&format!("a{mark}中"), None), "中");
+        assert_eq!(east_asian(&format!("a{mark}a"), None), "");
+        let hint = Some(FontHint::EastAsia);
+        assert_eq!(east_asian(&format!("a{mark}a"), hint), mark.to_string());
+    }
+    for sign in "·×÷°±§©£½αБ".chars() {
+        let text = format!("中{sign}中");
+        assert_eq!(
+            east_asian(&text, Some(FontHint::EastAsia)),
+            "中中",
+            "{sign}"
+        );
+    }
+}
