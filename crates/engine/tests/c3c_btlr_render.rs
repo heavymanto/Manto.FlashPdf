@@ -162,3 +162,103 @@ fn the_plain_cell_still_wraps_the_narrow_box() {
         "no single line carries the whole phrase"
     );
 }
+
+/// L-BTLR-BOX: one row, the rotated cell (900 tw, no side margins
+/// declared: 108 each) beside a plain one.
+fn rotated(tag: &str, text: &str, jc: &str, v_align: &str, height: Option<i32>) -> Vec<Spot> {
+    let row = height.map_or(String::new(), |tw| {
+        format!(r#"<w:trPr><w:trHeight w:val="{tw}"/></w:trPr>"#)
+    });
+    let body = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="2900" w:type="dxa"/>"#,
+            r#"<w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="900"/><w:gridCol w:w="2000"/></w:tblGrid>"#,
+            r#"<w:tr>{row}<w:tc><w:tcPr><w:tcW w:w="900" w:type="dxa"/>"#,
+            r#"<w:textDirection w:val="btLr"/><w:vAlign w:val="{v_align}"/></w:tcPr>"#,
+            r#"<w:p><w:pPr><w:jc w:val="{jc}"/></w:pPr><w:r>{r}<w:t>{text}</w:t></w:r></w:p>"#,
+            r#"</w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>"#,
+            r#"<w:p><w:r>{r}<w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
+            r#"<w:p><w:r>{r}<w:t>fine</w:t></w:r></w:p>"#,
+        ),
+        row = row,
+        v_align = v_align,
+        jc = jc,
+        text = text,
+        r = rpr(),
+    );
+    let dir = TempDir::new(tag);
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&body)
+        .with_styles(&styles());
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    lines(&engine.compose(&docx).expect("the fixture composes"))
+}
+
+/// The text, the x and the baseline of a drawn line.
+type Spot = (String, i32, i32);
+
+fn spot(lines: &[Spot], text: &str) -> (i32, i32) {
+    let found = lines.iter().find(|(t, _, _)| t.trim() == text);
+    let (_, x, y) = found.unwrap_or_else(|| panic!("{text:?} is not in {lines:?}"));
+    (*x, *y)
+}
+
+#[test]
+fn the_vertical_alignment_moves_the_rotated_text_across_the_cell() {
+    let at = |v_align| spot(&rotated("btlr-va", "ab", "left", v_align, Some(2000)), "ab");
+    let (top, center, bottom) = (at("top"), at("center"), at("bottom"));
+    assert!(
+        top.0 < center.0 && center.0 < bottom.0,
+        "{top:?} {center:?} {bottom:?}"
+    );
+    assert!(
+        (top.0 + bottom.0 - 2 * center.0).abs() <= 1,
+        "the middle is the middle"
+    );
+    assert_eq!(
+        (top.1, center.1),
+        (bottom.1, bottom.1),
+        "it starts at the floor"
+    );
+}
+
+#[test]
+fn the_paragraph_alignment_moves_the_rotated_text_along_the_cell() {
+    let at = |jc| spot(&rotated("btlr-jc", "ab", jc, "top", Some(2000)), "ab");
+    let (left, center, right) = (at("left"), at("center"), at("right"));
+    assert!(
+        left.1 > center.1 && center.1 > right.1,
+        "{left:?} {center:?} {right:?}"
+    );
+    assert!(
+        (left.1 + right.1 - 2 * center.1).abs() <= 1,
+        "the middle is the middle"
+    );
+    assert_eq!((left.0, center.0), (right.0, right.0));
+}
+
+#[test]
+fn the_rotated_text_wraps_at_the_height_of_the_cell() {
+    let lines = rotated("btlr-wrap", "aaaa bbbb", "left", "top", Some(700));
+    let (first, second) = (spot(&lines, "aaaa"), spot(&lines, "bbbb"));
+    assert!(second.0 > first.0, "the second line stands to the right");
+    assert_eq!(second.1, first.1, "both start at the floor");
+}
+
+#[test]
+fn the_rotated_text_never_grows_its_row() {
+    let floor = |text| spot(&rotated("btlr-row", text, "left", "top", None), "fine").1;
+    assert_eq!(floor("a"), floor("a b a b a b a b a b"));
+    // A line that starts past the edge of the cell is not drawn.
+    let lines = rotated("btlr-row", "a b a b a b a b a b", "left", "top", None);
+    let drawn = lines
+        .iter()
+        .filter(|(t, _, _)| t.trim().len() == 1 && t.trim() != "x");
+    assert!((1..10).contains(&drawn.count()), "{lines:?}");
+}
