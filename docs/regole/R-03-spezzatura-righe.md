@@ -263,3 +263,13 @@ Con `compatibilityMode` dichiarato e **≥ 15**, la riga il cui ultimo carattere
 
 Non riprodotti: lettere spaziate (20 tw), apici (5 tw), 5 casi di formati misti (1 tw). Non misurati: divisione dopo
 trattino, taglio d'emergenza, giustificato, corsivo sintetico; il margine lì non si applica o segue la regola generale.
+
+## L-HYPHENSQUEEZE — trattino nelle righe giustificate (26 dicembre 2026)
+
+In modalità 15 o superiore una riga giustificata può stringere gli spazi anche per chiudersi **dopo un trattino**, con
+lo stesso limite della chiusura su spazio: un quarto della larghezza degli spazi e non più di metà dello stiro della
+riga alternativa. Una divisione al trattino che entra ed è idonea (§4.3) è a sua volta l'alternativa della parola intera.
+Righe a sinistra e modalità 14: nessuna compressione.
+
+Evidenza: `sonda172.py`, 9 serie su 9. Documenti: L6-237, L4-142, L5-209. Test: `shaping/tests/mode15_compression.rs`.
+**Lacuna:** i trattini delle date e dei codici non sono misurati e restano alla larghezza naturale.

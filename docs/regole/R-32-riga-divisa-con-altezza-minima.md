@@ -36,3 +36,17 @@ Quando il testo di una riga ci sta e sborda solo lo spazio dopo del paragrafo:
 
 Noi teniamo il testo, ma apriamo un pezzo vuoto sulla pagina dopo: va tolto seguendo il riferimento, non la sonda.
 Da fare: serve la 26.2.7.3 per misurare i casi intermedi.
+
+## L-SPLITLAST — l'ultima riga segue il suo spazio dopo (26 dicembre 2026)
+
+Il testo della riga di tabella ci sta, lo spazio dopo dell'ultimo paragrafo no:
+
+- la cella con almeno due righe di testo sulla pagina porta **l'ultima** sulla pagina seguente, con il suo spazio dopo;
+- la cella con una sola riga la tiene, e sulla pagina seguente si apre il pezzo vuoto già noto;
+- non contano il numero di paragrafi, l'allineamento verticale e l'altezza minima.
+
+Evidenza: `sonda173.py`, 45 casi su 46 (nell'altro il pezzo è 0,6 pt più basso).
+Riferimenti 26.2.7.3: L6-237 pagina 19 (da C ad A), L4-114 pagina 1, L5-192.
+
+**Lacuna:** in L4-163 (riga di **una sola cella**, tre righe di testo) la 26.2.7.3 lascia il testo e la 26.8.3.1 lo sposta.
+Le righe di una sola cella restano quindi come prima. Che la differenza dipenda dal numero di celle è un'ipotesi: c'è un solo caso.
