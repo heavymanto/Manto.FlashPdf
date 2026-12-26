@@ -1324,6 +1324,10 @@ pub(crate) fn parse_rpr(
                         {
                             run.props.font_family_east_asia = Some(east_asia);
                         }
+                        run.props.font_theme_east_asia = scanner
+                            .attribute(&element, "w:eastAsiaTheme")?
+                            .as_deref()
+                            .and_then(theme_font_kind);
                         run.props.font_hint = scanner
                             .attribute(&element, "w:hint")?
                             .as_deref()

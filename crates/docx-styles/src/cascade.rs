@@ -36,6 +36,31 @@ use mantoconvert_units::{HalfPoints, Twips};
 pub(crate) enum SlotRef {
     Explicit(String),
     Theme(ThemeFontKind),
+    /// A theme reference beside an explicit name that stands in when
+    /// the theme resolves nothing (L-EATHEME).
+    ThemeOr(ThemeFontKind, String),
+}
+
+impl SlotRef {
+    /// The slot of one element whose theme reference beats its explicit
+    /// name (L-EATHEME).
+    pub(crate) fn theme_first(kind: Option<ThemeFontKind>, name: Option<String>) -> Option<Self> {
+        match (kind, name) {
+            (Some(kind), Some(name)) => Some(Self::ThemeOr(kind, name)),
+            (Some(kind), None) => Some(Self::Theme(kind)),
+            (None, name) => name.map(Self::Explicit),
+        }
+    }
+
+    /// The typeface the slot resolves to, `None` when the theme resolves
+    /// nothing and no name stands in.
+    pub(crate) fn resolve<'a>(&'a self, theme: &'a crate::theme::Theme) -> Option<&'a str> {
+        match self {
+            Self::Explicit(name) => Some(name),
+            Self::Theme(kind) => theme.resolve(*kind),
+            Self::ThemeOr(kind, name) => theme.resolve(*kind).or(Some(name)),
+        }
+    }
 }
 
 /// The four `w:rFonts` slots of one declaration, raw (D5: only
@@ -371,10 +396,13 @@ impl CascadeRun {
                 .map(SlotRef::Theme)
                 .or_else(|| self.ascii.clone())
         };
-        let font_family = slot.and_then(|slot| match slot {
-            SlotRef::Explicit(name) => Some(name),
-            SlotRef::Theme(kind) => theme.resolve(kind).map(str::to_owned),
-        });
+        let family_of =
+            |slot: Option<&SlotRef>| slot.and_then(|slot| slot.resolve(theme)).map(str::to_owned);
+        let east_asia = SlotRef::theme_first(
+            direct.font_theme_east_asia,
+            direct.font_family_east_asia.clone(),
+        );
+        let font_family = family_of(slot.as_ref());
         RunProps {
             bold: direct.bold.or(self.bold),
             italic: direct.italic.or(self.italic),
@@ -412,18 +440,12 @@ impl CascadeRun {
             // against the theme). An UNRESOLVABLE slot (the empty
             // theme cs the Office schemes carry) stays `None` - the
             // engine's CTL default owns that regime.
-            font_family_cs: direct.font_family_cs.clone().or_else(|| {
-                self.cs.as_ref().and_then(|slot| match slot {
-                    SlotRef::Explicit(name) => Some(name.clone()),
-                    SlotRef::Theme(kind) => theme.resolve(*kind).map(str::to_owned),
-                })
-            }),
-            font_family_east_asia: direct.font_family_east_asia.clone().or_else(|| {
-                self.east_asia.as_ref().and_then(|slot| match slot {
-                    SlotRef::Explicit(name) => Some(name.clone()),
-                    SlotRef::Theme(kind) => theme.resolve(*kind).map(str::to_owned),
-                })
-            }),
+            font_family_cs: direct
+                .font_family_cs
+                .clone()
+                .or_else(|| family_of(self.cs.as_ref())),
+            font_family_east_asia: family_of(east_asia.as_ref().or(self.east_asia.as_ref())),
+            font_theme_east_asia: None,
             font_hint: direct.font_hint.or(self.font_hint),
         }
     }

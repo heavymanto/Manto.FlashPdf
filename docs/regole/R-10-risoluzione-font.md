@@ -332,13 +332,34 @@ qualunque sia `w:lang` (`sonda190.py`, 33 nomi, cinque lingue):
 | ogni altro (等线, DengXian, KaiTi, Yu Mincho, Noto Sans CJK…) | MS UI Gothic |
 
 I caratteri che il sostituto non ha seguono il ripiego per singolo carattere già in uso. Se nemmeno il sostituto c'è (un
-altro PC, Linux) resta la scelta di prima. Restano le righe già misurate sui documenti veri per `맑은 고딕` e `宋体`.
+altro PC, Linux) resta la scelta di prima. Resta la riga già misurata sui documenti veri per `宋体`; `맑은 고딕` nello slot
+orientale è sempre MS UI Gothic, mentre nello slot latino resta SimSun (numeri di riga di L4-144).
 
 **Segni in comune:** virgolette tipografiche, lineette, `…`, frecce, simboli e forme (U+2010-2BFF) usano il font orientale
 se seguono un carattere orientale, se aprono un testo orientale, o se il run ha `w:hint="eastAsia"`. I segni di Latin-1
 (`· × ÷ ° ± § © £ ½`), il greco e il cirillico mai. Lacuna: `€` e `²`, che LibreOffice tratta come segni in comune.
 
 Test: `engine/tests/script_slot.rs`.
+
+## L-EATHEME — font orientale preso dal tema (26 dicembre 2026)
+
+LibreOffice 26.2.7.3, `sonda209.py` (72 documenti) e `sonda213.py` (precedenze). `w:eastAsiaTheme` (`majorEastAsia`,
+`minorEastAsia`) si risolve così:
+
+1. `w:themeFontLang w:eastAsia` delle impostazioni sceglie la voce `a:font` dello script: `zh-CN` → `Hans`, `zh-TW` (e
+   `HK`, `MO`, `Hant`) → `Hant`, `ja` → `Jpan`, `ko` → `Hang`. La voce **vince anche su un `a:ea` dichiarato**;
+2. senza lingua, o senza la voce, vale `a:ea`;
+3. un `a:ea` vuoto è il nome vuoto, che LibreOffice rende con Arial Unicode MS.
+
+Al nome trovato si applica poi L-EASTASIASUB. Nello slot orientale **il riferimento al tema vince sul nome esplicito**
+scritto accanto, sul testo e negli stili (il contrario di quanto facciamo per lo slot latino, D1); il nome esplicito vale
+quando il tema non risolve nulla (lettura dichiarata, non misurata). Il riferimento scritto sul testo viaggia in
+`RunProps::font_theme_east_asia` (I-02).
+
+Misurate le lingue `zh-CN`, `zh-TW`, `ja-JP`, `ko-KR`, `en-US`; `HK`, `MO` e `Hant` sono dedotte. Lacuna: senza alcuna
+dichiarazione orientale LibreOffice usa NSimSun, noi il ripiego di prima.
+
+Test: `docx-styles/tests/east_asia_theme.rs`, `engine/tests/script_slot.rs`.
 
 ## L-SYNTHSTYLE — grassetto e corsivo simulati (26 dicembre 2026)
 

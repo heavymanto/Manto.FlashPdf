@@ -13468,8 +13468,9 @@ impl FontTable {
         let mut effective = family;
         if !self.embedded.contains_key(family) {
             let resolved = store.resolve(family);
-            let missing =
-                resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort;
+            let missing = script::always_substituted(family)
+                || resolved.class.is_some()
+                || resolved.origin == fonts::FontOrigin::LastResort;
             let substitute = script::east_asian_substitute(family);
             if missing && !store.resolves_to_last_resort(substitute) {
                 effective = substitute;

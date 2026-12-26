@@ -1459,10 +1459,17 @@ fn parse_rfonts(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<FontS
             .and_then(theme_font_kind)
             .map(SlotRef::Theme))
     };
+    // L-EATHEME: in the eastAsia slot the theme reference wins, and the
+    // explicit name holds when the theme resolves nothing.
+    let explicit = attribute(scanner, element, "w:eastAsia")?;
+    let reference = attribute(scanner, element, "w:eastAsiaTheme")?
+        .as_deref()
+        .and_then(theme_font_kind);
+    let east_asia = SlotRef::theme_first(reference, explicit);
     Ok(FontSlots {
         ascii: slot("w:ascii", "w:asciiTheme")?,
         h_ansi: slot("w:hAnsi", "w:hAnsiTheme")?,
-        east_asia: slot("w:eastAsia", "w:eastAsiaTheme")?,
+        east_asia,
         cs: slot("w:cs", "w:cstheme")?,
     })
 }

@@ -67,11 +67,18 @@ pub fn east_asian_substitute(family: &str) -> &'static str {
     match family {
         "黑体" | "SimHei" => "SimSun",
         "楷体" | "FangSong" | "MingLiU" | "PMingLiU" | "新細明體" | "MS Mincho" | "ＭＳ 明朝"
-        | "MS PMincho" | "Batang" | "바탕" => "Arial Unicode MS",
+        | "MS PMincho" | "Batang" | "바탕" | "" => "Arial Unicode MS",
         "Meiryo" => "MS Gothic",
         "Gulim" | "돋움" => "Malgun Gothic",
         _ => "MS UI Gothic",
     }
+}
+
+/// Whether the eastAsia slot replaces `family` whatever the machine
+/// holds: the empty name of a theme, and the Korean name LibreOffice
+/// never finds (L-EATHEME, R-10).
+pub fn always_substituted(family: &str) -> bool {
+    matches!(family, "" | "맑은 고딕")
 }
 
 /// Whether `face` maps every non-whitespace character of `text`
