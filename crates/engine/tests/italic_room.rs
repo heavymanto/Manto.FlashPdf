@@ -28,13 +28,18 @@ const ITALIC: &str = r#"<w:rPr><w:i/></w:rPr>"#;
 
 /// How many letters each line of `runs` holds in a room of `room_tw`.
 fn lines(mode: &str, runs: &str, room_tw: i32) -> Vec<usize> {
+    lines_with(mode, "", runs, room_tw)
+}
+
+/// [`lines`] in a paragraph with the given extra properties.
+fn lines_with(mode: &str, ppr: &str, runs: &str, room_tw: i32) -> Vec<usize> {
     let dir = TempDir::new("italic-room");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let mut italic = FaceSpec::probe();
     italic.subfamily = "Italic".to_string();
     dir.write("ProbeItalic.ttf", &ttf(&italic));
     let body = format!(
-        r#"<w:p><w:pPr><w:ind w:right="{}"/></w:pPr>{runs}</w:p>"#,
+        r#"<w:p><w:pPr><w:ind w:right="{}"/>{ppr}</w:pPr>{runs}</w:p>"#,
         PAGE_TW - room_tw
     );
     let styles = format!(
@@ -107,6 +112,30 @@ fn only_the_last_letter_counts() {
     assert_eq!(lines("15", &upright_end, TWO_WORDS_TW), [8]);
     let italic_end = run("", "ABAB ") + &run(ITALIC, "ABAB");
     assert_eq!(lines("15", &italic_end, TWO_WORDS_TW), [4, 4]);
+}
+
+#[test]
+fn a_justified_italic_line_needs_the_room_too() {
+    // `sonda267.py`, `sonda269.py`. Five words of 440 tw and four spaces
+    // of 56 tw, a quarter of which can go: 56 tw.
+    let five_tw = 5 * 440 + 4 * 56;
+    let justified = |text: &str, room_tw: i32| {
+        let ppr = r#"<w:jc w:val="both"/>"#;
+        lines_with("15", ppr, &run(ITALIC, text), room_tw)
+    };
+    let six = "ABAB ABAB ABAB ABAB ABAB ABAB";
+    assert_eq!(justified(six, five_tw + ROOM_TW), [20, 4]);
+    // The letters fit and the room does not: nothing is squeezed.
+    assert_eq!(justified(six, five_tw + ROOM_TW - 1), [16, 8]);
+    assert_eq!(justified(six, five_tw + 1), [16, 8]);
+    // The letters overflow: the squeeze pays for the room as well.
+    assert_eq!(justified(six, five_tw - 56 + ROOM_TW), [20, 4]);
+    assert_eq!(justified(six, five_tw - 57 + ROOM_TW), [16, 8]);
+    // The last line squeezes in both cases.
+    let five = "ABAB ABAB ABAB ABAB ABAB";
+    assert_eq!(justified(five, five_tw + 1), [20]);
+    assert_eq!(justified(five, five_tw - 56 + ROOM_TW), [20]);
+    assert_eq!(justified(five, five_tw - 57 + ROOM_TW), [16, 4]);
 }
 
 #[test]
