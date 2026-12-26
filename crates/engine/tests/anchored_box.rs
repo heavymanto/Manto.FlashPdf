@@ -262,3 +262,24 @@ fn an_empty_host_stays_beside_the_box_with_little_room() {
     let body = par("", WORD) + &par("", &text_box(0, 9664)) + &empty + &par("", WORD);
     assert_eq!(last_top(&compose(&body)), 400 * 6);
 }
+
+#[test]
+fn boxes_stack_by_their_relative_height() {
+    // L-ZORDER (R-17): the real L5-204 declares its boxes out of order and
+    // LibreOffice paints them by `relativeHeight`; equal heights keep the
+    // order of the document.
+    let at = |height: u32, x: i32| {
+        let place = format!(r#"relativeHeight="{height}" behindDoc="0""#);
+        par("", &text_box(x, 500).replace(r#"behindDoc="0""#, &place))
+    };
+    let body = at(251_658_259, 3000) + &at(251_658_242, 1000) + &at(251_658_259, 2000);
+    let composed = compose(&body);
+    let lefts: Vec<i32> = composed.document.pages[0]
+        .textboxes
+        .iter()
+        .map(|shape| shape.x_tw.get())
+        .collect();
+    let first = lefts[0];
+    let steps: Vec<i32> = lefts.iter().map(|left| left - first).collect();
+    assert_eq!(steps, [0, 2000, 1000]);
+}
