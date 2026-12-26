@@ -166,6 +166,15 @@ fn the_plain_cell_still_wraps_the_narrow_box() {
 /// L-BTLR-BOX: one row, the rotated cell (900 tw, no side margins
 /// declared: 108 each) beside a plain one.
 fn rotated(tag: &str, text: &str, jc: &str, v_align: &str, height: Option<i32>) -> Vec<Spot> {
+    let paragraph = format!(
+        r#"<w:p><w:pPr><w:jc w:val="{jc}"/></w:pPr><w:r>{r}<w:t>{text}</w:t></w:r></w:p>"#,
+        r = rpr(),
+    );
+    rotated_cell(tag, &paragraph, v_align, height)
+}
+
+/// The same row with the given paragraphs in the rotated cell.
+fn rotated_cell(tag: &str, paragraphs: &str, v_align: &str, height: Option<i32>) -> Vec<Spot> {
     let row = height.map_or(String::new(), |tw| {
         format!(r#"<w:trPr><w:trHeight w:val="{tw}"/></w:trPr>"#)
     });
@@ -176,15 +185,13 @@ fn rotated(tag: &str, text: &str, jc: &str, v_align: &str, height: Option<i32>) 
             r#"<w:tblGrid><w:gridCol w:w="900"/><w:gridCol w:w="2000"/></w:tblGrid>"#,
             r#"<w:tr>{row}<w:tc><w:tcPr><w:tcW w:w="900" w:type="dxa"/>"#,
             r#"<w:textDirection w:val="btLr"/><w:vAlign w:val="{v_align}"/></w:tcPr>"#,
-            r#"<w:p><w:pPr><w:jc w:val="{jc}"/></w:pPr><w:r>{r}<w:t>{text}</w:t></w:r></w:p>"#,
-            r#"</w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>"#,
+            r#"{paragraphs}</w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>"#,
             r#"<w:p><w:r>{r}<w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
             r#"<w:p><w:r>{r}<w:t>fine</w:t></w:r></w:p>"#,
         ),
         row = row,
         v_align = v_align,
-        jc = jc,
-        text = text,
+        paragraphs = paragraphs,
         r = rpr(),
     );
     let dir = TempDir::new(tag);
@@ -261,4 +268,50 @@ fn the_rotated_text_never_grows_its_row() {
         .iter()
         .filter(|(t, _, _)| t.trim().len() == 1 && t.trim() != "x");
     assert!((1..10).contains(&drawn.count()), "{lines:?}");
+}
+
+/// The x of every word, one paragraph each with the given spacing.
+fn stacked(words: &[&str], spacing: &str, v_align: &str) -> Vec<Option<i32>> {
+    let paragraph = |word: &&str| {
+        format!(
+            r#"<w:p><w:pPr><w:spacing {spacing}/></w:pPr><w:r>{r}<w:t>{word}</w:t></w:r></w:p>"#,
+            r = rpr(),
+        )
+    };
+    let paragraphs: String = words.iter().map(paragraph).collect();
+    let lines = rotated_cell("btlr-stack", &paragraphs, v_align, Some(2000));
+    let x = |word: &&str| {
+        lines
+            .iter()
+            .find(|(t, _, _)| t.trim() == *word)
+            .map(|l| l.1)
+    };
+    words.iter().map(x).collect()
+}
+
+#[test]
+fn the_spacing_of_a_rotated_paragraph_is_mirrored() {
+    const PLAIN: &str = r#"w:before="0" w:after="0""#;
+    const AFTER: &str = r#"w:before="0" w:after="100""#;
+    const BEFORE: &str = r#"w:before="100" w:after="0""#;
+    const BOTH: &str = r#"w:before="60" w:after="40""#;
+    let one = |spacing, v_align| stacked(&["ab"], spacing, v_align)[0].expect("it is drawn");
+    // The space after stands left of the last paragraph...
+    assert_eq!(one(AFTER, "top") - one(PLAIN, "top"), 100);
+    assert_eq!(one(AFTER, "bottom"), one(PLAIN, "bottom"));
+    // ... and the space before right of the first.
+    assert_eq!(one(BEFORE, "top"), one(PLAIN, "top"));
+    assert_eq!(one(PLAIN, "bottom") - one(BEFORE, "bottom"), 100);
+    // Between two paragraphs both are there.
+    let step = |spacing| {
+        let x = stacked(&["ab", "cd"], spacing, "top");
+        x[1].expect("the second is drawn") - x[0].expect("the first is drawn")
+    };
+    assert_eq!(step(BOTH) - step(PLAIN), 100);
+}
+
+#[test]
+fn a_rotated_paragraph_without_room_past_its_spacing_is_not_drawn() {
+    let x = stacked(&["ab", "cd"], r#"w:before="0" w:after="300""#, "top");
+    assert!(x[0].is_some() && x[1].is_none(), "{x:?}");
 }
