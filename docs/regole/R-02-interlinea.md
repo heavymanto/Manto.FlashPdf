@@ -279,10 +279,25 @@ suo font nella parte aggiunta **dopo l'ultima riga del paragrafo** (`sonda210.py
 
 `LineMetrics::blank_single_tw` (I-05) porta la misura. Documenti: L6-235, L5-189, L4-097, L4-098.
 
-**Lacune.** Una tabulazione di font più alto segue la stessa legge e da noi non conta. A interlinea doppia l'altezza dei
+**Lacuna.** A interlinea doppia l'altezza dei
 font orientali è corta di 0,4 pt a corpo 10,5.
 
 Test: `shaping/tests/boundary_advance.rs`, `shaping/tests/line_metrics.rs`.
+
+## L-TABLEAD — la tabulazione di font più alto (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+La tabulazione non alza la riga, neppure con i **puntini**: ascendente, discendente e altezza vengono dal testo, e i puntini di corpo
+maggiore pendono dalla stessa base. Con interlinea proporzionale **sopra 240** il suo font entra però nella parte aggiunta dopo
+l'ultima riga del paragrafo, con la formula di L-BLANKLEAD. A differenza degli spazi:
+
+- conta anche quando **chiude** la riga;
+- conta nella riga di sole tabulazioni, che per il resto prende l'altezza dal segno di paragrafo.
+
+Evidenza: `sonda313.py` (120 su 120), `sonda314.py` (64 su 64: celle, segno più alto, a capo prima e dopo, puntini), `sonda315.py`
+(36 su 40). Documento: L4-105, indice con il numero in Arial 10 e la tabulazione in Calibri 11.
+Test: `engine/tests/tab_line_height.rs`.
+
+**Lacuna:** in un paragrafo con sole tabulazioni centrate, quella che chiude la riga da noi non conta (`sonda315.py`, `centroFine`).
 
 ## L-LNSHRINK — il corpo dei numeri di riga (26 dicembre 2026, LibreOffice 26.2.7.3)
 
