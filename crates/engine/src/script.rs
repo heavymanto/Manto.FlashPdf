@@ -167,6 +167,13 @@ fn is_east_asia(character: char) -> bool {
         | 0xFF00..=0xFFEF)
 }
 
+/// Whether `character` is a mark East Asian and western text share:
+/// quotes, dashes, the ellipsis, letterlike signs, arrows, operators and
+/// shapes. The signs of Latin-1 stay western (measured one by one).
+fn is_shared_mark(character: char) -> bool {
+    matches!(u32::from(character), 0x2010..=0x2027 | 0x2030..=0x205E | 0x2100..=0x2BFF)
+}
+
 /// The strong class of `character` (`None` on whitespace).
 fn strong_class(character: char) -> Option<ScriptClass> {
     if is_ctl(character) {
@@ -198,8 +205,27 @@ pub fn segments(text: &str, hint: Option<FontHint>) -> Vec<(ScriptClass, String)
     let hint_east_asia = matches!(hint, Some(FontHint::EastAsia));
     let mut result: Vec<(ScriptClass, String)> = Vec::new();
     let mut pending = String::new();
-    for character in text.chars() {
-        match strong_class(character) {
+    for (index, character) in text.char_indices() {
+        let class = if is_shared_mark(character) {
+            // The mark follows the text before it, at the start the text
+            // after it.
+            let east_asian = hint_east_asia
+                || match result.last() {
+                    Some((class, _)) => *class == ScriptClass::EastAsia,
+                    None => text[index..]
+                        .chars()
+                        .find(|&next| !is_shared_mark(next) && !next.is_whitespace())
+                        .is_some_and(is_east_asia),
+                };
+            Some(if east_asian {
+                ScriptClass::EastAsia
+            } else {
+                ScriptClass::Latin
+            })
+        } else {
+            strong_class(character)
+        };
+        match class {
             Some(class) => {
                 // The neutrals accumulated so far attach to the
                 // preceding strong segment; before the first strong
