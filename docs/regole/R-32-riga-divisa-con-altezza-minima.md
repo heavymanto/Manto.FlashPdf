@@ -59,3 +59,21 @@ supera la pagina. Le tabelle nel flusso seguono invece la regola in cima a quest
 
 Evidenza: `sonda202.py` (60 casi, i 30 delle tabelle ferme già giusti), `sonda203.py` (36 casi). Documento: L4-162.
 **Lacuna:** con un minimo più alto della pagina apriamo una pagina vuota in più. **Non imitato:** con una tabella che apre sotto un testo e un minimo poco più alto dello spazio LibreOffice perde del testo (2 casi).
+
+## L-NESTSPLIT — la tabella annidata si divide per righe (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+La tabella annidata che non sta nello spazio rimasto **si divide**, come una tabella qualsiasi (prima la spostavamo intera):
+
+- fra le righe; una riga annidata alta si divide fra le sue linee, e con `w:cantSplit` passa intera;
+- vale a ogni livello di annidamento e in più celle della stessa riga, ognuna per conto suo;
+- il pezzo si chiude con il bordo inferiore della tabella annidata: **anche quel bordo deve starci**;
+- se non ci sta nemmeno la prima riga, la tabella passa intera;
+- il `w:cantSplit` della riga **esterna** sposta tutto, come prima;
+- la riga `w:tblHeader` di una tabella annidata non si ripete.
+
+Evidenza: `sonda235.py`, 95 casi su 96, tratti dei bordi compresi in tre casi confrontati. **Non imitato:** nel caso `triplo-56`
+LibreOffice perde cinque righe di testo; noi le mostriamo. Documento: **L4-124, da D a B** (9 pagine → 8, come LibreOffice).
+
+**Lacune:** la tabella annidata **flottante** resta intera; una riga annidata a cui non sta solo lo spazio dopo passa intera
+(nessuna delle due è misurata). Test: `layout/tests/nested_tables.rs`. Il vecchio test che faceva uscire la tabella dalla pagina
+era una lacuna dichiarata e mai misurata: riscritto sulla misura.
