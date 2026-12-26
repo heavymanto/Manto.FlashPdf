@@ -146,7 +146,8 @@ fn a_vline_wrap_pushes_the_following_lines_below_the_stroke_box() {
     // The host pilcrow [720, 940] ends ABOVE the region top (not
     // pushed - the P1 precision); the following paragraph's first
     // line box [973, 1193] crosses the region -> it lands one
-    // ascent below the region bottom at 1160 + 176 = 1336, the
+    // ascent below the region bottom at 1160 + 176 + 33 = 1369
+    // (the 276 leading, L-BESIDEBEFORE, `sonda206.py`), the
     // following lines keep the rhythm.
     let dir = TempDir::new("vml-line-topbot");
     let dir_twin = TempDir::new("vml-line-topbot-twin");
@@ -179,7 +180,7 @@ fn a_vline_wrap_pushes_the_following_lines_below_the_stroke_box() {
     // The push: one ascent below the region bottom.
     assert_eq!(
         b_pushed[1],
-        1160 + 176,
+        1160 + 176 + 33,
         "the following paragraph's first line is pushed below the stroke-box bottom"
     );
     let shift = b_pushed[1] - b_natural[1];

@@ -214,7 +214,8 @@ fn a_wps_top_and_bottom_shape_pushes_its_lines_below_the_region() {
     // lands BELOW the region bottom, the shape stays at the
     // natural anchor. Region: extent 2000 tw, offset 0, distT/B 0
     // -> [720, 2720] from the paragraph top 720; the natural first
-    // baseline 896 is inside, pushed to 2720 + 176 = 2896.
+    // baseline 896 is inside, pushed to 2720 + 176, plus the 33 tw of its 276 leading
+    // (L-BESIDEBEFORE, `sonda208.py`): 2929.
     let dir = TempDir::new("wps-wrap-topbot");
     let body = wps_shape_paragraph(
         r#"<wp:wrapTopAndBottom/>"#,
@@ -242,10 +243,10 @@ fn a_wps_top_and_bottom_shape_pushes_its_lines_below_the_region() {
         .map(|line| line.baseline_tw.get())
         .collect();
     assert_eq!(
-        baselines[0], 2896,
+        baselines[0], 2929,
         "the anchor paragraph's first line is pushed below the region bottom"
     );
-    assert_eq!(baselines[1], 3149, "the following lines keep the rhythm");
+    assert_eq!(baselines[1], 3182, "the following lines keep the rhythm");
 }
 
 #[test]
@@ -259,7 +260,7 @@ fn a_wps_top_and_bottom_shape_on_the_page_axis_is_a_page_barrier() {
     // posV, not text_top + posV). Region: extent 2000, V=page
     // offset 0, distT/B 0 -> the page region [0, 2000]; the
     // anchor paragraph's first line (box [720, 940]) intersects it
-    // -> baseline 2000 + 176 = 2176, the second at 2429; the shape
+    // -> baseline 2000 + 176 + 33 = 2209, the second at 2462; the shape
     // keeps its page-absolute position (y 0).
     let dir = TempDir::new("wps-wrap-topbot-page");
     let body = wps_shape_paragraph_page_v(
@@ -288,10 +289,10 @@ fn a_wps_top_and_bottom_shape_on_the_page_axis_is_a_page_barrier() {
         .map(|line| line.baseline_tw.get())
         .collect();
     assert_eq!(
-        baselines[0], 2176,
+        baselines[0], 2209,
         "the anchor paragraph's first line is pushed below the page region bottom"
     );
-    assert_eq!(baselines[1], 2429, "the following lines keep the rhythm");
+    assert_eq!(baselines[1], 2462, "the following lines keep the rhythm");
 }
 
 #[test]
@@ -300,7 +301,7 @@ fn a_wps_top_and_bottom_shape_with_a_vml_fallback_still_pushes_its_lines() {
     // shape of the campaign carries a VML fallback - the Choice
     // wins (the VML vocabulary cannot express the wrap), so the
     // barrier engages through the fallback. Same arithmetic as the
-    // no-fallback twin: region [720, 2720], first baseline 2896.
+    // no-fallback twin: region [720, 2720], first baseline 2929.
     let dir = TempDir::new("wps-wrap-topbot-fallback");
     let body = wps_shape_paragraph(
         r#"<wp:wrapTopAndBottom/>"#,
@@ -338,7 +339,7 @@ fn a_wps_top_and_bottom_shape_with_a_vml_fallback_still_pushes_its_lines() {
         .map(|line| line.baseline_tw.get())
         .collect();
     assert_eq!(
-        baselines[0], 2896,
+        baselines[0], 2929,
         "the anchor paragraph's first line is pushed below the region bottom"
     );
 }
