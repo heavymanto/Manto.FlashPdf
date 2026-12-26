@@ -287,8 +287,8 @@ stringe in entrambi i casi. Caso reale: L4-137.
 ## L-HYPHENSQUEEZE — trattino nelle righe giustificate (26 dicembre 2026)
 
 In modalità 15 o superiore una riga giustificata può stringere gli spazi anche per chiudersi **dopo un trattino**, con
-lo stesso limite della chiusura su spazio: un quarto della larghezza degli spazi e non più di metà dello stiro della
-riga alternativa. Una divisione al trattino che entra ed è idonea (§4.3) è a sua volta l'alternativa della parola intera.
+lo stesso limite della chiusura su spazio: un quarto della larghezza degli spazi e il confronto con lo stiro della
+riga alternativa (L-SPACEWEIGH). Una divisione al trattino che entra ed è idonea (§4.3) è a sua volta l'alternativa della parola intera.
 Righe a sinistra e modalità 14: nessuna compressione.
 
 Evidenza: `sonda172.py`, 9 serie su 9. Documenti: L6-237, L4-142, L5-209. Test: `shaping/tests/mode15_compression.rs`.
@@ -395,3 +395,25 @@ Test: `engine/tests/last_line_compression.rs`.
 
 **Lacuna:** in una riga che contiene il richiamo di una nota LibreOffice stringe gli spazi anche per andare a capo prima di una
 lineetta lunga (4 larghezze su 35); noi no.
+
+## L-SPACEWEIGH — quanto si stringono gli spazi per tenere una parola (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+In modalità 15 o superiore una riga giustificata, seguita da altro testo, può stringere i suoi spazi per tenere l'ultima
+parola. Valgono due limiti:
+
+1. **un quarto** della larghezza naturale dei suoi spazi, come a fine paragrafo;
+2. il **confronto con la riga più corta**, quella senza l'ultima parola:
+   `naturale / stretto − 1 ≤ 0,592 × (allargato / naturale − 1)`,
+   dove «stretto» è lo spazio della riga con la parola e «allargato» quello della riga senza.
+
+Il secondo limite vale solo se l'ultima parola sta nello **stesso tratto** (L-PORTIONFIT) della parola che la precede. Se tra la fine
+della parola precedente e la fine dell'ultima si apre un tratto nuovo (colore, font, segnalibro, spazio a sé), resta solo il quarto.
+
+Errata della soglia precedente, «metà dello stiro»: era il valore della stessa legge sulle parole lunghe; con parole corte
+LibreOffice arriva a 0,60.
+
+Evidenza: `sonda309.py` e `sonda310.py` (Times New Roman, Arial e Calibri, corpi da 10,5 a 24: costante fra 0,591 e 0,593),
+`sonda308.py` (2855 casi su 2880), `sonda311.py` (2116 su 2160), `sonda312.py` (1740 su 1800), `sonda172.py`. Gli scarti delle prime due
+sono righe che sforano di meno di un twip. Documenti: L6-235 da C a B, L4-139 da B ad A, L3-061.
+Test: `shaping/tests/mode15_compression.rs`.
+**Lacuna:** se il tratto si apre **dentro** l'ultima parola LibreOffice si ferma un poco prima del quarto (`sonda312.py`, casi H).
