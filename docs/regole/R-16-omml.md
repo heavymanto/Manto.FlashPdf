@@ -293,3 +293,26 @@ black-box documentato.
 | Q6 | Gate: base (L1 ermetici + slow lane + censimento fallback atteso 6/78 → 5/78 + remeasure campagna) **+ sonda bbox promossa** a strumento del banco (prova geometrica punto-per-punto citabile nel report TDD) | solo base |
 | Q7 | Campagna **50/50 come mira, non promessa**: gate Sacra 5 = zero peggiorati + sci-10 migliorato; residuo < 0,93 → classe diverso con diagnosi numerica, nessuna soglia toccata | 50/50 come criterio go/no-go |
 | Q8 | Numero regola **R-16**, questo file | altro numero |
+
+## L-MATHFONT — il font dei segni (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Sostituisce la parte sui segni di L1. Vale per ogni carattere scritto in `m:t`:
+
+- lettere: Liberation Serif Italic; cifre: Liberation Serif;
+- segni ASCII: Liberation Serif dritto (`< > = + - * / : . | & # % ~ ^ _ "`), tranne `,` `;` `!` e l'apostrofo, corsivi;
+- `( ) [ ] { }`: **OpenSymbol**;
+- ogni altro segno: **Liberation Serif Italic se lo contiene** (`− ← → ≤ ≥ ≠ × · ± ∞ ∂ ∩ ≈ ≡ …`), altrimenti OpenSymbol
+  (`∈ ∪ ∧ ∀ ⊂ ⇒`), altrimenti Lucida Sans Unicode (`↦ ⋃ ⋄ ⋆`);
+- il punto dentro un numero appartiene al numero (`1.5`); il punto che chiude la formula è corsivo.
+
+Non contano `m:sty`, il formato del testo, come il testo è spezzato fra gli `m:r`, la struttura che lo contiene, `m:oMathPara`.
+
+Evidenza: `sonda236.py`, `sonda237.py`, `sonda238.py`, `sonda240.py`. Conferma sui riferimenti: 9 documenti del corpus e
+l'articolo 2512.06399 (`−` 988 volte su 988 in Liberation Serif Italic, `(` 1843 volte in OpenSymbol).
+
+**Errata.** La regola precedente (elenco chiuso di tre segni, gli altri su OpenSymbol) era stata letta su
+`SAMPLES/DOCK-ADV/2512.06399v2-GOLDEN.pdf`, che **non è di LibreOffice**: il campo «producer» dice `MantoConvertPdf 0.1.0`, era una
+nostra uscita. Il PDF di LibreOffice dello stesso articolo (`TMP/adv1/passo0/lo/`) dà la regola qui sopra.
+
+**Lacune:** `m:nor` (tutto dritto in LibreOffice, parentesi comprese), i nomi di funzione scritti nel testo (`sin x`), i caratteri
+matematici speciali (`𝑎`), i caratteri che nessuno dei tre font contiene. Test: `engine/tests/omml_l1_allowlist.rs`.

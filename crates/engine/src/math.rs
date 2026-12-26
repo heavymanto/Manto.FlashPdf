@@ -218,10 +218,13 @@ enum Class {
     Letter,
     /// ASCII digits - the regular face, merged runs.
     Digit,
-    /// `=`, `+`, `-` - the regular face, never merged.
+    /// The ASCII signs - the regular face, never merged.
     Sign,
-    /// `±`, `√`, `×`, `<=` - the italic face, never merged.
+    /// The other characters the text face carries - the italic face,
+    /// never merged.
     Symbol,
+    /// `(`, `)`, `[`, `]`, `{`, `}` - OpenSymbol, never merged.
+    Bracket,
     /// The space - the italic face's blank glyph, never merged.
     Space,
 }
@@ -234,41 +237,29 @@ impl Class {
     }
 
     fn italic(self) -> bool {
-        matches!(self, Class::Letter | Class::Symbol | Class::Space)
+        matches!(
+            self,
+            Class::Letter | Class::Symbol | Class::Bracket | Class::Space
+        )
     }
 }
 
-/// L-MATH-L1 (G3 M3-FONT, verbale `TMP\g3\wt-m3font\verbale.md` §3):
-/// the measured allowlist of codepoints the golden master renders
-/// from the L1 face of the regime - `∆` U+2206 (L6-237), `µ` U+00B5
-/// (L6-242), `∙` U+2219 (L6-233): off the classify map, off
-/// OpenSymbol, on LiberationSerif-Italic. The law is an ALLOWLIST,
-/// not a generic L1-first: on the 06399 paper the golden keeps the
-/// confine punctuation and operators (`,` `.` `:` `;` `/` `<` `>`
-/// `→` `−` `∂` …) on OpenSymbol even though Liberation carries
-/// them, and the T31b four (`↦` `⋃` `⋄` `⋆`) stay on Lucida in
-/// both engines - only these three codepoints try the L1 face
-/// BEFORE the fallback chain (a miss falls through to the chain
-/// intact).
-const MATH_L1_CODEPOINTS: [char; 3] = ['\u{00b5}', '\u{2206}', '\u{2219}'];
-
-/// Classifies one character of `m:t` (L1): `None` is off the
-/// measured map - transparent to the pen law and listed as
-/// unmapped. The parentheses are OpenSymbol in the golden (L6), a
-/// face the minimum perimeter does not carry.
+/// Classifies one character of `m:t` (R-16, L-MATHFONT, measured on
+/// `sonda236.py` and `sonda240.py`): the ASCII signs are upright but for
+/// `,` `;` `!` and the apostrophe, the brackets are OpenSymbol's. `None`
+/// reads the text face when it carries the character, then the fallback
+/// chain.
 fn classify(character: char) -> Option<Class> {
     match character {
         ' ' => Some(Class::Space),
-        '=' | '+' | '-' => Some(Class::Sign),
-        // T29 (m:d): the delimiter characters join the map as
-        // upright symbols - census: zero instances outside the
-        // papers.
-        '(' | ')' | '[' | ']' | '{' | '}' | '|' => Some(Class::Symbol),
+        '(' | ')' | '[' | ']' | '{' | '}' => Some(Class::Bracket),
+        ',' | ';' | '!' | '\'' => Some(Class::Symbol),
         '\u{b1}' | '\u{221a}' | '\u{d7}' | '\u{2264}' => Some(Class::Symbol),
         // T29 (m:nary): the n-ary operators join the map.
         '\u{222b}' | '\u{2211}' | '\u{220f}' => Some(Class::Symbol),
         _ if is_letter(character) => Some(Class::Letter),
         _ if character.is_ascii_digit() => Some(Class::Digit),
+        _ if character.is_ascii_punctuation() => Some(Class::Sign),
         _ => None,
     }
 }
@@ -381,6 +372,8 @@ struct Composer<'a> {
     /// the L1 map alone classifies them italic). `false` everywhere
     /// else.
     upright: bool,
+    /// The nodes are the zone itself, not the content of a structure.
+    top_level: bool,
 }
 
 impl<'a> Composer<'a> {
@@ -398,6 +391,7 @@ impl<'a> Composer<'a> {
             row_bottom_pt: f64::NEG_INFINITY,
             bare_line: false,
             upright: false,
+            top_level: false,
         }
     }
 
@@ -416,23 +410,38 @@ impl<'a> Composer<'a> {
         }
     }
 
+    /// The glyph of one text character and the font that carries it
+    /// (L-MATHFONT): the text face of its class, then OpenSymbol, then
+    /// Lucida Sans Unicode (T30b, T31b); a bracket tries OpenSymbol first.
+    fn text_glyph(
+        &self,
+        character: char,
+        class: Option<Class>,
+    ) -> Option<(fonts::GlyphInk, usize)> {
+        let italic = !self.upright && class.is_none_or(Class::italic);
+        let text = if italic {
+            (&self.faces.italic, self.faces.italic_font)
+        } else {
+            (&self.faces.regular, self.faces.regular_font)
+        };
+        let symbol = (&self.faces.symbol, self.faces.symbol_font);
+        let lucida = (&self.faces.lucida, self.faces.lucida_font);
+        let chain = if class == Some(Class::Bracket) && !self.upright && self.faces.symbol_available
+        {
+            [symbol, text, lucida]
+        } else {
+            [text, symbol, lucida]
+        };
+        chain
+            .into_iter()
+            .find_map(|(face, font)| Some((face.glyph_ink(character)?, font)))
+    }
+
     /// Whether the text-atom cascade carries one codepoint
-    /// (L-SCR-DOUBLESTRUCK): the availability check of the
-    /// character map - the same chain the text atoms resolve through
-    /// (the classified L1 face, then the OpenSymbol substitute, then
-    /// Lucida), so a mapped codepoint no face carries keeps the
+    /// (L-SCR-DOUBLESTRUCK): a mapped codepoint no face carries keeps the
     /// base letter (the measured LO inertia).
     fn cascade_has(&self, character: char) -> bool {
-        let class = classify(character);
-        let face = match class {
-            Some(class) if class.italic() && !self.upright => &self.faces.italic,
-            Some(_) => &self.faces.regular,
-            None => &self.faces.symbol,
-        };
-        if face.glyph_ink(character).is_some() {
-            return true;
-        }
-        class.is_none() && self.faces.lucida.glyph_ink(character).is_some()
+        self.text_glyph(character, classify(character)).is_some()
     }
 
     fn track(
@@ -489,9 +498,10 @@ impl<'a> Composer<'a> {
     fn nodes(&mut self, nodes: &[MathNode], size_pt: f64, baseline_pt: f64, start: Start) {
         let size_tw = size_pt * 20.0;
         let mut prev_end: Option<f64> = None;
-        for node in nodes {
+        for (index, node) in nodes.iter().enumerate() {
             match node {
                 MathNode::TextRun(text) | MathNode::DoubleStruckRun(text) => {
+                    let closing = self.top_level && index + 1 == nodes.len();
                     // L-SCR-DOUBLESTRUCK: the run's script declaration
                     // selects the character map below; the loop body
                     // is otherwise the plain text-run law.
@@ -499,7 +509,8 @@ impl<'a> Composer<'a> {
                     let mut merge: Option<Class> = None;
                     let mut prev_pen = 0.0;
                     let mut prev_advance_tw = 0.0;
-                    for character in text.chars() {
+                    let mut characters = text.chars().peekable();
+                    while let Some(character) = characters.next() {
                         // L-U2061 (G3 math laws, verbale
                         // `TMP\g3\diag-math\verbale.md` legge 5):
                         // FUNCTION APPLICATION - a source character
@@ -562,51 +573,18 @@ impl<'a> Composer<'a> {
                         } else {
                             character
                         };
-                        // T30b (L1-bis) + T31b + L-MATH-L1: the face
-                        // chain - the L1 map class first, then the
-                        // OpenSymbol fallback for the characters off
-                        // the map (the golden master's carrier for
-                        // `∈`/`∥`/`⋅`), then Lucida Sans Unicode for
-                        // the four codepoints OpenSymbol lacks. The
-                        // fallback atoms are upright and never merge.
-                        // L-MATH-L1: the measured allowlist tries the
-                        // L1 face of the regime BEFORE the fallback
-                        // chain (the golden renders `∆`/`µ`/`∙` from
-                        // LiberationSerif-Italic); a miss keeps the
-                        // chain intact.
-                        let class = classify(character);
-                        let (face, mut font) = match class {
-                            Some(class) if class.italic() && !self.upright => {
-                                (&self.faces.italic, self.faces.italic_font)
+                        // L-MATHFONT: a decimal point belongs to its
+                        // number; the one closing the zone is italic.
+                        let class = match (character, characters.peek()) {
+                            ('.', None) if closing => Some(Class::Symbol),
+                            ('.', Some(next))
+                                if merge == Some(Class::Digit) && next.is_ascii_digit() =>
+                            {
+                                Some(Class::Digit)
                             }
-                            Some(_) => (&self.faces.regular, self.faces.regular_font),
-                            None => (&self.faces.symbol, self.faces.symbol_font),
+                            _ => classify(character),
                         };
-                        let mut ink = None;
-                        if class.is_none() && MATH_L1_CODEPOINTS.contains(&character) {
-                            let (l1_face, l1_font) = if self.upright {
-                                (&self.faces.regular, self.faces.regular_font)
-                            } else {
-                                (&self.faces.italic, self.faces.italic_font)
-                            };
-                            if let Some(first) = l1_face.glyph_ink(character) {
-                                ink = Some(first);
-                                font = l1_font;
-                            }
-                        }
-                        if ink.is_none() {
-                            ink = face.glyph_ink(character);
-                        }
-                        if ink.is_none() && class.is_none() {
-                            // T31b: the second fallback - tried only
-                            // when the first missed, so it never
-                            // shadows OpenSymbol (the golden order).
-                            if let Some(second) = self.faces.lucida.glyph_ink(character) {
-                                ink = Some(second);
-                                font = self.faces.lucida_font;
-                            }
-                        }
-                        let Some(ink) = ink else {
+                        let Some((ink, font)) = self.text_glyph(character, class) else {
                             // Off every face of the chain: the honest
                             // transparent gap (L1).
                             self.push_unmapped(character);
@@ -2176,6 +2154,7 @@ fn twips(value: f64) -> i32 {
 /// point the `FontTable` calls after the guard probe.
 pub(crate) fn compose_zone(zone: &MathZone, faces: &MathFaces) -> ComposedMath {
     let mut composer = Composer::new(faces);
+    composer.top_level = true;
     composer.nodes(&zone.nodes, MATH_SIZE_PT, 0.0, Start::Pen(0.0));
     composer.finish()
 }
