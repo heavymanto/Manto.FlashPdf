@@ -54,8 +54,8 @@ pub const K_PUNCT_PREFIX_CHARS: usize = 66;
 /// letter 013749590's 13% razor and the L6-240 graft title's 22.5%
 /// stay inside), so the old flat 0.22 (itself the second taratura
 /// of the original 0.15 bracket) rises to the measured 0.25. The
-/// MID-PARAGRAPH regime caps the same quarter against half the
-/// alternative stretch ([`K_JUSTIFY_MID_STRETCH`]) and the ellipsis
+/// MID-PARAGRAPH regime weighs the same quarter against the
+/// alternative stretch ([`K_JUSTIFY_SPACE_WEIGHT`]) and the ellipsis
 /// cliff ([`K_JUSTIFY_ELLIPSIS_CLIFF`]) can zero the whole budget.
 /// The corpus generator writes mode 14, so the certified gates
 /// never fire it. Zero disables it: ragged lines and the pre-15
@@ -63,16 +63,13 @@ pub const K_PUNCT_PREFIX_CHARS: usize = 66;
 pub const K_JUSTIFY_COMPRESSION: f64 = 0.25;
 
 /// The mid-paragraph regime of the justified-compression budget
-/// (MODE-15, verbale `TMP\g3\mode15\verbale.md` section 2.2): a
-/// space break followed by more text may lean on the budget only
-/// within HALF the stretch of the alternative wrap - the filo minus
-/// the natural width of the piece WITHOUT its last word. Measured
-/// on the flip curves (the letter 014036635: squeeze 10.15 against
-/// stretch 20.39, r = 0.498; the L1-001 body cases B/C: squeeze
-/// beyond half of a ~2.5/4.5 pt stretch, LibreOffice wraps); the
-/// ratio's measured range is 0.481-0.50, the law reads the round
-/// half.
-pub const K_JUSTIFY_MID_STRETCH: f64 = 0.5;
+/// (L-SPACEWEIGH, R-03): a space break followed by more text squeezes
+/// its spaces only while `natural / squeezed - 1` stays within this
+/// fraction of `stretched / natural - 1`, the space of the line without
+/// its last word. Measured on three fonts and four sizes
+/// (`sonda309.py`, `sonda310.py`: 0.591 to 0.593); the flat half of
+/// the stretch read before (0.481-0.50) was its value on long words.
+pub const K_JUSTIFY_SPACE_WEIGHT: f64 = 0.592;
 
 /// The ellipsis cliff of the justified-compression budget (MODE-15,
 /// verbale `TMP\g3\mode15\verbale.md` section 2.3): when the `...`
