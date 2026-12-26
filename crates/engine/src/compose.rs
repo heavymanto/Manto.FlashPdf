@@ -465,6 +465,40 @@ struct DigitNote {
     width_1000: u16,
 }
 
+/// The size of a line number on a line `height_tw` tall (law L-LNSHRINK,
+/// R-02): a number taller than its line drops to 0.85 of the line height, to
+/// a tenth of a point.
+fn line_number_size_pt(size_pt: f64, height_tw: i32) -> f64 {
+    let height_pt = f64::from(height_tw) / 20.0;
+    if height_pt <= 0.0 || height_pt >= size_pt {
+        return size_pt;
+    }
+    (height_pt * 8.5).round() / 10.0
+}
+
+/// The height of a line for its number: its box, or the minimum its
+/// paragraph asks for.
+fn numbered_height_tw(rule: &LineRule, box_height_tw: i32) -> i32 {
+    match *rule {
+        LineRule::AtLeast { twips } => box_height_tw.max(twips),
+        LineRule::Exact { twips } => twips,
+        LineRule::Auto { line } if line < 240 => {
+            (f64::from(box_height_tw) * f64::from(line) / 240.0).round() as i32
+        }
+        LineRule::Auto { .. } => box_height_tw,
+    }
+}
+
+/// [`numbered_height_tw`] of a placed body line.
+fn body_line_height_tw(document: &layout::Document, placed: &layout::PageLine) -> i32 {
+    let paragraph = &document.paragraphs[placed.paragraph];
+    let metrics = &paragraph.lines[placed.line].metrics;
+    numbered_height_tw(
+        &paragraph.line_rule,
+        ascent_tw(metrics) + descent_tw(metrics),
+    )
+}
+
 /// Builds the number run of one numbered line (C3a, law L-LN4):
 /// the value's digits shaped on the line's face - kern off, the
 /// number is a run of its own - right-aligned at the column's
@@ -969,7 +1003,7 @@ pub fn assemble_document(
                                     shaper,
                                     hf_counter,
                                     font,
-                                    size_pt,
+                                    line_number_size_pt(size_pt, hf_line.height_tw),
                                     &fonts,
                                     number_right_tw,
                                     &mut digit_notes,
@@ -1021,14 +1055,14 @@ pub fn assemble_document(
             if let (Some(numbering), Some(shaper), Some((font, size_pt))) =
                 (numbering, number_shaper, number_font)
             {
-                for _placed in &page.lines {
+                for placed in &page.lines {
                     body_counter += 1;
                     let number = if body_counter.is_multiple_of(numbering.count_by as u64) {
                         line_number_run(
                             shaper,
                             body_counter,
                             font,
-                            size_pt,
+                            line_number_size_pt(size_pt, body_line_height_tw(layout_doc, placed)),
                             &fonts,
                             number_right_tw,
                             &mut digit_notes,
@@ -2735,6 +2769,8 @@ pub struct HfLine {
     /// `Footer`/`Header` (the built-in pair LibreOffice excludes;
     /// table lines stay out, an unmeasured shape).
     pub numbered: bool,
+    /// The height the line number reads (law L-LNSHRINK).
+    pub height_tw: i32,
     /// The paragraph borders this line opens or closes (law L-HFRULE,
     /// R-33).
     pub rules: Vec<HfRule>,
@@ -8620,6 +8656,10 @@ fn compose_hf_lines(
                     );
                 }
                 placed.push(HfLine {
+                    height_tw: numbered_height_tw(
+                        &rhythms[rhythm].rule,
+                        ascent_tw(&flow.metrics) + descent_tw(&flow.metrics),
+                    ),
                     line,
                     baseline_tw: baselines[j],
                     box_left_tw: page.margins.left.get() + flow.box_left_tw,
@@ -8640,6 +8680,7 @@ fn compose_hf_lines(
                         box_width_tw: entry.flow.box_width_tw,
                         clamp_tw,
                         numbered: false,
+                        height_tw: 0,
                         rules: Vec::new(),
                         table: ink.take(),
                     });
@@ -8675,6 +8716,10 @@ fn compose_hf_lines(
             _ => (page.margins.left.get(), flow.box_width_tw),
         };
         placed.push(HfLine {
+            height_tw: numbered_height_tw(
+                &rhythms[rhythm].rule,
+                ascent_tw(&flow.metrics) + descent_tw(&flow.metrics),
+            ),
             line,
             baseline_tw: baselines[index],
             box_left_tw,
@@ -8707,6 +8752,7 @@ fn compose_hf_lines(
                 box_width_tw: entry.flow.box_width_tw,
                 clamp_tw,
                 numbered: false,
+                height_tw: 0,
                 rules: Vec::new(),
                 table: painted.take(),
             });
