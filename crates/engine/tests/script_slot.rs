@@ -621,3 +621,30 @@ fn the_latin_text_of_a_missing_complex_family_reads_the_plain_default() {
         assert_advances(&composed, &[at(units, 11.0)]);
     }
 }
+
+#[test]
+fn a_missing_open_sans_reads_the_symbol_face() {
+    // L-OPENSANS (`sonda231.py`): the upright regular Open Sans is
+    // OpenSymbol; the bold one is not.
+    let dir = TempDir::new("l-slot-open-sans");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    for (family, units) in [("Liberation Serif", 600), ("OpenSymbol", 750)] {
+        let spec = FaceSpec {
+            family: family.to_string(),
+            subfamily: "Regular".to_string(),
+            ..FaceSpec::probe()
+        }
+        .with_glyph('1', units);
+        dir.write(&format!("{family}.ttf"), &ttf(&spec));
+    }
+    for (family, extra, units) in [
+        ("Open Sans", "", 750),
+        ("OpenSans", "", 750),
+        ("Open Sans", "<w:b/>", 600),
+        ("Foobar", "", 600),
+    ] {
+        let slots = format!(r#"w:ascii="{family}" w:hAnsi="{family}""#);
+        let composed = compose_body(&dir, &paragraph(&slots, extra, "1"));
+        assert_advances(&composed, &[at(units, 11.0)]);
+    }
+}
