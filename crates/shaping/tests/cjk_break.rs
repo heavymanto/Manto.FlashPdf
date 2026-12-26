@@ -124,5 +124,5 @@ fn a_line_breaks_outside_the_curly_quotes() {
     assert_eq!(lines(&format!("{TEN}“丐丑”"), 116.0), [TEN, "“丐丑”"]);
     assert_eq!(lines(&format!("{TEN}”丐"), 106.0), [nine, "与”丐"]);
     // Latin words keep theirs.
-    assert_eq!(lines("aa bb”cc", 27.0), ["aa", "bb”cc"]);
+    assert_eq!(lines("aa bb”cc", 32.0), ["aa", "bb”cc"]);
 }

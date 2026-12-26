@@ -307,6 +307,7 @@ questa regola per il CJK.
   `！ ？ ： ；` in cinese e non in giapponese.
 - **Segni che non aprono una riga** (`）」』】〕》〉々` e i precedenti quando non sporgono): scendono insieme al carattere prima.
 - **Segni che possono aprirla:** `…`, e in cinese anche `％` e `%`.
+- **Virgolette `“ ” ‘ ’`:** la riga si può dividere dal lato esterno, mai da quello interno.
 - `w:kinsoku="0"`, `w:overflowPunct="0"` e `w:autoSpaceDE/DN="0"` **non cambiano nulla** in LibreOffice.
 
 Verifica: 12 larghezze per lingua, giapponese 42 righe su 42, coreano 42 su 42. Test: `shaping/tests/cjk_break.rs`.

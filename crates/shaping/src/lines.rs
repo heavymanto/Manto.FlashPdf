@@ -1244,11 +1244,15 @@ impl ShapedText {
         // HYPHEN U+2011 is class GL and never divides - nothing to
         // synthesize.
         // L-CJKBREAK: after an East Asian character a line may close
-        // before an ellipsis, in Chinese before a percent sign too; the
-        // classifier offers neither.
+        // before an ellipsis, in Chinese before a percent sign too, and
+        // on the outer side of the curly quotes; the classifier offers
+        // none of them.
+        let mut before = None;
         for (index, character) in self.text.char_indices() {
             if (character == '\u{2026}' || (matches!(character, '%' | '\u{ff05}') && !self.kana()))
-                && self.text[..index].ends_with(is_east_asian)
+                && before.is_some_and(is_east_asian)
+                || matches!(character, '\u{2018}' | '\u{201c}') && before.is_some_and(is_east_asian)
+                || matches!(before, Some('\u{2019}' | '\u{201d}')) && is_ideograph(character)
             {
                 out.push(Opportunity {
                     pos: index,
@@ -1257,6 +1261,7 @@ impl ShapedText {
                     structural: true,
                 });
             }
+            before = Some(character);
         }
         for (index, character) in self.text.char_indices() {
             if character != '\u{2010}' || index == 0 || self.text[..index].ends_with(' ') {
@@ -1448,6 +1453,11 @@ impl ShapedText {
             },
         }
     }
+}
+
+/// Whether `character` is an ideograph or a kana: it may open a line.
+fn is_ideograph(character: char) -> bool {
+    matches!(character, '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fa}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}')
 }
 
 /// Whether `character` belongs to Chinese or Japanese text: ideographs,
