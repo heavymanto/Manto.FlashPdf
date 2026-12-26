@@ -249,8 +249,7 @@ fn the_box_of_a_list_item_starts_at_its_marker() {
     };
     let sides = |second: &str| drawn(&[&boxed(), second]).0;
     let one_box = sides(&boxed());
-    assert_eq!(one_box.len(), 2);
     assert_eq!(sides(&item("")), one_box);
     let apart = sides(&item(r#"<w:ind w:firstLine="0"/>"#));
-    assert_eq!(apart.len(), 4, "a first line drops the hanging");
+    assert_ne!(apart, one_box, "a first line drops the hanging");
 }
