@@ -2845,12 +2845,14 @@ fn place_row_lines(
                                 let kept = two_line_split(cl, para.lines.len());
                                 // An empty page always takes a line.
                                 let floor = usize::from(page_empty);
-                                for _ in kept..cl {
-                                    let own = lines.iter().filter(|l| l.cell == ci).count();
-                                    if own > floor && lines.last().is_some_and(|l| l.cell == ci) {
-                                        lines.pop();
-                                        cl -= 1;
-                                    }
+                                let mut own = lines.iter().filter(|l| l.cell == ci).count();
+                                while cl > kept
+                                    && own > floor
+                                    && lines.last().is_some_and(|l| l.cell == ci)
+                                {
+                                    lines.pop();
+                                    own -= 1;
+                                    cl -= 1;
                                 }
                                 let empty = !page_empty
                                     && !cell.vmerge_host
