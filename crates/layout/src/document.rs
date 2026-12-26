@@ -6752,8 +6752,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         placement.content_bottom = placement.content_bottom.max(bottom);
                     }
                     let ends_region = merged.iter().any(|text| text.last_row == active);
-                    let overflows = declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
-                        || resume_box.is_some_and(|left| b + left > fit_bottom);
+                    // L-ROWBORDER-FIT (R-32): a minimum height fits with
+                    // the border below it; an exact one lets it hang.
+                    let exact_row = table.rows[active]
+                        .tr_height
+                        .is_some_and(|tr| tr.rule == HeightRule::Exact);
+                    let border_tw = if header_copy || exact_row {
+                        0
+                    } else {
+                        table.rows[active].border_bottom_tw
+                    };
+                    let box_overflows =
+                        declared_box.is_some_and(|box_h| b + box_h + border_tw > fit_bottom);
+                    let overflows =
+                        box_overflows || resume_box.is_some_and(|left| b + left > fit_bottom);
                     let mut only_beside = false;
                     if beside_open
                         && (ends_region || overflows)
@@ -6778,9 +6790,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             && chain.as_ref().is_some_and(|c| {
                                 c.page == pages.len() && c.column == column.current
                             }));
-                    let exact_row = table.rows[active]
-                        .tr_height
-                        .is_some_and(|tr| tr.rule == HeightRule::Exact);
                     // L-FLOATMIN (R-32): in a floating table a row splits
                     // only when its minimum height fits.
                     let floating_minimum = top_float.is_some()
@@ -6790,7 +6799,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         });
                     let would_split = !only_beside
                         && (!placement.remaining.is_empty() || placement.trailing_split);
-                    if ((declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
+                    if ((box_overflows
                         && ((cant_split_row && !(only_beside && ends_region))
                             || exact_row
                             || floating_minimum
