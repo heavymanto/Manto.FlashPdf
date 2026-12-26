@@ -73,21 +73,17 @@ fn cambria_metrics() -> LineMetrics {
 
 #[test]
 fn line_metrics_carry_the_hhea_reference_numbers() {
-    // R-02 par. 4.1/4.2 (D1, D2): the metric is hhea, the gap goes
-    // into the ascent, f64 raw - par. 4.9 rounds only at the twip.
-    // The par. 7 numbers (ascesa 10,45, discesa 2,45) are the
-    // 2-decimal presentation of the measurement channel; the formula
-    // values are 1946/2048 x 11 and 455/2048 x 11, and the twip is
-    // where the two readings meet: 258 (GREEN amendment of the RED,
-    // which asserted the presentation values at 1e-9).
+    // R-02 par. 4.1/4.2 (D1, D2) and L-FONTBOX: the metric is hhea, the
+    // gap goes into the ascent and both stand on whole twips: 209 and 49,
+    // the 10,45 and 2,45 pt of par. 7.
     let metrics = cambria_metrics();
     assert!(
-        approx(metrics.ascent_pt, 1946.0 / 2048.0 * 11.0),
+        approx(metrics.ascent_pt, 10.45),
         "ascent: {}",
         metrics.ascent_pt
     );
     assert!(
-        approx(metrics.descent_pt, 455.0 / 2048.0 * 11.0),
+        approx(metrics.descent_pt, 2.45),
         "descent: {}",
         metrics.descent_pt
     );
@@ -335,7 +331,8 @@ fn a_face_with_an_east_asian_code_page_stands_taller() {
             compression_space_pt: None,
         }])
     };
-    let (plain, tall) = (100.0, (1.27 * 220.0 + 36.0) / 256.0 * 100.0);
+    // 2183 tw of ascender and 281 of gap, out of a 2821 line.
+    let (plain, tall) = (100.0, 123.2);
     for bit in 17..=21 {
         let metrics = at_a_hundred(Some(1 | 1 << bit));
         assert!(
@@ -344,7 +341,7 @@ fn a_face_with_an_east_asian_code_page_stands_taller() {
             metrics.ascent_pt
         );
         assert!(approx(metrics.ambient_ascent_pt, tall));
-        assert!(approx(metrics.descent_pt, 1.27 * 3600.0 / 256.0));
+        assert!(approx(metrics.descent_pt, 17.85));
         assert_eq!(metrics.single_tw, 2821);
     }
     for other in [None, Some(0), Some(1 | 1 << 16 | 1 << 22)] {

@@ -21,11 +21,8 @@
 //! rules exactly like the current formula (matrix `final_batch`:
 //! auto 480 = 2x231, auto 259 = 231 + trunc(19/240 x 231)).
 //!
-//! The +1 selection rule is not reducible to a closed quantizer
-//! (per-part and total twip quantizers, three-stage mm100 models and
-//! bias families are all refuted by interleaved counterexamples -
-//! verbale §2), so the law is the measured table itself: hermetic
-//! fixtures rebuild the matrix faces with the in-memory builder.
+//! L-FONTBOX (`sonda270.py`) gives the rule behind the +1: ascender,
+//! descender and line gap round apart.
 //!
 //! Fast lane: no corpus, no bench, no I/O beyond the in-memory font
 //! bytes.

@@ -194,42 +194,25 @@ impl Shaper {
             let upem = f64::from(face.units_per_em());
 
             // R-02 par. 4.1: hhea per run, the line gap folded into
-            // the ascent; f64 pt, no rounding here (par. 4.9 - the
-            // twip is where rounding happens).
+            // the ascent, on whole twips (L-FONTBOX).
             let scale = east_asian_scale(&face);
             let ascender = f64::from(face.ascender()) * scale;
-            let descender = f64::from(face.descender()) * scale;
+            let descender = -f64::from(face.descender()) * scale;
             let gap = f64::from(face.line_gap());
             let size = run.size_pt;
             let box_size = run.box_size_pt.unwrap_or(size);
             // L-POSITION: the shift joins the side it moves to.
             let raise_pt = f64::from(run.raise_tw) / 20.0;
-            let ascent_pt = (ascender + gap) / upem * box_size + raise_pt.max(0.0);
+            let font_box = |size| crate::font_box::font_box(ascender, gap, descender, upem, size);
+            let own = font_box(box_size);
+            let ascent_pt = f64::from(own.ascent_tw) / 20.0 + raise_pt.max(0.0);
             let ambient_ascent_pt = if run.box_size_pt.is_some() {
                 f64::NEG_INFINITY
             } else {
-                (ascender + gap) / upem * size
+                f64::from(font_box(size).ascent_tw) / 20.0
             };
-            // L-LINEQ (G3 diag-c4 law 3, matrix `TMP/g3/lineq/`): the
-            // reference's single-line pitch is the round of the hhea
-            // total PLUS one twip on the measured (metrics, size)
-            // cells. The bump rides the DESCENT - the first-baseline
-            // anchor is identical on the golden (dy0 = 0) while the
-            // step, the box bottom and the rule extras grow - so the
-            // descent carries it and every consumer (the natural
-            // term, the fit, the boundary) flows unchanged.
-            let bump = crate::lineq::bump_tw(
-                face.ascender(),
-                face.line_gap(),
-                face.descender(),
-                u16::try_from(face.units_per_em()).unwrap_or(1000),
-                box_size,
-            );
-            let descent_pt =
-                -descender / upem * box_size + f64::from(bump) * 0.05 + (-raise_pt).max(0.0);
-            let single_tw = ((ascender + gap - descender) / upem * box_size * 20.0).round() as i32
-                + bump
-                + run.raise_tw.abs();
+            let descent_pt = f64::from(own.single_tw - own.ascent_tw) / 20.0 + (-raise_pt).max(0.0);
+            let single_tw = own.single_tw + run.raise_tw.abs();
 
             // Segment properties from the content itself, so the plan
             // always matches the buffer (shape_with_plan asserts it).
