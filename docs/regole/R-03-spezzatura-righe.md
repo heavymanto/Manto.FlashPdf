@@ -325,3 +325,17 @@ Unicode MS (3,3 pt) (`sonda214.py`, 180 larghezze per font). La portano `ShapeRu
 Lacuna: sulle soglie resta mezzo punto di scarto con font il cui spazio non è un numero intero di twip.
 
 Test: `shaping/tests/mode15_compression.rs`, `engine/tests/script_slot.rs`.
+
+## L-INNERSPACE — lo spazio isolato fra le parole si disegna (26 dicembre 2026)
+
+Corregge L-ZEROINK, dedotta da spazi a fine riga ed estesa per errore a tutti. Un run di soli spazi seguito da altro testo
+sulla stessa riga scrive il suo spazio nel PDF, nel font che risolve, con la sua sottolineatura e la sua evidenziazione
+(`sonda219.py`, 600 casi su 600: cinque scritture prima e dopo, font uguali e diversi, uno e due spazi). Senza, il testo
+estratto dal PDF attaccava le parole e la sottolineatura si interrompeva.
+
+A fine riga resta L-ZEROINK: niente spazio, e il suo font non entra nelle risorse.
+
+**Lacune** (`sonda220.py`, senza effetto visibile): a fine riga LibreOffice scrive uno spazio solo nel font del testo prima
+(nel proprio sulle righe giustificate), e scrive quelli di un paragrafo di soli spazi e quelli prima di una tabulazione.
+
+Test: `engine/tests/zero_ink.rs`.

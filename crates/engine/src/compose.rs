@@ -12497,7 +12497,8 @@ impl Walk<'_> {
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
-        let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, line_runs, table)?;
+        let line_runs = drawn_runs(shaped, broken_line, line_runs);
+        let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, &line_runs, table)?;
         // G3 (law L-FORMCHECK): the checkbox atoms of this line - one
         // mark per glyph of a checkbox run (the run owns exactly one
         // synthetic NBSP), carrying the square geometry the placement
@@ -12540,7 +12541,7 @@ impl Walk<'_> {
                 compressed: broken_line.compressed,
                 marker: None,
                 anchors: Vec::new(),
-                runs: line_runs.to_vec(),
+                runs: line_runs,
                 glyphs,
                 actual,
                 uses,
@@ -16868,6 +16869,7 @@ fn tab_segment(
                     // begins at the re-served stop.
                     let last_index = served.len() - 1;
                     for (index, line) in served.iter().enumerate() {
+                        let post_runs = drawn_runs(shaped, line, &post_line_runs);
                         let mut cont = ComposedLine {
                             centre_pt: None,
                             alignment: cur_composed.alignment,
@@ -16875,7 +16877,7 @@ fn tab_segment(
                             compressed: false,
                             marker: None,
                             anchors: Vec::new(),
-                            runs: post_line_runs.clone(),
+                            runs: post_runs.clone(),
                             glyphs: Vec::new(),
                             actual: Vec::new(),
                             uses: Vec::new(),
@@ -16885,7 +16887,7 @@ fn tab_segment(
                             checkboxes: Vec::new(),
                         };
                         let (glyphs, spans, uses) =
-                            collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                            collect_glyphs(shaped, line, 0, &post_runs, table)?;
                         cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_checkboxes);
                         cont.glyphs = glyphs;
                         cont.actual = spans;
@@ -16967,6 +16969,7 @@ fn tab_segment(
                         cur_composed.last_line = false;
                         let last_index = rest.len() - 1;
                         for (index, line) in rest.iter().enumerate() {
+                            let post_runs = drawn_runs(shaped, line, &post_line_runs);
                             let mut cont = ComposedLine {
                                 centre_pt: None,
                                 alignment: cur_composed.alignment,
@@ -16974,7 +16977,7 @@ fn tab_segment(
                                 compressed: false,
                                 marker: None,
                                 anchors: Vec::new(),
-                                runs: post_line_runs.clone(),
+                                runs: post_runs.clone(),
                                 glyphs: Vec::new(),
                                 actual: Vec::new(),
                                 uses: Vec::new(),
@@ -16984,7 +16987,7 @@ fn tab_segment(
                                 checkboxes: Vec::new(),
                             };
                             let (glyphs, spans, uses) =
-                                collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                                collect_glyphs(shaped, line, 0, &post_runs, table)?;
                             cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_checkboxes);
                             cont.glyphs = glyphs;
                             cont.actual = spans;
@@ -17336,9 +17339,10 @@ fn push_post(
     checkboxes: &CheckBoxRuns,
 ) -> Result<usize, EngineError> {
     let run_offset = composed.runs.len();
-    composed.runs.extend(line_runs.iter().cloned());
+    let line_runs = drawn_runs(shaped, line, line_runs);
     let start = composed.glyphs.len();
-    let (glyphs, spans, uses) = collect_glyphs(shaped, line, run_offset, line_runs, table)?;
+    let (glyphs, spans, uses) = collect_glyphs(shaped, line, run_offset, &line_runs, table)?;
+    composed.runs.extend(line_runs);
     composed
         .checkboxes
         .extend(checkbox_marks(&glyphs, start, run_offset, checkboxes));
@@ -17383,6 +17387,23 @@ fn push_post(
 /// ActualText spans of the `ccmp` decompositions and the label uses
 /// (fix4).
 type CollectedLine = (Vec<LineGlyph>, Vec<LineActualSpan>, Vec<LineUse>);
+
+/// The runs of one line, where a run of spaces with text after it draws
+/// like any other (law L-INNERSPACE, R-03).
+fn drawn_runs(shaped: &ShapedText, broken: &shaping::Line, runs: &[LineRun]) -> Vec<LineRun> {
+    let mut runs = runs.to_vec();
+    let glyphs = || (broken.glyph_start..broken.glyph_end).map(|index| shaped.glyph(index));
+    let last_ink = glyphs()
+        .filter(|glyph| !runs[glyph.run].zero_ink && !is_space_cluster(glyph.cluster))
+        .map(|glyph| glyph.run)
+        .last();
+    for glyph in glyphs() {
+        if is_space_cluster(glyph.cluster) && last_ink.is_some_and(|last| glyph.run < last) {
+            runs[glyph.run].zero_ink = false;
+        }
+    }
+    runs
+}
 
 fn collect_glyphs(
     shaped: &ShapedText,
