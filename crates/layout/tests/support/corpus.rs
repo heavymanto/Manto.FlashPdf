@@ -308,6 +308,7 @@ pub fn compose_document(
             mark_only: Vec::new(),
             empty_box_hosts: Vec::new(),
             spacing_sum: false,
+            web_view: false,
             vml_lines: Vec::new(),
         },
         line_texts,

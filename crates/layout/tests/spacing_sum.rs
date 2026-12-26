@@ -142,6 +142,7 @@ fn document(paragraphs: Vec<ParagraphFlow>, spacing_sum: bool) -> Document {
         tables: Vec::new(),
         blocks: Vec::new(),
         spacing_sum,
+        web_view: false,
         vml_lines: Vec::new(),
     }
 }

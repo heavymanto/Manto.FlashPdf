@@ -195,6 +195,7 @@ fn doc(after: i32, after_auto: Option<bool>, rows: Vec<TableRowFlow>, entry: i32
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),

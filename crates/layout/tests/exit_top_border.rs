@@ -170,6 +170,7 @@ fn baseline_after_table(border_top: Option<BorderBottom>) -> i32 {
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),

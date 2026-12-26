@@ -313,6 +313,7 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     document.compatibility_mode = settings::compatibility_mode(package);
     document.do_not_use_html_paragraph_auto_spacing =
         settings::do_not_use_html_paragraph_auto_spacing(package);
+    document.web_view = settings::web_view(package);
     document.split_page_break = settings::split_page_break(package);
     document.balance_space_width = settings::balance_space_width(package);
     // DOCX-NEW causa 13 (law L-NUMTAB): the default tab grid step.

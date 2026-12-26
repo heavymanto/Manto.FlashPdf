@@ -3163,6 +3163,8 @@ pub struct ComposedCellParagraph {
     /// L-CELL-CONTEXT: the paragraph style id, the same-style gate of
     /// the boundary suppression.
     pub style_id: Option<String>,
+    /// L-CELLAUTO: the spacing as declared, before the cell settles it.
+    pub auto: AutoTerms,
 }
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
@@ -3487,6 +3489,7 @@ pub(crate) fn compose_document(
                         reasons: Vec::new(),
                         location: format!("body[{block_index}]"),
                         default_tab_stop: document.default_tab_stop,
+                        html_space: HtmlSpace::of(document),
                     };
                     let table_index = compose_table(
                         docx_table,
@@ -5374,11 +5377,7 @@ pub(crate) fn compose_document(
                 }
             };
             let mut para_flow = para_flow;
-            let html_space_tw = if document.do_not_use_html_paragraph_auto_spacing {
-                100
-            } else {
-                280
-            };
+            let html_space_tw = HtmlSpace::of(document).tw;
             list_auto = Some(settle_list_autospacing(
                 &mut para_flow,
                 &paragraph.props,
@@ -5751,6 +5750,7 @@ pub(crate) fn compose_document(
             // G3 (law L-SPACINGSUM): the settings flag - the
             // boundary step sums after+before instead of the max.
             spacing_sum: document.do_not_use_html_paragraph_auto_spacing,
+            web_view: document.web_view,
         }),
         lines,
         section_sizes,
@@ -7757,6 +7757,7 @@ fn compose_hf_lines(
                     reasons: Vec::new(),
                     location: name.to_string(),
                     default_tab_stop: document.default_tab_stop,
+                    html_space: HtmlSpace::of(document),
                 };
                 let index = compose_table(
                     docx_table,
@@ -9471,6 +9472,7 @@ struct CellNumbering<'a> {
     reasons: Vec<FallbackReason>,
     location: String,
     default_tab_stop: Option<u32>,
+    html_space: HtmlSpace,
 }
 
 struct CellContext<'a, 'i, 'c> {
@@ -10453,18 +10455,53 @@ struct ListAuto {
     after: bool,
 }
 
+/// What an automatic space is worth in this document (R-04 par. 4.7).
+#[derive(Debug, Clone, Copy)]
+struct HtmlSpace {
+    tw: i32,
+    /// `w:doNotUseHTMLParagraphAutoSpacing`: the two spaces of a
+    /// boundary add up (L-SPACINGSUM).
+    sum: bool,
+}
+
+impl HtmlSpace {
+    fn of(document: &Document) -> Self {
+        let sum = document.do_not_use_html_paragraph_auto_spacing;
+        let tw = if sum {
+            100
+        } else if document.web_view {
+            49
+        } else {
+            280
+        };
+        Self { tw, sum }
+    }
+}
+
+/// The spacing of one paragraph while its automatic terms settle.
+#[derive(Debug, Clone)]
+pub struct AutoTerms {
+    num_id: Option<u32>,
+    before_auto: Option<bool>,
+    after_auto: Option<bool>,
+    before_tw: i32,
+    after_tw: i32,
+}
+
 /// Decides which spacing terms die between two items of one list (R-04
 /// par. 4.8, law L-LISTAUTO). The upper item rules: its automatic
 /// attributes count where it declares one itself, else in its style. Its
 /// `after` dies with an automatic after, the next `before` with an
-/// automatic before when the two share the style. `layout` drops a term whose attribute is present, so
-/// a kept one goes there as a plain declared space.
-fn settle_list_autospacing(
-    flow: &mut ParagraphFlow,
+/// automatic before when the two share the style. A term whose attribute
+/// is present dies later, so a kept one stays as a plain declared space.
+/// `upper` holds the list, the attributes and whether the style is the
+/// same.
+fn settle_list_terms(
+    terms: &mut AutoTerms,
     direct: &ParagraphProps,
     resolved: &ParagraphProps,
     html_space_tw: i32,
-    previous: Option<(&ParagraphFlow, ListAuto)>,
+    upper: Option<(Option<u32>, ListAuto, bool)>,
 ) -> ListAuto {
     let source = if direct.before_autospacing.is_some() || direct.after_autospacing.is_some() {
         direct
@@ -10475,26 +10512,107 @@ fn settle_list_autospacing(
         before: source.before_autospacing.is_some(),
         after: source.after_autospacing.is_some(),
     };
-    let Some(list) = flow.num_id.filter(|id| *id != 0) else {
+    let Some(list) = terms.num_id.filter(|id| *id != 0) else {
         return own;
     };
-    if !own.after && flow.after_autospacing.take() == Some(true) && direct.spacing_after.is_none() {
-        flow.spacing_after_tw = html_space_tw;
+    if !own.after && terms.after_auto.take() == Some(true) && direct.spacing_after.is_none() {
+        terms.after_tw = html_space_tw;
     }
-    if let Some((upper, auto)) = previous
-        && upper.num_id == Some(list)
-        && upper.section == flow.section
+    if let Some((num_id, auto, same_style)) = upper
+        && num_id == Some(list)
     {
         let declared = direct.spacing_before.is_some() || resolved.before_autospacing.is_some();
-        if (auto.before && declared && upper.style_key == flow.style_key)
-            || direct.before_autospacing == Some(true)
-        {
-            flow.before_autospacing.get_or_insert(false);
-        } else if flow.before_autospacing.take() == Some(true) {
-            flow.spacing_before_tw = html_space_tw;
+        if (auto.before && declared && same_style) || direct.before_autospacing == Some(true) {
+            terms.before_auto.get_or_insert(false);
+        } else if terms.before_auto.take() == Some(true) {
+            terms.before_tw = html_space_tw;
         }
     }
     own
+}
+
+/// [`settle_list_terms`] for a paragraph of the body.
+fn settle_list_autospacing(
+    flow: &mut ParagraphFlow,
+    direct: &ParagraphProps,
+    resolved: &ParagraphProps,
+    html_space_tw: i32,
+    previous: Option<(&ParagraphFlow, ListAuto)>,
+) -> ListAuto {
+    let mut terms = AutoTerms {
+        num_id: flow.num_id,
+        before_auto: flow.before_autospacing,
+        after_auto: flow.after_autospacing,
+        before_tw: flow.spacing_before_tw,
+        after_tw: flow.spacing_after_tw,
+    };
+    let upper = previous
+        .filter(|(upper, _)| upper.section == flow.section)
+        .map(|(upper, auto)| (upper.num_id, auto, upper.style_key == flow.style_key));
+    let own = settle_list_terms(&mut terms, direct, resolved, html_space_tw, upper);
+    flow.before_autospacing = terms.before_auto;
+    flow.after_autospacing = terms.after_auto;
+    flow.spacing_before_tw = terms.before_tw;
+    flow.spacing_after_tw = terms.after_tw;
+    own
+}
+
+/// The spacing between the paragraphs of a cell (L-CELLAUTO, R-04 par.
+/// 4.9): the laws of the body, on top of which an automatic space
+/// vanishes against the edges of the cell - below a list item it stays.
+fn settle_cell_spacing(
+    paragraphs: &mut [ComposedCellParagraph],
+    blocks: &[CellBlock],
+    html: HtmlSpace,
+) {
+    let settled = |auto: Option<bool>, tw: i32| if auto == Some(true) { html.tw } else { tw };
+    for (at, block) in blocks.iter().enumerate() {
+        let CellBlock::Paragraph(index) = *block else {
+            continue;
+        };
+        let terms = paragraphs[index].auto.clone();
+        let mut before = settled(terms.before_auto, terms.before_tw);
+        let mut after = settled(terms.after_auto, terms.after_tw);
+        if at == 0 && terms.before_auto == Some(true) && !html.sum {
+            before = 0;
+        }
+        let in_list = terms.num_id.is_some_and(|id| id != 0);
+        if at + 1 == blocks.len() && terms.after_auto == Some(true) && !html.sum && !in_list {
+            after = 0;
+        }
+        let same_list = |other: usize| match blocks.get(other) {
+            Some(CellBlock::Paragraph(other)) => {
+                in_list && paragraphs[*other].auto.num_id == terms.num_id
+            }
+            _ => false,
+        };
+        if at > 0 && same_list(at - 1) && terms.before_auto.is_some() {
+            before = 0;
+        }
+        if same_list(at + 1) && terms.after_auto.is_some() {
+            after = 0;
+        }
+        paragraphs[index].spacing_before_tw = before;
+        paragraphs[index].spacing_after_tw = after;
+    }
+    if !html.sum {
+        return;
+    }
+    // The boundary of a cell takes the larger space: under the sum the
+    // upper paragraph carries both.
+    for pair in blocks.windows(2) {
+        let (CellBlock::Paragraph(upper), CellBlock::Paragraph(lower)) = (&pair[0], &pair[1])
+        else {
+            continue;
+        };
+        let (upper, lower) = (*upper, *lower);
+        let contextual = paragraphs[upper].contextual_spacing
+            && paragraphs[upper].style_id == paragraphs[lower].style_id;
+        if !contextual {
+            let before = std::mem::take(&mut paragraphs[lower].spacing_before_tw);
+            paragraphs[upper].spacing_after_tw += before;
+        }
+    }
 }
 
 /// The width of a table that declares none (law L-COLREL, R-41): the
@@ -10729,6 +10847,7 @@ fn compose_cell_blocks(
     // LN4: whether the previous content block was an interned
     // nested table - the empty paragraph that follows collapses.
     let mut after_table = false;
+    let mut list_auto: Option<ListAuto> = None;
     for block in &cell.content {
         if let Block::Paragraph(paragraph) = block {
             if after_table && paragraph_collapses(paragraph, ctx.values) {
@@ -10738,7 +10857,11 @@ fn compose_cell_blocks(
                 continue;
             }
             after_table = false;
-            let composed = compose_cell_paragraph(
+            let upper = match blocks.last() {
+                Some(CellBlock::Paragraph(_)) => paragraphs.last().zip(list_auto),
+                _ => None,
+            };
+            let (composed, list) = compose_cell_paragraph(
                 table,
                 paragraph,
                 // G3 (lotto 33, law L-ANCSHAPE-CELL): the paragraph's
@@ -10750,7 +10873,9 @@ fn compose_cell_blocks(
                 box_left_tw,
                 box_width_tw,
                 width_pt,
+                upper,
             )?;
+            list_auto = Some(list);
             blocks.push(layout::CellBlock::Paragraph(paragraphs.len()));
             paragraphs.push(composed);
         } else if let Block::Table(nested) = block {
@@ -10862,6 +10987,7 @@ fn compose_cell_blocks(
             }
         }
     }
+    settle_cell_spacing(&mut paragraphs, &blocks, ctx.numbering.html_space);
     Ok((paragraphs, blocks))
 }
 
@@ -11032,7 +11158,9 @@ fn compose_cell_paragraph(
     box_left_tw: i32,
     box_width_tw: i32,
     width_pt: f64,
-) -> Result<ComposedCellParagraph, EngineError> {
+    // The paragraph right above, for the spacing of a list.
+    upper: Option<(&ComposedCellParagraph, ListAuto)>,
+) -> Result<(ComposedCellParagraph, ListAuto), EngineError> {
     // C3c (G3, law L-BTLR, stage 2): the ROTATED cell (`btLr` -
     // the L5-219 matrix headers) breaks its text against the
     // cell's HEIGHT, never its width: the paragraph rides ONE
@@ -11933,7 +12061,20 @@ fn compose_cell_paragraph(
         }
         rule = LineRule::Exact { twips: box_tw };
     }
-    Ok(ComposedCellParagraph {
+    let mut auto = AutoTerms {
+        num_id: ctx.styles.effective_num_id(&resolved),
+        before_auto: resolved.before_autospacing,
+        after_auto: resolved.after_autospacing,
+        before_tw: resolved.spacing_before.map_or(0, |tw| tw.get()),
+        after_tw: resolved.spacing_after.map_or(0, |tw| tw.get()),
+    };
+    let upper = upper.map(|(above, list)| {
+        let same_style = above.style_id == paragraph.style_id;
+        (above.auto.num_id, list, same_style)
+    });
+    let html_tw = ctx.numbering.html_space.tw;
+    let list = settle_list_terms(&mut auto, &paragraph.props, &resolved, html_tw, upper);
+    let composed = ComposedCellParagraph {
         keep_with_next: resolved.keep_with_next,
         line_rule: rule,
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
@@ -11946,7 +12087,9 @@ fn compose_cell_paragraph(
         lead_single_tw: paragraph_lead_single_tw(ctx.styles, paragraph),
         contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
         style_id: paragraph.style_id.clone(),
-    })
+        auto,
+    };
+    Ok((composed, list))
 }
 
 /// G3 (laws L-TBLROW-STACK-bis + L-DEF-11, `TMP\g3\wt-tblrow\`): the
@@ -18112,6 +18255,11 @@ fn compose_textbox(
         reasons: Vec::new(),
         location: "textbox".to_string(),
         default_tab_stop,
+        // Declared gap: the settings do not reach the text boxes.
+        html_space: HtmlSpace {
+            tw: 280,
+            sum: false,
+        },
     };
     // G3 (lotto 33, laws L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified -
     // the semantic merge of the two parallel developments of the same
@@ -18178,6 +18326,7 @@ fn compose_textbox(
             reasons: Vec::new(),
             location: "textbox".to_string(),
             default_tab_stop,
+            html_space: box_numbering.html_space,
         };
         // T31o mirror: the cell-image services - the interning joins
         // the caller's XObject table, the rejections surface once.

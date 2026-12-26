@@ -635,6 +635,10 @@ pub struct Document {
     /// boundary sums `after + before` instead of the max. Fed by
     /// the engine from the model's settings flag.
     pub spacing_sum: bool,
+    /// Whether the document was saved in the web view (law L-WEBSPACE,
+    /// I-06 amendment): an automatic space is 49 twips there, unless
+    /// `spacing_sum` sets it.
+    pub web_view: bool,
 }
 
 /// The note vocabulary of the layout input (I-06 amendment,
@@ -1228,6 +1232,9 @@ const AUTOSPACING_HTML_TW: i32 = 280;
 /// and the ordinary max (sum under the flag) composes it
 /// (`compose.txt`: max(280, D) without, 100 + D with the flag).
 const AUTOSPACING_FLAG_TW: i32 = 100;
+/// The same constant in the web view (law L-WEBSPACE, R-04 par. 4.7,
+/// `sonda259.py` to `sonda261.py`).
+const AUTOSPACING_WEB_TW: i32 = 49;
 
 /// The effective value of one spacing term under L-AUTOSPACE: an
 /// ACTIVE autospacing attribute replaces the declared term with the
@@ -1237,6 +1244,8 @@ fn autospacing_term_tw(doc: &Document, attr: Option<bool>, declared: i32) -> i32
     if attr == Some(true) {
         if doc.spacing_sum {
             AUTOSPACING_FLAG_TW
+        } else if doc.web_view {
+            AUTOSPACING_WEB_TW
         } else {
             AUTOSPACING_HTML_TW
         }

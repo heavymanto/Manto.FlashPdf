@@ -112,6 +112,7 @@ fn run_with(paragraphs: Vec<ParagraphFlow>, spacing_sum: bool) -> Vec<Page> {
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),
