@@ -72,15 +72,15 @@ fn table(host: usize, rows: &[usize], cant_split: bool) -> String {
     format!(
         concat!(
             r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblLayout w:type="fixed"/>"#,
-            r#"</w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>"#,
+            r#"<w:tblBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/>"#,
+            r#"</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>"#,
             r#"{}</w:tbl>"#,
         ),
         rows
     )
 }
 
-/// For every page, the baselines of the first and of the second column.
-fn columns(tag: &str, body: &str) -> Vec<(Vec<i32>, Vec<i32>)> {
+fn compose(tag: &str, body: &str) -> engine::Composed {
     let dir = TempDir::new(tag);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let spec = DocxSpec::a4(&[])
@@ -91,11 +91,12 @@ fn columns(tag: &str, body: &str) -> Vec<(Vec<i32>, Vec<i32>)> {
         fonts: font_config(&dir),
     })
     .expect("the hermetic engine builds");
-    let pages = engine
-        .compose(&docx)
-        .expect("the fixture composes")
-        .document
-        .pages;
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// For every page, the baselines of the first and of the second column.
+fn columns(tag: &str, body: &str) -> Vec<(Vec<i32>, Vec<i32>)> {
+    let pages = compose(tag, body).document.pages;
     let middle = pages[0].lines[0].runs[0].x_tw.get() + 1500;
     pages
         .iter()
@@ -151,4 +152,22 @@ fn the_merged_text_stops_where_the_rows_of_the_page_stop() {
     let pages = columns("vmp-c", &table(page - 2, &[3, page - 1, 1], true));
     assert_eq!(counts(&pages)[..2], [(3, 3), (page - 5, page)]);
     assert_eq!(pages[1].0[0], pages[1].1[0], "both resume at the page top");
+}
+
+#[test]
+fn the_cut_table_closes_under_its_last_merged_line() {
+    let page = capacity("vmp-cap-d");
+    let composed = compose("vmp-d", &table(page + 2, &[1, 1, 1], false));
+    let gaps: Vec<i32> = composed
+        .document
+        .pages
+        .iter()
+        .map(|page| {
+            let last = page.lines.iter().map(|l| l.baseline_tw.get()).max();
+            let strokes = page.tables.iter().flat_map(|t| &t.horizontals);
+            strokes.map(|s| s.top_tw.get()).max().unwrap() - last.unwrap()
+        })
+        .collect();
+    assert_eq!(gaps.len(), 2);
+    assert_eq!(gaps[0], gaps[1]);
 }
