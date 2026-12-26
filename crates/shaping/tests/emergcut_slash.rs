@@ -207,32 +207,21 @@ fn landed_word_divides_when_the_piece_reaches_the_gate() {
     assert_eq!(got.len(), 3);
 }
 
-/// L-EMERGCUT-SLASH, the re-arm (probe MOVED2): the landed word
-/// char-fills below the gate on the line it lands on, and the
-/// CONTINUATION of that char-fill splits again at the next `/` - the
-/// gate never applies to a line that starts mid-word (Ccont45: a
-/// 47-character piece taken on a continuation).
+/// L-HYPHENFREE (`sonda254.py`): a cut does not re-arm the slash - the
+/// gate counts from the word's start on every line. The 47-character
+/// piece once read as a re-arm (probe Ccont45) belonged to a word
+/// already past 66 characters, the second case here.
 #[test]
-fn landed_char_fill_rearms_on_continuation() {
-    // "M " + "aaa/" + 7 x "b" + "/" + 20 x "c" on an 8 pt thread:
-    // line 1 = "M" (the 4-char piece is refused by the PREFIX
-    // gate), line 2 = the landed char-fill "aaa/bbbb" (8 glyphs,
-    // atomic), line 3 = the continuation "bbb/" - the word spans
-    // the line start, the HOME regime has no gate, the slash
-    // piece (4 pt) plus one "c" fits.
-    let text = format!("M aaa/{}/{}", "b".repeat(7), "c".repeat(20));
-    let lines = break_uniform(&text, 8.0);
-    let got = projection(&lines);
-    assert_eq!(got[0], ("M".to_string(), BreakKind::Space));
-    assert_eq!(
-        got[1],
-        (format!("aaa/{}", "b".repeat(4)), BreakKind::EmergencyCut),
-        "the landed word char-fills whole"
-    );
+fn a_cut_word_still_counts_from_its_start() {
+    let short = format!("M aaa/{}/{}", "b".repeat(7), "c".repeat(20));
+    let got = projection(&break_uniform(&short, 8.0));
+    assert_eq!(got[1], ("aaa/bbbb".to_string(), BreakKind::EmergencyCut));
+    assert_eq!(got[2], ("bbb/cccc".to_string(), BreakKind::EmergencyCut));
+    let long = format!("M {}/{}", "b".repeat(70), "c".repeat(20));
+    let got = projection(&break_uniform(&long, 40.0));
     assert_eq!(
         got[2],
-        ("bbb/".to_string(), BreakKind::Punctuation),
-        "the continuation re-arms the slash: {got:?}"
+        (format!("{}/", "b".repeat(30)), BreakKind::Punctuation)
     );
 }
 
@@ -352,4 +341,34 @@ fn prefix_breakable_space_keeps_the_gate_the_control() {
     );
     assert_eq!(got[2], ("d".to_string(), BreakKind::ParagraphEnd));
     assert_eq!(got.len(), 3, "the whole projection: {got:?}");
+}
+
+/// The texts of the lines of `text`.
+fn texts(text: &str, width_pt: f64) -> Vec<String> {
+    let lines = break_uniform(text, width_pt);
+    lines.into_iter().map(|line| line.text).collect()
+}
+
+#[test]
+fn a_refused_slash_moves_the_word_past_its_hyphens() {
+    // L-HYPHENFREE (R-03, `sonda253.py`): "bb-cc/" fits the line but the
+    // gate refuses it, so the word moves whole - the hyphen before the
+    // slash is no way out. While the slash does not fit, it divides.
+    assert_eq!(texts("aa bb-cc/dddd", 9.5), ["aa", "bb-cc/ddd", "d"]);
+    assert_eq!(texts("aa bb-cc/dddd", 7.5), ["aa bb-", "cc/dddd"]);
+}
+
+#[test]
+fn a_word_keeps_its_gate_on_every_line_it_reaches() {
+    // `sonda253.py`: the pieces after a hyphen or a cut of a word that
+    // does not open the paragraph still count from the word's start.
+    assert_eq!(
+        texts("aa bbb-cc/ddd/ee", 5.5),
+        ["aa", "bbb-", "cc/dd", "d/ee"]
+    );
+}
+
+#[test]
+fn a_word_opening_the_paragraph_divides_freely() {
+    assert_eq!(texts("bbb-cc/ddd/ee", 5.5), ["bbb-", "cc/", "ddd/", "ee"]);
 }

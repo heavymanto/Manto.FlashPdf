@@ -26,7 +26,7 @@
 mod support;
 
 use fonts::FontFace;
-use shaping::{BreakKind, K_HYPHEN_DIVISION, Line, ShapeRun, Shaper};
+use shaping::{BreakKind, Line, ShapeRun, Shaper};
 use support::{FaceSpec, face};
 
 /// Body size of every shaped run unless a test says otherwise.
@@ -84,35 +84,21 @@ fn space_breaks_close_on_the_rightmost_opportunity_that_fits() {
 }
 
 #[test]
-fn hyphen_division_is_used_within_the_threshold() {
-    // R-03 par. 4.3/4.5, the par. 8 transition rebuilt with a
-    // programmable face: piece "aaaa-" is 5 pt, the first letter
-    // run of the rest ("bb") is 2 pt, c = K x SIZE. The division
-    // is eligible iff slack <= run + c (D3, D5).
+fn a_hyphen_divides_whatever_the_slack() {
+    // L-HYPHENFREE (R-03 par. 4.3 as amended, `sonda252.py`): a
+    // division whose piece fits is taken at any slack and whatever
+    // sign the rest of the word carries. The old threshold had been
+    // measured on web addresses only, where the slash rules (see
+    // `emergcut_slash.rs`).
     let tail = "d".repeat(24);
-    let text = format!("aaaa-bb.cc{tail}");
-    let threshold = 5.0 + 2.0 + K_HYPHEN_DIVISION * SIZE;
-    let lines = break_uniform(&text, threshold - 0.5);
-    assert_eq!(lines[0].text, "aaaa-");
-    assert_eq!(lines[0].break_kind, BreakKind::HyphenDivision);
-}
-
-#[test]
-fn hyphen_division_beyond_the_threshold_falls_back_to_emergency_cut() {
-    // The other side of the R-03 par. 8 transition: slack above
-    // run + c makes the division ineligible, there is no
-    // opportunity to the left, so the word is cut at the last
-    // character that fits (D4) - exactly the golden behaviour of
-    // the W = 110 reference case.
-    let tail = "d".repeat(24);
-    let text = format!("aaaa-bb.cc{tail}");
-    let threshold = 5.0 + 2.0 + K_HYPHEN_DIVISION * SIZE;
-    let lines = break_uniform(&text, threshold + 0.5);
-    assert_eq!(lines.len(), 2);
-    assert_eq!(lines[0].text, format!("aaaa-bb.cc{}", "d".repeat(16)));
-    assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
-    assert_eq!(lines[1].text, "d".repeat(8));
-    assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
+    for sign in ['.', '*', ',', '[', '(', '_', '@', '"'] {
+        let text = format!("aaaa-bb{sign}cc{tail}");
+        for width in [6.0, 20.0, 30.0] {
+            let lines = break_uniform(&text, width);
+            assert_eq!(lines[0].text, "aaaa-", "{sign} at {width}");
+            assert_eq!(lines[0].break_kind, BreakKind::HyphenDivision);
+        }
+    }
 }
 
 #[test]
