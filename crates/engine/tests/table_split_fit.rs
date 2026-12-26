@@ -463,3 +463,68 @@ fn the_last_row_fit_counts_the_table_bottom_band() {
         "with the sz8 bottom band the row's bottom + 20 tw exceeds the area - the row moves"
     );
 }
+
+/// One row at the page bottom: a two-line cell next to a one-line
+/// cell, both with `after 200`. The two lines end at 16020, inside
+/// the area (16118); the after does not fit.
+fn two_line_row(min_height: i32) -> String {
+    let cell = |before: i32, text: &str| {
+        format!(
+            concat!(
+                r#"<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>"#,
+                r#"<w:p><w:pPr><w:spacing w:before="{}" w:after="200"/></w:pPr>"#,
+                r#"<w:r>{}</w:r></w:p></w:tc>"#,
+            ),
+            before, text
+        )
+    };
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Tabellanormale"/>"#,
+            r#"<w:tblW w:w="9000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>"#,
+            r#"<w:tr><w:trPr><w:trHeight w:val="{}"/></w:trPr>{}{}</w:tr></w:tbl>"#,
+            r#"<w:p><w:r><w:t>FINE</w:t></w:r></w:p>"#,
+        ),
+        min_height,
+        cell(1000, "<w:t>uno</w:t><w:br/><w:t>due</w:t>"),
+        cell(0, "<w:t>solo</w:t>")
+    )
+}
+
+fn baselines(composed: &engine::Composed, page: usize) -> Vec<i32> {
+    composed.document.pages[page]
+        .lines
+        .iter()
+        .map(|l| l.baseline_tw.get())
+        .collect()
+}
+
+#[test]
+fn the_last_line_of_a_taller_cell_moves_with_its_after() {
+    // L-SPLITLAST (R-32, `sonda173.py`): the after that does not fit
+    // takes the last line of its cell along when another line stays.
+    let composed = compose_table(
+        &TempDir::new("split-last-line"),
+        &(fillers(63) + &two_line_row(300)),
+    );
+    assert_eq!(composed.document.pages.len(), 2);
+    let first = baselines(&composed, 0);
+    assert!(first.contains(&15756), "the first line stays: {first:?}");
+    assert!(!first.contains(&15976), "the last line moves: {first:?}");
+    // The moved line opens the next page; its after follows.
+    assert_eq!(baselines(&composed, 1), [896, 720 + 220 + 200 + 176]);
+}
+
+#[test]
+fn the_text_stays_while_the_minimum_height_is_not_spent() {
+    // The reference of L4-163, page 1: 1538 twips of the 1700 fit on
+    // the page, and the next one opens with the 162 left.
+    let composed = compose_table(
+        &TempDir::new("split-floor-left"),
+        &(fillers(63) + &two_line_row(1700)),
+    );
+    assert_eq!(composed.document.pages.len(), 2);
+    assert!(baselines(&composed, 0).contains(&15976));
+    assert_eq!(baselines(&composed, 1), [720 + 162 + 176]);
+}
