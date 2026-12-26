@@ -10,7 +10,8 @@
 
 //! G3 (law L-EMPTYCELL-BOX, `TMP\g3\emptycell\verbale-passo0.md`):
 //! a cell whose content is ONLY the paragraph mark reads the FULL
-//! proportional box - `trunc(N x single(mark) / 240)` for
+//! proportional box - `single(mark) + trunc((N - 240) x S(mark) / 240)`,
+//! S being the standard line at the size of the mark, for
 //! `line=auto N > 240` - with the exact-box 80/20 split and ZERO
 //! rule extra, on EVERY row, the table's LAST included.
 //!
@@ -186,14 +187,10 @@ fn grid_deltas(composed: &engine::Composed, index: usize) -> Vec<i32> {
 #[test]
 fn mark_only_rows_read_the_full_proportional_box() {
     // The matrix: mark-only rows at auto N, the LAST row included.
-    // The box = trunc(N x 220 / 240): 220 / 440 / 660 at N
-    // 240 / 480 / 720, plus the bt 10 of the shared filetto. The
-    // N = 240 row keeps the existing single reading (the transform
-    // never fires there); the interior N = 480 row already reads
-    // single + full extra = the box (the accidental arithmetic the
-    // verbale documents); the LAST row at N = 720 is the defect:
-    // today it reads single + exit_lead = 220 + 506 = 726 (736
-    // with bt), the law reads the box 660 (670).
+    // The box is the mark's own single, 220, plus the multiple's share
+    // of the STANDARD line at the mark's size (`sonda271.py`: Calibri
+    // cells grow as Times New Roman ones do): 253 at 11 pt. The founding
+    // matrix used Times New Roman alone, where the two are the same.
     let dir = TempDir::new("emptycell-box-matrix");
     let composed = compose_body(
         &dir,
@@ -206,7 +203,7 @@ fn mark_only_rows_read_the_full_proportional_box() {
     let deltas = grid_deltas(&composed, 0);
     assert_eq!(
         deltas,
-        vec![230, 450, 670],
+        vec![230, 483, 736],
         "the mark-only rows read the full proportional box on every \
           row, the last included: got {:?}",
         deltas
@@ -214,13 +211,13 @@ fn mark_only_rows_read_the_full_proportional_box() {
 
     // The mixed LAST row: a small text cell (single 220) beside a
     // mark-only cell at N = 480 - the mark cell drives the row at
-    // its BOX (440), not at single + S (473).
+    // its box, 220 + 253.
     let dir = TempDir::new("emptycell-box-mixed-last");
     let composed = compose_body(&dir, &table(&[vec![text_para(240, "tx"), mark_para(480)]]));
     let deltas = grid_deltas(&composed, 0);
     assert_eq!(
         deltas,
-        vec![450],
+        vec![483],
         "a mark-only cell drives the LAST row at its full box: got {:?}",
         deltas
     );
@@ -263,4 +260,14 @@ fn text_rows_keep_the_exit_lead_and_the_empty_degenerate() {
         "the mark-only row at N=240 degenerates to the single: got {:?}",
         deltas
     );
+}
+
+#[test]
+fn only_the_last_empty_paragraph_grows_by_the_standard_line() {
+    // `sonda275.py`: the ones above grow by their own line, 440 at
+    // N = 480; the last is 220 + 253. The border adds 10.
+    let dir = TempDir::new("emptycell-box-stack");
+    let marks = mark_para(480).repeat(3);
+    let composed = compose_body(&dir, &table(&[vec![marks]]));
+    assert_eq!(grid_deltas(&composed, 0), vec![440 + 440 + 473 + 10]);
 }

@@ -77,3 +77,16 @@ LibreOffice perde cinque righe di testo; noi le mostriamo. Documento: **L4-124, 
 **Lacune:** la tabella annidata **flottante** resta intera; una riga annidata a cui non sta solo lo spazio dopo passa intera
 (nessuna delle due è misurata). Test: `layout/tests/nested_tables.rs`. Il vecchio test che faceva uscire la tabella dalla pagina
 era una lacuna dichiarata e mai misurata: riscritto sulla misura.
+
+## L-ROWBORDER-FIT — il bordo inferiore deve starci (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Una riga con altezza **minima** resta sulla pagina solo se ci sta la sua scatola (bordo superiore, margini, altezza) **più il
+bordo inferiore**; il confronto è inclusivo. Con altezza **esatta** il bordo può sporgere.
+
+Evidenza: `sonda273.py`, bordi da 0,5, 1, 3 e 6 pt: lo scarto misurato era sempre lo spessore del bordo (10, 20, 60, 120 tw);
+`sonda274.py` per le righe esatte. Documento: L5-172. Test: `layout/tests/atsplit.rs`. La prova `rowfit_decl.rs` leggeva il
+residuo dal nostro stesso impaginatore, con 32 twip dichiarati non spiegati: aggiornata sulla misura diretta.
+
+**Lacuna** (`sonda272.py`): se **tutte** le colonne di una regione sono unite LibreOffice divide le righe riempiendo la pagina
+fino in fondo; noi spostiamo la riga intera. Il testo resta tutto; cambia l'altezza del pezzo e, a volte, la linea su cui si taglia.
+**Lacuna** (`sonda274.py`): con altezza esatta e margini di cella LibreOffice disegna la riga più alta di quella dichiarata.

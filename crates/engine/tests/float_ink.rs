@@ -273,8 +273,9 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
     // AFTER exits gain the lead (37/38 tw).)
     // RE-PIN (G3, law L-EMPTYCELL-BOX, 9 Dec 2026): the pushed trailing
     // mark resolves the docDefaults `auto 276` and now reads the
-    // FULL proportional box trunc(276 x 220 / 240) = 253 with the
-    // exact-box split - the mark anchors at footprint + 202 (the
+    // FULL proportional box 220 + trunc(36 x 253 / 240) = 257 (the
+    // multiple's share is the standard line's, `sonda271.py`) with the
+    // exact-box split - the mark anchors at footprint + 206 (the
     // box ascent, was the ink 176: +26) and its Exact rule carries
     // NO exit lead, so the AFTER exit reads the mark's box descent
     // 51 + the natural + the after 200 (was D 44 + lead 37: net
@@ -291,7 +292,7 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
     // the exit already carries.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1463, 2013, 2440],
+        vec![896, 949, 1463, 2017, 2444],
         "the pushed mark anchors below the float's ink: {:?}",
         baselines(&composed)
     );
@@ -332,7 +333,7 @@ fn the_float_ink_band_scales_with_the_width() {
     // pushed mark and the AFTER exit) follows by the same 4.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1463, 2023, 2450],
+        vec![896, 949, 1463, 2027, 2454],
         "the ink band scales with the filet width: {:?}",
         baselines(&composed)
     );
@@ -389,7 +390,7 @@ fn the_lower_filetless_float_wins_the_max() {
     // per row.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 949, 1463, 1463, 1977, 2013, 2517, 2944],
+        vec![896, 949, 949, 1463, 1463, 1977, 2017, 2521, 2948],
         "the lowest ink wins: the higher float's band is inert: {:?}",
         baselines(&composed)
     );

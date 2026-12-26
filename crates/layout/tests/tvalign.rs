@@ -37,7 +37,7 @@
 //!   splits centers the vAlign cells whose stack COMPLETES inside a
 //!   fragment against that fragment's own content box (the placed
 //!   stack, extended to the raw atLeast value clamped at the fit
-//!   bottom); cells with residuals keep their natural anchors. The
+//!   bottom); so do the cells that go on (L-VALIGN-EACHPIECE). The
 //!   old "fragments never shift" convention was a never-measured
 //!   lacuna - the real L4-145 Minke/Delphinapterus rows and the
 //!   step18-22 synthetic probes now measure the law
@@ -459,10 +459,9 @@ fn first_fragment_centers_the_two_line_cell() {
 }
 
 #[test]
-fn residual_cell_keeps_natural_anchors_on_the_fragment() {
+fn residual_cell_that_fills_the_fragment_stays_at_its_top() {
     // L-VALIGN-SPLITFRAG (the real Minke row's cell4/cell6: the
-    // cells whose content CONTINUES on the next page anchor
-    // naturally - LO keeps their first line at the content top):
+    // cells whose lines fill the fragment have no room to move in):
     // the 20-line center cell places 13 lines and keeps them at
     // 1210..4810, exactly like the top-anchored driver.
     let pages = run(&doc(vec![table(vec![row(vec![
@@ -556,4 +555,32 @@ fn continuation_completing_cell_centers_against_the_continuation_box() {
     assert_eq!(pages.len(), 2);
     let second = &pages[1].tables[0].rows[0];
     assert_eq!(cell_baselines(second, 0), vec![1810, 2110, 2410]);
+}
+
+/// The baselines a cell of 20 lines takes on both pages of its split row,
+/// `height` tall at least.
+fn split_baselines(v_align: VAlign, height: i32) -> (Vec<i32>, Vec<i32>) {
+    let mut split = row(vec![valign_cell(20, v_align)]);
+    split.tr_height = atleast(height);
+    let pages = run(&doc(vec![table(vec![split])]));
+    assert_eq!(pages.len(), 2);
+    let piece = |page: usize| cell_baselines(&pages[page].tables[0].rows[0], 0);
+    (piece(0), piece(1))
+}
+
+#[test]
+fn every_piece_of_a_split_row_aligns_its_own_lines() {
+    // L-VALIGN-EACHPIECE (R-18, `sonda264.py`..`sonda266.py`): the lines a
+    // cell takes on a page align inside the piece of the row on that page,
+    // whether the cell goes on or not.
+    let (top, top_rest) = split_baselines(VAlign::Top, 7000);
+    let (center, center_rest) = split_baselines(VAlign::Center, 7000);
+    let (bottom, bottom_rest) = split_baselines(VAlign::Bottom, 7000);
+    assert_eq!((top.len(), top_rest.len()), (13, 7));
+    // 13 lines of 300 tw on a piece of 3980 (both strokes out): 80 to spare.
+    assert_eq!((center[0] - top[0], bottom[0] - top[0]), (40, 80));
+    // The rest of the declared height is the piece of the second page.
+    let spare = bottom_rest[0] - top_rest[0];
+    assert!((800..=920).contains(&spare), "{spare}");
+    assert_eq!(center_rest[0] - top_rest[0], spare / 2);
 }

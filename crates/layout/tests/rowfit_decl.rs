@@ -31,6 +31,10 @@
 //!   L4-145; multi-cell split granularity on L7-243/244 - see the
 //!   passo-0 verbale).
 //!
+//! Since L-ROWBORDER-FIT (R-32) the row's own bottom border joins the
+//! box: the bisect above read the residual off our own paginator, and
+//! `sonda273.py` measures the border directly (10, 20, 60 and 120 tw).
+//!
 //! This suite pins the measured knife edge so no future relaxation
 //! of the fit reintroduces the refuted hypothesis.
 
@@ -174,7 +178,7 @@ fn run(document: &Document) -> Vec<layout::Page> {
 /// Six natural rows bring the walk boundary to 2860 (the
 /// `atleast_row_that_fits_places_on_the_page` arithmetic); a
 /// declared row with `H` has box `10 + max(300, H)`, so the box
-/// reaches the area bottom 5000 exactly at H = 2130.
+/// and its 10 tw border reach the area bottom 5000 exactly at H = 2120.
 fn knife_edge_pages(h: i32) -> Vec<layout::Page> {
     let rows: Vec<TableRowFlow> = (0..6)
         .map(|_| row(1, None))
@@ -186,17 +190,17 @@ fn knife_edge_pages(h: i32) -> Vec<layout::Page> {
 #[test]
 fn atleast_box_filling_the_residual_exactly_stays() {
     // The measured LO knife edge: the row whose inflated box equals
-    // the residual space EXACTLY (2860 + 10 + 2130 = 5000) stays on
+    // the residual space EXACTLY (2860 + 10 + 2120 + 10 = 5000) stays on
     // the page - the comparison is inclusive (`b + box > bottom`
     // moves), as the L4-145 fine bisect measured (trHeight 450 kept
     // at residual ~460.5: box == floor(R) stays).
-    let pages = knife_edge_pages(2130);
+    let pages = knife_edge_pages(2120);
     assert_eq!(pages.len(), 2, "only the trailing natural row moves on");
     let first = &pages[0].tables[0];
     assert_eq!(first.rows.len(), 7, "the declared row stays on page 1");
     assert_eq!(first.rows[6].row, 6);
     assert_eq!(first.rows[6].top_tw, 2860);
-    assert_eq!(first.rows[6].height_tw, 2140);
+    assert_eq!(first.rows[6].height_tw, 2130);
     assert!(!first.rows[6].split, "the row placed whole, not a fragment");
     // The trailing natural row cannot fit below the box that fills
     // the page to the bottom: it opens page 2.
@@ -208,20 +212,20 @@ fn atleast_box_filling_the_residual_exactly_stays() {
 #[test]
 fn atleast_box_one_twip_over_the_residual_moves_whole() {
     // The complement of the knife edge: one twip of declared quota
-    // over the residual (2860 + 10 + 2131 = 5001 > 5000) moves the
+    // over the residual (2860 + 10 + 2121 + 10 = 5001 > 5000) moves the
     // row WHOLE - the L4-145 fine bisect (trHeight 451 pushed) and
     // the verbale's own trHeight 800 falsification, both reproduced
     // by the same inclusive full-box law.
-    let pages = knife_edge_pages(2131);
+    let pages = knife_edge_pages(2121);
     assert_eq!(pages.len(), 2);
     let first = &pages[0].tables[0];
     assert_eq!(first.rows.len(), 6, "no fragment: the row moved whole");
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 6);
     assert_eq!(second.rows[0].top_tw, 1000);
-    assert_eq!(second.rows[0].height_tw, 2141);
+    assert_eq!(second.rows[0].height_tw, 2131);
     assert_eq!(second.rows[0].lines.len(), 1, "the line moved with the row");
     assert!(!second.rows[0].split);
     assert_eq!(second.rows[1].row, 7);
-    assert_eq!(second.rows[1].top_tw, 1000 + 2141);
+    assert_eq!(second.rows[1].top_tw, 1000 + 2131);
 }

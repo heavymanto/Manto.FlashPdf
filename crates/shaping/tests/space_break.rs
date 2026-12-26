@@ -39,7 +39,7 @@ fn uniform_face(text: &str) -> fonts::FontFace {
 
 /// One run of `text`, every character 1 pt wide, broken on a thread
 /// of `width_pt` points.
-fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
+fn break_uniform(text: &str, width_pt: f64, squeeze: f64) -> Vec<Line> {
     let runs = vec![ShapeRun {
         text: text.to_string(),
         face: uniform_face(text),
@@ -54,12 +54,12 @@ fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
         compression_space_pt: None,
     }];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
-    shaped.break_lines(width_pt)
+    shaped.break_lines_justify_with(width_pt, width_pt, squeeze)
 }
 
 /// The lines of `text` on a thread of `width_pt` characters.
 fn lines(text: &str, width_pt: f64) -> Vec<String> {
-    let lines = break_uniform(text, width_pt);
+    let lines = break_uniform(text, width_pt, 0.0);
     lines.into_iter().map(|line| line.text).collect()
 }
 
@@ -117,4 +117,21 @@ fn a_decimal_mark_after_a_space_may_open_a_line() {
         );
     }
     assert_eq!(lines("aa bb = ... x", 9.5), ["aa bb", "= ... x"]);
+}
+
+#[test]
+fn a_squeezed_line_counts_the_space_before_a_sign_as_squeezed() {
+    // `sonda267.py`, `sonda268.py`. Seven words take 34 pt, their six
+    // spaces give 1.5 pt.
+    let text = "aaaa aaaa aaaa aaaa aaaa aaaa aaaa ) bbbb cccc";
+    let first = |width_pt: f64| break_uniform(text, width_pt, 0.25)[0].text.len();
+    // The line is not squeezed, the space overflows it.
+    assert_eq!(first(34.2), 34);
+    // Squeezed, the space would fit: the word stays with the sign.
+    assert_eq!(first(33.8), 29);
+    assert_eq!(first(33.6), 29);
+    // It overflows even squeezed.
+    assert_eq!(first(33.4), 34);
+    assert_eq!(first(32.6), 34);
+    assert_eq!(first(32.4), 29);
 }

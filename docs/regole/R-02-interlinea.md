@@ -177,6 +177,7 @@ misurabile).
 Il calcolo avviene in f64 pt (R-06: arrotondamento a 4 decimali solo all'emissione PDF);
 `round_twips` arrotonda al twip più vicino (half-away-from-zero assunto, nessun punto
 verificato cade sul pareggio); `trunc` tronca verso zero; `extra` è sempre un twip intero.
+**Errata 26 dicembre 2026:** ascesa e altezza del carattere sono già twip interi (L-FONTBOX, in fondo).
 
 ## 5. Casi limite dichiarati
 
@@ -311,3 +312,19 @@ Evidenza reale: L5-214 (91,5% → 98,4% di righe uguali, classe A), L5-216 (89,9
 
 **Residui**: la larghezza minima del posto accanto (1134 twip) è una stima; dopo una tabella flottante divisa LibreOffice non
 applica il `before` del paragrafo d'ancora (noi sì, 12 pt in `sonda263`), e se c'è posto accanto riprende il testo in cima.
+
+## L-FONTBOX — la scatola del carattere sta su twip interi (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Ascendente, discendente e line gap si arrotondano **prima** di formare la riga, in due passi: al sesto di twip
+(1/120 di punto) e poi al twip. Con `u(x) = round(round(x × corpo × 120 / upem) / 6)`:
+
+- `gap = u(lineGap)`;
+- ascesa della riga = `u(ascender) + gap`;
+- altezza della riga = `round((s(ascender) + s(descender)) / 6) + gap`, dove `s` è il valore in sesti di twip;
+- la discesa è la differenza fra le due.
+
+Sostituisce L-LINEQ, una tabella di casi con «un twip in più» che la formula spiega per intero, e precisa §4.1 e §4.9: la
+scatola non è più in virgola mobile. La scala asiatica (L-CJKLINE) si applica ad ascendente e discendente prima dell'arrotondamento.
+
+Evidenza: `sonda270.py`, 12 caratteri per 52 corpi, 624 misure e nessuno scarto. Nel corpus le righe del testo coincidono con
+LibreOffice al twip in quasi tutte le pagine. Test: `shaping/tests/lineq.rs`, `shaping/tests/line_metrics.rs`.

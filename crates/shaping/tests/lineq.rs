@@ -21,11 +21,8 @@
 //! rules exactly like the current formula (matrix `final_batch`:
 //! auto 480 = 2x231, auto 259 = 231 + trunc(19/240 x 231)).
 //!
-//! The +1 selection rule is not reducible to a closed quantizer
-//! (per-part and total twip quantizers, three-stage mm100 models and
-//! bias families are all refuted by interleaved counterexamples -
-//! verbale §2), so the law is the measured table itself: hermetic
-//! fixtures rebuild the matrix faces with the in-memory builder.
+//! L-FONTBOX (`sonda270.py`) gives the rule behind the +1: ascender,
+//! descender and line gap round apart.
 //!
 //! Fast lane: no corpus, no bench, no I/O beyond the in-memory font
 //! bytes.
@@ -97,22 +94,86 @@ fn single_pitch_carries_the_measured_bump_on_the_matrix_cells() {
 }
 
 #[test]
-fn the_bump_rides_the_descent_and_spares_the_anchor() {
-    // `anchor_pitch.py`: the first-baseline anchor of the golden is
-    // IDENTICAL to ours on the bump cells (dy0 = 0) - the +1 tw is
-    // box-bottom, not box-top: the ascent stays the raw hhea value,
-    // the descent carries the bump (10 pt: 43.2617... + 0.05 pt).
-    let metrics = metrics_of(run(&tnr_spec(), 10.0));
-    assert!(
-        approx(metrics.ascent_pt, (1825.0 + 87.0) / 2048.0 * 10.0),
-        "the anchor ascent stays raw: {}",
-        metrics.ascent_pt
-    );
-    assert!(
-        approx(metrics.descent_pt, 443.0 / 2048.0 * 10.0 + 0.05),
-        "the descent carries the bump: {}",
-        metrics.descent_pt
-    );
+fn a_font_box_stands_on_whole_twips() {
+    // L-FONTBOX (R-02, `sonda270.py`, 12 fonts at 52 sizes): ascender and
+    // descender round to a sixth of a twip and their sum to the twip, the
+    // line gap rounds on its own and joins the ascent. Columns: half
+    // points, first baseline and line pitch in twips.
+    type Cells = [(u32, i32, i32); 5];
+    let matrix: [((i16, i16, i16), Cells); 5] = [
+        // Arial Black
+        (
+            (2254, 0, -634),
+            [
+                (24, 264, 339),
+                (34, 374, 480),
+                (43, 473, 607),
+                (72, 793, 1015),
+                (80, 881, 1128),
+            ],
+        ),
+        // Arial
+        (
+            (1854, 67, -434),
+            [
+                (14, 132, 161),
+                (15, 141, 173),
+                (32, 301, 369),
+                (44, 412, 506),
+                (49, 460, 564),
+            ],
+        ),
+        // Calibri
+        (
+            (1536, 452, -512),
+            [
+                (12, 117, 147),
+                (22, 214, 269),
+                (36, 350, 440),
+                (41, 399, 501),
+                (57, 554, 696),
+            ],
+        ),
+        // Times New Roman
+        (
+            (1825, 87, -443),
+            [
+                (16, 150, 184),
+                (20, 187, 231),
+                (24, 224, 276),
+                (28, 262, 322),
+                (64, 597, 736),
+            ],
+        ),
+        // Verdana
+        (
+            (2059, 0, -430),
+            [
+                (16, 161, 195),
+                (24, 241, 292),
+                (27, 272, 328),
+                (28, 282, 340),
+                (29, 292, 352),
+            ],
+        ),
+    ];
+    for ((ascender, gap, descender), cells) in matrix {
+        let spec = FaceSpec::new()
+            .with_units_per_em(2048)
+            .with_hhea(ascender, descender, gap)
+            .with_glyph('x', 1024);
+        for (half, ascent_tw, single_tw) in cells {
+            let metrics = metrics_of(run(&spec, f64::from(half) / 2.0));
+            let got = (metrics.ascent_pt * 20.0, metrics.descent_pt * 20.0);
+            assert_eq!(metrics.single_tw, single_tw, "{ascender} at {half}");
+            assert!(
+                approx(got.0, f64::from(ascent_tw)),
+                "{ascender} at {half}: {got:?}"
+            );
+            let descent_tw = f64::from(single_tw - ascent_tw);
+            assert!(approx(got.1, descent_tw), "{ascender} at {half}: {got:?}");
+        }
+    }
 }
 
 #[test]

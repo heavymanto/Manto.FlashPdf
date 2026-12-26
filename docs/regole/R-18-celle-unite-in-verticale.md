@@ -64,6 +64,16 @@ l'ultima riga (caso `j`); celle unite che contengono tabelle e celle ruotate res
 Casi reali: L5-214 da C a B, L5-219 con tutte le parole. **Residui**: immagini e formule restano diritte; nelle
 intestazioni il testo resta orizzontale (dichiarato in `FallbackDecision`); `tbRl` non è trattato.
 
+## 2-quater. L-VALIGN-EACHPIECE — `vAlign` nelle righe divise fra due pagine
+
+Quando una riga passa di pagina, **ogni pezzo è una scatola a sé**: le linee che una cella ha su quella pagina si allineano
+al centro o in basso dentro il pezzo, sia che la cella prosegua sia che finisca lì. Il primo pezzo di una riga con altezza
+minima arriva al fondo della pagina; l'ultimo tiene ciò che resta dell'altezza dichiarata. Supera la regola precedente
+(«una cella che prosegue resta in cima»), ricavata da un solo documento in cui non c'era spazio da distribuire.
+
+`sonda264.py`, `sonda265.py`, `sonda266.py`: 49 casi su 49. Casi reali: L3-070 e L4-145 al 100% di righe. Test:
+`layout/tests/tvalign.rs`.
+
 ## 3. Ipotesi smentita
 
 Un paragrafo che contiene solo un'interruzione di pagina e non sta nella pagina **apre una pagina
@@ -71,3 +81,14 @@ vuota anche in LibreOffice** (12 sonde). La pagina in più di L5-183 ha un'altra
 prima dell'interruzione è **flottante** (`w:tblpPr`, `vertAnchor="text"`). LibreOffice fa scorrere
 accanto alla tabella il paragrafo seguente (y 644 pt, con la tabella che arriva a circa 755); noi lo
 mettiamo sotto, dove non c'è più spazio. Riguarda le tabelle flottanti, non le celle unite.
+
+## L-EMPTYCELL-BOX, errata — le celle vuote con interlinea multipla (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Con `w:line = N > 240` (auto) un paragrafo vuoto di cella è alto la sua riga singola più `trunc((N − 240) / 240 × q)`:
+
+- per l'**ultimo** paragrafo della cella `q` è la riga **standard** (2355/2048 em) al corpo del segno di paragrafo, qualunque sia
+  il carattere;
+- per quelli sopra `q` è la riga singola del proprio carattere.
+
+La prima misura usava solo Times New Roman, in cui le due quote coincidono. Evidenza: `sonda271.py` e `sonda275.py`, 72 righe per
+tre caratteri, scarto massimo 2 tw. Documenti: L4-074, L4-089, L4-090 e L5-206, tutti da B ad A. Test: `engine/tests/emptycell_box.rs`.
