@@ -413,3 +413,31 @@ fn an_east_asian_box_grows_after_its_rounding() {
         );
     }
 }
+
+#[test]
+fn fonts_of_different_shape_make_one_box() {
+    // L-MIXBOX (R-02, `sonda288.py`): the single of a mixed line is the
+    // highest ascent plus the lowest descent, higher than either font.
+    // At 10 pt: 180 + 20 and 120 + 80 twips.
+    let run = |letter: char, ascender: i16, descender: i16| {
+        let spec = FaceSpec::new()
+            .with_hhea(ascender, descender, 0)
+            .with_glyph(letter, 100);
+        ShapeRun {
+            text: letter.to_string(),
+            face: face(&spec),
+            size_pt: 10.0,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+            compression_space_pt: None,
+        }
+    };
+    let metrics = metrics_of(vec![run('a', 900, -100), run('b', 600, -400)]);
+    assert!(approx(metrics.ascent_pt, 9.0) && approx(metrics.descent_pt, 4.0));
+    assert_eq!(metrics.single_tw, 260);
+}
