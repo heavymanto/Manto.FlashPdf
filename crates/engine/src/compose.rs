@@ -12181,10 +12181,16 @@ impl Walk<'_> {
                     (SymbolPiece::Borrowed(_, family), _) => (*family).to_string(),
                     (_, Some(declared)) => declared.clone(),
                     (_, None) => match class {
-                        script::ScriptClass::Ctl => props
-                            .font_family_cs
-                            .clone()
-                            .unwrap_or_else(|| script::CTL_DEFAULT_FAMILY.to_string()),
+                        script::ScriptClass::Ctl => match &props.font_family_cs {
+                            Some(family)
+                                if !props.bold_cs.unwrap_or(false)
+                                    && !props.italic_cs.unwrap_or(false) =>
+                            {
+                                table.complex_family(self.store, family)
+                            }
+                            Some(family) => family.clone(),
+                            None => script::CTL_DEFAULT_FAMILY.to_string(),
+                        },
                         script::ScriptClass::EastAsia => match &props.font_family_east_asia {
                             Some(family) => table.east_asian_family(self.store, family),
                             None => ldef_family(&props, self.styles),
@@ -13532,6 +13538,23 @@ impl FontTable {
         self.east_asian_families
             .insert(family.to_string(), effective.to_string());
         effective.to_string()
+    }
+
+    /// The effective family of an upright cs slot: a missing one has its
+    /// own substitutes (law L-CTLSUB, R-10).
+    fn complex_family(&self, store: &FontStore, family: &str) -> String {
+        let missing = !self.embedded.contains_key(family) && {
+            let resolved = store.resolve(family);
+            resolved.class.is_some()
+                || resolved.origin == fonts::FontOrigin::LastResort
+                || (family == "Mangal" && resolved.family != family)
+        };
+        let substitute = script::complex_substitute(family);
+        if missing && !store.resolves_to_last_resort(substitute) {
+            substitute.to_string()
+        } else {
+            family.to_string()
+        }
     }
 
     /// Selects and loads the face for one (family, style) request,

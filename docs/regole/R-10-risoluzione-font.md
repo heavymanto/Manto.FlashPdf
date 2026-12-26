@@ -380,6 +380,17 @@ testo che segue (`sonda216.py`, 340 casi su 340). Documento: L6-235.
 **Lacuna:** in L6-235 pagina 8 il `℃` dopo `1,100` è nel font orientale in LibreOffice e la sonda non lo riproduce.
 Test: `engine/tests/script_slot.rs`.
 
+## L-CTLSUB — famiglia complessa mancante (26 dicembre 2026)
+
+Una famiglia sconosciuta nello slot `w:cs` (`Mangal`, `Raavi`, `Latha`, `Traditional Arabic`, `TH SarabunPSK`…) è resa con
+**Arial Unicode MS** quando il testo complesso non è né grassetto né corsivo (`w:bCs`, `w:iCs`; `w:b` da solo non conta),
+qualunque sia la scrittura. `Angsana New`, `Cordia New` e `Browallia New` → Tahoma. Con uno stile si ripiega per scrittura:
+Nirmala UI per le indiane, come prima. I nomi con un sostituto della tabella metrica (`Helvetica`, `Verdana Pro`) non
+cambiano (`sonda217.py`, `sonda218.py`). Documento: L5-179.
+
+**Lacune** (nessun documento del corpus): thailandese con stile (LibreOffice: Microsoft Sans Serif), arabo ed ebraico con
+stile in una famiglia mancante, nessuna famiglia dichiarata. Test: `engine/tests/script_slot.rs`.
+
 ## L-SYNTHSTYLE — grassetto e corsivo simulati (26 dicembre 2026)
 
 Quando il font scelto non ha lo stile chiesto dal testo, LibreOffice 26.2.7.3 lo simula (`sonda191.py`, `sonda192.py`,
