@@ -189,14 +189,7 @@ fn compose_justify(dir: &TempDir, spec: &FaceSpec, body: &str, thread_tw: i32) -
         .with_extra_body(body)
         .with_styles(&styles())
         .with_settings(&settings_compat15())
-        .with_sectpr(&format!(
-            concat!(
-                r#"<w:sectPr><w:pgSz w:w="{}" w:h="16838"/>"#,
-                r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720""#,
-                r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
-            ),
-            thread_tw + 1440
-        ));
+        .with_narrow_page(thread_tw + 1440);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
