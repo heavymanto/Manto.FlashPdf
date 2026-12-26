@@ -4876,7 +4876,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 _ => 0,
                             };
                             baseline = region_bottom + before_tw.max(0) + ascent_tw(&eff);
-                            below_float = true;
+                            // A line inside a paragraph takes no leading
+                            // there (`sonda207.py`).
+                            below_float = li == 0;
                             // L-BOXHOST: the mark needs no room.
                             if region_bottom <= area_bottom && doc.empty_box_hosts.contains(&pi) {
                                 baseline = baseline.min(area_bottom - descent_tw(&eff));

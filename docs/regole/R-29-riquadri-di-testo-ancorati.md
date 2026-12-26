@@ -131,10 +131,12 @@ Quando un'immagine o un riquadro ancorati spingono sotto di sé una riga (`wrapT
 1. la **prima riga di un paragrafo successivo** all'ospite conserva sotto l'ostacolo la parte di `spacing before` che supera
    lo `spacing after` del paragrafo precedente;
 2. il paragrafo che ospita l'ancora non la riaggiunge: l'ostacolo parte già sotto il suo spazio;
-3. la riga conserva la sua **interlinea proporzionale** (anche l'ospite, anche in cima alla pagina), come L-FLOATLEAD.
+3. la **prima riga di un paragrafo** conserva la sua interlinea proporzionale (anche l'ospite, anche in cima alla pagina),
+   come L-FLOATLEAD; una riga interna del paragrafo spinta sotto non la riceve.
 
-Sonde: `sonda196.py` 48/48, `sonda199.py` 24/24, `sonda198.py` 20/24. Documento: L5-230 (titolo «6. Loans», 12 pt).
-Il punto 3 corregge un valore atteso di `wrap_beside.rs` che era calcolato (2720 + 176), non misurato.
+Sonde: `sonda196.py` 48/48, `sonda199.py` 24/24, `sonda207.py` 48/48, `sonda208.py`, `sonda198.py` 20/24. Documento: L5-230 (titolo «6. Loans», 12 pt).
+Il punto 3 corregge i valori attesi di `wrap_beside.rs`, `wps_wrap.rs`, `vml_txbx_barrier.rs` e `vml_line_barrier.rs`, che erano
+calcolati (fondo + 176), non misurati.
 
 **Lacune dichiarate:** un ospite con `spacing before` e l'ostacolo spostato in basso (20 pt) in LibreOffice scende sotto anche
 se la riga entrerebbe sopra, da noi resta sopra (i 4 casi mancanti). Nei file **senza `word/settings.xml`** LibreOffice somma
