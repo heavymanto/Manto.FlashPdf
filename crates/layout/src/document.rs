@@ -3144,13 +3144,9 @@ fn place_row_lines(
 /// box keeps its natural anchors (the T28c exact-overflow law).
 /// Split fragments never shift (VF4, lacuna 1 - the pinned
 /// convention).
-/// G3 (law L-VALIGN-SPLITFRAG): `residual_cells` carries the
-/// cells whose content continues on the next page (the split
-/// fragment's `remaining` cursors) - a residual cell anchors
-/// naturally (the measured L4-145 Minke row: the 2-line cells
-/// cell4/cell6 keep their first line at the content top while
-/// the completing 1-line cells center at +5.5 pt). The completed
-/// rows pass an empty slice.
+/// L-VALIGN-EACHPIECE (R-18): on a split row `box_tw` is the piece of
+/// this page, and the lines a cell takes there align in it, whether the
+/// cell goes on or not.
 fn apply_valign(
     tables: &[TableFlow],
     ti: usize,
@@ -3158,18 +3154,10 @@ fn apply_valign(
     content_top: i32,
     box_tw: i32,
     lines: &mut [PageCellLine],
-    residual_cells: &[usize],
 ) {
     let row = &tables[ti].rows[ri];
     for (ci, cell) in row.cells.iter().enumerate() {
         if cell.v_align == VAlign::Top {
-            continue;
-        }
-        // L-VALIGN-SPLITFRAG: a cell whose content continues on
-        // the next page anchors naturally - its stack is not
-        // complete, the next fragment owns its tail (the Minke
-        // cell4/cell6 measurement).
-        if residual_cells.contains(&ci) {
             continue;
         }
         // C3c (G3, law L-VMERGE-VALIGN): a restart cell whose
@@ -3223,10 +3211,13 @@ fn apply_valign(
             // ink), a latent T28f defect the pre-law exit's slack
             // used to mask.
             if line.paragraph + 1 == cell.paragraphs.len() {
-                trailing = trailing.max(
-                    exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw)
-                        + para.spacing_after_tw.max(0),
-                );
+                let after_tw = if line.line + 1 == para.lines.len() {
+                    para.spacing_after_tw.max(0)
+                } else {
+                    0
+                };
+                trailing = trailing
+                    .max(exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw) + after_tw);
             }
         }
         let Some(bottom) = stack_bottom else {
@@ -3414,16 +3405,7 @@ fn place_nested_rows(
         // not apply here - the T28c nested lacuna; the bottom
         // margin never enters, probe4).
         let centering_box = content_bottom - content_top;
-        let residual: Vec<usize> = remaining.iter().map(|c| c.cell).collect();
-        apply_valign(
-            tables,
-            ti,
-            ri,
-            content_top,
-            centering_box,
-            &mut lines,
-            &residual,
-        );
+        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines);
         // T28j law L5: the row's content bottom includes its
         // bottom margin.
         let content_bottom = content_bottom + table.rows[ri].margin_bottom_tw;
@@ -7085,6 +7067,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     - table.rows[active].margin_top_tw
                                     - table.rows[active].margin_bottom_tw
                             }
+                            // The last piece of a split row keeps what is
+                            // left of the declared height.
+                            None if floor_extended => {
+                                content_bottom - table.rows[active].margin_bottom_tw - content_top
+                            }
                             None => placement.content_bottom - content_top,
                         };
                         // LARGE (law L-SPLIT-CONT): the slot's
@@ -7099,7 +7086,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 content_top,
                                 centering_box,
                                 &mut placement.lines,
-                                &[],
                             );
                         }
                         // The row (fragment) is complete. LN5:
@@ -7477,10 +7463,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // the fragment box; atl20000/30000
                             // clamp at the page bottom;
                             // 13900/13920/13950 land at exactly
-                            // min(H, room)); the cells with
-                            // residuals anchor naturally (their
-                            // content continues - the Minke
-                            // cell4/cell6). The whole-row-box
+                            // min(H, room)). The whole-row-box
                             // reading is refuted (+11 vs the
                             // measured +5.5); the old VF4
                             // "never shift" convention was the
@@ -7504,8 +7487,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 }
                                 _ => frag_box,
                             };
-                            let residual: Vec<usize> =
-                                placement.remaining.iter().map(|c| c.cell).collect();
                             apply_valign(
                                 &doc.tables,
                                 ti,
@@ -7513,7 +7494,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 content_top,
                                 frag_box,
                                 &mut placement.lines,
-                                &residual,
                             );
                             let natural =
                                 placement.content_bottom + table.rows[active].margin_bottom_tw - b;

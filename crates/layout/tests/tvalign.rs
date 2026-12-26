@@ -577,8 +577,8 @@ fn every_piece_of_a_split_row_aligns_its_own_lines() {
     let (center, center_rest) = split_baselines(VAlign::Center, 7000);
     let (bottom, bottom_rest) = split_baselines(VAlign::Bottom, 7000);
     assert_eq!((top.len(), top_rest.len()), (13, 7));
-    // 13 lines of 300 tw on a piece of 3990: 90 to spare.
-    assert_eq!((center[0] - top[0], bottom[0] - top[0]), (45, 90));
+    // 13 lines of 300 tw on a piece of 3980 (both strokes out): 80 to spare.
+    assert_eq!((center[0] - top[0], bottom[0] - top[0]), (40, 80));
     // The rest of the declared height is the piece of the second page.
     let spare = bottom_rest[0] - top_rest[0];
     assert!((800..=920).contains(&spare), "{spare}");
