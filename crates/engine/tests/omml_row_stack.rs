@@ -131,6 +131,7 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
     &page.lines[0].math[0]
 }
 
+#[track_caller]
 fn atom(math: &pdf_out::RenderMath, text: char) -> &pdf_out::RenderMathAtom {
     math.atoms
         .iter()
@@ -215,7 +216,7 @@ fn matrix_zone_line_box_reads_the_row_room_not_the_pavement() {
     let composed = engine.compose(&docx).expect("the fixture composes");
     assert_eq!(
         composed.document.pages[0].lines[0].baseline_tw.get(),
-        934,
+        935,
         "the matrix zone anchors on the row's bare room, not the gapped pavement"
     );
 }

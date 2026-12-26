@@ -54,6 +54,7 @@ fn styles() -> String {
     )
 }
 
+#[track_caller]
 fn one_cell_table(paragraph_xml: &str) -> String {
     format!(
         concat!(

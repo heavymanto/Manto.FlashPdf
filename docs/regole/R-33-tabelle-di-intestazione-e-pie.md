@@ -51,3 +51,14 @@ aggiunge un'altra.
 
 Evidenza: `sonda144.py` (L4-089 con e senza l'immagine ancorata: in LibreOffice il testo sotto non si muove).
 Test: `hf_anchor.rs`.
+
+## L-HFTXBX (correzione) — caselle di testo di intestazioni e piè (26 dicembre 2026)
+
+Una casella ancorata in un'intestazione o in un piè si disegna **solo sulle pagine che portano quella parte** (prima pagina,
+pari, normale) e i suoi campi `PAGE` e `NUMPAGES` prendono il valore **di quella pagina**, anche dentro una tabella nella
+casella (`sonda232.py`, 18 pagine su 18). Prima la casella si componeva una volta sola, senza numeri, e finiva su tutte le
+pagine della sezione.
+
+**Lacuna:** una `v:shape` senza il suo `v:shapetype` in LibreOffice ha il testo 4,3 pt più dentro.
+
+Casi reali: L5-227, L4-091. Test: `engine/tests/hf_box_fields.rs`.

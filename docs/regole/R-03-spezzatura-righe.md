@@ -357,3 +357,17 @@ sinistra e giustificato).
 **Lacune:** `/` e `!` seguiti da cifra (15 casi della `sonda230.py`); indirizzi web in righe strette (`sonda228.py`, 3 casi).
 
 Casi reali: L4-128 (B → A), L4-149 (C → B), L4-123, L4-134, L4-139, L5-191. Test: `shaping/tests/space_break.rs`.
+
+## L-TABSQUEEZE — la compressione nei paragrafi con tabulazione (26 dicembre 2026)
+
+In modalità 15 o superiore, in un paragrafo giustificato con una tabulazione a sinistra (elenchi scritti a mano, bibliografie):
+
+- la riga **che contiene la tabulazione** tiene gli spazi naturali;
+- le righe **successive** stringono gli spazi come in ogni altro paragrafo giustificato, ultima riga compresa.
+
+Prima la compressione era spenta per tutto il paragrafo, senza una misura. Evidenza: `sonda244.py`, 67 larghezze su 70 (prima 47); le
+altre 3 sono allo stesso confine che resta aperto anche senza tabulazione. Documento: L6-236.
+Test: `engine/tests/last_line_compression.rs`.
+
+**Lacuna:** in una riga che contiene il richiamo di una nota LibreOffice stringe gli spazi anche per andare a capo prima di una
+lineetta lunga (4 larghezze su 35); noi no.

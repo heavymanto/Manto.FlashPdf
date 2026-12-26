@@ -122,7 +122,7 @@ fn the_grown_delimiter_reserves_no_flat_room() {
     assert_eq!(composed.document.pages.len(), 1, "one page");
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
     assert_eq!(
-        baseline, 961,
+        baseline, 962,
         "the line box is the rect (12.0748 up), not the brace room or ink"
     );
 }
@@ -154,7 +154,7 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     );
     assert_eq!(
         math.atoms[1].x_tw.get() - math.atoms[0].x_tw.get(),
-        80,
+        82,
         "the b pen: the natural brace ink end (45) + G (50) - the cell's own lsb (15)"
     );
     assert_eq!(
@@ -162,7 +162,7 @@ fn the_grown_delimiter_keeps_its_natural_width() {
         math.atoms[1].x_tw.get(),
         "the single column aligns the rows"
     );
-    assert_eq!(math.width_tw.get(), 170, "the zone width");
+    assert_eq!(math.width_tw.get(), 200, "the zone width");
 }
 
 /// The y scale of the stretched delimiter (I-07 amendment): 25.95 pt

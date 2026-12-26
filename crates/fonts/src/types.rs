@@ -264,6 +264,25 @@ impl FontFace {
         })
     }
 
+    /// The ink of a glyph leaning by `slant` (R-16, L-MATHOBJECT): the
+    /// horizontal extent follows the sheared outline, everything else is
+    /// [`FontFace::glyph_ink`]'s.
+    pub fn glyph_ink_slanted(&self, character: char, slant: f64) -> Option<GlyphInk> {
+        let mut ink = self.glyph_ink(character)?;
+        let face = ttf_parser::Face::parse(&self.bytes, self.face_index).ok()?;
+        let mut span = SlantedSpan::new(slant);
+        if face
+            .outline_glyph(ttf_parser::GlyphId(ink.gid), &mut span)
+            .is_some()
+            && span.x0 <= span.x1
+        {
+            let upem = f64::from(face.units_per_em());
+            ink.ink_x0_em = span.x0 / upem;
+            ink.ink_x1_em = span.x1 / upem;
+        }
+        Some(ink)
+    }
+
     /// The natural `hmtx` advance of one glyph id, in font units
     /// (L-WDECL, lotto 20): the width the embedded subset program
     /// carries, unlike the shaped advance a kern-enabled run
@@ -274,6 +293,91 @@ impl FontFace {
         let face = ttf_parser::Face::parse(&self.bytes, self.face_index).ok()?;
         face.glyph_hor_advance(ttf_parser::GlyphId(gid))
     }
+}
+
+/// The horizontal extent of an outline sheared by `slant`.
+struct SlantedSpan {
+    slant: f64,
+    pen: (f64, f64),
+    x0: f64,
+    x1: f64,
+}
+
+impl SlantedSpan {
+    /// The points sampled on one curve.
+    const STEPS: u32 = 8;
+
+    fn new(slant: f64) -> Self {
+        Self {
+            slant,
+            pen: (0.0, 0.0),
+            x0: f64::INFINITY,
+            x1: f64::NEG_INFINITY,
+        }
+    }
+
+    fn add(&mut self, (x, y): (f64, f64)) {
+        let x = x + self.slant * y;
+        self.x0 = self.x0.min(x);
+        self.x1 = self.x1.max(x);
+    }
+
+    /// Adds the curve `at` draws from 0 to 1 and moves the pen to its end.
+    fn curve(&mut self, at: impl Fn(f64) -> (f64, f64)) {
+        for step in 1..=Self::STEPS {
+            self.add(at(f64::from(step) / f64::from(Self::STEPS)));
+        }
+        self.pen = at(1.0);
+    }
+}
+
+impl ttf_parser::OutlineBuilder for SlantedSpan {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.pen = (f64::from(x), f64::from(y));
+        self.add(self.pen);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.move_to(x, y);
+    }
+
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let points = [
+            self.pen,
+            (f64::from(x1), f64::from(y1)),
+            (f64::from(x), f64::from(y)),
+        ];
+        self.curve(|t| {
+            let weights = [(1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t];
+            blend(&points, &weights)
+        });
+    }
+
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let points = [
+            self.pen,
+            (f64::from(x1), f64::from(y1)),
+            (f64::from(x2), f64::from(y2)),
+            (f64::from(x), f64::from(y)),
+        ];
+        self.curve(|t| {
+            let s = 1.0 - t;
+            let weights = [s * s * s, 3.0 * t * s * s, 3.0 * t * t * s, t * t * t];
+            blend(&points, &weights)
+        });
+    }
+
+    fn close(&mut self) {}
+}
+
+/// The weighted sum of the control points of a curve.
+fn blend(points: &[(f64, f64)], weights: &[f64]) -> (f64, f64) {
+    points
+        .iter()
+        .zip(weights)
+        .fold((0.0, 0.0), |(x, y), (point, weight)| {
+            (x + point.0 * weight, y + point.1 * weight)
+        })
 }
 
 /// Typed transparency notes of the report (pattern `StyleNote`).

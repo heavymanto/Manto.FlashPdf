@@ -407,6 +407,9 @@ pub struct RenderMathAtom {
     /// the numerator and superscripts sit above (negative), the
     /// denominator and subscripts below (positive).
     pub baseline_pt: f64,
+    /// The glyph leans like a simulated italic (R-16, L-MATHOBJECT): the
+    /// italic math face lacks it and an upright face stands in.
+    pub slanted: bool,
 }
 
 /// One fraction bar (I-07 amendment, T27b, R-16 L3): a horizontal

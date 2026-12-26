@@ -117,7 +117,7 @@ fn function_application_is_transparent_to_the_pen() {
     // The zero-width atom sits at the merged continuation position
     // (the pen after `a`: the advance 120 tw local, normalized to
     // the ink origin 15 and the display box left 720 -> 825).
-    assert_eq!(math.atoms[1].x_tw.get(), 825, "the mark pen");
+    assert_eq!(math.atoms[1].x_tw.get(), 840, "the mark pen");
 }
 
 #[test]

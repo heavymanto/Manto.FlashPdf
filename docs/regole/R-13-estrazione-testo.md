@@ -196,3 +196,13 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
    6 features (f-01, f-02, f-04, f-05, f-06, f-07) + 10 canarini laundered (gli stessi id,
    tier `laundered\`: XML di Word vero, rsid su tutti i paragrafi — il banco di prova
    dell'allowlist).
+
+## L-FIELDFORMAT — il formato del numero di pagina (26 dicembre 2026)
+
+Il valore di `PAGE` e `NUMPAGES` prende il formato del primo run di `w:instrText`, completato proprietà per proprietà da quello
+del run `separate` (o del run `end`, se il separatore manca). Il risultato memorizzato, il run `begin` e, con il separatore,
+il run `end` non contano (`sonda233.py` 36 casi su 36, `sonda234.py` 30 su 30). Prima usavamo il run `end`.
+
+**Lacuna:** nel **corpo** del documento mostriamo il valore memorizzato; LibreOffice lo ricalcola (nessun documento del corpus).
+
+Casi reali: L4-107, L5-227. Test: `docx-model/tests/hf_fields.rs`.

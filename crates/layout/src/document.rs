@@ -789,6 +789,28 @@ fn barrier_origin(relative: docx_model::RelativeFrom) -> Option<BarrierOrigin> {
     }
 }
 
+/// Where one cell of a split row resumes: the block, its line (the row,
+/// for a nested table) and, inside a nested row, the cursors of its own
+/// cells (L-NESTSPLIT).
+#[derive(Debug, Clone, Default)]
+struct CellCursor {
+    cell: usize,
+    block: usize,
+    line: usize,
+    inner: Vec<CellCursor>,
+}
+
+impl CellCursor {
+    fn at(cell: usize, block: usize, line: usize) -> Self {
+        Self {
+            cell,
+            block,
+            line,
+            inner: Vec::new(),
+        }
+    }
+}
+
 /// The result of placing one row's lines (I-06 amendment, T17d):
 /// the placed fragment, its running content bottom, the nested
 /// fragments the row's cell blocks placed (T22b) and the per-cell
@@ -799,7 +821,7 @@ struct RowPlacement {
     lines: Vec<PageCellLine>,
     nested: Vec<NestedRow>,
     content_bottom: i32,
-    remaining: Vec<(usize, usize, usize)>,
+    remaining: Vec<CellCursor>,
     /// LARGE (law L-SPLIT-CONT, verbale-large par. 23): the row's
     /// lines all placed but its full box (the lines plus the cell's
     /// trailing `w:spacing w:after`) does not fit the page - the
@@ -2450,7 +2472,7 @@ fn place_row_lines(
     content_top: i32,
     bottom: i32,
     page_empty: bool,
-    cursor: &[(usize, usize, usize)],
+    cursor: &[CellCursor],
 ) -> RowPlacement {
     let table = &tables[ti];
     let row = &table.rows[ri];
@@ -2475,9 +2497,9 @@ fn place_row_lines(
     // anchoring) but places nothing: no fit tests, no nested tables
     // (a declared lacuna - zero instances), the lines are virtual
     // (only the departing unit reads them).
-    let slot = cursor.first().is_some_and(|c| c.0 == usize::MAX);
+    let slot = cursor.first().is_some_and(|c| c.cell == usize::MAX);
     let (mut ci, mut cb, mut cl) = (0, 0, 0);
-    let mut remaining: Vec<(usize, usize, usize)> = Vec::new();
+    let mut remaining: Vec<CellCursor> = Vec::new();
     let mut lines = Vec::new();
     let mut nested: Vec<NestedRow> = Vec::new();
     // The running content bottom starts at the row boundary.
@@ -2503,11 +2525,13 @@ fn place_row_lines(
         // contribute nothing to the fragment (no duplication). A
         // fresh row (empty cursor) and the slot pass walk every
         // cell from its first block.
+        let mut inner: &[CellCursor] = &[];
         if !slot && !cursor.is_empty() {
-            match cursor.iter().find(|c| c.0 == ci) {
-                Some(&(_, rcb, rcl)) => {
-                    cb = rcb;
-                    cl = rcl;
+            match cursor.iter().find(|c| c.cell == ci) {
+                Some(resumed) => {
+                    cb = resumed.block;
+                    cl = resumed.line;
+                    inner = &resumed.inner;
                 }
                 None => {
                     ci += 1;
@@ -2644,7 +2668,7 @@ fn place_row_lines(
                         if !slot
                             && !host_line
                             && fit_bottom_line > bottom
-                            && !(page_empty && lines.is_empty())
+                            && !(page_empty && lines.is_empty() && nested.is_empty())
                         {
                             // G3 (law L-ROWSPLIT-CUT law 1): the
                             // row split is ONE horizontal cut at the
@@ -2683,17 +2707,21 @@ fn place_row_lines(
                             // per-cell cut would keep the later
                             // cells' lines on the page, LibreOffice
                             // does not.
-                            if lines.is_empty() && cb == 0 && cl == 0 && para.spacing_before_tw > 0
+                            if lines.is_empty()
+                                && nested.is_empty()
+                                && cb == 0
+                                && cl == 0
+                                && para.spacing_before_tw > 0
                             {
                                 return RowPlacement {
                                     lines: Vec::new(),
                                     nested: Vec::new(),
                                     content_bottom,
-                                    remaining: vec![(ci, cb, cl)],
+                                    remaining: vec![CellCursor::at(ci, cb, cl)],
                                     trailing_split: false,
                                 };
                             }
-                            remaining.push((ci, cb, cl));
+                            remaining.push(CellCursor::at(ci, cb, cl));
                             // L-SPLITMARGIN (R-32): a line that only the
                             // bottom cell margin pushes off is a
                             // geometric failure (the real L4-101).
@@ -2702,7 +2730,7 @@ fn place_row_lines(
                                 && fit_bottom_line > bottom + row.margin_bottom_tw;
                             if after_driven {
                                 for ci2 in ci + 1..row.cells.len() {
-                                    remaining.push((ci2, 0, 0));
+                                    remaining.push(CellCursor::at(ci2, 0, 0));
                                 }
                                 return RowPlacement {
                                     lines,
@@ -2757,8 +2785,8 @@ fn place_row_lines(
                         cl = 0;
                         continue;
                     }
-                    // T22b (laws LN1-LN5): the nested table places
-                    // all its rows atomically. T28h: a FLOATING
+                    // T22b (laws LN1-LN5): the nested table stacks
+                    // its rows. T28h: a FLOATING
                     // nested table anchors at the host row's
                     // content top plus `tblpY` (laws L1/L2) - the
                     // in-flow LN3 boundary does not apply.
@@ -2796,20 +2824,36 @@ fn place_row_lines(
                         // reading).
                         (None, Some(CellAnchor::FloatTop)) => content_top,
                     };
-                    let (rows, deepest, footprint_end) =
-                        place_nested_rows(tables, t, nested_left, boundary);
-                    if deepest > bottom && !(page_empty && lines.is_empty()) {
-                        // The atomic deferral: the nested table
-                        // moves whole with the rest of the row;
-                        // its own fragments are discarded, the
-                        // fragments placed before it survive. G3
-                        // (law L-ROWSPLIT-CUT law 1): the residual
-                        // is recorded and the later cells keep
-                        // walking, like the line-granular cut (the
-                        // nested interaction is a declared lacuna -
-                        // unmeasured, the `nested` suite pins the
-                        // observable behavior).
-                        remaining.push((ci, cb, 0));
+                    // L-NESTSPLIT (`sonda235.py`): the table splits
+                    // by rows, a row by lines; the first row of an
+                    // empty page always places.
+                    let progress = page_empty && lines.is_empty() && nested.is_empty();
+                    let NestedPlacement {
+                        rows,
+                        deepest,
+                        footprint_end,
+                        rest,
+                    } = place_nested_rows(
+                        tables,
+                        t,
+                        nested_left,
+                        boundary,
+                        bottom,
+                        progress,
+                        (cl, std::mem::take(&mut inner)),
+                    );
+                    if let Some((row, inner)) = rest {
+                        if !rows.is_empty() {
+                            nested.extend(rows);
+                            content_bottom = content_bottom.max(footprint_end);
+                            line_bottom = line_bottom.max(footprint_end);
+                        }
+                        remaining.push(CellCursor {
+                            cell: ci,
+                            block: cb,
+                            line: row,
+                            inner,
+                        });
                         break 'blocks;
                     }
                     // LARGE (law L-SPLIT-CONT): a nested table the
@@ -2946,7 +2990,7 @@ fn place_row_lines(
                 && let Some(last) = placed(&lines)
             {
                 lines.remove(last);
-                remaining.push((cell, block, line));
+                remaining.push(CellCursor::at(cell, block, line));
             }
             if let Some(last) = placed(&lines) {
                 deepest = deepest.max(lines[last].box_tw.y0_tw + lines[last].box_tw.height_tw);
@@ -3150,20 +3194,32 @@ fn floating_pushes_trailing(
     false
 }
 
-/// Places ALL the rows of one nested table (T22b, laws LN1-LN3):
-/// atomic for the row split - every row places with an unlimited
-/// bottom (the fit against the page bottom is the caller's single
-/// post-check), the rows stack on one shared stroke, `continuation`
-/// and `split` stay false. Returns the fragments in placement
-/// order (deeper nested tables interleave), the deepest content
-/// bottom of the subtree (the fit-test input) and the footprint
-/// end - the last content bottom plus the bottom border band.
+/// The rows of one nested table a page takes.
+struct NestedPlacement {
+    /// The fragments in placement order (deeper nested tables interleave).
+    rows: Vec<NestedRow>,
+    /// The deepest content bottom of the subtree.
+    deepest: i32,
+    /// The last content bottom plus the bottom border band.
+    footprint_end: i32,
+    /// The row the next page resumes from, with the cursors of its cells.
+    rest: Option<(usize, Vec<CellCursor>)>,
+}
+
+/// Places the rows of one nested table from `start` (T22b, laws LN1-LN3):
+/// the rows stack on one shared stroke. L-NESTSPLIT: the row that crosses
+/// `bottom` splits between its lines, or moves whole under `cantSplit`;
+/// `progress` forces the first row, so an empty page always advances. A
+/// floating table never splits (declared lacuna: not measured).
 fn place_nested_rows(
     tables: &[TableFlow],
     ti: usize,
     left_tw: i32,
     boundary: i32,
-) -> (Vec<NestedRow>, i32, i32) {
+    bottom: i32,
+    progress: bool,
+    start: (usize, &[CellCursor]),
+) -> NestedPlacement {
     let table = &tables[ti];
     let geometry = table
         .nested
@@ -3185,7 +3241,10 @@ fn place_nested_rows(
     // The content bottom of the previous row (None: the table
     // opens at the boundary).
     let mut e_prev: Option<i32> = None;
-    for (ri, _) in table.rows.iter().enumerate() {
+    let (first, resumed) = start;
+    let floating = table.floating_y_tw.is_some();
+    let mut rest = None;
+    for ri in first..table.rows.len() {
         // T28j law L2: the row's own top filetto; law L5: the
         // content anchor sits one top margin below it.
         // G3 (law L-ENTRY-BT): the nested table's OPENING row
@@ -3195,9 +3254,7 @@ fn place_nested_rows(
         // the census).
         // G3 (law L-ENTRY-BT-BIS): the INTERIOR advance consumes
         // the CELLS' shared-edge conflict max - the seed-less twin
-        // of the boundary aggregate (the nested walk never reopens:
-        // an unlimited bottom keeps every interior row on one
-        // fragment).
+        // of the boundary aggregate.
         let bt = match e_prev {
             Some(_) => table.rows[ri].cells_top_tw,
             None => table.entry_bt_tw,
@@ -3207,20 +3264,50 @@ fn place_nested_rows(
             None => boundary,
         };
         let content_top = b + bt + table.rows[ri].margin_top_tw;
-        let placement = place_row_lines(tables, ti, ri, left_tw, content_top, i32::MAX, false, &[]);
-        // The unlimited bottom leaves nothing remaining.
+        let cursor = if ri == first { resumed } else { &[] };
+        let forced = progress && e_prev.is_none();
         let RowPlacement {
             mut lines,
             nested: deeper,
             content_bottom,
-            ..
-        } = placement;
+            remaining,
+            trailing_split,
+        } = place_row_lines(
+            tables,
+            ti,
+            ri,
+            left_tw,
+            content_top,
+            if floating {
+                i32::MAX
+            } else {
+                // The fragment closes with the table's own bottom border.
+                bottom.saturating_sub(table.rows[ri].margin_bottom_tw + table.border_bottom_tw)
+            },
+            forced,
+            cursor,
+        );
+        let split = !remaining.is_empty();
+        let stuck = split && lines.is_empty() && deeper.is_empty();
+        if stuck || (!forced && (trailing_split || (split && table.rows[ri].cant_split))) {
+            rest = Some((ri, cursor.to_vec()));
+            break;
+        }
         // T28f laws VF1/VF2: the vAlign shift reads the nested
         // row's natural content box (the declared `trHeight` does
         // not apply here - the T28c nested lacuna; the bottom
         // margin never enters, probe4).
         let centering_box = content_bottom - content_top;
-        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines, &[]);
+        let residual: Vec<usize> = remaining.iter().map(|c| c.cell).collect();
+        apply_valign(
+            tables,
+            ti,
+            ri,
+            content_top,
+            centering_box,
+            &mut lines,
+            &residual,
+        );
         // T28j law L5: the row's content bottom includes its
         // bottom margin.
         let content_bottom = content_bottom + table.rows[ri].margin_bottom_tw;
@@ -3234,13 +3321,17 @@ fn place_nested_rows(
                 top_tw: b,
                 height_tw: height,
                 lines,
-                split: false,
-                continuation: false,
+                split,
+                continuation: !cursor.is_empty(),
             },
         });
         out.extend(deeper);
         deepest = deepest.max(content_bottom);
         e_prev = Some(content_bottom);
+        if split {
+            rest = Some((ri, remaining));
+            break;
+        }
     }
     // T28j law L3: the bottom band reads the `bottom` border.
     // T28s-ter law L-INK: a FLOATING table's footprint reads its
@@ -3263,7 +3354,20 @@ fn place_nested_rows(
         table.border_bottom_tw
     };
     let footprint_end = e_prev.map_or(boundary, |e| e + band_tw);
-    (out, deepest, footprint_end)
+    if floating && deepest > bottom && !progress {
+        return NestedPlacement {
+            rows: Vec::new(),
+            deepest: boundary,
+            footprint_end: boundary,
+            rest: Some((0, Vec::new())),
+        };
+    }
+    NestedPlacement {
+        rows: out,
+        deepest,
+        footprint_end,
+        rest,
+    }
 }
 
 /// Reject incoherent composition (I-06 errors): a section without
@@ -5687,7 +5791,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // law L-ROWSPLIT-CUT): one `(cell, block, line)`
                 // entry per cell with a residual; the `usize::MAX`
                 // first entry is the LARGE empty-slot continuation.
-                let mut resume: Option<Vec<(usize, usize, usize)>> = None;
+                let mut resume: Option<Vec<CellCursor>> = None;
                 // L-ATSPLIT (probe m2bigH): the declared box left
                 // to the resumed fragment of a split declared row -
                 // the atLeast floor applies to the row's TOTAL
@@ -5811,7 +5915,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // reserves its natural stack (see
                     // `place_row_lines`).
                     let slot_pass =
-                        !header_copy && cursor.first().is_some_and(|c| c.0 == usize::MAX);
+                        !header_copy && cursor.first().is_some_and(|c| c.cell == usize::MAX);
                     // The continuation flag of the row this
                     // iteration places (I-06): a re-opened
                     // fragment follows the same table on a
@@ -6655,7 +6759,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             e_prev = None;
                             open_b = None;
                             y_page_anchor = None;
-                            resume = Some(vec![(usize::MAX, 0, 0)]);
+                            resume = Some(vec![CellCursor::at(usize::MAX, 0, 0)]);
                             continue;
                         }
                         // T28c laws L1/L3: a declared height
@@ -6978,7 +7082,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             ri += 1;
                         }
                     } else {
-                        if placement.lines.is_empty() {
+                        if placement.lines.is_empty() && placement.nested.is_empty() {
                             // Whole-row move (L4): no line of the
                             // row placed and the page has content
                             // (the progress rule would have
@@ -7123,7 +7227,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 _ => frag_box,
                             };
                             let residual: Vec<usize> =
-                                placement.remaining.iter().map(|(ci, _, _)| *ci).collect();
+                                placement.remaining.iter().map(|c| c.cell).collect();
                             apply_valign(
                                 &doc.tables,
                                 ti,

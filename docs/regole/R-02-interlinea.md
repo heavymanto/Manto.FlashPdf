@@ -280,3 +280,18 @@ suo font nella parte aggiunta **dopo l'ultima riga del paragrafo** (`sonda210.py
 font orientali è corta di 0,4 pt a corpo 10,5.
 
 Test: `shaping/tests/boundary_advance.rs`, `shaping/tests/line_metrics.rs`.
+
+## L-LNSHRINK — il corpo dei numeri di riga (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+Il numero di riga (`w:lnNumType`) usa font e corpo predefiniti del documento. Detta **H** l'altezza della riga in punti:
+
+- H ≥ corpo del numero: il numero resta al suo corpo;
+- H < corpo del numero: il numero scende a **0,85 · H**, arrotondato al decimo di punto.
+
+H è l'altezza naturale della riga (interlinea del font compresa): un'interlinea multipla oltre 1 non conta, una sotto 1 la riduce,
+`exact` la fissa, `atLeast` ne è il minimo. Vale nel corpo, nell'intestazione e nel piè di pagina. Base e bordo destro non cambiano.
+
+Evidenza: `sonda246.py`, 4 documenti da 51 righe, coincidenza completa. Documenti: L6-236, L4-144, L6-238.
+Test: `engine/tests/c3_line_numbers.rs`.
+
+**Lacuna:** LibreOffice legge il corpo anche dallo stile di carattere «line number»; nessun documento del corpus lo personalizza.

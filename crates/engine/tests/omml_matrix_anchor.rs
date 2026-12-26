@@ -113,7 +113,7 @@ fn the_matrix_first_row_rides_the_line_baseline() {
     let composed = compose(&dir, ZONE_M2);
     assert_eq!(
         composed.document.pages[0].lines[0].baseline_tw.get(),
-        934,
+        935,
         "the line baseline is the pavement position (like a flat zone)"
     );
     let math = zone(&composed);

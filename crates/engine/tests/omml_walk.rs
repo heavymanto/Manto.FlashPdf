@@ -55,6 +55,7 @@ fn styles() -> String {
 const RPR: &str = r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#;
 
 /// One text run.
+#[track_caller]
 fn run(text: &str) -> String {
     format!(r#"<w:r>{RPR}<w:t xml:space="preserve">{text}</w:t></w:r>"#)
 }
@@ -107,6 +108,7 @@ fn compose(
 }
 
 /// The decision reasons as "Debug-of-feature@location" strings.
+#[track_caller]
 fn reasons(composed: &engine::Composed) -> Vec<String> {
     match &composed.decision {
         FallbackDecision::Convert => Vec::new(),

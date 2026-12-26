@@ -76,6 +76,19 @@ const GAP_EM: f64 = 5.0 / 24.0;
 const BAR_BOTTOM_EM: f64 = 0.2533;
 const BAR_THICKNESS_EM: f64 = 0.05;
 
+/// The border LibreOffice grows around the ink of a glyph (R-16,
+/// L-MATHOBJECT): two borders and a tenth of an em make the gap G.
+const BORDER_EM: f64 = (GAP_EM - 0.1) / 2.0;
+
+/// The room a formula object keeps past a fraction bar (L-MATHOBJECT).
+const BAR_ROOM_EM: f64 = 0.05;
+
+/// The room of the object above and below its rows, in pt (L-MATHSEAT).
+const OBJECT_ROOM_PT: f64 = 0.05;
+
+/// How much a glyph standing in for the italic face leans (L-MATHOBJECT).
+const STAND_IN_SLANT: f64 = 0.3463;
+
 /// The bar-to-num/den ink gap (R-16 L3): 0.05 em.
 const BAR_GAP_EM: f64 = 0.05;
 
@@ -183,10 +196,6 @@ pub(crate) struct MathFaces {
     pub symbol_available: bool,
     /// The same gate for the Lucida second fallback.
     pub lucida_available: bool,
-    /// The italic hhea ascent in em (1825/2048 on the real face) -
-    /// WITH the line gap (T31f): the zone's line rooms read it like
-    /// the text lines do (R-02).
-    pub ascent_em: f64,
     /// The BARE hhea ascent in em, without the line gap (T31g-4):
     /// the fraction's den attaches at this one (the gap is not part
     /// of a structure's internal geometry - the gap-once law).
@@ -218,10 +227,13 @@ enum Class {
     Letter,
     /// ASCII digits - the regular face, merged runs.
     Digit,
-    /// `=`, `+`, `-` - the regular face, never merged.
+    /// The ASCII signs - the regular face, never merged.
     Sign,
-    /// `±`, `√`, `×`, `<=` - the italic face, never merged.
+    /// The other characters the text face carries - the italic face,
+    /// never merged.
     Symbol,
+    /// `(`, `)`, `[`, `]`, `{`, `}` - OpenSymbol, never merged.
+    Bracket,
     /// The space - the italic face's blank glyph, never merged.
     Space,
 }
@@ -234,41 +246,29 @@ impl Class {
     }
 
     fn italic(self) -> bool {
-        matches!(self, Class::Letter | Class::Symbol | Class::Space)
+        matches!(
+            self,
+            Class::Letter | Class::Symbol | Class::Bracket | Class::Space
+        )
     }
 }
 
-/// L-MATH-L1 (G3 M3-FONT, verbale `TMP\g3\wt-m3font\verbale.md` §3):
-/// the measured allowlist of codepoints the golden master renders
-/// from the L1 face of the regime - `∆` U+2206 (L6-237), `µ` U+00B5
-/// (L6-242), `∙` U+2219 (L6-233): off the classify map, off
-/// OpenSymbol, on LiberationSerif-Italic. The law is an ALLOWLIST,
-/// not a generic L1-first: on the 06399 paper the golden keeps the
-/// confine punctuation and operators (`,` `.` `:` `;` `/` `<` `>`
-/// `→` `−` `∂` …) on OpenSymbol even though Liberation carries
-/// them, and the T31b four (`↦` `⋃` `⋄` `⋆`) stay on Lucida in
-/// both engines - only these three codepoints try the L1 face
-/// BEFORE the fallback chain (a miss falls through to the chain
-/// intact).
-const MATH_L1_CODEPOINTS: [char; 3] = ['\u{00b5}', '\u{2206}', '\u{2219}'];
-
-/// Classifies one character of `m:t` (L1): `None` is off the
-/// measured map - transparent to the pen law and listed as
-/// unmapped. The parentheses are OpenSymbol in the golden (L6), a
-/// face the minimum perimeter does not carry.
+/// Classifies one character of `m:t` (R-16, L-MATHFONT, measured on
+/// `sonda236.py` and `sonda240.py`): the ASCII signs are upright but for
+/// `,` `;` `!` and the apostrophe, the brackets are OpenSymbol's. `None`
+/// reads the text face when it carries the character, then the fallback
+/// chain.
 fn classify(character: char) -> Option<Class> {
     match character {
         ' ' => Some(Class::Space),
-        '=' | '+' | '-' => Some(Class::Sign),
-        // T29 (m:d): the delimiter characters join the map as
-        // upright symbols - census: zero instances outside the
-        // papers.
-        '(' | ')' | '[' | ']' | '{' | '}' | '|' => Some(Class::Symbol),
+        '(' | ')' | '[' | ']' | '{' | '}' => Some(Class::Bracket),
+        ',' | ';' | '!' | '\'' => Some(Class::Symbol),
         '\u{b1}' | '\u{221a}' | '\u{d7}' | '\u{2264}' => Some(Class::Symbol),
         // T29 (m:nary): the n-ary operators join the map.
         '\u{222b}' | '\u{2211}' | '\u{220f}' => Some(Class::Symbol),
         _ if is_letter(character) => Some(Class::Letter),
         _ if character.is_ascii_digit() => Some(Class::Digit),
+        _ if character.is_ascii_punctuation() => Some(Class::Sign),
         _ => None,
     }
 }
@@ -326,6 +326,7 @@ enum Start {
 
 /// One atom in the pen frame, before the ink normalization.
 struct AtomDraft {
+    slanted: bool,
     font: usize,
     size_pt: f64,
     /// The vertical scale (T31d, I-07 amendment): equals `size_pt`
@@ -352,6 +353,74 @@ struct BarDraft {
     thickness_pt: f64,
 }
 
+/// The formulas of the line under composition (R-16, L-MATHSEAT): a
+/// formula is an object centred on the box of the text beside it, and an
+/// object alone gives the line its own box.
+#[derive(Default)]
+pub(crate) struct MathSeats {
+    line: usize,
+    /// The ascent and descent of the line's text, once it has some.
+    text: Option<(f64, f64)>,
+    /// The ascent and descent of every formula, in line order.
+    boxes: Vec<(f64, f64)>,
+}
+
+impl MathSeats {
+    /// Seats a new formula on `line` and returns the ascent and descent the
+    /// line needs for it. `text` is the box of the text already there.
+    pub(crate) fn push(
+        &mut self,
+        line: usize,
+        text: Option<(f64, f64)>,
+        zone: (f64, f64),
+        render: &mut RenderMath,
+    ) -> (f64, f64) {
+        if self.line != line || self.boxes.is_empty() {
+            *self = Self {
+                line,
+                text,
+                boxes: Vec::new(),
+            };
+        }
+        self.boxes.push(zone);
+        self.text.map_or(zone, |text| seat(zone, text, render))
+    }
+
+    /// Text joins `line`: the formulas that opened it centre on `text`.
+    /// Returns the box they need, `None` when they already sit.
+    pub(crate) fn join_text(
+        &mut self,
+        line: usize,
+        text: (f64, f64),
+        formulas: &mut [RenderMath],
+    ) -> Option<(f64, f64)> {
+        if self.line != line || self.boxes.is_empty() || self.text.is_some() {
+            return None;
+        }
+        self.text = Some(text);
+        self.boxes
+            .iter()
+            .zip(formulas)
+            .map(|(zone, render)| seat(*zone, text, render))
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+    }
+}
+
+/// Moves one formula onto the centre of the text box; returns how far its
+/// object reaches above and below the text baseline.
+fn seat(zone: (f64, f64), text: (f64, f64), render: &mut RenderMath) -> (f64, f64) {
+    let half = (zone.0 + zone.1) / 2.0;
+    let centre = (text.0 - text.1) / 2.0;
+    let drop = zone.0 - half - centre;
+    for atom in &mut render.atoms {
+        atom.baseline_pt += drop;
+    }
+    for bar in &mut render.bars {
+        bar.top_pt += drop;
+    }
+    (half + centre, half - centre)
+}
+
 /// The zone composer: accumulates atoms, bars and unmapped
 /// characters in one pen frame while tracking the ink span and the
 /// vertical boxes (relative to the zone's main baseline): the ink
@@ -366,6 +435,10 @@ struct Composer<'a> {
     unmapped: Vec<char>,
     ink_x0: f64,
     ink_x1: f64,
+    /// The edges of the glyph boxes: the ink grown by its border, or the
+    /// advance where it reaches further (L-MATHOBJECT).
+    box_x0: f64,
+    box_x1: f64,
     top_pt: f64,
     bottom_pt: f64,
     row_top_pt: f64,
@@ -381,6 +454,8 @@ struct Composer<'a> {
     /// the L1 map alone classifies them italic). `false` everywhere
     /// else.
     upright: bool,
+    /// The nodes are the zone itself, not the content of a structure.
+    top_level: bool,
 }
 
 impl<'a> Composer<'a> {
@@ -392,12 +467,15 @@ impl<'a> Composer<'a> {
             unmapped: Vec::new(),
             ink_x0: f64::INFINITY,
             ink_x1: f64::NEG_INFINITY,
+            box_x0: f64::INFINITY,
+            box_x1: f64::NEG_INFINITY,
             top_pt: f64::NEG_INFINITY,
             bottom_pt: f64::NEG_INFINITY,
             row_top_pt: f64::NEG_INFINITY,
             row_bottom_pt: f64::NEG_INFINITY,
             bare_line: false,
             upright: false,
+            top_level: false,
         }
     }
 
@@ -416,23 +494,51 @@ impl<'a> Composer<'a> {
         }
     }
 
+    /// Extends the object box around an extent and its room.
+    fn grow_box(&mut self, x0: f64, x1: f64, room: f64) {
+        self.box_x0 = self.box_x0.min(x0 - room);
+        self.box_x1 = self.box_x1.max(x1 + room);
+    }
+
+    /// The glyph of one text character and the font that carries it
+    /// (L-MATHFONT): the text face of its class, then OpenSymbol, then
+    /// Lucida Sans Unicode (T30b, T31b); a bracket tries OpenSymbol first.
+    fn text_glyph(
+        &self,
+        character: char,
+        class: Option<Class>,
+    ) -> Option<(fonts::GlyphInk, usize, bool)> {
+        let italic = !self.upright && class.is_none_or(Class::italic);
+        let text = if italic {
+            (&self.faces.italic, self.faces.italic_font)
+        } else {
+            (&self.faces.regular, self.faces.regular_font)
+        };
+        let symbol = (&self.faces.symbol, self.faces.symbol_font);
+        let lucida = (&self.faces.lucida, self.faces.lucida_font);
+        let chain = if class == Some(Class::Bracket) && !self.upright && self.faces.symbol_available
+        {
+            [symbol, text, lucida]
+        } else {
+            [text, symbol, lucida]
+        };
+        chain.into_iter().find_map(|(face, font)| {
+            // A glyph standing in for the italic face leans.
+            let slanted = italic && class.is_none() && font != text.1;
+            let ink = if slanted {
+                face.glyph_ink_slanted(character, STAND_IN_SLANT)
+            } else {
+                face.glyph_ink(character)
+            };
+            Some((ink?, font, slanted))
+        })
+    }
+
     /// Whether the text-atom cascade carries one codepoint
-    /// (L-SCR-DOUBLESTRUCK): the availability check of the
-    /// character map - the same chain the text atoms resolve through
-    /// (the classified L1 face, then the OpenSymbol substitute, then
-    /// Lucida), so a mapped codepoint no face carries keeps the
+    /// (L-SCR-DOUBLESTRUCK): a mapped codepoint no face carries keeps the
     /// base letter (the measured LO inertia).
     fn cascade_has(&self, character: char) -> bool {
-        let class = classify(character);
-        let face = match class {
-            Some(class) if class.italic() && !self.upright => &self.faces.italic,
-            Some(_) => &self.faces.regular,
-            None => &self.faces.symbol,
-        };
-        if face.glyph_ink(character).is_some() {
-            return true;
-        }
-        class.is_none() && self.faces.lucida.glyph_ink(character).is_some()
+        self.text_glyph(character, classify(character)).is_some()
     }
 
     fn track(
@@ -445,6 +551,7 @@ impl<'a> Composer<'a> {
     ) {
         self.ink_x0 = self.ink_x0.min(ink_x0);
         self.ink_x1 = self.ink_x1.max(ink_x1);
+        self.grow_box(ink_x0, ink_x1, BORDER_EM * size_pt * 20.0);
         self.top_pt = self.top_pt.max(-baseline_pt + ink.ink_y1_em * size_pt);
         self.bottom_pt = self.bottom_pt.max(baseline_pt - ink.ink_y0_em * size_pt);
         // The T27c errata of L8 with the T31r errata (the sci-10
@@ -477,6 +584,7 @@ impl<'a> Composer<'a> {
     ) {
         self.ink_x0 = self.ink_x0.min(ink_x0);
         self.ink_x1 = self.ink_x1.max(ink_x1);
+        self.grow_box(ink_x0, ink_x1, BORDER_EM * MATH_SIZE_PT * 20.0);
         self.top_pt = self.top_pt.max(-baseline_pt + ink.ink_y1_em * y_size_pt);
         self.bottom_pt = self.bottom_pt.max(baseline_pt - ink.ink_y0_em * y_size_pt);
     }
@@ -489,9 +597,10 @@ impl<'a> Composer<'a> {
     fn nodes(&mut self, nodes: &[MathNode], size_pt: f64, baseline_pt: f64, start: Start) {
         let size_tw = size_pt * 20.0;
         let mut prev_end: Option<f64> = None;
-        for node in nodes {
+        for (index, node) in nodes.iter().enumerate() {
             match node {
                 MathNode::TextRun(text) | MathNode::DoubleStruckRun(text) => {
+                    let closing = self.top_level && index + 1 == nodes.len();
                     // L-SCR-DOUBLESTRUCK: the run's script declaration
                     // selects the character map below; the loop body
                     // is otherwise the plain text-run law.
@@ -499,7 +608,8 @@ impl<'a> Composer<'a> {
                     let mut merge: Option<Class> = None;
                     let mut prev_pen = 0.0;
                     let mut prev_advance_tw = 0.0;
-                    for character in text.chars() {
+                    let mut characters = text.chars().peekable();
+                    while let Some(character) = characters.next() {
                         // L-U2061 (G3 math laws, verbale
                         // `TMP\g3\diag-math\verbale.md` legge 5):
                         // FUNCTION APPLICATION - a source character
@@ -533,6 +643,7 @@ impl<'a> Composer<'a> {
                                 }
                             };
                             self.atoms.push(AtomDraft {
+                                slanted: false,
                                 font,
                                 size_pt,
                                 y_size_pt: size_pt,
@@ -562,58 +673,37 @@ impl<'a> Composer<'a> {
                         } else {
                             character
                         };
-                        // T30b (L1-bis) + T31b + L-MATH-L1: the face
-                        // chain - the L1 map class first, then the
-                        // OpenSymbol fallback for the characters off
-                        // the map (the golden master's carrier for
-                        // `∈`/`∥`/`⋅`), then Lucida Sans Unicode for
-                        // the four codepoints OpenSymbol lacks. The
-                        // fallback atoms are upright and never merge.
-                        // L-MATH-L1: the measured allowlist tries the
-                        // L1 face of the regime BEFORE the fallback
-                        // chain (the golden renders `∆`/`µ`/`∙` from
-                        // LiberationSerif-Italic); a miss keeps the
-                        // chain intact.
-                        let class = classify(character);
-                        let (face, mut font) = match class {
-                            Some(class) if class.italic() && !self.upright => {
-                                (&self.faces.italic, self.faces.italic_font)
+                        // L-MATHFONT: a decimal point belongs to its
+                        // number; the one closing the zone is italic.
+                        let class = match (character, characters.peek()) {
+                            ('.', None) if closing => Some(Class::Symbol),
+                            ('.', Some(next))
+                                if merge == Some(Class::Digit) && next.is_ascii_digit() =>
+                            {
+                                Some(Class::Digit)
                             }
-                            Some(_) => (&self.faces.regular, self.faces.regular_font),
-                            None => (&self.faces.symbol, self.faces.symbol_font),
+                            _ => classify(character),
                         };
-                        let mut ink = None;
-                        if class.is_none() && MATH_L1_CODEPOINTS.contains(&character) {
-                            let (l1_face, l1_font) = if self.upright {
-                                (&self.faces.regular, self.faces.regular_font)
-                            } else {
-                                (&self.faces.italic, self.faces.italic_font)
-                            };
-                            if let Some(first) = l1_face.glyph_ink(character) {
-                                ink = Some(first);
-                                font = l1_font;
-                            }
-                        }
-                        if ink.is_none() {
-                            ink = face.glyph_ink(character);
-                        }
-                        if ink.is_none() && class.is_none() {
-                            // T31b: the second fallback - tried only
-                            // when the first missed, so it never
-                            // shadows OpenSymbol (the golden order).
-                            if let Some(second) = self.faces.lucida.glyph_ink(character) {
-                                ink = Some(second);
-                                font = self.faces.lucida_font;
-                            }
-                        }
-                        let Some(ink) = ink else {
+                        let Some((ink, font, slanted)) = self.text_glyph(character, class) else {
                             // Off every face of the chain: the honest
                             // transparent gap (L1).
                             self.push_unmapped(character);
                             merge = None;
                             continue;
                         };
-                        let lsb_tw = ink.ink_x0_em * size_tw;
+                        // L-MATHOBJECT: the box of a glyph is its ink
+                        // grown by the border, or its advance where that
+                        // reaches further. Seen from inside the border
+                        // the pen law reads these edges; between its
+                        // neighbours a bracket reads the bare ink.
+                        let box_x0_tw = ink.ink_x0_em.min(BORDER_EM) * size_tw;
+                        let box_x1_tw = ink.ink_x1_em.max(ink.advance_em - BORDER_EM) * size_tw;
+                        let bracket = class == Some(Class::Bracket);
+                        let lsb_tw = if bracket {
+                            ink.ink_x0_em * size_tw
+                        } else {
+                            box_x0_tw
+                        };
                         let pen = if class.is_some_and(|class| {
                             merge.is_some_and(|previous| previous == class && class.merges())
                         }) {
@@ -626,9 +716,8 @@ impl<'a> Composer<'a> {
                                 Start::Ink(x) => x - lsb_tw,
                             }
                         };
-                        let ink_x0 = pen + lsb_tw;
-                        let ink_x1 = pen + ink.ink_x1_em * size_tw;
                         self.atoms.push(AtomDraft {
+                            slanted,
                             font,
                             size_pt,
                             y_size_pt: size_pt,
@@ -639,8 +728,21 @@ impl<'a> Composer<'a> {
                             baseline_pt,
                             advance_em: ink.advance_em,
                         });
-                        self.track(&ink, size_pt, baseline_pt, ink_x0, ink_x1);
-                        prev_end = Some(ink_x1);
+                        self.track(&ink, size_pt, baseline_pt, pen + box_x0_tw, pen + box_x1_tw);
+                        if bracket {
+                            // The box of a bracket follows its ink.
+                            self.top_pt = self
+                                .top_pt
+                                .max((ink.ink_y1_em + BORDER_EM) * size_pt - baseline_pt);
+                            self.bottom_pt = self
+                                .bottom_pt
+                                .max(baseline_pt - (ink.ink_y0_em - BORDER_EM) * size_pt);
+                        }
+                        prev_end = Some(if bracket {
+                            pen + ink.ink_x1_em * size_tw
+                        } else {
+                            pen + box_x1_tw
+                        });
                         // The fallback atom (class `None`) breaks the
                         // merge regime.
                         merge = class;
@@ -687,6 +789,7 @@ impl<'a> Composer<'a> {
                     });
                     self.ink_x0 = self.ink_x0.min(slot);
                     self.ink_x1 = self.ink_x1.max(slot + bar_width_tw);
+                    self.grow_box(slot, slot + bar_width_tw, BAR_ROOM_EM * size_tw);
                     prev_end = Some(slot + bar_width_tw);
                 }
                 MathNode::Sup { base, sup } => {
@@ -995,6 +1098,7 @@ impl<'a> Composer<'a> {
                             (self.faces.bare_ascent_em - self.faces.descent_em) / 2.0 * size_pt;
                         let op_baseline = baseline_pt + ink_center - flat_center;
                         self.atoms.push(AtomDraft {
+                            slanted: false,
                             font: op_font,
                             size_pt: nary_size_pt,
                             y_size_pt: nary_size_pt,
@@ -1562,6 +1666,7 @@ impl<'a> Composer<'a> {
                             (self.faces.bare_ascent_em - self.faces.descent_em) / 2.0 * size_pt;
                         let sign_baseline = baseline_pt + ink_center - flat_center;
                         self.atoms.push(AtomDraft {
+                            slanted: false,
                             font: sign_font,
                             size_pt: sign_size_pt,
                             y_size_pt: sign_size_pt,
@@ -1701,6 +1806,7 @@ impl<'a> Composer<'a> {
                             group_bottom + ink.ink_y1_em * char_size_pt
                         };
                         self.atoms.push(AtomDraft {
+                            slanted: false,
                             font: char_font,
                             size_pt: char_size_pt,
                             y_size_pt: char_size_pt,
@@ -1989,6 +2095,7 @@ impl<'a> Composer<'a> {
         let ink_x0 = pen + lsb_tw;
         let ink_x1 = pen + ink.ink_x1_em * parent_size_tw;
         self.atoms.push(AtomDraft {
+            slanted: false,
             font: delim_font,
             size_pt: parent_size_pt,
             y_size_pt,
@@ -2026,6 +2133,7 @@ impl<'a> Composer<'a> {
         if sub.ink_x0.is_finite() {
             self.ink_x0 = self.ink_x0.min(sub.ink_x0 + shift);
             self.ink_x1 = self.ink_x1.max(sub.ink_x1 + shift);
+            self.grow_box(sub.box_x0 + shift, sub.box_x1 + shift, 0.0);
         }
         self.top_pt = self.top_pt.max(sub.top_pt);
         self.bottom_pt = self.bottom_pt.max(sub.bottom_pt);
@@ -2057,6 +2165,7 @@ impl<'a> Composer<'a> {
         if sub.ink_x0.is_finite() {
             self.ink_x0 = self.ink_x0.min(sub.ink_x0 + shift_x);
             self.ink_x1 = self.ink_x1.max(sub.ink_x1 + shift_x);
+            self.grow_box(sub.box_x0 + shift_x, sub.box_x1 + shift_x, 0.0);
         }
         self.top_pt = self.top_pt.max(sub.top_pt - baseline_shift);
         self.bottom_pt = self.bottom_pt.max(sub.bottom_pt + baseline_shift);
@@ -2075,8 +2184,10 @@ impl<'a> Composer<'a> {
     /// twip).
     fn finish(self) -> ComposedMath {
         let empty = self.atoms.is_empty() && self.bars.is_empty();
-        let shift = if empty { 0.0 } else { self.ink_x0 };
-        let width = self.width_tw();
+        // L-MATHOBJECT: the object opens and closes with the glyph boxes.
+        let (x0, x1) = (self.ink_x0.min(self.box_x0), self.ink_x1.max(self.box_x1));
+        let shift = if empty { 0.0 } else { x0 };
+        let width = if x0.is_finite() { x1 - x0 } else { 0.0 };
         let atoms = self
             .atoms
             .iter()
@@ -2089,6 +2200,7 @@ impl<'a> Composer<'a> {
                 text: atom.text,
                 x_tw: Twips::new(twips(atom.x_tw - shift)),
                 baseline_pt: atom.baseline_pt,
+                slanted: atom.slanted,
             })
             .collect();
         let bars = self
@@ -2113,7 +2225,7 @@ impl<'a> Composer<'a> {
         // pavement (the 13.82 gapped box).
         let mut box_ascent_pt = self.top_pt.max(self.row_top_pt);
         if !self.bare_line {
-            box_ascent_pt = box_ascent_pt.max(self.faces.ascent_em * MATH_SIZE_PT);
+            box_ascent_pt = box_ascent_pt.max(self.faces.bare_ascent_em * MATH_SIZE_PT);
         }
         ComposedMath {
             render: RenderMath {
@@ -2123,11 +2235,12 @@ impl<'a> Composer<'a> {
                 width_tw: Twips::new(twips(width)),
                 graft: None,
             },
-            box_ascent_pt,
+            box_ascent_pt: box_ascent_pt + OBJECT_ROOM_PT,
             box_descent_pt: self
                 .bottom_pt
                 .max(self.row_bottom_pt)
-                .max(self.faces.descent_em * MATH_SIZE_PT),
+                .max(self.faces.descent_em * MATH_SIZE_PT)
+                + OBJECT_ROOM_PT,
             notes,
         }
     }
@@ -2176,6 +2289,7 @@ fn twips(value: f64) -> i32 {
 /// point the `FontTable` calls after the guard probe.
 pub(crate) fn compose_zone(zone: &MathZone, faces: &MathFaces) -> ComposedMath {
     let mut composer = Composer::new(faces);
+    composer.top_level = true;
     composer.nodes(&zone.nodes, MATH_SIZE_PT, 0.0, Start::Pen(0.0));
     composer.finish()
 }

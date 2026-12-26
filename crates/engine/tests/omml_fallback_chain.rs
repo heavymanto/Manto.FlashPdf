@@ -24,6 +24,11 @@
 //! face resolves from the SYSTEM cascade only (it is a proprietary
 //! Windows font, never bundled — ADR-0018 covers OpenSymbol alone);
 //! without it the character stays transparent (the honest gap).
+//!
+//! Since L-MATHOBJECT (R-16) the pens read the glyph boxes - here the
+//! advance, 120 tw for an ink of [15, 105] - and not the bare ink: the
+//! pinned values follow the boxes, the worked sums in the comments below
+//! still show the ink.
 
 mod support;
 
@@ -69,6 +74,7 @@ fn open_symbol() -> FaceSpec {
 
 /// The probe Lucida face: carries `↦` and ALSO `∈` (to pin the order
 /// — a character both fallback faces cover renders from OpenSymbol).
+#[track_caller]
 fn lucida(with_element: bool) -> FaceSpec {
     let mut spec = FaceSpec {
         family: "Lucida Sans Unicode".to_string(),
@@ -152,10 +158,10 @@ fn lucida_renders_the_codepoints_open_symbol_lacks() {
     // 237.03125. The finish normalizes to the ink origin 15, adds
     // the box left 720 (143.28125 - 15 + 720 = 848.28125) and rounds
     // to whole twips (R-06): 848.
-    assert_eq!(middle.x_tw.get(), 848, "the second-fallback pen");
+    assert_eq!(middle.x_tw.get(), 873, "the second-fallback pen");
     // The trailing `c` continues after the ↦ ink end (pen 237.03125 +
     // 50 - 15 = 272.03125) then - 15 + 720 = 977.03125 -> 977.
-    assert_eq!(math.atoms[2].x_tw.get(), 977, "the next pen");
+    assert_eq!(math.atoms[2].x_tw.get(), 1037, "the next pen");
 }
 
 #[test]

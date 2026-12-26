@@ -335,6 +335,7 @@ fn merge_remaps_the_fonts_of_the_math_atoms() {
             text: 'B',
             x_tw: Twips::new(0),
             baseline_pt: 0.0,
+            slanted: false,
         }],
         bars: Vec::new(),
         unmapped: Vec::new(),

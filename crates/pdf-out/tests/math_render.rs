@@ -124,6 +124,7 @@ fn atom(spec: &FaceSpec, text: char, size_pt: f64, x_tw: i32, baseline_pt: f64) 
         text,
         x_tw: Twips::new(x_tw),
         baseline_pt,
+        slanted: false,
     }
 }
 

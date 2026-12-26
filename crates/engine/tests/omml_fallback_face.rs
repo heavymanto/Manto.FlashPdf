@@ -25,6 +25,11 @@
 //! transparent (the honest gap, `↦`/`⋃`/`⋄` - LO itself falls back to
 //! a system font for those). Without OpenSymbol in the cascade the
 //! behavior is unchanged (the lookups just miss).
+//!
+//! Since L-MATHOBJECT (R-16) the pens read the glyph boxes - here the
+//! advance, 120 tw for an ink of [15, 105] - and not the bare ink: the
+//! pinned values follow the boxes, the worked sums in the comments below
+//! still show the ink.
 
 mod support;
 
@@ -123,10 +128,10 @@ fn fallback_renders_from_open_symbol() {
     // 15 tw, pen = 105 + 50 - 15 = 140, ink end 230. The finish
     // normalizes to the ink origin 15 and the display placement
     // adds the box left 720: 140 - 15 + 720 = 845.
-    assert_eq!(middle.x_tw.get(), 845, "the fallback pen");
+    assert_eq!(middle.x_tw.get(), 872, "the fallback pen");
     // The trailing `c` continues after the ∈ ink end (pen 140 + 105
     // = 245) with the same law: pen 280 - 15 + 720 = 985.
-    assert_eq!(math.atoms[2].x_tw.get(), 985, "the next pen");
+    assert_eq!(math.atoms[2].x_tw.get(), 1051, "the next pen");
 }
 
 #[test]

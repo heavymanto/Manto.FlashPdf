@@ -460,10 +460,10 @@ fn a_paragraph_after_the_nested_table_anchors_at_the_footprint() {
 // --- the atomic split --------------------------------------------------------
 
 #[test]
-fn nested_table_is_atomic_and_splits_with_the_row() {
+fn a_nested_table_without_room_for_a_row_moves_whole() {
     // A frame ending at 1600: the leading paragraph fits (content
     // bottom 1310) but the nested first line does not (1520 + 100
-    // > 1600). The nested table is atomic for the row split - it
+    // > 1600). No nested row fits, so the table
     // defers whole, the row splits after the paragraph line and
     // the continuation re-anchors the nested table at the fresh
     // fragment's content top (LN3's opening law: b_n = 1010,
@@ -510,13 +510,11 @@ fn nested_table_is_atomic_and_splits_with_the_row() {
 }
 
 #[test]
-fn an_overflowing_nested_table_places_anyway_on_an_empty_page() {
-    // The progress rule (the declared overflow lacuna): a nested
-    // table taller than the whole text area places anyway when the
-    // page is completely empty - the paginator never stalls. The
-    // cell carries only the table (LN3's opening law), 20 rows of
-    // 310 tw: the footprint ends at 1010 + 20·310 + 10 = 7220,
-    // past the 5000 bottom, on one page.
+fn a_nested_table_taller_than_the_page_splits() {
+    // L-NESTSPLIT re-pin (`sonda235.py`, case `lunga`): a nested table
+    // taller than the text area used to overflow one page (a declared,
+    // never measured lacuna); LibreOffice splits it. The first row opens at
+    // 1010 and the frame ends at 5000: 12 rows of 310 tw, then the rest.
     let document = doc(
         Vec::new(),
         vec![
@@ -526,16 +524,10 @@ fn an_overflowing_nested_table_places_anyway_on_an_empty_page() {
         vec![FlowBlock::Table(0)],
     );
     let pages = run(&document);
-    assert_eq!(pages.len(), 1, "the progress rule places the overflow");
-    let host = &pages[0].tables[0];
-    assert_eq!(host.rows[0].height_tw, 6220);
-    let nested = &pages[0].tables[1];
-    assert_eq!(nested.rows.len(), 20);
-    assert_eq!(nested.rows[19].top_tw, 1010 + 19 * 310);
-    assert_eq!(
-        nested.rows[19].lines[0].baseline_tw,
-        1010 + 19 * 310 + 10 + 200
-    );
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0].tables[1].rows.len(), 12);
+    assert_eq!(pages[1].tables[1].rows.len(), 8);
+    assert_eq!(pages[1].tables[1].rows[0].top_tw, 1010);
 }
 
 // --- LN5: the outgoing anchor ------------------------------------------------
@@ -728,4 +720,70 @@ fn validation_rejects_incoherent_nested_blocks() {
         vec![FlowBlock::Table(0)],
     ));
     assert!(matches!(error, LayoutError::InvalidDocument(_)));
+}
+
+// --- L-NESTSPLIT: the nested table splits by rows ------------------------------
+
+/// The nested rows of every page: `(row, split, continuation, lines)`.
+fn nested_rows(pages: &[layout::Page]) -> Vec<Vec<(usize, bool, bool, usize)>> {
+    pages
+        .iter()
+        .map(|page| {
+            page.tables
+                .iter()
+                .filter(|table| table.table == 1)
+                .flat_map(|table| &table.rows)
+                .map(|row| (row.row, row.split, row.continuation, row.lines.len()))
+                .collect()
+        })
+        .collect()
+}
+
+/// A host cell with one paragraph and a nested table of `rows`, in a frame
+/// ending at 2500: three one-line rows fit under the paragraph.
+fn split_document(rows: Vec<TableRowFlow>) -> Document {
+    doc_with(
+        frame_bottom(2500),
+        Vec::new(),
+        vec![
+            host_table(vec![host_row(vec![host_cell(1)])]),
+            nested_table(rows),
+        ],
+        vec![FlowBlock::Table(0)],
+    )
+}
+
+#[test]
+fn a_nested_table_splits_between_its_rows() {
+    let pages = run(&split_document((0..5).map(|_| nested_row(1)).collect()));
+    let whole = |row| (row, false, false, 1);
+    assert_eq!(
+        nested_rows(&pages),
+        vec![vec![whole(0), whole(1), whole(2)], vec![whole(3), whole(4)]]
+    );
+    assert!(pages[0].tables[0].rows[0].split);
+    assert!(pages[1].tables[0].rows[0].continuation);
+    assert_eq!(pages[1].tables[1].rows[0].top_tw, 1010);
+}
+
+#[test]
+fn a_nested_row_splits_between_its_lines() {
+    let pages = run(&split_document(vec![nested_row(1), nested_row(5)]));
+    let rows = nested_rows(&pages);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0][0], (0, false, false, 1));
+    assert_eq!((rows[0][1].0, rows[0][1].1, rows[0][1].2), (1, true, false));
+    assert_eq!((rows[1][0].0, rows[1][0].1, rows[1][0].2), (1, false, true));
+    assert_eq!(rows[0][1].3 + rows[1][0].3, 5);
+}
+
+#[test]
+fn a_nested_cant_split_row_moves_whole() {
+    let mut tall = nested_row(4);
+    tall.cant_split = true;
+    let pages = run(&split_document(vec![nested_row(1), tall]));
+    assert_eq!(
+        nested_rows(&pages),
+        vec![vec![(0, false, false, 1)], vec![(1, false, false, 4)]]
+    );
 }

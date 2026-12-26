@@ -88,6 +88,7 @@ fn compose(dir: &TempDir, zone_body: &str) -> engine::Composed {
 /// The law shared by every test: the zone's atoms all sit in a sane
 /// pen frame, the zone has a finite width, and the paragraphs around
 /// the zone survive as text lines.
+#[track_caller]
 fn assert_sane(composed: &engine::Composed) -> Vec<String> {
     let mut texts = Vec::new();
     for page in &composed.document.pages {

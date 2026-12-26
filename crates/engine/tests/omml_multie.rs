@@ -29,6 +29,11 @@
 //! the LO quantized ladder; this law grows the separator through the
 //! same cover arithmetic, so the hermetic fixture gives it the
 //! paren's own ink box and the heights coincide.
+//!
+//! Since L-MATHOBJECT (R-16) the pens read the glyph boxes - here the
+//! advance, 120 tw for an ink of [15, 105] - and not the bare ink: the
+//! pinned values follow the boxes, the worked sums in the comments below
+//! still show the ink.
 
 mod support;
 
@@ -95,11 +100,13 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
 }
 
 /// The atom texts of the zone, in document order.
+#[track_caller]
 fn texts(math: &pdf_out::RenderMath) -> String {
     math.atoms.iter().map(|atom| atom.text).collect()
 }
 
 /// One `m:e` element wrapping a single text run.
+#[track_caller]
 fn e(text: &str) -> String {
     format!("<m:e><m:r><m:t>{text}</m:t></m:r></m:e>")
 }
@@ -129,7 +136,7 @@ fn two_elements_render_with_the_grown_separator() {
     // 50 - 15 = 220, `b` at the pipe ink end 265 + 50 - 15 = 300,
     // the closing paren at the `b` ink end 405 + 50 - 15 = 440.
     let pens: Vec<i32> = math.atoms.iter().map(|atom| atom.x_tw.get()).collect();
-    assert_eq!(pens, vec![705, 785, 925, 1005, 1145], "the pen walk");
+    assert_eq!(pens, vec![718, 800, 942, 1024, 1166], "the pen walk");
     // The separator is GROWN like the delimiters: the same y scale
     // and the same cover-centered baseline as the parentheses (the
     // fixture gives the pipe the paren's ink box; the ~1.2 pt LO
@@ -166,7 +173,7 @@ fn the_single_element_shape_is_unchanged() {
     let pens: Vec<i32> = math.atoms.iter().map(|atom| atom.x_tw.get()).collect();
     // beg 0, `a` at 80, the closing paren at the `a` ink end 105 +
     // 50 - 15 = 220.
-    assert_eq!(pens, vec![705, 785, 925], "the T29 pen walk");
+    assert_eq!(pens, vec![718, 800, 942], "the T29 pen walk");
     assert_eq!(math.atoms[0].y_size_pt, 11.95, "the same cover target");
 }
 
@@ -188,7 +195,7 @@ fn three_elements_carry_two_separators() {
     let pens: Vec<i32> = math.atoms.iter().map(|atom| atom.x_tw.get()).collect();
     // The second separator at the `b` ink end 405 + 50 - 15 = 440,
     // `c` at 485 + 50 - 15 = 520, the end at 625 + 50 - 15 = 660.
-    assert_eq!(pens, vec![705, 785, 925, 1005, 1145, 1225, 1365]);
+    assert_eq!(pens, vec![718, 800, 942, 1024, 1166, 1248, 1390]);
 }
 
 #[test]
@@ -220,5 +227,5 @@ fn the_explicit_sepchr_is_honored() {
     // The pen walk keeps the paren-shaped x ink (the fixture's comma
     // shares the paren's x box): the same pens as the pipe zone.
     let pens: Vec<i32> = math.atoms.iter().map(|atom| atom.x_tw.get()).collect();
-    assert_eq!(pens, vec![705, 785, 925, 1005, 1145]);
+    assert_eq!(pens, vec![718, 800, 942, 1024, 1166]);
 }

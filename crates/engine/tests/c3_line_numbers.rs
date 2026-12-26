@@ -745,8 +745,8 @@ fn the_column_shapes_on_the_document_default_font() {
         let digits = number.text.len() as i32;
         assert_eq!(
             number.right_tw - number.x0_tw,
-            digits * 210,
-            "the digits shape on the docDefaults face ProbeTwo at its 15pt: {}",
+            digits * 132,
+            "docDefaults face ProbeTwo, its 15 pt shrunk to 9.4 on 11 pt lines: {}",
             number.text
         );
         assert!(
@@ -755,5 +755,52 @@ fn the_column_shapes_on_the_document_default_font() {
             number.text,
             number.right_tw
         );
+    }
+}
+
+/// The width of the number of a line `half_points` tall under `spacing`,
+/// in a document whose default is 12 pt on the face with 700/1000 digits.
+fn number_width_tw(name: &str, half_points: u32, spacing: &str) -> i32 {
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr>{}</w:pPr><w:r><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="{}"/></w:rPr>"#,
+            r#"<w:t>riga</w:t></w:r></w:p>"#,
+        ),
+        spacing, half_points
+    );
+    let dir = TempDir::new(name);
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&body)
+        .with_styles(&docdefaults_styles("ProbeTwo", 24))
+        .with_sectpr(&SECTPR_LNNUM.replace("{w}", support::W_NS));
+    let composed = compose_two_faces(&dir, &spec).expect("the document composes");
+    let numbers = numbers_of(&composed, 0);
+    let number = numbers.first().expect("the line is numbered");
+    assert!((number.right_tw - NUMBER_RIGHT_TW).abs() <= 2);
+    number.right_tw - number.x0_tw
+}
+
+#[test]
+fn a_number_taller_than_its_line_shrinks() {
+    // L-LNSHRINK (`sonda246.py`): a line lower than the 12 pt of the number
+    // takes 0.85 of its height, to a tenth of a point. The Probe face stands
+    // one em tall, a digit is 0.7 em wide.
+    let width = |size: f64| (0.7 * size * 20.0).round() as i32;
+    let auto75 = r#"<w:spacing w:line="180" w:lineRule="auto"/>"#;
+    let auto150 = r#"<w:spacing w:line="360" w:lineRule="auto"/>"#;
+    let exact10 = r#"<w:spacing w:line="200" w:lineRule="exact"/>"#;
+    let least20 = r#"<w:spacing w:line="400" w:lineRule="atLeast"/>"#;
+    for (name, half_points, spacing, size) in [
+        ("shrink-12", 24, "", 12.0),
+        ("shrink-10", 20, "", 8.5),
+        ("shrink-7", 14, "", 6.0),
+        ("shrink-150", 20, auto150, 8.5),
+        ("shrink-75", 28, auto75, 8.9),
+        ("shrink-exact", 28, exact10, 8.5),
+        ("shrink-least", 20, least20, 12.0),
+    ] {
+        let found = number_width_tw(name, half_points, spacing);
+        assert_eq!(found, width(size), "{name}");
     }
 }

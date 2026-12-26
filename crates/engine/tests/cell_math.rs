@@ -57,6 +57,7 @@ fn styles() -> String {
 }
 
 /// One probe run at 11 pt.
+#[track_caller]
 fn run(text: &str) -> String {
     format!(
         concat!(
@@ -70,6 +71,7 @@ fn run(text: &str) -> String {
 
 /// One table: a single 4000-tw column, one row, one cell carrying
 /// the given paragraph XML.
+#[track_caller]
 fn one_cell_table(paragraph_xml: &str) -> String {
     format!(
         concat!(
@@ -85,6 +87,7 @@ fn one_cell_table(paragraph_xml: &str) -> String {
 /// Composes a document whose body carries one paragraph ("Body
 /// text", body[0]) and the table (body[1]) with the math faces when
 /// `with_math_faces`.
+#[track_caller]
 fn fixture(dir: &TempDir, table: &str, with_math_faces: bool) -> Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     if with_math_faces {
@@ -107,6 +110,7 @@ fn fixture(dir: &TempDir, table: &str, with_math_faces: bool) -> Composed {
 }
 
 /// The decision reasons as "Debug-of-feature@location" strings.
+#[track_caller]
 fn reasons(composed: &Composed) -> Vec<String> {
     match &composed.decision {
         FallbackDecision::Convert => Vec::new(),

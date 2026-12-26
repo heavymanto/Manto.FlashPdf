@@ -166,6 +166,44 @@ pub struct RunProps {
     pub font_hint: Option<FontHint>,
 }
 
+impl RunProps {
+    /// Completes the properties `self` leaves open with those of `other`
+    /// (law L-FIELDFORMAT).
+    pub(crate) fn completed_by(self, other: RunProps) -> RunProps {
+        let own_color = self.color.is_some() || self.color_auto;
+        RunProps {
+            color: if own_color { self.color } else { other.color },
+            color_auto: if own_color {
+                self.color_auto
+            } else {
+                other.color_auto
+            },
+            bold: self.bold.or(other.bold),
+            italic: self.italic.or(other.italic),
+            underline: self.underline.or(other.underline),
+            font_family: self.font_family.or(other.font_family),
+            font_theme: self.font_theme.or(other.font_theme),
+            font_size: self.font_size.or(other.font_size),
+            highlight: self.highlight.or(other.highlight),
+            vert_align: self.vert_align.or(other.vert_align),
+            position: self.position.or(other.position),
+            position_base: self.position_base.or(other.position_base),
+            tracking: self.tracking.or(other.tracking),
+            kern: self.kern.or(other.kern),
+            caps: self.caps.or(other.caps),
+            small_caps: self.small_caps.or(other.small_caps),
+            text_scale: self.text_scale.or(other.text_scale),
+            font_size_cs: self.font_size_cs.or(other.font_size_cs),
+            bold_cs: self.bold_cs.or(other.bold_cs),
+            italic_cs: self.italic_cs.or(other.italic_cs),
+            font_family_cs: self.font_family_cs.or(other.font_family_cs),
+            font_family_east_asia: self.font_family_east_asia.or(other.font_family_east_asia),
+            font_theme_east_asia: self.font_theme_east_asia.or(other.font_theme_east_asia),
+            font_hint: self.font_hint.or(other.font_hint),
+        }
+    }
+}
+
 /// One piece of run content (I-02). Non-exhaustive: the parser
 /// maps unknown run content to `Feature::Other`, and future kinds
 /// (e.g. drawings) may join without a breaking change.

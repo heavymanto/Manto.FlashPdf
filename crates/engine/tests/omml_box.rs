@@ -59,6 +59,11 @@
 //! RED stage: compile-time — `RenderMath`, `RenderMathAtom`,
 //! `RenderMathBar` and `RenderLine::math` do not exist yet (E0432),
 //! so this binary cannot build until the I-07 amendment lands.
+//!
+//! Since L-MATHOBJECT (R-16) the pens read the glyph boxes - here the
+//! advance, 120 tw for an ink of [15, 105] - and not the bare ink: the
+//! pinned values follow the boxes, the worked sums in the comments below
+//! still show the ink.
 
 mod support;
 
@@ -93,6 +98,7 @@ fn paragraph(content: &str) -> String {
 }
 
 /// One centered paragraph of raw run-level XML.
+#[track_caller]
 fn centered_paragraph(content: &str) -> String {
     format!(r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{content}</w:p>"#)
 }
@@ -176,6 +182,7 @@ fn math_line(composed: &engine::Composed) -> &pdf_out::RenderLine {
 /// so the comparison keeps a 1e-9 tolerance for the constant chains).
 // Eight knobs: one assertion per law face of the atom.
 #[allow(clippy::too_many_arguments)]
+#[track_caller]
 fn atom(
     doc: &RenderDocument,
     atom: &RenderMathAtom,
@@ -201,6 +208,7 @@ fn atom(
 
 /// Asserts one fraction bar: the filetto span in twips, the top and
 /// the thickness in pt (L3).
+#[track_caller]
 fn bar(bar: &RenderMathBar, x0_tw: i32, x1_tw: i32, top_pt: f64, thickness_pt: f64) {
     assert_eq!(bar.x0_tw.get(), x0_tw, "the bar start (the slot)");
     assert_eq!(bar.x1_tw.get(), x1_tw, "the bar end (max ink + G)");
@@ -236,12 +244,12 @@ fn flat_zone_places_one_atom_at_the_ink_origin() {
         5,
         'x',
         12.0,
-        705,
+        720,
         0.0,
     );
     assert!(math.bars.is_empty());
     assert!(math.unmapped.is_empty());
-    assert_eq!(math.width_tw.get(), 90, "ink span 105 - 15");
+    assert_eq!(math.width_tw.get(), 120, "ink span 105 - 15");
 }
 
 #[test]
@@ -259,7 +267,7 @@ fn merged_letters_walk_the_advance() {
         2,
         'a',
         12.0,
-        705,
+        720,
         0.0,
     );
     atom(
@@ -269,10 +277,10 @@ fn merged_letters_walk_the_advance() {
         3,
         'b',
         12.0,
-        825,
+        840,
         0.0,
     );
-    assert_eq!(math.width_tw.get(), 210, "ink [15, 225] shifted by -15");
+    assert_eq!(math.width_tw.get(), 240, "ink [15, 225] shifted by -15");
 }
 
 #[test]
@@ -289,7 +297,7 @@ fn merged_digits_walk_the_advance() {
         5,
         '2',
         12.0,
-        705,
+        720,
         0.0,
     );
     atom(
@@ -299,10 +307,10 @@ fn merged_digits_walk_the_advance() {
         5,
         '2',
         12.0,
-        825,
+        840,
         0.0,
     );
-    assert_eq!(math.width_tw.get(), 210);
+    assert_eq!(math.width_tw.get(), 240);
 }
 
 #[test]
@@ -326,7 +334,7 @@ fn fraction_zone_composes_the_full_law() {
         5,
         'x',
         12.0,
-        705,
+        720,
         0.0,
     );
     atom(
@@ -336,7 +344,7 @@ fn fraction_zone_composes_the_full_law() {
         6,
         '=',
         12.0,
-        830,
+        864,
         0.0,
     );
     // The numerator: flush (the leading '-'), baseline -6.835303125.
@@ -347,7 +355,7 @@ fn fraction_zone_composes_the_full_law() {
         4,
         '-',
         12.0,
-        970,
+        1008,
         -6.835303125,
     );
     atom(
@@ -357,7 +365,7 @@ fn fraction_zone_composes_the_full_law() {
         3,
         'b',
         12.0,
-        1050,
+        1092,
         -6.835303125,
     );
     atom(
@@ -367,7 +375,7 @@ fn fraction_zone_composes_the_full_law() {
         6,
         '\u{b1}',
         12.0,
-        1205,
+        1249,
         -6.835303125,
     );
     atom(
@@ -377,7 +385,7 @@ fn fraction_zone_composes_the_full_law() {
         8,
         '\u{221a}',
         12.0,
-        1345,
+        1406,
         -6.835303125,
     );
     atom(
@@ -387,7 +395,7 @@ fn fraction_zone_composes_the_full_law() {
         7,
         '\u{394}',
         12.0,
-        1485,
+        1563,
         -6.835303125,
     );
     // The denominator: centered, baseline +8.253759375.
@@ -398,7 +406,7 @@ fn fraction_zone_composes_the_full_law() {
         5,
         '2',
         12.0,
-        1175,
+        1239,
         8.253759375,
     );
     atom(
@@ -408,7 +416,7 @@ fn fraction_zone_composes_the_full_law() {
         2,
         'a',
         12.0,
-        1315,
+        1383,
         8.253759375,
     );
     // The fraction as an atom: the trailing run starts at the bar end.
@@ -419,7 +427,7 @@ fn fraction_zone_composes_the_full_law() {
         3,
         '+',
         12.0,
-        1645,
+        1757,
         0.0,
     );
     atom(
@@ -429,13 +437,13 @@ fn fraction_zone_composes_the_full_law() {
         2,
         'a',
         12.0,
-        1785,
+        1901,
         0.0,
     );
     assert_eq!(math.bars.len(), 1);
-    bar(&math.bars[0], 985, 1625, -3.6396, 0.6);
+    bar(&math.bars[0], 1021, 1720, -3.6396, 0.6);
     assert!(math.unmapped.is_empty());
-    assert_eq!(math.width_tw.get(), 1170);
+    assert_eq!(math.width_tw.get(), 1301);
 }
 
 #[test]
@@ -456,7 +464,7 @@ fn superscript_zone_attaches_ink_to_ink() {
         4,
         'c',
         12.0,
-        705,
+        720,
         0.0,
     );
     atom(
@@ -466,11 +474,11 @@ fn superscript_zone_attaches_ink_to_ink() {
         5,
         '2',
         7.2,
-        822,
+        840,
         -6.0,
     );
     assert!(math.bars.is_empty());
-    assert_eq!(math.width_tw.get(), 165);
+    assert_eq!(math.width_tw.get(), 192);
 }
 
 #[test]
@@ -489,7 +497,7 @@ fn centered_zone_splits_the_slack() {
         5,
         'x',
         12.0,
-        5353,
+        5303,
         0.0,
     );
     atom(
@@ -499,11 +507,11 @@ fn centered_zone_splits_the_slack() {
         4,
         '-',
         12.0,
-        5618,
+        5591,
         -6.835303125,
     );
-    bar(&math.bars[0], 5633, 6273, -3.6396, 0.6);
-    assert_eq!(math.width_tw.get(), 1170, "the width is placement-free");
+    bar(&math.bars[0], 5604, 6303, -3.6396, 0.6);
+    assert_eq!(math.width_tw.get(), 1301, "the width is placement-free");
 }
 
 #[test]
@@ -522,7 +530,7 @@ fn unmapped_characters_are_transparent() {
         2,
         'a',
         12.0,
-        705,
+        720,
         0.0,
     );
     atom(
@@ -532,7 +540,7 @@ fn unmapped_characters_are_transparent() {
         3,
         'b',
         12.0,
-        845,
+        864,
         0.0,
     );
     assert_eq!(
@@ -540,7 +548,7 @@ fn unmapped_characters_are_transparent() {
         vec!['\u{a7}'],
         "the off-map character is listed"
     );
-    assert_eq!(math.width_tw.get(), 230);
+    assert_eq!(math.width_tw.get(), 264);
 }
 
 #[test]
@@ -573,7 +581,7 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         1,
         '(',
         12.0,
-        705,
+        718,
         -0.314453125,
     );
     atom(
@@ -583,7 +591,7 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         2,
         'a',
         12.0,
-        785,
+        800,
         0.0,
     );
     atom(
@@ -593,7 +601,7 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         4,
         'c',
         12.0,
-        905,
+        920,
         0.0,
     );
     atom(
@@ -603,7 +611,7 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         2,
         ')',
         12.0,
-        1045,
+        1062,
         -0.314453125,
     );
     // The vertical cover scale (T31g-3 + the T31q-C rect, cover
@@ -614,7 +622,7 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
     assert_eq!(math.atoms[1].y_size_pt, 12.0, "the letters stay flat");
     assert!(math.bars.is_empty());
     assert!(math.unmapped.is_empty());
-    assert_eq!(math.width_tw.get(), 370);
+    assert_eq!(math.width_tw.get(), 400);
 }
 
 #[test]
@@ -634,7 +642,7 @@ fn the_space_is_a_blank_atom() {
         2,
         'a',
         12.0,
-        705,
+        720,
         0.0,
     );
     atom(
@@ -644,7 +652,7 @@ fn the_space_is_a_blank_atom() {
         1,
         ' ',
         12.0,
-        860,
+        877,
         0.0,
     );
     atom(
@@ -654,8 +662,8 @@ fn the_space_is_a_blank_atom() {
         3,
         'b',
         12.0,
-        955,
+        974,
         0.0,
     );
-    assert_eq!(math.width_tw.get(), 340);
+    assert_eq!(math.width_tw.get(), 374);
 }
