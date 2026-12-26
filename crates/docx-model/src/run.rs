@@ -43,6 +43,11 @@ pub struct Run {
     /// is on. Its content is dropped at parse time; the flag records
     /// that the run was hidden.
     pub hidden: bool,
+    /// Whether the run opens a new stretch of text (I-02 amendment, law
+    /// L-PORTIONFIT, R-03): its declared formatting differs from the
+    /// previous run's, or a bookmark, a field or a hyperlink divides
+    /// them.
+    pub opens_portion: bool,
 }
 
 /// The tracked-change mark of a run (I-02 amendment, causa 19).

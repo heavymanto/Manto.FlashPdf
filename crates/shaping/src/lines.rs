@@ -257,6 +257,31 @@ impl ShapedText {
         }
     }
 
+    /// What the closed stretches of equal formatting in `[start, end)`
+    /// lose (law L-PORTIONFIT, R-03): LibreOffice keeps the width of
+    /// each one in whole twips, rounded down. The last one keeps its
+    /// exact width, and so does one with kerning. A line with letter
+    /// spacing loses nothing (it follows another law, not found).
+    fn portion_loss_pt(&self, start: usize, end: usize) -> f64 {
+        let first = self.portions.partition_point(|&at| at <= start);
+        let mut from = start;
+        let mut loss_tw = 0.0;
+        for &at in self.portions[first..].iter().take_while(|&&at| at < end) {
+            let width_tw = (self.prefix[at] - self.prefix[from]) * 20.0;
+            // The margin keeps a whole number whole whatever the sums
+            // round to.
+            let run = &self.runs[self.glyphs[from].run];
+            if run.tracked {
+                return 0.0;
+            }
+            if !run.kern {
+                loss_tw += (width_tw - (width_tw + 1e-6).floor()).max(0.0);
+            }
+            from = at;
+        }
+        loss_tw / 20.0
+    }
+
     /// How far the glyphs `[start, end)` may exceed the line they close
     /// (law L-WIDEFIT, R-03): up to a twip when they are wider than
     /// 0.577 em on average, nothing otherwise.
@@ -326,7 +351,8 @@ impl ShapedText {
             // trailing space glyphs hang and never count (R-03
             // amendment, the general form of L-TRAILSPACE-C).
             let end = self.text_end(start, total);
-            let rest_pt = self.prefix[end] - self.prefix[start] + self.italic_room_pt(start, end);
+            let rest_pt = self.prefix[end] - self.prefix[start] - self.portion_loss_pt(start, end)
+                + self.italic_room_pt(start, end);
             if rest_pt <= width_pt + self.wide_fit_pt(start, end) {
                 lines.push(self.line(start, total, close_kind, false));
                 break;
@@ -382,8 +408,27 @@ impl ShapedText {
                     continue;
                 }
                 if opportunity.hyphen {
-                    let piece = self.prefix[carrier + 1] - self.prefix[start];
-                    if piece > width_pt {
+                    let piece = self.prefix[carrier + 1]
+                        - self.prefix[start]
+                        - self.portion_loss_pt(start, carrier + 1);
+                    // L-HYPHENSQUEEZE: the piece leans on the same
+                    // budget of a space break. A structural division
+                    // keeps the natural width (not measured).
+                    let overfull = piece > width_pt;
+                    if overfull
+                        && (opportunity.structural
+                            || piece
+                                > width_pt
+                                    + self.space_budget(
+                                        &opportunities,
+                                        index,
+                                        start,
+                                        start_byte,
+                                        carrier + 1,
+                                        width_pt,
+                                        compression,
+                                    ))
+                    {
                         continue;
                     }
                     // L-HYPHEN-CELL / L-EN-DASH: a structural
@@ -405,13 +450,20 @@ impl ShapedText {
                     }
                     if opportunity.structural || self.hyphen_eligible(opportunity, width_pt - piece)
                     {
-                        chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision, false));
+                        chosen = Some((
+                            carrier + 1,
+                            carrier + 1,
+                            BreakKind::HyphenDivision,
+                            overfull,
+                        ));
                         break;
                     }
                 } else if opportunity.punct {
                     // T31t: the mark rides the line - the hyphen's
                     // stay without the division threshold.
-                    let piece = self.prefix[carrier + 1] - self.prefix[start];
+                    let piece = self.prefix[carrier + 1]
+                        - self.prefix[start]
+                        - self.portion_loss_pt(start, carrier + 1);
                     if piece > width_pt {
                         continue;
                     }
@@ -517,7 +569,9 @@ impl ShapedText {
                     while hang_end > start && self.is_space_glyph(hang_end - 1) {
                         hang_end -= 1;
                     }
-                    let piece = self.prefix[hang_end] - self.prefix[start];
+                    let piece = self.prefix[hang_end]
+                        - self.prefix[start]
+                        - self.portion_loss_pt(start, hang_end);
                     // T28x-e + MODE-15 (the errata): a justified
                     // piece may lean on the compression budget of
                     // its own spaces - the quarter cap, halved
@@ -864,18 +918,23 @@ impl ShapedText {
                 // Everything further left belongs to closed lines.
                 break;
             }
-            if prev.hyphen || prev.punct {
+            if prev.punct || prev.structural {
                 continue;
             }
             let at = self.first_glyph_at_or_after(prev.pos);
             if at == 0 {
                 continue;
             }
-            let prev_carrier = at - 1;
+            // L-HYPHENSQUEEZE: a hyphen stays on its line, and it is
+            // an alternative only when the division would be taken.
+            let prev_carrier = if prev.hyphen { at } else { at - 1 };
             if prev_carrier <= start {
                 continue;
             }
             let stretch = width_pt - (self.prefix[prev_carrier] - self.prefix[start]);
+            if prev.hyphen && (stretch < 0.0 || !self.hyphen_eligible(prev, stretch)) {
+                continue;
+            }
             budget = budget.min(K_JUSTIFY_MID_STRETCH * stretch);
             break;
         }

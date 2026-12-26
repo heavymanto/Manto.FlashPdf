@@ -525,3 +525,22 @@ fn the_note_mark_keeps_the_size_of_the_styles() {
     // The line of the 11 pt style, not of the 8 pt runs.
     assert_eq!(second.baseline_tw.get() - first.baseline_tw.get(), 220);
 }
+
+#[test]
+fn a_reference_after_equal_runs_keeps_its_note() {
+    // L-RUNMERGE: the text before the reference is one stretch made of
+    // three equal runs; the note still finds its page.
+    let dir = TempDir::new("fn-equal-runs");
+    let runs = ["No", "t", "a"].map(|text| run(RPR, text)).concat();
+    let body = paragraph(&format!("{runs}{}", reference("footnote", 1)));
+    let note = footnote_entry(1, &body_paragraph("Uno"));
+    let composed = compose(&dir, &body, Some(&footnotes_part(&note)), None);
+    let page = &composed.document.pages[0];
+    separator(page);
+    let texts: Vec<String> = page
+        .lines
+        .iter()
+        .map(|line| line_text(&notes_face(), line))
+        .collect();
+    assert!(texts.iter().any(|text| text.ends_with("Uno")), "{texts:?}");
+}

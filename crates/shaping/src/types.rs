@@ -162,6 +162,9 @@ pub struct ShapedText {
     pub(crate) byte_monotonic: bool,
     /// Whether an italic line end keeps its room (law L-SLANTFIT).
     pub(crate) italic_room: bool,
+    /// The glyphs that open a new stretch of equal formatting, in order
+    /// (law L-PORTIONFIT); empty when the caller did not tell.
+    pub(crate) portions: Vec<usize>,
 }
 
 impl ShapedText {
@@ -171,6 +174,27 @@ impl ShapedText {
     /// on. Off by default.
     pub fn with_italic_room(mut self, keep: bool) -> Self {
         self.italic_room = keep;
+        self
+    }
+
+    /// Tells which runs open a new stretch of equal formatting (I-05
+    /// amendment, law L-PORTIONFIT, R-03), in the order of the runs
+    /// given to the shaper; the ones without text included.
+    pub fn with_portions(mut self, opens: &[bool]) -> Self {
+        self.portions = self
+            .glyphs
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|&(index, glyph)| {
+                self.glyphs[index - 1].run != glyph.run
+                    && opens
+                        .get(self.runs[glyph.run].source)
+                        .copied()
+                        .unwrap_or(false)
+            })
+            .map(|(index, _)| index)
+            .collect();
         self
     }
 
@@ -247,6 +271,13 @@ pub struct GlyphData<'a> {
 /// Per-run geometry and R-02 metrics (internal).
 #[derive(Debug)]
 pub(crate) struct RunInfo {
+    /// The index of the run the caller gave (the empty ones are not
+    /// shaped).
+    pub(crate) source: usize,
+    /// Whether the run has pair kerning or letter spacing (law
+    /// L-PORTIONFIT).
+    pub(crate) kern: bool,
+    pub(crate) tracked: bool,
     /// The face the run was shaped with (I-05 amendment: the
     /// composition needs it back).
     pub(crate) face: FontFace,

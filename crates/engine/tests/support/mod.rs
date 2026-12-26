@@ -1405,6 +1405,22 @@ impl DocxSpec {
         self
     }
 
+    /// A column of `width - 1440` tw at 720 from the left, on a sheet
+    /// 100 tw wider than `width`: the small round widths of the
+    /// fixtures sit next to real paper sides (5000 tw is 88 mm) and
+    /// would snap to them (law L-PAPERSIDE).
+    #[allow(dead_code)]
+    pub fn with_narrow_page(self, width: i32) -> Self {
+        self.with_sectpr(&format!(
+            concat!(
+                r#"<w:sectPr><w:pgSz w:w="{}" w:h="16838"/>"#,
+                r#"<w:pgMar w:top="720" w:right="820" w:bottom="720" w:left="720""#,
+                r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
+            ),
+            width + 100
+        ))
+    }
+
     /// Replaces the trailing sectPr (T20a): the full
     /// `<w:sectPr>...</w:sectPr>` XML, references included.
     pub fn with_sectpr(mut self, sectpr: &str) -> Self {

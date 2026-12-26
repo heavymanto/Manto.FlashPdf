@@ -2489,6 +2489,10 @@ fn place_row_lines(
     // bottom on an empty page) - such a row completed by the
     // progress rule, exempt from the trailing split.
     let mut bypassed = false;
+    // L-SPLITLAST (R-32): the exit of every cell that placed its
+    // last line - the cell, its last block and line, its bottom with
+    // the trailing after.
+    let mut exits: Vec<(usize, usize, usize, i32)> = Vec::new();
     while ci < row.cells.len() {
         // G3 (law L-ROWSPLIT-CUT law 2): on a continuation only the
         // cells with a recorded residual walk, each from its own
@@ -2894,8 +2898,11 @@ fn place_row_lines(
                 let eff = effective_metrics(&para.line_rule, last_line);
                 let lead_tw = exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw);
 
-                content_bottom = content_bottom
-                    .max(pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0));
+                let exit = pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0);
+                content_bottom = content_bottom.max(exit);
+                if !slot {
+                    exits.push((ci, block_list.len() - 1, para.lines.len() - 1, exit));
+                }
             }
         }
         ci += 1;
@@ -2920,6 +2927,38 @@ fn place_row_lines(
         && !row.has_empty_cell
         && remaining.is_empty()
         && content_bottom > bottom;
+    // L-SPLITLAST (R-32, measured on `sonda173.py`): the after that
+    // does not fit takes the last line of its cell to the next page,
+    // as long as another line of the cell stays. A cell with a single
+    // line keeps it, and the empty slot follows. So does a row of a
+    // single cell: the 26.2.7.3 reference of L4-163 keeps the text
+    // there, while 26.8 moves it (declared lacuna).
+    if trailing_split && nested.is_empty() && row.cells.len() > 1 {
+        let mut deepest = content_top - row_bt(table, ri);
+        for &(cell, block, line, exit) in &exits {
+            let placed = |lines: &[PageCellLine]| lines.iter().rposition(|l| l.cell == cell);
+            if exit <= bottom {
+                deepest = deepest.max(exit);
+            } else if lines.iter().filter(|l| l.cell == cell).count() > 1
+                && let Some(last) = placed(&lines)
+            {
+                lines.remove(last);
+                remaining.push((cell, block, line));
+            }
+            if let Some(last) = placed(&lines) {
+                deepest = deepest.max(lines[last].box_tw.y0_tw + lines[last].box_tw.height_tw);
+            }
+        }
+        if !remaining.is_empty() {
+            return RowPlacement {
+                lines,
+                nested,
+                content_bottom: deepest,
+                remaining,
+                trailing_split: false,
+            };
+        }
+    }
     RowPlacement {
         lines,
         nested,

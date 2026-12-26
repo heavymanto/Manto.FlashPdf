@@ -165,6 +165,11 @@ impl Engine {
     fn compose_on_thread(&self, docx: &Path) -> Result<Composed, EngineError> {
         let package = Package::open(docx)?;
         let mut model = docx_model::parse(&package)?;
+        // L-PAPERSIDE: the whole layout reads the paper's own sides.
+        for section in &mut model.sections {
+            section.page.width = canonical_page::paper_side(section.page.width);
+            section.page.height = canonical_page::paper_side(section.page.height);
+        }
         hidden_mark::join_document(&mut model);
         let styles = Styles::from_package(&package)?;
         let cleared = clear_break::split_document(&mut model, &styles);

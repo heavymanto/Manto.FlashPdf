@@ -116,7 +116,7 @@ fn compose(dir: &TempDir, body: &str) -> engine::Composed {
     let mut spec = DocxSpec::a4(&[])
         .with_extra_body(body)
         .with_styles(&styles());
-    spec.page = (PAGE_W, 16838);
+    spec = spec.with_narrow_page(PAGE_W);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
@@ -236,7 +236,7 @@ fn effective_numbering_keeps_the_marker_zone_law() {
         .with_extra_body(&body)
         .with_styles(&styles())
         .with_numbering(&bullet_numbering());
-    spec.page = (PAGE_W, 16838);
+    spec = spec.with_narrow_page(PAGE_W);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
@@ -382,7 +382,7 @@ fn direct_hanging_replaces_the_inherited_first_line() {
         .with_extra_body(&body)
         .with_styles(&styles())
         .with_numbering(&firstline_level_numbering());
-    spec.page = (PAGE_W, 16838);
+    spec = spec.with_narrow_page(PAGE_W);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),

@@ -170,10 +170,13 @@ fn checkbox_checked_flag_and_the_no_field_pin() {
     );
     let line = &composed.document.pages[0].lines[0];
     assert!(line.checkboxes.is_empty(), "no field, no square");
-    assert_eq!(line.runs.len(), 2, "AB and CD place as their own runs");
+    // L-RUNMERGE (R-03): equal runs are one text, so CD follows AB with
+    // no gap: the pen before it is the 942 of the two-run placement.
+    assert_eq!(line.runs.len(), 1, "AB and CD are one text");
     assert_eq!(line.runs[0].x_tw, Twips::new(722));
-    assert_eq!(line.runs[1].x_tw, Twips::new(942), "CD right after AB");
-    assert_eq!(line.runs[1].glyphs.len(), 2, "CD shaped");
+    assert_eq!(line.runs[0].glyphs.len(), 4, "ABCD shaped");
+    let before: f64 = line.runs[0].glyphs[..2].iter().map(|g| g.advance_pt).sum();
+    assert_eq!(before, 11.0, "CD right after AB");
 }
 
 /// One table cell holding the paragraph (the L5-209 matrix shape: the

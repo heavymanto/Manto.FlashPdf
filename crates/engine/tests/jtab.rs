@@ -92,7 +92,7 @@ fn compose_lines(dir: &TempDir) -> Vec<Vec<pdf_out::PlacedRun>> {
     let mut spec = DocxSpec::a4(&[])
         .with_extra_body(&body)
         .with_styles(&styles());
-    spec.page = (5000, 16838);
+    spec = spec.with_narrow_page(5000);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
@@ -183,7 +183,7 @@ fn last_tab_line_of_a_single_line_paragraph_stays_natural() {
     let mut spec = DocxSpec::a4(&[])
         .with_extra_body(&body)
         .with_styles(&styles());
-    spec.page = (5000, 16838);
+    spec = spec.with_narrow_page(5000);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
