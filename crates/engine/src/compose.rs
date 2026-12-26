@@ -18615,7 +18615,8 @@ fn compose_textbox(
     // L-BOXCLIP (R-29): LibreOffice does not write a line that starts
     // below the text area of a fixed box.
     let position = &textbox.position;
-    if !position.fits_text && position.height_tw > 0 && position.rotation_60000 == 0 {
+    let upright = position.rotation_60000 == 0 || !position.inline;
+    if !position.fits_text && position.height_tw > 0 && upright {
         let bottom_tw = position.height_tw - position.inset_bottom_tw - corner_tw;
         composed_lines.retain(|line| line.top_tw < bottom_tw);
     }
