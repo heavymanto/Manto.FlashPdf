@@ -355,7 +355,9 @@ impl Shaper {
 
             // L-SSIM-037-QUATER: the eastAsia space advance replaces the
             // face's natural space advance (0.5 em of the body) on the
-            // space glyphs only; letters keep their advance.
+            // space glyphs only; letters keep their advance. The pen
+            // walks the units, so they follow (L-BALANCESPACE).
+            let mut units: Vec<i32> = positions.iter().map(|p| p.x_advance).collect();
             if let Some(space_em) = run.space_advance_em {
                 for (index, advance) in advances.iter_mut().enumerate() {
                     let cluster = glyph_infos[index].cluster as usize;
@@ -370,6 +372,7 @@ impl Shaper {
                             .all(|&b| b == b' ');
                     if space {
                         *advance = space_em * size;
+                        units[index] = (space_em * upem).round() as i32;
                     }
                 }
             }
@@ -474,7 +477,7 @@ impl Shaper {
                 glyphs.push(Glyph {
                     run: run_info_index,
                     id: info.glyph_id,
-                    advance_units: override_units.unwrap_or(positions[index].x_advance),
+                    advance_units: override_units.unwrap_or(units[index]),
                     x_offset_pt: x_offsets[index],
                     y_offset_pt: positions[index].y_offset as f64 / upem * size,
                     byte_start,

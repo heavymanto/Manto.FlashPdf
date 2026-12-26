@@ -95,6 +95,10 @@ pub struct Document {
     /// L-SPLITBREAK, R-40): the mark after a closing page break keeps
     /// its line on the new page.
     pub split_page_break: bool,
+    /// Whether the settings carry `w:balanceSingleByteDoubleByteWidth`
+    /// (law L-BALANCESPACE, R-10): the spaces of an East Asian font are
+    /// half an em wide.
+    pub balance_space_width: bool,
     /// The tracked-change authors in order of FIRST APPEARANCE
     /// (DOCX-NEW causa 19, law L-PALETTE): the palette color of a
     /// revision mark is decided by the author's index here - the
@@ -136,6 +140,7 @@ impl Document {
             default_tab_stop: None,
             do_not_use_html_paragraph_auto_spacing: false,
             split_page_break: false,
+            balance_space_width: false,
             revision_authors: Vec::new(),
             font_table: Vec::new(),
         }

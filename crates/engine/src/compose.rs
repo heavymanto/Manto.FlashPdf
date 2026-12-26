@@ -3181,6 +3181,8 @@ pub(crate) fn compose_document(
     // have - the embedded carry serves them too, L-EMB4).
     table.load_embedded(package);
     cell_fonts.load_embedded(package);
+    table.balanced_spaces = document.balance_space_width;
+    cell_fonts.balanced_spaces = document.balance_space_width;
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
     let mut lines: Vec<Vec<ComposedLine>> = Vec::new();
     let mut tables: Vec<ComposedTable> = Vec::new();
@@ -12346,9 +12348,11 @@ impl Walk<'_> {
                 // L-SSIM-037-QUATER: the eastAsia space of a `w:hint`
                 // run with the eastAsia slot absent advances 0.5 em of
                 // the body (the bench lacks the golden's NSimSun).
+                // L-BALANCESPACE (R-10): any of them, with the switch.
                 let space_advance_em = (class == script::ScriptClass::EastAsia
-                    && props.font_hint == Some(docx_model::FontHint::EastAsia)
-                    && props.font_family_east_asia.is_none())
+                    && (table.balanced_spaces
+                        || props.font_hint == Some(docx_model::FontHint::EastAsia)
+                            && props.font_family_east_asia.is_none()))
                 .then_some(0.5);
                 // L-JUSTLATIN (R-03): the justified compression reads the
                 // space of the Latin font, whatever font sets it.
@@ -13432,6 +13436,9 @@ pub(crate) struct FontTable {
     /// the four style slots. Empty for a document without
     /// `word/fontTable.xml` embeds.
     embedded: HashMap<String, EmbeddedFaces>,
+    /// The spaces of an East Asian font are half an em wide in this
+    /// document (L-BALANCESPACE).
+    balanced_spaces: bool,
     /// The parsed OpenSymbol face of the math fallback (T30b),
     /// loaded once on the first math zone. The render font registers
     /// ONLY when a fallback atom actually occurs (the determinism
@@ -13455,6 +13462,7 @@ impl FontTable {
             builders: Vec::new(),
             widths: Vec::new(),
             embedded: HashMap::new(),
+            balanced_spaces: false,
             symbol_face: None,
             symbol_families: HashMap::new(),
             lucida_face: None,

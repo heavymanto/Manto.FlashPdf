@@ -361,6 +361,15 @@ dichiarazione orientale LibreOffice usa NSimSun, noi il ripiego di prima.
 
 Test: `docx-styles/tests/east_asia_theme.rs`, `engine/tests/script_slot.rs`.
 
+## L-BALANCESPACE — spazi orientali larghi mezzo em (26 dicembre 2026)
+
+Con l'impostazione di compatibilità `w:balanceSingleByteDoubleByteWidth` lo spazio disegnato nel font orientale è largo
+**mezzo em** qualunque sia il font (più la spaziatura del testo); il glifo e la sua larghezza nel PDF non cambiano, si
+sposta la penna (`sonda215.py`, sei font, modalità 14 e 15). Documenti: L4-144, L2-037.
+
+**Lacune:** LibreOffice allarga così anche due o più spazi latini di fila e lo spazio latino prima di un ideogramma, e
+tratta `w:val="0"` come acceso; noi no (nessun documento del corpus). Test: `engine/tests/script_slot.rs`.
+
 ## L-SYNTHSTYLE — grassetto e corsivo simulati (26 dicembre 2026)
 
 Quando il font scelto non ha lo stile chiesto dal testo, LibreOffice 26.2.7.3 lo simula (`sonda191.py`, `sonda192.py`,
