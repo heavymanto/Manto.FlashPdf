@@ -225,3 +225,54 @@ fn a_used_glyph_without_a_to_unicode_entry_is_a_typed_error() {
         );
     }
 }
+
+/// The table `tag` of an sfnt program and its directory checksum.
+fn table<'a>(program: &'a [u8], tag: &[u8; 4]) -> (&'a [u8], u32) {
+    let long = |at: usize| u32::from_be_bytes(program[at..at + 4].try_into().unwrap());
+    let record = (12..)
+        .step_by(16)
+        .find(|at| &program[*at..at + 4] == tag)
+        .expect("the table exists");
+    let (start, length) = (long(record + 8) as usize, long(record + 12) as usize);
+    (&program[start..start + length], long(record + 4))
+}
+
+/// The sum of the big-endian words of `bytes`.
+fn checksum(bytes: &[u8]) -> u32 {
+    bytes.chunks(4).fold(0, |sum: u32, chunk| {
+        let mut word = [0; 4];
+        word[..chunk.len()].copy_from_slice(chunk);
+        sum.wrapping_add(u32::from_be_bytes(word))
+    })
+}
+
+#[test]
+fn the_font_box_covers_only_the_embedded_glyphs() {
+    // L-FONTBOX (R-10): the box of the whole face makes a viewer give
+    // up the fine placement of the letters.
+    let spec = FaceSpec::new()
+        .with_glyph(' ', 250)
+        .with_glyph('a', 500)
+        .with_glyph('b', 500)
+        .with_glyph('z', 500)
+        .with_outline('a', [-20, 0, 480, 510])
+        .with_outline('b', [30, -210, 470, 700])
+        .with_outline('z', [-3000, -5000, 5800, 6300]);
+    let bytes = render(&document_on(&spec, "ProbeFace", &[' ', 'a', 'b'])).expect("it renders");
+    let program = support::Emitted::new(bytes)
+        .streams()
+        .into_iter()
+        .find(|stream| stream.starts_with(&[0, 1, 0, 0]))
+        .expect("the font program");
+    let (head, sum) = table(&program, b"head");
+    let bounds: Vec<i16> = head[36..44]
+        .chunks(2)
+        .map(|pair| i16::from_be_bytes([pair[0], pair[1]]))
+        .collect();
+    assert_eq!(bounds, [-20, -210, 480, 700]);
+    // The sums of the file still hold.
+    let mut bare = head.to_vec();
+    bare[8..12].fill(0);
+    assert_eq!(checksum(&bare), sum);
+    assert_eq!(checksum(&program), 0xB1B0_AFBA);
+}
