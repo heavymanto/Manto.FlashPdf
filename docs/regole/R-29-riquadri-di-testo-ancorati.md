@@ -46,6 +46,9 @@ partire dal bordo dell'ostacolo**, non solo dal margine:
 Se così resta meno di 200 twip il rientro si applica una volta sola (LibreOffice manderebbe la riga sotto). Le tabelle
 flottanti seguono invece R-21. Lacuna: asse `column` con rientro sporgente, l'immagine parte dal rientro della prima riga.
 
+**L-BESIDEPAGE:** un'interruzione di pagina (`w:br` o `w:pageBreakBefore`) chiude la zona accanto all'ostacolo: il testo della
+pagina nuova ha tutta la larghezza (L5-230, pagina 14). Lacuna: un cambio di pagina naturale.
+
 Sonde: `sonda194.py` (189 casi su 192, erano 6 su 60), `sonda193.py`. Documenti: L5-175 (6 pagine, erano 7), L5-185.
 Test: `wrap_beside.rs`, `anchored_box.rs`.
 

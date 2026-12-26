@@ -4050,8 +4050,9 @@ pub(crate) fn compose_document(
             let glue_final = segment_list.last().is_some_and(|segment| {
                 !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
             });
-            // L-FLOATBESIDE: the table stays on the page a break closes.
-            if float_lanes.is_some() && resolved.page_break_before == Some(true) {
+            // L-FLOATBESIDE and L-BESIDEPAGE: the table and the figure stay
+            // on the page a break closes.
+            if resolved.page_break_before == Some(true) {
                 wrap_bands = None;
                 float_lanes = None;
                 pending_float_push = false;
@@ -4094,6 +4095,9 @@ pub(crate) fn compose_document(
                 if segment.after_line_break || segment.after_page_break {
                     graft = None;
                     img_graft = None;
+                }
+                if segment.after_page_break {
+                    wrap_bands = None;
                 }
                 let prev_image_line = after_image_line;
                 after_image_line = false;
@@ -5093,7 +5097,7 @@ pub(crate) fn compose_document(
                 };
             }
 
-            if float_lanes.is_some() && flow_lines.iter().any(|flow| flow.page_break_after) {
+            if flow_lines.iter().any(|flow| flow.page_break_after) {
                 wrap_bands = None;
                 float_lanes = None;
             }
