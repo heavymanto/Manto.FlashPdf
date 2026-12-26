@@ -488,20 +488,20 @@ fn a_page_break_leaves_the_figure_on_its_page() {
 }
 
 #[test]
-fn the_text_below_a_figure_keeps_its_space_before_and_its_leading() {
+fn the_text_below_a_figure_keeps_its_space_before() {
     // L-BESIDEBEFORE (R-29, `sonda196.py`, `sonda198.py`): the figure is
     // 2000 tw high at the top of its empty host.
     let dir = TempDir::new("wrapbeside-before");
-    let top = |before: u32, line: u32, host_before: u32| {
+    let top = |before: u32| {
         let host = left_wrap_paragraph("<wp:wrapTopAndBottom/>", "").replacen(
             r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
-            &format!(r#"<w:spacing w:before="{host_before}" w:after="120"/>"#),
+            r#"<w:spacing w:before="0" w:after="120"/>"#,
             1,
         );
         let next = text_paragraph("bbbbbb").replacen(
             r#"<w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
             &format!(
-                r#"<w:spacing w:before="{before}" w:after="0" w:line="{line}" w:lineRule="auto"/>"#
+                r#"<w:spacing w:before="{before}" w:after="0" w:line="240" w:lineRule="auto"/>"#
             ),
             1,
         );
@@ -509,8 +509,9 @@ fn the_text_below_a_figure_keeps_its_space_before_and_its_leading() {
         let lines = &composed.document.pages[0].lines;
         lines.last().unwrap().baseline_tw.get()
     };
-    let plain = top(0, 240, 0);
-    assert_eq!(top(120, 240, 0), plain, "the space after covers it");
-    assert_eq!(top(360, 240, 0), plain + 240);
-    assert!(top(0, 360, 0) > plain, "the proportional leading stays");
+    // The leading of the pushed line itself is the 2929 of
+    // `a_top_and_bottom_anchor_pushes_its_lines_below_the_region`.
+    let plain = top(0);
+    assert_eq!(top(120), plain, "the space after covers it");
+    assert_eq!(top(360), plain + 240);
 }
