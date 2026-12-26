@@ -78,6 +78,7 @@ fn cell_para(lines: usize) -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: LineRule::Auto { line: 240 },
         spacing_before_tw: 0,
         spacing_after_tw: 0,

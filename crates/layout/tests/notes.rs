@@ -592,6 +592,7 @@ fn table(count: usize) -> TableFlow {
                         style_id: None,
                         note_flows: Vec::new(),
                         ink_exceed_tw: 0,
+                        widow_control: true,
                         line_rule: single(),
                         spacing_before_tw: 0,
                         spacing_after_tw: 0,

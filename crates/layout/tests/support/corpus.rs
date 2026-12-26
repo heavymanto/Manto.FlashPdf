@@ -605,6 +605,7 @@ fn compose_cell_paragraphs(
             lead_single_tw: 253,
             note_flows: Vec::new(),
             ink_exceed_tw: 0,
+            widow_control: true,
             line_rule: line_rule(resolved.line_spacing),
             spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),

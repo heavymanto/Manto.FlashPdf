@@ -42,7 +42,7 @@
 use docx_model::{HeightRule, TrHeight, VAlign};
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, SectionFrame, TableCellFlow,
-    TableFlow, TableRowFlow, paginate,
+    TableFlow, TableRowFlow, TopFloat, paginate,
 };
 use mantoconvert_units::Twips;
 use shaping::{LineMetrics, LineRule};
@@ -98,6 +98,7 @@ fn cell_para(lines: usize) -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -458,6 +459,14 @@ fn a_margin_overflow_cuts_every_cell_even_beside_an_empty_one() {
 /// The lines each cell of a last row keeps on the page: the row starts at
 /// 4100, a line takes 300 and the text may run down to 4990.
 fn kept(cells: Vec<TableCellFlow>, tr_height: Option<TrHeight>) -> Option<Vec<usize>> {
+    kept_by(cells, tr_height, None)
+}
+
+fn kept_by(
+    cells: Vec<TableCellFlow>,
+    tr_height: Option<TrHeight>,
+    top_float: Option<TopFloat>,
+) -> Option<Vec<usize>> {
     let mut last = row(1, tr_height);
     let count = cells.len();
     last.has_empty_cell = cells.iter().any(|cell| cell.blank);
@@ -465,6 +474,7 @@ fn kept(cells: Vec<TableCellFlow>, tr_height: Option<TrHeight>) -> Option<Vec<us
     let rows = (0..10).map(|_| row(1, None)).chain([last]).collect();
     let mut table = table(rows);
     table.grid = vec![3000; count];
+    table.top_float = top_float;
     let pages = run(&doc(vec![table]));
     let piece = pages[0].tables[0].rows.get(10)?;
     let lines = |cell| piece.lines.iter().filter(|l| l.cell == cell).count();
@@ -533,6 +543,11 @@ fn a_following_paragraph_opens_with_its_after() {
     };
     assert_eq!(opens(200), Some(vec![2, 2]));
     assert_eq!(opens(400), Some(vec![1, 2]));
+    // Only the last one of the cell (`sonda305.py`, the real L5-229).
+    let mut three = cell(1, 0);
+    three.paragraphs.push(cell(3, 400).paragraphs.remove(0));
+    three.paragraphs.push(cell_para(1));
+    assert_eq!(kept(vec![three, cell(6, 0)], None), Some(vec![2, 2]));
 }
 
 #[test]
@@ -542,4 +557,47 @@ fn a_minimum_height_that_runs_over_the_page_ignores_the_after() {
     let cells = || vec![cell(2, 400), cell(6, 0)];
     assert_eq!(kept(cells(), atleast(300)), Some(vec![1, 2]));
     assert_eq!(kept(cells(), atleast(1500)), Some(vec![2, 2]));
+}
+
+#[test]
+fn a_floating_table_leaves_no_line_alone() {
+    // L-FLOATWIDOW (R-32, `sonda304.py`): in a floating table a paragraph
+    // leaves two lines on each page, or moves; a cell that keeps nothing
+    // takes its row along. Two lines have room.
+    let float = Some(TopFloat {
+        x_tw: 0,
+        y_tw: 0,
+        x_page: false,
+        y_page: false,
+        page_height_tw: 6000,
+        width_tw: None,
+    });
+    let after_one = |lines: usize| {
+        let mut cell = cell(1, 0);
+        cell.paragraphs.push(cell_para(lines));
+        cell
+    };
+    let floating = |cells| kept_by(cells, None, float);
+    assert_eq!(floating(vec![cell(5, 0), cell(1, 0)]), Some(vec![2, 1]));
+    assert_eq!(floating(vec![cell(3, 0), cell(1, 0)]), None, "three lines");
+    // The second paragraph would leave a line on this page.
+    assert_eq!(floating(vec![after_one(4), cell(1, 0)]), Some(vec![1, 1]));
+    assert_eq!(kept(vec![after_one(4), cell(1, 0)], None), Some(vec![2, 1]));
+    // A page the row itself opens follows the rule too: thirteen lines
+    // have room, and the fifth paragraph of three would leave one there.
+    let mut long = cell(3, 0);
+    long.paragraphs = (0..9).map(|_| cell_para(3)).collect();
+    let mut table = table(vec![row(1, None)]);
+    table.rows[0].cells = vec![long, cell(1, 0)];
+    table.grid = vec![3000; 2];
+    table.top_float = float;
+    let pages = run(&doc(vec![table]));
+    let first = |page: &layout::Page| {
+        let lines = page.tables[0].rows[0].lines.iter();
+        lines.filter(|l| l.cell == 0).count()
+    };
+    assert_eq!(pages.iter().map(first).collect::<Vec<_>>(), [12, 12, 3]);
+    let mut off = cell(3, 0);
+    off.paragraphs[0].widow_control = false;
+    assert_eq!(floating(vec![off, cell(1, 0)]), Some(vec![2, 1]));
 }

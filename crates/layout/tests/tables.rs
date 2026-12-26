@@ -160,6 +160,7 @@ fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
         style_id: None,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
+        widow_control: true,
         line_rule: single(),
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -700,6 +701,7 @@ fn validation_rejects_incoherent_tables() {
             style_id: None,
             note_flows: Vec::new(),
             ink_exceed_tw: 0,
+            widow_control: true,
             lines: Vec::new(),
             ..cell_para(Vec::new())
         }],
