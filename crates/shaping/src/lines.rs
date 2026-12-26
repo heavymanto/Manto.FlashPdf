@@ -1432,6 +1432,10 @@ impl ShapedText {
                 ambient = ambient.max(info.ambient_ascent_pt);
             }
         }
+        // L-MIXBOX (R-02): the highest ascent over the lowest descent.
+        if ascent.is_finite() {
+            single = single.max(((ascent + descent) * 20.0).round() as i32);
+        }
         if !ascent.is_finite() {
             ascent = nominal_ascent;
             descent = nominal_descent;

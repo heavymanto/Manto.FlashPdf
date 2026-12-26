@@ -17408,11 +17408,22 @@ fn compose_segment(
 /// the tab line carries the pre text plus its leader and post, so
 /// its box grows to the tallest ink.
 fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
+    let ascent_pt = a.ascent_pt.max(b.ascent_pt);
+    let descent_pt = a.descent_pt.max(b.descent_pt);
+    // L-MIXBOX (R-02): two boxes of text make one; an image or a grid
+    // keeps a single of its own.
+    let height_tw = |ascent: f64, descent: f64| ((ascent + descent) * 20.0).round() as i32;
+    let text = |line: &LineMetrics| line.single_tw == height_tw(line.ascent_pt, line.descent_pt);
+    let single_tw = if text(&a) && text(&b) {
+        height_tw(ascent_pt, descent_pt)
+    } else {
+        a.single_tw.max(b.single_tw)
+    };
     LineMetrics {
-        ascent_pt: a.ascent_pt.max(b.ascent_pt),
+        ascent_pt,
         ambient_ascent_pt: 0.0,
-        descent_pt: a.descent_pt.max(b.descent_pt),
-        single_tw: a.single_tw.max(b.single_tw),
+        descent_pt,
+        single_tw,
         blank_single_tw: 0,
     }
 }
