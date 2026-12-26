@@ -283,3 +283,36 @@ fn boxes_stack_by_their_relative_height() {
     let steps: Vec<i32> = lefts.iter().map(|left| left - first).collect();
     assert_eq!(steps, [0, 2000, 1000]);
 }
+
+#[test]
+fn a_quarter_turn_moves_the_text_with_the_corner() {
+    // L-BOXTURN (`sonda277.py`): the outline turns around its centre; the
+    // text stays upright, on the width it had, from the corner of the
+    // turned outline.
+    let boxes = |rotation: i64| {
+        let turned = format!(r#"<wps:spPr><a:xfrm rot="{rotation}"/>"#);
+        let shape = text_box(1000, 3000)
+            .replace("<wps:spPr>", &turned)
+            .replace("<w:p/>", "<w:p><w:r><w:t>word</w:t></w:r></w:p>");
+        let composed = compose(&par("", &shape));
+        let page = &composed.document.pages[0];
+        let place = |shape: &pdf_out::RenderTextbox| {
+            let at = (shape.x_tw.get(), shape.y_tw.get());
+            (at, shape.width_tw.get(), shape.height_tw.get())
+        };
+        page.textboxes
+            .iter()
+            .map(|shape| (place(shape), shape.fill.is_some(), shape.lines.len()))
+            .collect::<Vec<_>>()
+    };
+    let ((x, y), width, height) = boxes(0)[0].0;
+    assert_eq!((width, height), (3000, 1440));
+    let corner = (x + 780, y - 780);
+    for quarter in [5_400_000, 16_200_000] {
+        let expected = [
+            ((corner, 1440, 3000), true, 0),
+            ((corner, 3000, 1440), false, 1),
+        ];
+        assert_eq!(boxes(quarter), expected);
+    }
+}
