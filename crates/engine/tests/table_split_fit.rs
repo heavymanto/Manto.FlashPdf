@@ -518,14 +518,12 @@ fn the_last_line_of_a_taller_cell_moves_with_its_after() {
 }
 
 #[test]
-fn the_text_stays_while_the_minimum_height_is_not_spent() {
-    // The reference of L4-163, page 1: 538 twips of the 700 fit on
-    // the page, and the next one opens with the 162 left.
-    let composed = compose_table(
-        &TempDir::new("split-floor-left"),
-        &(fillers(63) + &two_line_row(700)),
-    );
-    assert_eq!(composed.document.pages.len(), 2);
+fn a_row_of_a_single_cell_keeps_its_last_line() {
+    // The reference of L4-163, page 1.
+    let body = two_line_row(300);
+    let second = body.rfind("<w:tc>").expect("the second cell");
+    let end = body.rfind("</w:tc>").expect("its end") + "</w:tc>".len();
+    let body = format!("{}{}", &body[..second], &body[end..]);
+    let composed = compose_table(&TempDir::new("split-one-cell"), &(fillers(63) + &body));
     assert!(baselines(&composed, 0).contains(&15976));
-    assert_eq!(baselines(&composed, 1), [720 + 162 + 176]);
 }
