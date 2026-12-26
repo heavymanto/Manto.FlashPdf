@@ -302,6 +302,9 @@ fn the_spacing_of_a_rotated_paragraph_is_mirrored() {
     // ... and the space before right of the first.
     assert_eq!(one(BEFORE, "top"), one(PLAIN, "top"));
     assert_eq!(one(PLAIN, "bottom") - one(BEFORE, "bottom"), 100);
+    // What an "at least" height adds stands before the line.
+    let tall = r#"w:before="0" w:after="0" w:line="400" w:lineRule="atLeast""#;
+    assert!(one(tall, "top") > one(PLAIN, "top") + 100);
     // Between two paragraphs both are there.
     let step = |spacing| {
         let x = stacked(&["ab", "cd"], spacing, "top");
