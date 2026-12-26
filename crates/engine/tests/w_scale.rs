@@ -234,15 +234,13 @@ fn a_justified_scaled_line_reaches_the_margin() {
         let lines = &composed.document.pages[0].lines;
         assert!(lines.len() > 1);
         let run = lines[0].runs.last().expect("a full line places a run");
-        // The space the break swallows draws past the margin.
-        let glyphs = run.glyphs.iter().take(run.glyphs.len() - 1);
-        run.x_tw.to_points() + glyphs.map(|glyph| glyph.advance_pt).sum::<f64>()
+        run.x_tw.to_points() + run.glyphs.iter().map(|glyph| glyph.advance_pt).sum::<f64>()
     };
     let natural = end("");
     for percent in [80, 120] {
         let scaled = end(&format!(r#"<w:w w:val="{percent}"/>"#));
         assert!(
-            (scaled - natural).abs() < 1.0,
+            (scaled - natural).abs() < 0.5,
             "{percent}: {scaled} {natural}"
         );
     }
