@@ -32,6 +32,23 @@ L5-172 entra in classe B.
 **Residuo noto**: con le metriche naturali dei font l'arrotondamento può aggiungere 2-3 twip
 (L4-077, L4-087: 0,2 pt sotto l'intestazione della tabella, SSIM −0,01/−0,02).
 
+## 2-bis. L-VMERGE-PAGES — il testo unito passa di pagina con le righe
+
+Il testo della cella unita è un flusso a sé, che scorre accanto alle righe della regione:
+
+- non trattiene mai la prima riga: le righe seguenti si dispongono accanto, nella stessa pagina;
+- si ferma dove si fermano le righe della pagina (anche quando la riga seguente scende intera,
+  per esempio con `w:cantSplit`) e riprende in cima alla parte di regione della pagina dopo;
+- se è più lungo, l'**ultima** riga della regione si allunga e si divide con lui, anche con
+  `w:cantSplit`; ogni parte si chiude sotto l'ultima riga di testo;
+- una riga «almeno» che sfora la pagina mentre il testo unito prosegue si divide, non scende intera.
+
+Evidenza: `sonda250.py`, 16 casi su 17 uguali a LibreOffice 26.2.7.3. Sul corpus L5-173 da C ad A,
+L4-150 da B ad A, L5-214 da 28 a 27 pagine come il riferimento.
+
+**Residui**: con `w:cantSplit` e la prima riga più alta della pagina LibreOffice divide anche
+l'ultima riga (caso `j`); celle unite che contengono tabelle e celle ruotate restano nella loro riga.
+
 ## 3. Ipotesi smentita
 
 Un paragrafo che contiene solo un'interruzione di pagina e non sta nella pagina **apre una pagina
