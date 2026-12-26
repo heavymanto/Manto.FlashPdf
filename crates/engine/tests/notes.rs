@@ -641,3 +641,51 @@ fn a_direct_superscript_does_not_reach_the_note_mark() {
     let mark = &line_at(&composed.document.pages[0], 16074).runs[0];
     assert_eq!((mark.size_pt, mark.baseline_offset_tw.get()), (11.0, 0));
 }
+
+#[test]
+fn the_named_style_shapes_every_note_mark() {
+    // L-NOTEMARK (`sonda284.py`-`sonda286.py`): the style NAMED "footnote
+    // reference" answers for every mark, whatever the run declares.
+    let dir = TempDir::new("note-mark-style");
+    let styled = |id: &str, name: &str, props: &str| {
+        format!(
+            r#"<w:style w:type="character" w:styleId="{id}"><w:name w:val="{name}"/><w:rPr>{props}</w:rPr></w:style>"#
+        )
+    };
+    let extra = styled(
+        "Rif",
+        "footnote reference",
+        r#"<w:vertAlign w:val="superscript"/>"#,
+    ) + &styled("Big", "Big", r#"<w:sz w:val="44"/>"#);
+    let sheet = styles().replace("</w:styles>", &format!("{extra}</w:styles>"));
+    let marks = [
+        "",
+        r#"<w:rStyle w:val="Big"/>"#,
+        r#"<w:color w:val="FF0000"/>"#,
+    ];
+    let mut body = String::new();
+    let mut entries = String::new();
+    for (index, mark) in marks.iter().enumerate() {
+        let id = index as u32 + 1;
+        body += &reference("footnote", id);
+        let mark = format!("<w:r><w:rPr>{mark}</w:rPr><w:footnoteRef/></w:r>");
+        entries += &footnote_entry(id as i32, &paragraph(&(mark + &run(RPR, "Uno"))));
+    }
+    dir.write("Probe.ttf", &ttf(&notes_face()));
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&paragraph(&(run(RPR, "Nota") + &body)))
+        .with_styles(&sheet)
+        .with_footnotes(&footnotes_part(&entries));
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    for line in &lines[lines.len() - 3..] {
+        let mark = &line.runs[0];
+        assert_eq!((mark.size_pt, mark.baseline_offset_tw.get()), (6.4, 74));
+        assert_eq!(mark.color, line.runs[1].color);
+    }
+}
