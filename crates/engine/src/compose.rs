@@ -1797,7 +1797,7 @@ pub fn assemble_document(
                     .collect(),
                 textboxes: stacked(&page.textboxes)
                     .into_iter()
-                    .map(|tb| {
+                    .flat_map(|tb| {
                         // C3b (G3): the composed lines of a textbox
                         // are its OWN - the walk's parallel vectors
                         // pair by source index. The old
@@ -1849,7 +1849,7 @@ pub fn assemble_document(
                                 }
                             })
                             .collect();
-                        pdf_out::RenderTextbox {
+                        let shape = pdf_out::RenderTextbox {
                             x_tw: mantoconvert_units::Twips::new(tb.x_tw),
                             y_tw: mantoconvert_units::Twips::new(tb.y_tw),
                             width_tw: mantoconvert_units::Twips::new(tb.width_tw),
@@ -1869,7 +1869,8 @@ pub fn assemble_document(
                                 &tb.position,
                             )),
                             lines,
-                        }
+                        };
+                        turned(shape, tb.position.rotation_60000)
                     })
                     .collect::<Vec<_>>()
                     .into_iter()
@@ -11231,6 +11232,28 @@ fn stacked(textboxes: &[layout::Textbox]) -> Vec<&layout::Textbox> {
     let mut order: Vec<_> = textboxes.iter().collect();
     order.sort_by_key(|textbox| textbox.position.z_index);
     order
+}
+
+/// A box after a quarter turn (L-BOXTURN, R-17): the outline turns around
+/// its centre, the text stays upright on the width it had and starts from
+/// the corner of the turned outline. Any other angle is a declared lacuna.
+fn turned(mut shape: pdf_out::RenderTextbox, rotation: i64) -> Vec<pdf_out::RenderTextbox> {
+    const QUARTER: i64 = 90 * 60_000;
+    if !matches!(rotation.rem_euclid(4 * QUARTER), q if q == QUARTER || q == 3 * QUARTER) {
+        return vec![shape];
+    }
+    let shift = (shape.width_tw.get() - shape.height_tw.get()) / 2;
+    shape.x_tw = Twips::new(shape.x_tw.get() + shift);
+    shape.y_tw = Twips::new(shape.y_tw.get() - shift);
+    let outline = pdf_out::RenderTextbox {
+        width_tw: shape.height_tw,
+        height_tw: shape.width_tw,
+        lines: Vec::new(),
+        ..shape.clone()
+    };
+    shape.fill = None;
+    shape.stroke = None;
+    vec![outline, shape]
 }
 
 /// Puts the lines of the sections with a document grid on it (law
