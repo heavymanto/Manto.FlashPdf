@@ -6921,6 +6921,7 @@ fn compose_note_flow(
             marker.props.font_family = None;
             marker.props.font_theme = None;
             marker.props.font_size = None;
+            marker.props.vert_align = None;
             let mark = Run {
                 style_id: marker.style_id,
                 props: marker.props,
