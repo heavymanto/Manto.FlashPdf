@@ -6480,10 +6480,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let exact_row = table.rows[active]
                         .tr_height
                         .is_some_and(|tr| tr.rule == HeightRule::Exact);
+                    // L-FLOATMIN (R-32): in a floating table a row splits
+                    // only when its minimum height fits.
+                    let floating_minimum = top_float.is_some()
+                        && table.rows[active].tr_height.is_some_and(|tr| {
+                            tr.rule == HeightRule::AtLeast && b + tr.val.get() > fit_bottom
+                        });
                     let would_split = !placement.remaining.is_empty() || placement.trailing_split;
                     if ((declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
                         && (cant_split_row
                             || exact_row
+                            || floating_minimum
                             || (placement.remaining.is_empty() && !placement.trailing_split)))
                         || (cant_split_row && would_split))
                         && current.len() > column.start

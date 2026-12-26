@@ -50,3 +50,12 @@ Riferimenti 26.2.7.3: L6-237 pagina 19 (da C ad A), L4-114 pagina 1, L5-192.
 
 **Lacuna:** in L4-163 (riga di **una sola cella**, tre righe di testo) la 26.2.7.3 lascia il testo e la 26.8.3.1 lo sposta.
 Le righe di una sola cella restano quindi come prima. Che la differenza dipenda dal numero di celle è un'ipotesi: c'è un solo caso.
+
+## L-FLOATMIN — nelle tabelle flottanti (26 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una tabella flottante (`w:tblpPr`) una riga con altezza minima si divide **solo se l'altezza minima ci sta** nello spazio
+rimasto sulla pagina; altrimenti passa intera alla pagina seguente, anche se è la prima riga della tabella e anche se il minimo
+supera la pagina. Le tabelle nel flusso seguono invece la regola in cima a questo documento.
+
+Evidenza: `sonda202.py` (60 casi, i 30 delle tabelle ferme già giusti), `sonda203.py` (36 casi). Documento: L4-162.
+**Lacuna:** con un minimo più alto della pagina apriamo una pagina vuota in più. **Non imitato:** con una tabella che apre sotto un testo e un minimo poco più alto dello spazio LibreOffice perde del testo (2 casi).
