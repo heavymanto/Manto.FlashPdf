@@ -23,15 +23,9 @@
 //! off-map character, so the three codepoints ride Lucida Sans
 //! Unicode while the golden rides the italic face.
 //!
-//! The law is an ALLOWLIST, not a generic L1-first: on the 06399
-//! paper the golden keeps `,` `.` `:` `;` `/` `<` `>` `→` `−` `∂`
-//! `∞` `∩` `≠` `≡` `≥` `♠` `♣` on OpenSymbol even though
-//! LiberationSerif carries every one of them (the measured confine,
-//! `papers_chain.py`) - and the four T31b codepoints (`↦` `⋃` `⋄`
-//! `⋆`) stay on Lucida in BOTH engines. Only the three measured
-//! codepoints try the L1 face BEFORE the fallback chain; a
-//! codepoint the L1 face lacks falls through to the chain intact
-//! (OpenSymbol, then Lucida).
+//! L-MATHFONT re-pin: the text face comes before OpenSymbol for every
+//! character it carries, brackets aside; the four T31b codepoints (`↦`
+//! `⋃` `⋄` `⋆`), on neither, stay on Lucida.
 
 mod support;
 
@@ -58,9 +52,7 @@ fn styles() -> String {
 
 /// The L1 italic fixture of the allowlist suite: the math face plus
 /// the three allowlist codepoints (the real LiberationSerif-Italic
-/// carries all three) and the comma of the boundary pin (the real
-/// face carries it too - the confine is that the comma still rides
-/// OpenSymbol).
+/// carries all three) and the signs both text and symbol faces carry.
 fn italic_l1() -> FaceSpec {
     FaceSpec::math_italic()
         .with_glyph('\u{2206}', 1024) // ∆ INCREMENT
@@ -69,13 +61,26 @@ fn italic_l1() -> FaceSpec {
         .with_ink('\u{00b5}', 256, 768, -128, 768)
         .with_glyph('\u{2219}', 1024) // ∙ BULLET OPERATOR
         .with_ink('\u{2219}', 256, 768, -128, 768)
-        .with_glyph(',', 512)
-        .with_ink(',', 128, 384, 0, 256)
+        .with_signs()
 }
 
-/// The probe OpenSymbol face: the REAL face carries the confine
-/// punctuation (`papers_chain.py`: the 06399 golden subset) and NOT
-/// the allowlist codepoints - the fixture mirrors both facts.
+/// The signs of L-MATHFONT, on every face of the fixture.
+trait WithSigns {
+    fn with_signs(self) -> Self;
+}
+
+impl WithSigns for FaceSpec {
+    fn with_signs(self) -> Self {
+        [',', '\u{2192}', '<', '/', '|', '[', '(']
+            .into_iter()
+            .fold(self, |face, sign| {
+                face.with_glyph(sign, 512).with_ink(sign, 128, 384, 0, 256)
+            })
+    }
+}
+
+/// The probe OpenSymbol face: like the real one it carries the signs and
+/// NOT the allowlist codepoints.
 fn open_symbol() -> FaceSpec {
     FaceSpec {
         family: "OpenSymbol".to_string(),
@@ -87,8 +92,7 @@ fn open_symbol() -> FaceSpec {
         inks: Vec::new(),
         postscript_name: Some("OpenSymbol".to_string()),
     }
-    .with_glyph(',', 400)
-    .with_ink(',', 100, 800, 0, 300)
+    .with_signs()
 }
 
 /// The probe Lucida face: carries the four T31b codepoints' shape
@@ -121,7 +125,10 @@ fn lucida() -> FaceSpec {
 fn compose(dir: &TempDir, zone_body: &str, italic: FaceSpec) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     dir.write("LiberationSerif-Italic.ttf", &ttf(&italic));
-    dir.write("LiberationSerif.ttf", &ttf(&FaceSpec::math_regular()));
+    dir.write(
+        "LiberationSerif.ttf",
+        &ttf(&FaceSpec::math_regular().with_signs()),
+    );
     dir.write("OpenSymbol.ttf", &ttf(&open_symbol()));
     dir.write("LucidaSansUnicode.ttf", &ttf(&lucida()));
     let body = format!("<w:p>{zone_body}</w:p>");
@@ -200,21 +207,37 @@ fn allowlist_bullet_operator_renders_from_the_l1_italic_face() {
     assert_rides_the_l1_italic_face(&composed, '\u{2219}');
 }
 
-#[test]
-fn the_comma_stays_on_open_symbol() {
-    // The confine pin: `,` is off the map AND on BOTH the L1 italic
-    // face and OpenSymbol - the golden keeps it on OpenSymbol, so
-    // the law must NOT become a generic L1-first (the 06399
-    // measured boundary).
-    let dir = TempDir::new("l1-comma");
-    let body = "<m:oMath><m:r><m:t>a,c</m:t></m:r></m:oMath>";
-    let composed = compose(&dir, body, italic_l1());
+/// The font of the middle atom of `a<char>c`.
+fn face_of(label: &str, character: char, xml: &str) -> String {
+    let dir = TempDir::new(label);
+    let body = format!("<m:oMath><m:r><m:t>a{xml}c</m:t></m:r></m:oMath>");
+    let composed = compose(&dir, &body, italic_l1());
     let math = zone(&composed);
-    assert_eq!(math.atoms.len(), 3, "a, the comma, c");
-    assert_eq!(
-        composed.document.fonts[math.atoms[1].font].name, "OpenSymbol",
-        "the confine punctuation rides OpenSymbol"
-    );
+    let atom = math
+        .atoms
+        .iter()
+        .find(|atom| atom.text == character)
+        .unwrap_or_else(|| panic!("{character:?} renders"));
+    composed.document.fonts[atom.font].name.clone()
+}
+
+#[test]
+fn the_text_faces_come_before_open_symbol() {
+    // L-MATHFONT (`sonda236.py`, `sonda240.py`, LibreOffice 26.2.7.3):
+    // every face of this fixture carries the comma, the arrow and the
+    // brackets. The text face wins everywhere but on the brackets. This
+    // re-pins the 06399 reading, which kept `,` and `→` on OpenSymbol.
+    for (label, character, xml, face) in [
+        ("mf-comma", ',', ",", "LiberationSerif-Italic"),
+        ("mf-arrow", '\u{2192}', "\u{2192}", "LiberationSerif-Italic"),
+        ("mf-less", '<', "&lt;", "LiberationSerif"),
+        ("mf-slash", '/', "/", "LiberationSerif"),
+        ("mf-bar", '|', "|", "LiberationSerif"),
+        ("mf-open", '[', "[", "OpenSymbol"),
+        ("mf-paren", '(', "(", "OpenSymbol"),
+    ] {
+        assert_eq!(face_of(label, character, xml), face, "{character:?}");
+    }
 }
 
 #[test]
