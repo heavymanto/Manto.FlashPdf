@@ -1408,9 +1408,15 @@ impl ShapedText {
         let mut nominal_ascent = f64::NEG_INFINITY;
         let mut nominal_descent = f64::NEG_INFINITY;
         let mut contributed = false;
-        for glyph in &self.glyphs[start..end] {
+        let mut blank = 0;
+        let text_end = self.text_end(start, end);
+        for (index, glyph) in self.glyphs[start..end].iter().enumerate() {
             let info = &self.runs[glyph.run];
             if info.metrics_exempt {
+                // L-BLANKLEAD: not the blanks that close the line.
+                if start + index < text_end {
+                    blank = blank.max(info.single_tw);
+                }
                 continue;
             }
             contributed = true;
@@ -1450,7 +1456,7 @@ impl ShapedText {
                 ambient_ascent_pt: if ambient.is_finite() { ambient } else { ascent },
                 descent_pt: descent,
                 single_tw: single,
-                blank_single_tw: 0,
+                blank_single_tw: blank,
             },
         }
     }

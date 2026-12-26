@@ -263,3 +263,20 @@ com'è**. Vale per ogni testo scritto con quel font, anche latino.
 
 Test: `shaping/tests/line_metrics.rs`; sonde 181-184. **Lacune:** apici, pedici, `w:position`, caselle ed equazioni usano
 ancora le metriche del font senza il fattore.
+
+## L-BLANKLEAD — lo spazio alto dentro la riga (26 dicembre 2026)
+
+Un run di soli spazi non alza la riga (T30c), ma con interlinea proporzionale **sopra 240** LibreOffice 26.2.7.3 conta il
+suo font nella parte aggiunta **dopo l'ultima riga del paragrafo** (`sonda210.py`, `sonda211.py`, `sonda212.py`):
+
+    extra = trunc((L - 240) / 240 × max(altezza del testo, altezza degli spazi interni))
+
+- vale per lo spazio di un altro font (quello orientale di `w:hint="eastAsia"`) come per uno spazio di corpo maggiore;
+- **non** vale per gli spazi che chiudono la riga, per i passi tra righe dello stesso paragrafo, né con interlinea fino a 240.
+
+`LineMetrics::blank_single_tw` (I-05) porta la misura. Documenti: L6-235, L5-189, L4-097, L4-098.
+
+**Lacune.** Una tabulazione di font più alto segue la stessa legge e da noi non conta. A interlinea doppia l'altezza dei
+font orientali è corta di 0,4 pt a corpo 10,5.
+
+Test: `shaping/tests/boundary_advance.rs`, `shaping/tests/line_metrics.rs`.
