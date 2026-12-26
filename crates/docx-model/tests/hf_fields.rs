@@ -212,8 +212,8 @@ fn page_instruction_is_case_insensitive() {
 fn cached_result_runs_do_not_render_and_the_placeholder_sits_in_the_end_run() {
     // The cached value between `separate` and `end` never renders
     // (the engine evaluates fresh values), and the placeholder is
-    // emitted into the run that carries the closing `fldChar end` -
-    // pinned here by that run's distinctive 8 pt size.
+    // emitted into the run that carries the closing `fldChar end`, the
+    // last one.
     let document = parse_footer(&field_paragraph(
         "Pagina ",
         &instr(" PAGE "),
@@ -226,22 +226,14 @@ fn cached_result_runs_do_not_render_and_the_placeholder_sits_in_the_end_run() {
         "Pagina ",
         "the cached result must not survive as text"
     );
-    let end_runs: Vec<&docx_model::Run> = paragraph
-        .runs
-        .iter()
-        .filter(|run| run.props.font_size.map(|size| size.get()) == Some(16))
-        .collect();
-    assert_eq!(
-        end_runs.len(),
-        1,
-        "the fixture writes exactly one 8 pt run (the end run)"
-    );
+    let end_run = paragraph.runs.last().expect("the runs of the field");
     assert!(
-        end_runs[0]
-            .content
-            .iter()
-            .any(|content| matches!(content, RunContent::Field(_))),
+        matches!(end_run.content[..], [RunContent::Field(_)]),
         "the placeholder must sit in the run that closes the field"
+    );
+    assert_eq!(
+        end_run.props.font_size, None,
+        "the format of the closing run never counts (L-FIELDFORMAT)"
     );
 }
 

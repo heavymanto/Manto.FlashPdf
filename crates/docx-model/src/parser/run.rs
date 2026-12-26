@@ -91,6 +91,22 @@ struct OpenField {
     /// Decided at the `separate`, from the instruction accumulated so
     /// far, like `evaluable`.
     toc: bool,
+    /// Law L-FIELDFORMAT: the style and the properties the evaluated
+    /// value wears - the first instruction run's, completed by those of
+    /// the separator (of the end without one).
+    format: Option<FieldFormat>,
+}
+
+/// The style and the direct properties of a run.
+type FieldFormat = (Option<String>, crate::run::RunProps);
+
+/// `format` completed by what `run` declares.
+fn completed_format(format: Option<FieldFormat>, run: &Run) -> FieldFormat {
+    let (style, props) = format.unwrap_or_default();
+    (
+        style.or_else(|| run.style_id.clone()),
+        props.completed_by(run.props.clone()),
+    )
 }
 
 impl FieldState {
@@ -244,6 +260,8 @@ pub(crate) fn parse_run(
         revision,
         ..Run::default()
     };
+    // The format of the field this run closes (law L-FIELDFORMAT).
+    let mut field_format = None;
     loop {
         let event = scanner.next()?;
         let empty = matches!(event, Event::Empty(_));
@@ -364,6 +382,7 @@ pub(crate) fn parse_run(
                                     evaluable: false,
                                     checkbox,
                                     toc: false,
+                                    format: None,
                                 });
                             }
                             Some("end") => {
@@ -381,6 +400,11 @@ pub(crate) fn parse_run(
                                 // run, the one that carries the
                                 // closing `fldChar end`.
                                 if let Some(field) = fields.open.pop() {
+                                    field_format = Some(if field.separated {
+                                        field.format.clone().unwrap_or_default()
+                                    } else {
+                                        completed_format(field.format.clone(), &run)
+                                    });
                                     // G3 (law L-FORMCHECK): a checkbox
                                     // field renders - the atom lands on
                                     // THIS run (the one LibreOffice
@@ -426,6 +450,8 @@ pub(crate) fn parse_run(
                             Some("separate") => {
                                 if let Some(field) = fields.open.last_mut() {
                                     field.separated = true;
+                                    field.format =
+                                        Some(completed_format(field.format.take(), &run));
                                     field.toc = starts_with_toc(fields.instruction.trim());
                                     if context.is_part() {
                                         field.evaluable = is_evaluable(fields.instruction.trim());
@@ -470,6 +496,11 @@ pub(crate) fn parse_run(
                             let text = collect_text(scanner, "w:instrText")?;
                             if !fields.open.is_empty() {
                                 fields.instruction.push_str(&text);
+                            }
+                            if let Some(field) = fields.open.last_mut() {
+                                field
+                                    .format
+                                    .get_or_insert_with(|| completed_format(None, &run));
                             }
                         }
                     }
@@ -574,6 +605,12 @@ pub(crate) fn parse_run(
             // Whitespace and comments between run children.
             _ => {}
         }
+    }
+    if let Some((style_id, props)) = field_format
+        && matches!(run.content[..], [RunContent::Field(_)])
+    {
+        run.style_id = style_id;
+        run.props = props;
     }
     if run.hidden {
         run.content.clear();
