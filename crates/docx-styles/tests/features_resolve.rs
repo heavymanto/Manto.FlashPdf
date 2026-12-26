@@ -122,13 +122,16 @@ fn f01_body_resolves_doc_defaults() {
 #[test]
 fn f01_report_notes_and_dropped() {
     // The template theme leaves the East-Asian and complex-script
-    // slots empty: noted per slot (R-01 par. 4.4). The closure of
+    // slots empty (R-01 par. 4.4). The closure of
     // f-01 is docDefaults + Normal + Title (+ the empty default
     // character style): the formatting the vocabulary does not
     // carry is counted (R-01 D6/D9).
     let (document, styles) = open_feature("f-01");
     let report = styles.report();
-    assert!(report.notes.contains(&StyleNote::ThemeFontUnresolved {
+    // L-EATHEME re-pin: the settings bind the eastAsia theme language to
+    // `ja-JP` and the theme carries a `Jpan` face, so the slot resolves
+    // (`sonda209.py`).
+    assert!(!report.notes.contains(&StyleNote::ThemeFontUnresolved {
         slot: ThemeSlot::EastAsia
     }));
     // G3 (law L-EMPTYFONT) re-pin: a DECLARED-EMPTY cs slot is a
