@@ -402,7 +402,7 @@ impl ShapedText {
             if end_budget
                 && compression > 0.0
                 && !self.ellipsis_cliff(start, total)
-                && self.prefix[total] - self.prefix[start]
+                && self.prefix[total] - self.prefix[start] + self.italic_room_pt(start, end)
                     <= width_pt + compression * self.space_advance_sum(start, total)
             {
                 lines.push(self.line(start, total, BreakKind::ParagraphEndCompressed, true));
@@ -593,16 +593,24 @@ impl ShapedText {
                     // its own spaces - the quarter cap, halved
                     // against the alternative stretch, zeroed past
                     // the ellipsis cliff.
-                    let budget = self.space_budget(
-                        &opportunities,
-                        index,
-                        start,
-                        start_byte,
-                        hang_end,
-                        width_pt,
-                        compression,
-                    );
-                    let fits = self.prefix[carrier + 1] - self.prefix[start] <= width_pt;
+                    // Only a piece that overflows is squeezed: the
+                    // italic room alone never asks for it (L-SLANTFIT).
+                    let budget = if piece > width_pt {
+                        self.space_budget(
+                            &opportunities,
+                            index,
+                            start,
+                            start_byte,
+                            hang_end,
+                            width_pt,
+                            compression,
+                        )
+                    } else {
+                        0.0
+                    };
+                    // L-SPACEBREAK: on a squeezed line the space before
+                    // the sign fits when the squeeze makes room for it.
+                    let fits = self.prefix[carrier + 1] - self.prefix[start] <= width_pt + budget;
                     if opportunity.glued && fits
                         || piece + self.italic_room_pt(start, hang_end) > width_pt + budget
                     {
