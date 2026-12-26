@@ -804,3 +804,99 @@ fn a_number_taller_than_its_line_shrinks() {
         assert_eq!(found, width(size), "{name}");
     }
 }
+
+/// One line of the probe face, with the given paragraph properties.
+fn numbered_para(text: &str, ppr: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>{}"#,
+            r#"</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/></w:rPr><w:t>{}</w:t></w:r></w:p>"#,
+        ),
+        ppr, text
+    )
+}
+
+fn number_texts(composed: &engine::Composed, page: usize) -> Vec<String> {
+    let numbers = numbers_of(composed, page).into_iter();
+    numbers.map(|number| number.text).collect()
+}
+
+#[test]
+fn an_empty_section_mark_is_not_numbered() {
+    // L-LNMARK (R-02, `sonda263.py`): the paragraph that only carries
+    // the section break has no number; an empty paragraph has one.
+    let mark =
+        format!(r#"<w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr>{SECTPR_LNNUM}</w:pPr></w:p>"#);
+    let body = numbered_para("", "") + &mark + &numbered_para("dopo", "");
+    let dir = TempDir::new("lnnum-mark");
+    let spec = DocxSpec::a4(&["prima"])
+        .with_extra_body(&body)
+        .with_sectpr(SECTPR_LNNUM);
+    let composed = compose(&dir, &spec).expect("the document composes");
+    assert_eq!(number_texts(&composed, 0), ["1", "2"]);
+    assert_eq!(number_texts(&composed, 1), ["3"]);
+}
+
+/// A line, a floating table of 36 rows of 1100 tw over three pages, two
+/// lines: the numbers of each page, with their baselines.
+fn beside_a_float(tag: &str, x: i32, width: i32) -> Vec<Vec<(String, i32)>> {
+    let row = format!(
+        concat!(
+            r#"<w:tr><w:trPr><w:trHeight w:val="1100"/></w:trPr><w:tc><w:tcPr>"#,
+            r#"<w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>{p}</w:tc></w:tr>"#,
+        ),
+        w = width,
+        p = numbered_para("cella", "")
+    );
+    let body = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblpPr w:leftFromText="141" w:rightFromText="141""#,
+            r#" w:vertAnchor="text" w:tblpX="{x}" w:tblpY="1"/><w:tblW w:w="{w}" w:type="dxa"/>"#,
+            r#"<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="{w}"/></w:tblGrid>"#,
+            r#"{rows}</w:tbl>{after}{after}"#,
+        ),
+        x = x,
+        w = width,
+        rows = row.repeat(36),
+        after = numbered_para("dopo", "")
+    );
+    let dir = TempDir::new(tag);
+    let spec = DocxSpec::a4(&["prima"])
+        .with_extra_body(&body)
+        .with_sectpr(SECTPR_LNNUM);
+    let composed = compose(&dir, &spec).expect("the document composes");
+    (0..composed.document.pages.len())
+        .map(|page| {
+            let numbers = numbers_of(&composed, page).into_iter();
+            let numbers = numbers.map(|n| (n.text, n.baseline_tw));
+            // A wide table brings its own text left of the margin.
+            numbers.filter(|(text, _)| text != "cella").collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_floating_table_takes_a_number_on_every_page_it_leaves() {
+    // L-LNFLOAT (R-02, `sonda263.py`): the line that anchors the table
+    // repeats on every page the table goes on from, and is counted.
+    let texts = |page: &Vec<(String, i32)>| -> Vec<String> {
+        page.iter().map(|(text, _)| text.clone()).collect()
+    };
+    // As wide as the text: the line stands below the rows.
+    let pages = beside_a_float("lnnum-float", 1, 10400);
+    assert_eq!(pages.len(), 3, "{pages:?}");
+    assert_eq!(texts(&pages[0]), ["1", "2"]);
+    assert_eq!(texts(&pages[1]), ["3"]);
+    assert_eq!(texts(&pages[2]), ["4", "5"]);
+    assert!(pages[1][0].1 > 720 + 13 * 1100, "{pages:?}");
+    // Past both edges of the text: at its own place on the first page,
+    // below the last whole row on the others.
+    let pages = beside_a_float("lnnum-float-wide", -300, 11200);
+    assert_eq!(texts(&pages[0]), ["1", "2"]);
+    assert!(pages[0][1].1 < 720 + 1100, "{pages:?}");
+    // With room beside it: at the top.
+    let pages = beside_a_float("lnnum-float-narrow", 1, 4000);
+    assert_eq!(texts(&pages[1]), ["3"]);
+    assert!(pages[1][0].1 < 720 + 400, "{pages:?}");
+}

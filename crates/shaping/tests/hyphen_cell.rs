@@ -277,28 +277,17 @@ fn body_trailing_space_hangs_on_the_token_line() {
     assert_eq!(body[0].text, "20-29 ");
 }
 
-/// The R-03 par. 4.3 razor for every OTHER hyphen, pinned verbatim on
-/// both sides (the T10 law re-confirmed by the P6R replica): a
-/// letter-preceded hyphen divides at slack <= run + c and refuses one
-/// point beyond.
+/// Every OTHER hyphen divides whatever the slack (L-HYPHENFREE,
+/// `sonda252.py`): the par. 4.3 razor this test once pinned belonged
+/// to the slashes of its probe.
 #[test]
-fn letter_preceded_hyphen_keeps_the_threshold() {
+fn letter_preceded_hyphen_divides_at_any_slack() {
     let text = format!("aa-qq.{}", "z".repeat(30));
-    // run('qq') = 2, c = 18.5 -> threshold 20.5; piece 'aa-' = 3.
-    let used = break_uniform(&text, 23.0);
-    assert_eq!(used[0].text, "aa-", "slack 20 <= 20.5 divides: {used:?}");
-    assert_eq!(used[0].break_kind, BreakKind::HyphenDivision);
-    let refused = break_uniform(&text, 24.5);
-    assert_eq!(
-        refused[0].break_kind,
-        BreakKind::EmergencyCut,
-        "slack 21.5 > 20.5 refuses: {refused:?}"
-    );
-    assert_eq!(
-        refused[0].text.len(),
-        24,
-        "the emergency cut fills the filo"
-    );
+    for width in [23.0, 24.5, 30.0] {
+        let lines = break_uniform(&text, width);
+        assert_eq!(lines[0].text, "aa-", "at {width}: {lines:?}");
+        assert_eq!(lines[0].break_kind, BreakKind::HyphenDivision);
+    }
 }
 
 /// The mid-line form (the lawA4 probe): a numeric token after other

@@ -104,6 +104,22 @@ successiva verso sinistra (anche una rottura da spazio: la parola intera scende)
 
 ### 4.3 Idoneità della divisione dopo trattino (D3)
 
+> **Errata L-HYPHENFREE · 26 dic 2026** (`sonda252.py`, `sonda253.py`, `sonda254.py`, LibreOffice
+> 26.2.7.3): **la soglia non esiste**. Una divisione dopo trattino il cui pezzo entra nel filo è
+> sempre idonea, qualunque sia lo spazio che resta e il segno che segue (15 segni, parola a inizio
+> riga e a metà riga, 34 larghezze). La soglia qui sotto era stata misurata solo su indirizzi web:
+> era l'effetto della **barra**. La legge della barra è questa:
+>
+> - la prima parola del paragrafo (anche dopo spazi iniziali) divide liberamente dopo `/`, `!`, `?`;
+> - ogni altra parola divide solo se il pezzo, contato **dall'inizio della parola**, ha almeno 66
+>   caratteri; vale nella riga in cui la parola sfora e in tutte quelle che raggiunge;
+> - se il segno entra nella riga ma il conteggio lo rifiuta, scende la parola **intera**: i suoi
+>   trattini a sinistra non sono una via d'uscita. Se la parola è già a inizio riga, si taglia
+>   all'ultimo carattere che entra.
+>
+> Effetto sul corpus: L1-006 da B ad A con il 100% delle righe uguali; L5-227 SSIM +0,004.
+> `K_HYPHEN_DIVISION` resta nel contratto I-05 ma non è più letta.
+
 Una divisione dopo trattino, il cui pezzo entra nel filo, è **idonea** sse:
 
 ```

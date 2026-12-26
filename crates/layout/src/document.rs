@@ -24,7 +24,7 @@ use shaping::LineMetrics;
 
 use crate::error::LayoutError;
 use crate::page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};
-use crate::table::{CellBlock, FlowBlock, TableCellFlow, TableFlow};
+use crate::table::{CellBlock, FlowBlock, TableCellFlow, TableFlow, TableRowFlow};
 
 /// The geometry of one section (I-06, R-12 D1): the text area and
 /// its column grid, in twips.
@@ -635,6 +635,10 @@ pub struct Document {
     /// boundary sums `after + before` instead of the max. Fed by
     /// the engine from the model's settings flag.
     pub spacing_sum: bool,
+    /// Whether the document was saved in the web view (law L-WEBSPACE,
+    /// I-06 amendment): an automatic space is 49 twips there, unless
+    /// `spacing_sum` sets it.
+    pub web_view: bool,
 }
 
 /// The note vocabulary of the layout input (I-06 amendment,
@@ -807,6 +811,111 @@ impl CellCursor {
             block,
             line,
             inner: Vec::new(),
+        }
+    }
+}
+
+/// The cursor of a row that goes on only for the merged text beside it
+/// (L-VMERGE-PAGES): no cell of the row resumes.
+const BESIDE: usize = usize::MAX - 1;
+
+/// Whether the text of a merged cell runs beside the rows it covers
+/// (L-VMERGE-PAGES, R-18). A cell hosting a table keeps it in its row.
+fn flows_beside(cell: &TableCellFlow) -> bool {
+    cell.vmerge_rows > 0
+        && cell
+            .blocks
+            .iter()
+            .all(|b| !matches!(b, CellBlock::Table(_)))
+}
+
+/// The text of a merged cell on its way down the rows it covers
+/// (L-VMERGE-PAGES, R-18, `sonda250.py`).
+struct MergedText {
+    row: usize,
+    cell: usize,
+    /// The last row the region covers.
+    last_row: usize,
+    /// Where the text resumes on the next page.
+    rest: Option<CellCursor>,
+    /// The last line on the open page and the bottom the text needs
+    /// there; `None` when the page holds none of it yet.
+    seat: Option<(PageCellLine, i32)>,
+    /// A page boundary already cut the region.
+    cut: bool,
+}
+
+impl MergedText {
+    fn covers(&self, row: usize) -> bool {
+        (self.row..=self.last_row).contains(&row)
+    }
+}
+
+/// The seat of the merged text after `lines` placed: its last line and
+/// the bottom it needs, with the trailing spacing once it is over.
+fn merged_seat(
+    row: &TableRowFlow,
+    line: &PageCellLine,
+    complete: bool,
+) -> Option<(PageCellLine, i32)> {
+    let para = &row.cells[line.cell].paragraphs[line.paragraph];
+    let eff = effective_metrics(&para.line_rule, &para.lines[line.line]);
+    let after = if complete {
+        exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw) + para.spacing_after_tw.max(0)
+    } else {
+        0
+    };
+    Some((line.clone(), line.baseline_tw + descent_tw(&eff) + after))
+}
+
+/// Cuts every region that goes on after the page: the merged lines below
+/// `limit_tw`, where the rows of the page stop, resume on the next one.
+/// The first line of a page always stays.
+fn cut_merged_texts(
+    merged: &mut Vec<MergedText>,
+    current: &mut [Placed],
+    table: &TableFlow,
+    ti: usize,
+    pending: usize,
+    limit_tw: i32,
+) {
+    merged.retain(|text| text.covers(pending));
+    for text in merged {
+        text.cut = true;
+        if text.seat.take().is_none() {
+            continue;
+        }
+        let mut seen = false;
+        let mut first_cut: Option<(usize, usize)> = None;
+        for item in current.iter_mut() {
+            let Placed::Table(entry) = item else { continue };
+            if entry.table != ti {
+                continue;
+            }
+            for fragment in &mut entry.rows {
+                let row = fragment.row;
+                fragment.lines.retain(|line| {
+                    if line.host_row.unwrap_or(row) != text.row || line.cell != text.cell {
+                        return true;
+                    }
+                    let stays = !seen
+                        || (first_cut.is_none()
+                            && line.box_tw.y0_tw + line.box_tw.height_tw <= limit_tw);
+                    seen = true;
+                    if !stays {
+                        first_cut.get_or_insert((line.paragraph, line.line));
+                    }
+                    stays
+                });
+            }
+        }
+        if let Some((paragraph, line)) = first_cut {
+            let blocks = &table.rows[text.row].cells[text.cell].blocks;
+            let block = blocks
+                .iter()
+                .position(|b| matches!(b, CellBlock::Paragraph(p) if *p == paragraph))
+                .unwrap_or(paragraph);
+            text.rest = Some(CellCursor::at(text.cell, block, line));
         }
     }
 }
@@ -1123,6 +1232,9 @@ const AUTOSPACING_HTML_TW: i32 = 280;
 /// and the ordinary max (sum under the flag) composes it
 /// (`compose.txt`: max(280, D) without, 100 + D with the flag).
 const AUTOSPACING_FLAG_TW: i32 = 100;
+/// The same constant in the web view (law L-WEBSPACE, R-04 par. 4.7,
+/// `sonda259.py` to `sonda261.py`).
+const AUTOSPACING_WEB_TW: i32 = 49;
 
 /// The effective value of one spacing term under L-AUTOSPACE: an
 /// ACTIVE autospacing attribute replaces the declared term with the
@@ -1132,6 +1244,8 @@ fn autospacing_term_tw(doc: &Document, attr: Option<bool>, declared: i32) -> i32
     if attr == Some(true) {
         if doc.spacing_sum {
             AUTOSPACING_FLAG_TW
+        } else if doc.web_view {
+            AUTOSPACING_WEB_TW
         } else {
             AUTOSPACING_HTML_TW
         }
@@ -1494,10 +1608,10 @@ fn placed_cell_note_flows<'a>(
             continue;
         };
         for row in &table.rows {
-            let Some(cells) = model.rows.get(row.row) else {
-                continue;
-            };
             for line in &row.lines {
+                let Some(cells) = model.rows.get(row.owner(line)) else {
+                    continue;
+                };
                 if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
                     continue;
                 }
@@ -2653,6 +2767,7 @@ fn place_row_lines(
                         // after=0 by style - both readings coincide,
                         // byte-immune.
                         let host_line = cell.vmerge_host
+                            && !flows_beside(cell)
                             && cb + 1 == block_list.len()
                             && cl + 1 == para.lines.len();
                         // C3c (L-VMERGE-HEIGHT): the host's lines
@@ -2760,6 +2875,7 @@ fn place_row_lines(
                                 width_tw: line.box_width_tw,
                                 height_tw: ascent_tw(&eff) + descent_tw(&eff),
                             },
+                            host_row: None,
                         });
                         // C3c (L-VMERGE-HEIGHT): a host cell's lines
                         // never grow the row's bottoms (the region
@@ -5806,6 +5922,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // moves ALONE to the fresh page instead - the pagination
                 // always progresses.
                 let mut keep_move_row: Option<usize> = None;
+                // L-VMERGE-PAGES (R-18): the merged cells whose region
+                // the walk is crossing.
+                let mut merged: Vec<MergedText> = Vec::new();
                 // T28c law L5: the leading header run of a
                 // top-level table repeats at the top of every
                 // continuation page (nested tables never repeat -
@@ -6569,6 +6688,99 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 .max(ext + doc.tables[ti].rows[active].border_bottom_tw + 1);
                         }
                     }
+                    // L-VMERGE-PAGES (R-18): the text of a merged cell
+                    // never holds back its own row - what is left goes
+                    // on beside the next ones.
+                    let walks = !header_copy && !slot_pass && table.nested.is_none();
+                    let mut opening: Vec<MergedText> = Vec::new();
+                    if walks
+                        && resume.is_none()
+                        && !(placement.lines.is_empty() && placement.nested.is_empty())
+                    {
+                        let row = &table.rows[active];
+                        for (ci, cell) in row.cells.iter().enumerate() {
+                            if !flows_beside(cell) {
+                                continue;
+                            }
+                            let at = placement.remaining.iter().position(|c| c.cell == ci);
+                            let rest = at.map(|at| placement.remaining.remove(at));
+                            let last_line = placement.lines.iter().rfind(|l| l.cell == ci);
+                            opening.push(MergedText {
+                                row: active,
+                                cell: ci,
+                                last_row: active + cell.vmerge_rows,
+                                seat: last_line.and_then(|l| merged_seat(row, l, rest.is_none())),
+                                rest,
+                                cut: false,
+                            });
+                        }
+                    }
+                    // The first row of the region on a new page takes
+                    // the text from where the last page left it.
+                    let mut beside: Vec<PageCellLine> = Vec::new();
+                    let mut resumed: Vec<Option<RowPlacement>> = Vec::new();
+                    if walks {
+                        for text in &merged {
+                            let rest = text
+                                .rest
+                                .as_ref()
+                                .filter(|_| text.covers(active) && text.seat.is_none());
+                            resumed.push(rest.map(|rest| {
+                                place_row_lines(
+                                    &doc.tables,
+                                    ti,
+                                    text.row,
+                                    left_tw,
+                                    content_top,
+                                    row_fit_bottom - table.rows[active].margin_bottom_tw,
+                                    current.len() == column.start || page_only_header,
+                                    std::slice::from_ref(rest),
+                                )
+                            }));
+                        }
+                    }
+                    // What the region's text asks of this row: its bottom
+                    // on the page and whether it goes on after it.
+                    let mut beside_bottom: Option<i32> = None;
+                    let mut beside_open = false;
+                    let mut region_cut = false;
+                    if walks {
+                        for (text, piece) in merged.iter().zip(&resumed) {
+                            if !text.covers(active) {
+                                continue;
+                            }
+                            let (seat, open) = match piece {
+                                Some(piece) => (
+                                    piece.lines.last().and_then(|l| {
+                                        let row = &table.rows[text.row];
+                                        merged_seat(row, l, piece.remaining.is_empty())
+                                    }),
+                                    !piece.remaining.is_empty(),
+                                ),
+                                None => (text.seat.clone(), text.rest.is_some()),
+                            };
+                            region_cut |= text.cut || open;
+                            beside_open |= open;
+                            if (text.cut || open) && text.last_row == active {
+                                beside_bottom = beside_bottom.max(seat.map(|(_, bottom)| bottom));
+                            }
+                        }
+                    }
+                    if let Some(bottom) = beside_bottom {
+                        placement.content_bottom = placement.content_bottom.max(bottom);
+                    }
+                    let ends_region = merged.iter().any(|text| text.last_row == active);
+                    let overflows = declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
+                        || resume_box.is_some_and(|left| b + left > fit_bottom);
+                    let mut only_beside = false;
+                    if beside_open
+                        && (ends_region || overflows)
+                        && placement.remaining.is_empty()
+                        && !placement.trailing_split
+                    {
+                        placement.remaining.push(CellCursor::at(BESIDE, 0, 0));
+                        only_beside = true;
+                    }
                     // L-ATSPLIT: the row is atomic under cantSplit
                     // or exact; an atLeast row whole-moves only
                     // when everything placed (condition 4) - the
@@ -6590,12 +6802,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // L-FLOATMIN (R-32): in a floating table a row splits
                     // only when its minimum height fits.
                     let floating_minimum = top_float.is_some()
+                        && !region_cut
                         && table.rows[active].tr_height.is_some_and(|tr| {
                             tr.rule == HeightRule::AtLeast && b + tr.val.get() > fit_bottom
                         });
-                    let would_split = !placement.remaining.is_empty() || placement.trailing_split;
+                    let would_split = !only_beside
+                        && (!placement.remaining.is_empty() || placement.trailing_split);
                     if ((declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
-                        && (cant_split_row
+                        && ((cant_split_row && !(only_beside && ends_region))
                             || exact_row
                             || floating_minimum
                             || (placement.remaining.is_empty() && !placement.trailing_split)))
@@ -6614,7 +6828,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             last = chain.last;
                             table_started = ri > 0;
                             chain_moved = Some(ri);
+                            merged.retain(|text| text.row < ri);
                         }
+                        cut_merged_texts(
+                            &mut merged,
+                            &mut current[column.start..],
+                            table,
+                            ti,
+                            ri,
+                            b,
+                        );
                         // T28u law L-B: when only the leading
                         // `tblHeader` run placed (the walk cursor
                         // still inside the run) and the table opened
@@ -6678,6 +6901,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         y_page_anchor = None;
                         if keep_move {
                             let moved_row = ri;
+                            merged.clear();
                             ri = 0;
                             table_started = false;
                             header_queue.clear();
@@ -6688,6 +6912,22 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         }
                         continue;
                     }
+
+                    // The row places: the text beside it is settled.
+                    for (text, piece) in merged.iter_mut().zip(resumed) {
+                        let Some(piece) = piece else { continue };
+                        let row = &table.rows[text.row];
+                        text.rest = piece.remaining.into_iter().next();
+                        text.seat = piece
+                            .lines
+                            .last()
+                            .and_then(|l| merged_seat(row, l, text.rest.is_none()));
+                        beside.extend(piece.lines.into_iter().map(|line| PageCellLine {
+                            host_row: Some(text.row),
+                            ..line
+                        }));
+                    }
+                    merged.append(&mut opening);
 
                     if placement.remaining.is_empty() {
                         // LARGE (law L-SPLIT-CONT): the row's
@@ -6714,6 +6954,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 natural.max(floor.min(row_fit_bottom - b))
                             });
                             resume_box = floor.map(|floor| floor - height);
+                            let fragment_bottom_tw = b + height;
                             push_row(
                                 &mut current,
                                 ti,
@@ -6723,7 +6964,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     row: active,
                                     top_tw: b,
                                     height_tw: height,
-                                    lines: placement.lines,
+                                    lines: [placement.lines, beside].concat(),
                                     split: true,
                                     continuation,
                                 },
@@ -6739,6 +6980,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             }
                             table_started = true;
                             page_only_header = false;
+                            cut_merged_texts(
+                                &mut merged,
+                                &mut current[column.start..],
+                                table,
+                                ti,
+                                ri,
+                                fragment_bottom_tw,
+                            );
                             // ADV1: the column threads before the
                             // page closes.
                             if column.current + 1 < frame.column_count {
@@ -6864,6 +7113,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             &placement.nested,
                             0,
                         );
+                        // L-VMERGE-PAGES: the text of a cut region
+                        // departs when it ends below the row.
+                        let host = merged
+                            .iter()
+                            .filter(|text| text.cut && text.last_row == active)
+                            .filter_map(|text| {
+                                let line = std::slice::from_ref(&text.seat.as_ref()?.0);
+                                departing_unit(&doc.tables, ti, text.row, line, &[], 0)
+                            })
+                            .max_by_key(|(bottom, _)| *bottom);
+                        let dep = match (dep, host) {
+                            (Some(dep), Some(host)) if host.0 <= dep.0 => Some(dep),
+                            (dep, host) => host.or(dep),
+                        };
                         // T28p: the declared-row box's slack
                         // rides along - how far the row's box
                         // bottom sits below the departing line's
@@ -7007,7 +7270,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // band renders (the measured shaded
                         // slot); its lines are the virtual
                         // chain, dropped here.
-                        let lines = if slot_pass { Vec::new() } else { lines };
+                        let mut lines = if slot_pass { Vec::new() } else { lines };
+                        lines.append(&mut beside);
                         // An all-continue row places no line and
                         // never materializes a page: it is
                         // recorded only when the page already
@@ -7080,9 +7344,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         if !header_copy {
                             page_only_header = false;
                             ri += 1;
+                            merged.retain(|text| text.covers(ri));
                         }
                     } else {
-                        if placement.lines.is_empty() && placement.nested.is_empty() {
+                        if placement.lines.is_empty()
+                            && placement.nested.is_empty()
+                            && beside.is_empty()
+                        {
                             // Whole-row move (L4): no line of the
                             // row placed and the page has content
                             // (the progress rule would have
@@ -7099,7 +7367,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 last = chain.last;
                                 table_started = ri > 0;
                                 chain_moved = Some(ri);
+                                merged.retain(|text| text.row < ri);
                             }
+                            cut_merged_texts(
+                                &mut merged,
+                                &mut current[column.start..],
+                                table,
+                                ti,
+                                ri,
+                                b,
+                            );
                             // T28u law L-B: the header-keep move
                             // (see the declared-box branch).
                             let area_top =
@@ -7155,6 +7432,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             y_page_anchor = None;
                             if keep_move {
                                 let moved_row = ri;
+                                merged.clear();
                                 ri = 0;
                                 table_started = false;
                                 header_queue.clear();
@@ -7244,6 +7522,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 natural.max(floor.min(row_fit_bottom - b))
                             });
                             resume_box = floor.map(|floor| floor - height);
+                            // L-VMERGE-PAGES: the row the region grew
+                            // closes under the merged text.
+                            let height = if only_beside && ends_region {
+                                natural
+                            } else {
+                                height
+                            };
+                            let fragment_bottom_tw = b + height;
                             push_row(
                                 &mut current,
                                 ti,
@@ -7253,7 +7539,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     row: active,
                                     top_tw: b,
                                     height_tw: height,
-                                    lines: placement.lines,
+                                    lines: [placement.lines, beside].concat(),
                                     split: true,
                                     continuation,
                                 },
@@ -7269,6 +7555,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             }
                             table_started = true;
                             page_only_header = false;
+                            cut_merged_texts(
+                                &mut merged,
+                                &mut current[column.start..],
+                                table,
+                                ti,
+                                ri,
+                                fragment_bottom_tw,
+                            );
                             // ADV1: the column threads before the
                             // page closes.
                             if column.current + 1 < frame.column_count {

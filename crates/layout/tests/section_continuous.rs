@@ -124,6 +124,7 @@ fn document(sections: Vec<SectionFrame>, paragraphs: Vec<ParagraphFlow>) -> Docu
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),

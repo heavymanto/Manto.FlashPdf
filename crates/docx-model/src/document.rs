@@ -91,6 +91,9 @@ pub struct Document {
     /// (R-04 D1 without it). `from_parts` defaults it off; the
     /// parser sets it after reading the settings part.
     pub do_not_use_html_paragraph_auto_spacing: bool,
+    /// Whether the document was saved in the web view (`w:view`, law
+    /// L-WEBSPACE): its automatic spacing is much smaller.
+    pub web_view: bool,
     /// Whether `w:splitPgBreakAndParaMark` is switched on (law
     /// L-SPLITBREAK, R-40): the mark after a closing page break keeps
     /// its line on the new page.
@@ -139,6 +142,7 @@ impl Document {
             compatibility_mode: None,
             default_tab_stop: None,
             do_not_use_html_paragraph_auto_spacing: false,
+            web_view: false,
             split_page_break: false,
             balance_space_width: false,
             revision_authors: Vec::new(),

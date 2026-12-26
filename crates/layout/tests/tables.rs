@@ -175,6 +175,7 @@ fn cell(lines: Vec<LineFlow>) -> TableCellFlow {
         blocks: Vec::new(),
         v_align: VAlign::Top,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 
@@ -185,6 +186,7 @@ fn continue_cell() -> TableCellFlow {
         blocks: Vec::new(),
         v_align: VAlign::Top,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 
@@ -238,6 +240,7 @@ fn doc(paragraphs: Vec<ParagraphFlow>, tables: Vec<TableFlow>, blocks: Vec<FlowB
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),
@@ -449,6 +452,7 @@ fn exact_rule_in_a_cell_uses_the_t12a_box() {
             blocks: Vec::new(),
             v_align: VAlign::Top,
             vmerge_host: false,
+            vmerge_rows: 0,
         }]),
         text_row(1),
     ];
@@ -699,6 +703,7 @@ fn validation_rejects_incoherent_tables() {
         blocks: Vec::new(),
         v_align: VAlign::Top,
         vmerge_host: false,
+        vmerge_rows: 0,
     }]);
     let error = err(&doc(
         Vec::new(),

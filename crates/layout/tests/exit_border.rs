@@ -108,6 +108,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         blocks: Vec::new(),
         v_align: VAlign::Top,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 
@@ -189,6 +190,7 @@ fn doc(band: i32) -> Document {
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),
@@ -271,6 +273,7 @@ fn nested_host_doc() -> Document {
                 blocks: Vec::new(),
                 v_align: VAlign::Top,
                 vmerge_host: false,
+                vmerge_rows: 0,
             }],
             tr_height: None,
             tbl_header: false,
@@ -300,6 +303,7 @@ fn nested_host_doc() -> Document {
         blocks: vec![layout::CellBlock::Table(1)],
         v_align: VAlign::Top,
         vmerge_host: false,
+        vmerge_rows: 0,
     };
     let host = TableFlow {
         floating_y_tw: None,
@@ -335,6 +339,7 @@ fn nested_host_doc() -> Document {
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),

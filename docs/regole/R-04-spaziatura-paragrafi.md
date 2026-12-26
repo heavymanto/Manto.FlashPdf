@@ -142,6 +142,12 @@ R-06). Il confine fra paragrafi è un numero intero di twip.
 Un `w:beforeAutospacing`/`w:afterAutospacing` attivo mette 280 twip (100 con `w:doNotUseHTMLParagraphAutoSpacing`) al posto
 del valore dichiarato; l'evidenza è nei commenti di `layout::document`. Fra due voci dello stesso elenco vale il par. 4.8.
 
+#### La vista Web (L-WEBSPACE, 26 dic 2026)
+
+In un documento salvato con `<w:view w:val="web"/>` lo spazio automatico vale **49 twip** (2,45 pt). Gli altri valori di
+`w:view` non cambiano nulla, e `w:doNotUseHTMLParagraphAutoSpacing` vince sulla vista. `sonda259.py` … `sonda261.py`. Caso
+reale: L5-216, SSIM da 0,754 a 0,935.
+
 ### 4.8 Due voci dello stesso elenco (L-LISTAUTO, 25 dic 2026)
 
 > Ratificata (delega permanente del committente del 24 dic 2026). Sonde black-box `TMP\confronto\sonde\sonda107.py` …
@@ -161,6 +167,13 @@ quindi l'`afterAutospacing` dello stile smette di valere e i 280 twip restano; l
 conserva il suo `before`.
 
 Non misurato: un attributo spento (`="0"`) scritto nello stile, trattato come presente.
+
+### 4.9 Lo spazio automatico nelle celle (L-CELLAUTO, 26 dic 2026)
+
+Fra i paragrafi di una cella valgono le leggi 4.7 e 4.8. In più lo spazio automatico **sparisce contro i bordi della
+cella**: sopra il primo paragrafo e sotto l'ultimo, salvo che l'ultimo sia una voce d'elenco. Con
+`w:doNotUseHTMLParagraphAutoSpacing` non sparisce, e i due spazi di ogni confine si sommano, anche quelli dichiarati.
+`sonda262.py`: 36 casi, nessun errore. Test: `html_autospacing.rs`. Le caselle di testo non leggono ancora le impostazioni.
 
 ## 5. Casi limite
 

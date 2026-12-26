@@ -123,6 +123,7 @@ fn before_cell(lines: usize, before: i32) -> TableCellFlow {
         blocks: Vec::new(),
         v_align: VAlign::Top,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 
@@ -132,6 +133,7 @@ fn valign_before_cell(lines: usize, before: i32, v_align: VAlign) -> TableCellFl
         blocks: Vec::new(),
         v_align,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 
@@ -189,6 +191,7 @@ fn doc(tables: Vec<TableFlow>) -> Document {
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),

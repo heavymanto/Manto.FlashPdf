@@ -308,6 +308,7 @@ pub fn compose_document(
             mark_only: Vec::new(),
             empty_box_hosts: Vec::new(),
             spacing_sum: false,
+            web_view: false,
             vml_lines: Vec::new(),
         },
         line_texts,
@@ -396,6 +397,7 @@ fn compose_table(
                 // C3c (L-VMERGE): the region-host flag - the mirror
                 // builds plain cells, never hosts.
                 vmerge_host: false,
+                vmerge_rows: 0,
             });
             column = end;
         }

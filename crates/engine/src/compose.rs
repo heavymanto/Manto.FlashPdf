@@ -499,6 +499,109 @@ fn body_line_height_tw(document: &layout::Document, placed: &layout::PageLine) -
     )
 }
 
+/// Whether an empty paragraph is the one that ends its section: the
+/// next one belongs to another.
+fn is_section_mark(document: &layout::Document, index: usize) -> bool {
+    let next = document.paragraphs.get(index + 1);
+    next.is_some_and(|next| next.section > document.paragraphs[index].section)
+        && document.mark_only.contains(&index)
+}
+
+/// The line of a floating table's anchor on a page the table goes on
+/// from (L-LNFLOAT, R-02).
+struct AnchorLine {
+    baseline_tw: i32,
+    height_tw: i32,
+    /// Whether the body of the page holds it: past the bottom its
+    /// number is spent and not drawn.
+    fits: bool,
+}
+
+/// The anchor lines `page` repeats: one for every paragraph whose
+/// floating table goes on to the `next` page while its own text is still
+/// to come. Where the line stands depends on the room beside the table:
+/// with some, or when the table passes both edges of the text, at its
+/// own place on the first page and at the top on the others - for the
+/// second kind below the last whole row; otherwise below the rows.
+fn repeated_anchor_lines(
+    document: &layout::Document,
+    page: &Page,
+    next: Option<&Page>,
+) -> Vec<AnchorLine> {
+    /// The least room a line of text takes beside a table, an estimate.
+    const LEAST_ROOM_TW: i32 = 1134;
+    let (Some(next), Some(frame)) = (next, document.sections.get(page.section)) else {
+        return Vec::new();
+    };
+    let mut anchors: Vec<usize> = Vec::new();
+    let mut lines = Vec::new();
+    for fragment in &page.tables {
+        let table = &document.tables[fragment.table];
+        let Some(float) = table.top_float else {
+            continue;
+        };
+        if !next
+            .tables
+            .iter()
+            .any(|other| other.table == fragment.table)
+        {
+            continue;
+        }
+        let block =
+            |block: &FlowBlock| matches!(block, FlowBlock::Table(at) if *at == fragment.table);
+        let Some(at) = document.blocks.iter().position(block) else {
+            continue;
+        };
+        let anchor = document.blocks[at..].iter().find_map(|block| match block {
+            FlowBlock::Paragraph(index) => Some(*index),
+            _ => None,
+        });
+        let Some(anchor) = anchor else {
+            continue;
+        };
+        let paragraph = &document.paragraphs[anchor];
+        let (Some(line), Some(first), Some(last)) = (
+            paragraph.lines.first(),
+            fragment.rows.first(),
+            fragment.rows.last(),
+        ) else {
+            continue;
+        };
+        let placed = page.lines.iter().any(|line| line.paragraph == anchor);
+        if placed || anchors.contains(&anchor) {
+            continue;
+        }
+        anchors.push(anchor);
+        let left = fragment.left_tw - frame.text_left_tw;
+        let right = frame.column_width_tw - left - table.grid.iter().sum::<i32>();
+        let past_both = left < 0 && right < 0;
+        let below_tw = last.top_tw + last.height_tw;
+        let top_tw = if !past_both && left.max(right) < LEAST_ROOM_TW {
+            below_tw
+        } else if first.row == 0 && !first.continuation && !float.y_page {
+            let above = page
+                .lines
+                .last()
+                .map(|line| &document.paragraphs[line.paragraph]);
+            let after_tw = above.map_or(0, |above| above.spacing_after_tw);
+            first.top_tw - float.y_tw + (paragraph.spacing_before_tw - after_tw).max(0)
+        } else if past_both {
+            let whole = fragment.rows.iter().rfind(|row| !row.split);
+            whole.map_or(frame.text_top_tw, |row| row.top_tw + row.height_tw)
+        } else {
+            frame.text_top_tw
+        };
+        let metrics = hf_effective_metrics(&paragraph.line_rule, line);
+        let height_tw = ascent_tw(&metrics) + descent_tw(&metrics);
+        lines.push(AnchorLine {
+            baseline_tw: top_tw + ascent_tw(&metrics),
+            height_tw: numbered_height_tw(&paragraph.line_rule, height_tw),
+            fits: top_tw + height_tw <= frame.text_bottom_tw,
+        });
+    }
+    lines
+}
+
 /// Builds the number run of one numbered line (C3a, law L-LN4):
 /// the value's digits shaped on the line's face - kern off, the
 /// number is a run of its own - right-aligned at the column's
@@ -659,9 +762,7 @@ fn cell_anchor_freeforms(
                 x_tw = cell_left_tw + shape.position.left_tw.min(room_tw);
             }
             if shape.position.v_relative == docx_model::TextboxRelative::Margin {
-                let row = entry.rows.iter().find(|row| row.row == shape.row);
-                let lines = row.into_iter().flat_map(|row| &row.lines);
-                let cell_top_tw = lines
+                let cell_top_tw = owned_lines(entry, shape.row)
                     .filter(|line| line.cell == shape.cell)
                     .map(|line| line.box_tw.y0_tw)
                     .min();
@@ -719,16 +820,9 @@ fn cell_anchor_images(
             let Some(image) = shape.image else {
                 continue;
             };
-            let origin_y_tw = entry
-                .rows
-                .iter()
-                .find(|row| row.row == shape.row)
-                .and_then(|row| {
-                    row.lines.iter().find(|line| {
-                        line.cell == shape.cell
-                            && line.paragraph == shape.paragraph
-                            && line.line == 0
-                    })
+            let origin_y_tw = owned_lines(entry, shape.row)
+                .find(|line| {
+                    line.cell == shape.cell && line.paragraph == shape.paragraph && line.line == 0
                 })
                 .map(|line| line.box_tw.y0_tw);
             let Some(origin_y_tw) = origin_y_tw else {
@@ -1056,6 +1150,11 @@ pub fn assemble_document(
                 (numbering, number_shaper, number_font)
             {
                 for placed in &page.lines {
+                    // L-LNMARK: the empty section mark is no line.
+                    if is_section_mark(layout_doc, placed.paragraph) {
+                        body_numbers.push(None);
+                        continue;
+                    }
                     body_counter += 1;
                     let number = if body_counter.is_multiple_of(numbering.count_by as u64) {
                         line_number_run(
@@ -1071,6 +1170,33 @@ pub fn assemble_document(
                         None
                     };
                     body_numbers.push(number);
+                }
+                // L-LNFLOAT: the anchor line of a floating table repeats
+                // on every page the table goes on from.
+                for line in repeated_anchor_lines(layout_doc, page, pages.get(index + 1)) {
+                    body_counter += 1;
+                    if !line.fits || !body_counter.is_multiple_of(numbering.count_by as u64) {
+                        continue;
+                    }
+                    let size_pt = line_number_size_pt(size_pt, line.height_tw);
+                    if let Some(run) = line_number_run(
+                        shaper,
+                        body_counter,
+                        font,
+                        size_pt,
+                        &fonts,
+                        number_right_tw,
+                        &mut digit_notes,
+                    )? {
+                        lines.push(RenderLine {
+                            rotated: false,
+                            baseline_tw: Twips::new(line.baseline_tw),
+                            runs: vec![run],
+                            images: Vec::new(),
+                            math: Vec::new(),
+                            checkboxes: Vec::new(),
+                        });
+                    }
                 }
             }
             lines.extend(page.lines.iter().enumerate().map(|(line_index, placed)| {
@@ -1304,7 +1430,69 @@ pub fn assemble_document(
                         {
                             continue;
                         }
-                        let cell = &composed_table.rows[row.row].cells[placed.cell];
+                        let owner = row.owner(placed);
+                        let cell = &composed_table.rows[owner].cells[placed.cell];
+                        if let Some(text) = &cell.upward {
+                            // L-BTLR-BOX: the text runs up from the floor
+                            // of the merged rows on this page.
+                            let covered = region_rows(&composed_table.rows, owner, placed.cell);
+                            let last = fragment
+                                .rows
+                                .iter()
+                                .rfind(|r| (owner..=owner + covered).contains(&r.row))
+                                .unwrap_or(row);
+                            let floor_tw = last.top_tw + last.height_tw
+                                - composed_table.rows[last.row].margin_bottom_tw;
+                            for (pi, li, across_tw) in upward_baselines(text, cell.v_align) {
+                                let paragraph = &text.paragraphs[pi];
+                                let (composed, flow) =
+                                    (&paragraph.lines[li], &paragraph.flow_lines[li]);
+                                let extra = race.refine(composed, |font| remap[font]);
+                                let runs = place_line_reanchors(
+                                    composed,
+                                    flow.box_left_tw,
+                                    flow.box_width_tw,
+                                    &extra,
+                                );
+                                let baseline_tw = placed.box_tw.x0_tw + across_tw;
+                                for mut run in runs {
+                                    let along_tw = run.x_tw.get();
+                                    run.font = remap[run.font];
+                                    run.x_tw =
+                                        Twips::new(baseline_tw - run.baseline_offset_tw.get());
+                                    run.baseline_offset_tw = Twips::new(0);
+                                    lines.push(RenderLine {
+                                        rotated: true,
+                                        baseline_tw: Twips::new(floor_tw - along_tw),
+                                        runs: vec![run],
+                                        images: Vec::new(),
+                                        math: Vec::new(),
+                                        checkboxes: Vec::new(),
+                                    });
+                                }
+                                // What is not text stands upright in the
+                                // cell (declared gap).
+                                let (x0, width) = (placed.box_tw.x0_tw, text.width_tw);
+                                let mut math = place_math(composed, x0, width);
+                                for atom in math.iter_mut().flat_map(|zone| &mut zone.atoms) {
+                                    atom.font = remap[atom.font];
+                                }
+                                let images = place_images(composed, x0, width);
+                                let checkboxes = place_checkboxes(composed, x0, width);
+                                if !(images.is_empty() && math.is_empty() && checkboxes.is_empty())
+                                {
+                                    lines.push(RenderLine {
+                                        rotated: false,
+                                        baseline_tw: Twips::new(floor_tw),
+                                        runs: Vec::new(),
+                                        images,
+                                        math,
+                                        checkboxes,
+                                    });
+                                }
+                            }
+                            continue;
+                        }
                         let composed = &cell.paragraphs[placed.paragraph].lines[placed.line];
                         // T22g fix4: the cell uses key the MERGED
                         // table - the remap closes the two font
@@ -2898,8 +3086,7 @@ impl CellAnchorShape {
         entry: &layout::PageTable,
         frame: &layout::SectionFrame,
     ) -> Option<(i32, i32)> {
-        let row = entry.rows.iter().find(|row| row.row == self.row)?;
-        let host = row.lines.iter().find(|line| {
+        let host = owned_lines(entry, self.row).find(|line| {
             line.cell == self.cell && line.paragraph == self.paragraph && line.line == 0
         })?;
         let position = &self.position;
@@ -3006,6 +3193,17 @@ struct RowAggregates {
     margin_bottom: i32,
 }
 
+/// The text of a `btLr` cell (L-BTLR-BOX, R-18): its lines run up from
+/// the floor of the cell - their boxes count from there - and stand
+/// side by side, left to right, across the content width.
+#[derive(Debug, Clone)]
+pub struct UpwardText {
+    /// The content width of the cell, in twips.
+    pub width_tw: i32,
+    /// The composed paragraphs, left to right.
+    pub paragraphs: Vec<ComposedCellParagraph>,
+}
+
 /// One composed table cell (T17c): the merged geometry and the
 /// composed paragraphs. A `Continue` cell carries no paragraphs -
 /// the merged region belongs to its restart row (law L5; the census
@@ -3033,6 +3231,9 @@ pub struct ComposedTableCell {
     /// (`w:textDirection btLr`) - the assembly bakes the anchor
     /// corrections and the emission swaps the text matrix.
     pub rotated: bool,
+    /// L-BTLR-BOX: the whole text of a rotated cell, broken against the
+    /// height it runs along; `paragraphs` then holds its anchor only.
+    pub upward: Option<UpwardText>,
     /// The cell's composed paragraphs, top to bottom.
     pub paragraphs: Vec<ComposedCellParagraph>,
     /// The cell's blocks in document order (T22b): paragraphs and
@@ -3097,6 +3298,8 @@ pub struct ComposedCellParagraph {
     /// L-CELL-CONTEXT: the paragraph style id, the same-style gate of
     /// the boundary suppression.
     pub style_id: Option<String>,
+    /// L-CELLAUTO: the spacing as declared, before the cell settles it.
+    pub auto: AutoTerms,
 }
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
@@ -3421,6 +3624,7 @@ pub(crate) fn compose_document(
                         reasons: Vec::new(),
                         location: format!("body[{block_index}]"),
                         default_tab_stop: document.default_tab_stop,
+                        html_space: HtmlSpace::of(document),
                     };
                     let table_index = compose_table(
                         docx_table,
@@ -5308,11 +5512,7 @@ pub(crate) fn compose_document(
                 }
             };
             let mut para_flow = para_flow;
-            let html_space_tw = if document.do_not_use_html_paragraph_auto_spacing {
-                100
-            } else {
-                280
-            };
+            let html_space_tw = HtmlSpace::of(document).tw;
             list_auto = Some(settle_list_autospacing(
                 &mut para_flow,
                 &paragraph.props,
@@ -5685,6 +5885,7 @@ pub(crate) fn compose_document(
             // G3 (law L-SPACINGSUM): the settings flag - the
             // boundary step sums after+before instead of the max.
             spacing_sum: document.do_not_use_html_paragraph_auto_spacing,
+            web_view: document.web_view,
         }),
         lines,
         section_sizes,
@@ -7291,6 +7492,20 @@ fn flatten_hf_table(
 ) -> (Vec<HfTableEntry>, i32, HfTableInk) {
     let mut entries: Vec<HfTableEntry> = Vec::new();
     let mut rows: Vec<layout::PageTableRow> = Vec::new();
+    // L-BTLR-BOX is measured in the body only: here the text of a
+    // rotated cell stays horizontal, and says so.
+    let mut upright = composed.clone();
+    for cell in upright.rows.iter_mut().flat_map(|row| &mut row.cells) {
+        if let Some(text) = cell.upward.take() {
+            cell.blocks = (0..text.paragraphs.len())
+                .map(CellBlock::Paragraph)
+                .collect();
+            cell.paragraphs = text.paragraphs;
+            let feature = Feature::Other("rotated cell text in header/footer".to_string());
+            push_reason_once(fallback_reasons, feature, name);
+        }
+    }
+    let composed = &upright;
     // The running content bottom, table-top relative.
     let mut b = 0i32;
     for row in &composed.rows {
@@ -7677,6 +7892,7 @@ fn compose_hf_lines(
                     reasons: Vec::new(),
                     location: name.to_string(),
                     default_tab_stop: document.default_tab_stop,
+                    html_space: HtmlSpace::of(document),
                 };
                 let index = compose_table(
                     docx_table,
@@ -9052,15 +9268,61 @@ fn ruled_cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 
     let mut ruled = cell.clone();
     for paragraph in &mut ruled.paragraphs {
         for line in &mut paragraph.flow_lines {
-            let mut metrics = hf_effective_metrics(&paragraph.line_rule, line);
-            if let LineRule::AtLeast { twips } = paragraph.line_rule {
-                let extra = twips - ascent_tw(&metrics) - descent_tw(&metrics);
-                metrics.ascent_pt += f64::from(extra.max(0)) / 20.0;
-            }
-            line.metrics = metrics;
+            line.metrics = ruled_metrics(&paragraph.line_rule, line);
         }
     }
     cell_height(tables, &ruled)
+}
+
+/// The metrics of a line under its rule: what an "at least" height adds
+/// goes above the text.
+fn ruled_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
+    let mut metrics = hf_effective_metrics(rule, line);
+    if let LineRule::AtLeast { twips } = *rule {
+        let extra = twips - ascent_tw(&metrics) - descent_tw(&metrics);
+        metrics.ascent_pt += f64::from(extra.max(0)) / 20.0;
+    }
+    metrics
+}
+
+/// The plain content of a row: no continue, no region host.
+fn natural_row(tables: &[ComposedTable], rows: &[ComposedTableRow], ri: usize) -> i32 {
+    let row = &rows[ri];
+    let hosts = |ci: usize| {
+        row.cells[ci].v_merge == VMerge::Restart
+            && rows
+                .get(ri + 1)
+                .is_some_and(|below| row_continues(&row.cells, ci, below))
+    };
+    (0..row.cells.len())
+        .filter(|&ci| row.cells[ci].v_merge != VMerge::Continue && !hosts(ci))
+        .map(|ci| ruled_cell_height(tables, &row.cells[ci]))
+        .max()
+        .unwrap_or(0)
+}
+
+/// The content height of a row under its declared one.
+fn ruled_content(row: &ComposedTableRow, natural_tw: i32) -> i32 {
+    match row.tr_height {
+        Some(tr) if tr.rule == docx_model::HeightRule::AtLeast => natural_tw.max(tr.val.get()),
+        _ => natural_tw,
+    }
+}
+
+/// The whole height of a row: its content, its top border, its margins.
+fn ruled_pitch(row: &ComposedTableRow, natural_tw: i32) -> i32 {
+    match row.tr_height {
+        Some(tr) if tr.rule == docx_model::HeightRule::Exact => tr.val.get(),
+        _ => {
+            let content = ruled_content(row, natural_tw);
+            row.border_top_tw + row.margin_top_tw + content + row.margin_bottom_tw
+        }
+    }
+}
+
+/// [`ruled_pitch`] of a composed row.
+fn row_pitch(tables: &[ComposedTable], rows: &[ComposedTableRow], ri: usize) -> i32 {
+    ruled_pitch(&rows[ri], natural_row(tables, rows, ri))
 }
 
 /// Law L-VMERGE-FLOOR: a merged cell taller than the rows it covers
@@ -9074,34 +9336,9 @@ fn grow_regions(tables: &[ComposedTable], rows: &mut [ComposedTableRow]) {
     const MAX_FLOOR_TW: i32 = 15_840;
     let is_exact =
         |row: &ComposedTableRow| row.tr_height.is_some_and(|tr| tr.rule == HeightRule::Exact);
-    // The plain content of every row: no continue, no region host.
     let naturals: Vec<i32> = (0..rows.len())
-        .map(|ri| {
-            let row = &rows[ri];
-            let hosts = |ci: usize| {
-                row.cells[ci].v_merge == VMerge::Restart
-                    && rows
-                        .get(ri + 1)
-                        .is_some_and(|below| row_continues(&row.cells, ci, below))
-            };
-            (0..row.cells.len())
-                .filter(|&ci| row.cells[ci].v_merge != VMerge::Continue && !hosts(ci))
-                .map(|ci| ruled_cell_height(tables, &row.cells[ci]))
-                .max()
-                .unwrap_or(0)
-        })
+        .map(|ri| natural_row(tables, rows, ri))
         .collect();
-    let content = |rows: &[ComposedTableRow], ri: usize| match rows[ri].tr_height {
-        Some(tr) if tr.rule == HeightRule::AtLeast => naturals[ri].max(tr.val.get()),
-        _ => naturals[ri],
-    };
-    let pitch = |rows: &[ComposedTableRow], ri: usize| match rows[ri].tr_height {
-        Some(tr) if tr.rule == HeightRule::Exact => tr.val.get(),
-        _ => {
-            let row = &rows[ri];
-            row.border_top_tw + row.margin_top_tw + content(rows, ri) + row.margin_bottom_tw
-        }
-    };
     for ri in 0..rows.len() {
         for ci in 0..rows[ri].cells.len() {
             let host = &rows[ri].cells[ci];
@@ -9116,13 +9353,15 @@ fn grow_regions(tables: &[ComposedTable], rows: &mut [ComposedTableRow]) {
             if covered == 0 || is_exact(&rows[last]) {
                 continue;
             }
-            let region: i32 = (ri..=last).map(|at| pitch(rows, at)).sum();
+            let region: i32 = (ri..=last)
+                .map(|at| ruled_pitch(&rows[at], naturals[at]))
+                .sum();
             let room = region
                 - rows[ri].border_top_tw
                 - rows[ri].margin_top_tw
                 - rows[last].margin_bottom_tw;
             let missing = ruled_cell_height(tables, host) - room;
-            let floor = content(rows, last) + missing;
+            let floor = ruled_content(&rows[last], naturals[last]) + missing;
             if missing > 0 && floor <= MAX_FLOOR_TW {
                 rows[last].tr_height = Some(docx_model::TrHeight {
                     val: mantoconvert_units::Twips::new(floor),
@@ -9131,6 +9370,170 @@ fn grow_regions(tables: &[ComposedTable], rows: &mut [ComposedTableRow]) {
             }
         }
     }
+}
+
+/// The lines on the page of the model row `row`, also when they stand
+/// beside a later row (L-VMERGE-PAGES).
+fn owned_lines(
+    entry: &layout::PageTable,
+    row: usize,
+) -> impl Iterator<Item = &layout::PageCellLine> {
+    entry.rows.iter().flat_map(move |fragment| {
+        let lines = fragment.lines.iter();
+        lines.filter(move |line| fragment.owner(line) == row)
+    })
+}
+
+/// How many rows below `ri` the merged region of its cell `ci` covers.
+/// A rotated cell keeps its text in its own row (R-18).
+fn covered_rows(rows: &[ComposedTableRow], ri: usize, ci: usize) -> usize {
+    if rows[ri].cells[ci].rotated {
+        return 0;
+    }
+    region_rows(rows, ri, ci)
+}
+
+/// The rows below `ri` its cell `ci` is merged with.
+fn region_rows(rows: &[ComposedTableRow], ri: usize, ci: usize) -> usize {
+    if rows[ri].cells[ci].v_merge != VMerge::Restart {
+        return 0;
+    }
+    rows[ri + 1..]
+        .iter()
+        .take_while(|below| row_continues(&rows[ri].cells, ci, below))
+        .count()
+}
+
+/// The room a row of rotated cells alone keeps, one plain line.
+const BARE_ROW_TW: i32 = 240;
+
+/// A rotated cell whose text waits for the height of its rows.
+struct UpwardSeat {
+    row: usize,
+    cell: usize,
+    /// The content box, from the border edge of the table.
+    left_tw: i32,
+    width_tw: i32,
+    margins: docx_styles::CellMargins,
+    cond_run: docx_styles::TableCondProps,
+    dark_cell: bool,
+}
+
+/// What a rotated cell leaves in the flow: one line without height at
+/// the left of its content box. It holds the seat the text is drawn
+/// from, and the notes the text calls.
+fn upward_anchor(
+    paragraphs: &[ComposedCellParagraph],
+    seat: &UpwardSeat,
+    bare: bool,
+) -> Option<ComposedCellParagraph> {
+    let host = paragraphs.iter().find(|p| !p.flow_lines.is_empty())?;
+    let mut flow = host.flow_lines[0].clone();
+    let height_tw = if bare { BARE_ROW_TW } else { 0 };
+    flow.metrics.ascent_pt = f64::from(height_tw) / 20.0;
+    flow.metrics.ambient_ascent_pt = 0.0;
+    flow.metrics.descent_pt = 0.0;
+    flow.metrics.single_tw = 0;
+    flow.metrics.blank_single_tw = 0;
+    flow.box_left_tw = seat.left_tw;
+    flow.box_width_tw = seat.width_tw;
+    flow.image_height_tw = None;
+    Some(ComposedCellParagraph {
+        // An exact rule: the document grid leaves it alone.
+        line_rule: LineRule::Exact { twips: height_tw },
+        spacing_before_tw: 0,
+        spacing_after_tw: 0,
+        border_bottom: None,
+        ink_exceed_tw: 0,
+        lead_single_tw: 0,
+        flow_lines: vec![flow],
+        lines: vec![host.lines[0].clone()],
+        note_flows: vec![
+            (paragraphs.iter())
+                .flat_map(|p| p.note_flows.concat())
+                .collect(),
+        ],
+        ..host.clone()
+    })
+}
+
+/// Where the lines of a rotated cell stand (L-BTLR-BOX): paragraph,
+/// line and distance of the baseline from the left of the content box.
+///
+/// A paragraph is mirrored: what an upright cell keeps under its last
+/// paragraph stands left of the lines, what it keeps above a paragraph
+/// stands right of them, `after` of the previous one and `before`
+/// together. The stack follows `w:vAlign`. A paragraph whose spacing
+/// leaves no room is not drawn, nor a line that would start past the edge
+/// without the space left of it.
+fn upward_baselines(text: &UpwardText, v_align: docx_model::VAlign) -> Vec<(usize, usize, i32)> {
+    let mut seats: Vec<(usize, usize, i32)> = Vec::new();
+    let mut pen = 0;
+    let mut previous: Option<(&ComposedCellParagraph, LineRule, LineMetrics)> = None;
+    let filled = text.paragraphs.iter().enumerate();
+    let filled: Vec<_> = filled.filter(|(_, p)| !p.flow_lines.is_empty()).collect();
+    for (at, (pi, paragraph)) in filled.iter().enumerate() {
+        // `ruled_metrics` holds an "at least" height already.
+        let rule = match paragraph.line_rule {
+            LineRule::AtLeast { .. } => LineRule::Auto { line: 240 },
+            rule => rule,
+        };
+        let metrics: Vec<LineMetrics> = (paragraph.flow_lines.iter())
+            .map(|line| ruled_metrics(&paragraph.line_rule, line))
+            .collect();
+        let above_tw = paragraph.spacing_before_tw.max(0)
+            + previous.as_ref().map_or(0, |(above, rule, upper)| {
+                shaping::boundary_advance_tw(upper, &metrics[0], rule)
+                    - descent_tw(upper)
+                    - ascent_tw(&metrics[0])
+                    + above.spacing_after_tw.max(0)
+                    + border_bottom_tw(above.border_bottom.as_ref())
+                    - contextual_loss_tw(above, paragraph)
+            });
+        let last = &metrics[metrics.len() - 1];
+        let below_tw = if at + 1 == filled.len() {
+            let lead = paragraph.lead_single_tw;
+            exit_lead_tw(&rule, last.single_tw, lead) + paragraph.spacing_after_tw.max(0)
+        } else {
+            0
+        };
+        let drawn = pen + below_tw + above_tw < text.width_tw;
+        pen += below_tw + ascent_tw(&metrics[0]);
+        for (li, line) in metrics.iter().enumerate() {
+            if li > 0 {
+                pen += shaping::line_advance_tw(&metrics[li - 1], line, &rule);
+            }
+            if drawn && pen - below_tw - ascent_tw(line) < text.width_tw {
+                seats.push((*pi, li, pen));
+            }
+        }
+        pen += descent_tw(last) + above_tw;
+        previous = Some((paragraph, rule, last.clone()));
+    }
+    let spare = (text.width_tw - pen).max(0);
+    let shift = match v_align {
+        docx_model::VAlign::Center => spare / 2,
+        docx_model::VAlign::Bottom => spare,
+        _ => 0,
+    };
+    for (_, _, baseline) in &mut seats {
+        *baseline += shift;
+    }
+    seats
+}
+
+/// The part of `after` plus `before` that `w:contextualSpacing` takes
+/// away between two paragraphs of one style (L-CELL-CONTEXT).
+fn contextual_loss_tw(above: &ComposedCellParagraph, below: &ComposedCellParagraph) -> i32 {
+    if above.style_id != below.style_id || !above.contextual_spacing {
+        return 0;
+    }
+    let before = if below.contextual_spacing {
+        below.spacing_before_tw.max(0)
+    } else {
+        0
+    };
+    above.spacing_after_tw.max(0) + before
 }
 
 /// [`continues_at`] for the composed cell `ci` of a row.
@@ -9204,6 +9607,7 @@ struct CellNumbering<'a> {
     reasons: Vec<FallbackReason>,
     location: String,
     default_tab_stop: Option<u32>,
+    html_space: HtmlSpace,
 }
 
 struct CellContext<'a, 'i, 'c> {
@@ -9688,6 +10092,7 @@ fn compose_table<'w>(
     // nested tables carry their own, their seats reference THEIR
     // cells).
     let mut cell_shapes: Vec<CellAnchorShape> = Vec::new();
+    let mut upward_seats: Vec<UpwardSeat> = Vec::new();
     for (ri, row) in table.rows.iter().enumerate() {
         let row_last = ri + 1 == row_count;
         let row_cond = row_conds[ri].clone();
@@ -9763,6 +10168,7 @@ fn compose_table<'w>(
                     borders,
                     v_align: cell.v_align,
                     rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
+                    upward: None,
                     paragraphs: Vec::new(),
                     blocks: Vec::new(),
                 }
@@ -9796,9 +10202,28 @@ fn compose_table<'w>(
                     .or(cell.shd)
                     .or(band_shd)
                     .is_some_and(background_is_dark);
+                // L-BTLR-BOX: the text of a rotated cell waits for the
+                // height of its rows, and never gives one.
+                let upward = cell.text_direction == Some(docx_model::TextDirection::BottomToTop)
+                    && (cell.content.iter()).all(|block| matches!(block, Block::Paragraph(_)));
+                if upward {
+                    upward_seats.push(UpwardSeat {
+                        row: ri,
+                        cell: ci,
+                        left_tw: start_tw + left_pad_tw,
+                        width_tw: (width_tw - left_pad_tw - cell_margins.right.get()).max(0),
+                        margins: cell_margins,
+                        cond_run: cond_run.clone(),
+                        dark_cell,
+                    });
+                }
+                let waiting = TableCell {
+                    content: Vec::new(),
+                    ..cell.clone()
+                };
                 let (paragraphs, blocks) = compose_cell_blocks(
                     table,
-                    cell,
+                    if upward { &waiting } else { cell },
                     &mut CellContext {
                         styles,
                         store,
@@ -9873,6 +10298,7 @@ fn compose_table<'w>(
                     borders,
                     v_align: cell.v_align,
                     rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
+                    upward: None,
                     paragraphs,
                     blocks,
                 };
@@ -10035,6 +10461,69 @@ fn compose_table<'w>(
         }
     }
     grow_regions(tables, &mut rows);
+    for seat in upward_seats {
+        let (ri, ci) = (seat.row, seat.cell);
+        let last = ri + region_rows(&rows, ri, ci);
+        let region: i32 = (ri..=last).map(|at| row_pitch(tables, &rows, at)).sum();
+        let edges = rows[ri].border_top_tw + rows[ri].margin_top_tw + rows[last].margin_bottom_tw;
+        // A row of rotated cells alone keeps one line of room.
+        let bare = region <= edges;
+        let along_tw = if bare { BARE_ROW_TW } else { region - edges };
+        let shapes_before = cell_shapes.len();
+        let (paragraphs, _) = compose_cell_blocks(
+            table,
+            &table.rows[ri].cells[ci],
+            &mut CellContext {
+                styles,
+                store,
+                shaper,
+                fonts,
+                tables,
+                values,
+                notes,
+                math_names,
+                images,
+                shapes: &mut cell_shapes,
+                seat: CellShapeSeat {
+                    row: ri,
+                    cell: ci,
+                    column_left_rel_tw: seat.left_tw,
+                    content_width_tw: seat.width_tw,
+                },
+                cond_run: seat.cond_run.clone(),
+                // The box is the height already: nothing to widen.
+                rotated: false,
+                legacy_cellmar,
+                glue_modern,
+                cell_compression,
+                numbering,
+                dark_cell: seat.dark_cell,
+            },
+            section,
+            0,
+            along_tw,
+            bt,
+            seat.margins,
+            0,
+            0,
+            left_offset_tw,
+            page_right_rel,
+        )?;
+        for shape in &mut cell_shapes[shapes_before..] {
+            shape.paragraph = 0;
+        }
+        let cell = &mut rows[ri].cells[ci];
+        cell.paragraphs = upward_anchor(&paragraphs, &seat, bare)
+            .into_iter()
+            .collect();
+        cell.blocks = (0..cell.paragraphs.len())
+            .map(CellBlock::Paragraph)
+            .collect();
+        cell.upward = Some(UpwardText {
+            width_tw: seat.width_tw,
+            paragraphs,
+        });
+    }
     // T22b: the host-cell geometry of a nested table, in the
     // HOST's border-edge coordinates (the host's grid origin):
     // the content-box left (`start + the cell's own left margin`,
@@ -10101,18 +10590,53 @@ struct ListAuto {
     after: bool,
 }
 
+/// What an automatic space is worth in this document (R-04 par. 4.7).
+#[derive(Debug, Clone, Copy)]
+struct HtmlSpace {
+    tw: i32,
+    /// `w:doNotUseHTMLParagraphAutoSpacing`: the two spaces of a
+    /// boundary add up (L-SPACINGSUM).
+    sum: bool,
+}
+
+impl HtmlSpace {
+    fn of(document: &Document) -> Self {
+        let sum = document.do_not_use_html_paragraph_auto_spacing;
+        let tw = if sum {
+            100
+        } else if document.web_view {
+            49
+        } else {
+            280
+        };
+        Self { tw, sum }
+    }
+}
+
+/// The spacing of one paragraph while its automatic terms settle.
+#[derive(Debug, Clone)]
+pub struct AutoTerms {
+    num_id: Option<u32>,
+    before_auto: Option<bool>,
+    after_auto: Option<bool>,
+    before_tw: i32,
+    after_tw: i32,
+}
+
 /// Decides which spacing terms die between two items of one list (R-04
 /// par. 4.8, law L-LISTAUTO). The upper item rules: its automatic
 /// attributes count where it declares one itself, else in its style. Its
 /// `after` dies with an automatic after, the next `before` with an
-/// automatic before when the two share the style. `layout` drops a term whose attribute is present, so
-/// a kept one goes there as a plain declared space.
-fn settle_list_autospacing(
-    flow: &mut ParagraphFlow,
+/// automatic before when the two share the style. A term whose attribute
+/// is present dies later, so a kept one stays as a plain declared space.
+/// `upper` holds the list, the attributes and whether the style is the
+/// same.
+fn settle_list_terms(
+    terms: &mut AutoTerms,
     direct: &ParagraphProps,
     resolved: &ParagraphProps,
     html_space_tw: i32,
-    previous: Option<(&ParagraphFlow, ListAuto)>,
+    upper: Option<(Option<u32>, ListAuto, bool)>,
 ) -> ListAuto {
     let source = if direct.before_autospacing.is_some() || direct.after_autospacing.is_some() {
         direct
@@ -10123,26 +10647,107 @@ fn settle_list_autospacing(
         before: source.before_autospacing.is_some(),
         after: source.after_autospacing.is_some(),
     };
-    let Some(list) = flow.num_id.filter(|id| *id != 0) else {
+    let Some(list) = terms.num_id.filter(|id| *id != 0) else {
         return own;
     };
-    if !own.after && flow.after_autospacing.take() == Some(true) && direct.spacing_after.is_none() {
-        flow.spacing_after_tw = html_space_tw;
+    if !own.after && terms.after_auto.take() == Some(true) && direct.spacing_after.is_none() {
+        terms.after_tw = html_space_tw;
     }
-    if let Some((upper, auto)) = previous
-        && upper.num_id == Some(list)
-        && upper.section == flow.section
+    if let Some((num_id, auto, same_style)) = upper
+        && num_id == Some(list)
     {
         let declared = direct.spacing_before.is_some() || resolved.before_autospacing.is_some();
-        if (auto.before && declared && upper.style_key == flow.style_key)
-            || direct.before_autospacing == Some(true)
-        {
-            flow.before_autospacing.get_or_insert(false);
-        } else if flow.before_autospacing.take() == Some(true) {
-            flow.spacing_before_tw = html_space_tw;
+        if (auto.before && declared && same_style) || direct.before_autospacing == Some(true) {
+            terms.before_auto.get_or_insert(false);
+        } else if terms.before_auto.take() == Some(true) {
+            terms.before_tw = html_space_tw;
         }
     }
     own
+}
+
+/// [`settle_list_terms`] for a paragraph of the body.
+fn settle_list_autospacing(
+    flow: &mut ParagraphFlow,
+    direct: &ParagraphProps,
+    resolved: &ParagraphProps,
+    html_space_tw: i32,
+    previous: Option<(&ParagraphFlow, ListAuto)>,
+) -> ListAuto {
+    let mut terms = AutoTerms {
+        num_id: flow.num_id,
+        before_auto: flow.before_autospacing,
+        after_auto: flow.after_autospacing,
+        before_tw: flow.spacing_before_tw,
+        after_tw: flow.spacing_after_tw,
+    };
+    let upper = previous
+        .filter(|(upper, _)| upper.section == flow.section)
+        .map(|(upper, auto)| (upper.num_id, auto, upper.style_key == flow.style_key));
+    let own = settle_list_terms(&mut terms, direct, resolved, html_space_tw, upper);
+    flow.before_autospacing = terms.before_auto;
+    flow.after_autospacing = terms.after_auto;
+    flow.spacing_before_tw = terms.before_tw;
+    flow.spacing_after_tw = terms.after_tw;
+    own
+}
+
+/// The spacing between the paragraphs of a cell (L-CELLAUTO, R-04 par.
+/// 4.9): the laws of the body, on top of which an automatic space
+/// vanishes against the edges of the cell - below a list item it stays.
+fn settle_cell_spacing(
+    paragraphs: &mut [ComposedCellParagraph],
+    blocks: &[CellBlock],
+    html: HtmlSpace,
+) {
+    let settled = |auto: Option<bool>, tw: i32| if auto == Some(true) { html.tw } else { tw };
+    for (at, block) in blocks.iter().enumerate() {
+        let CellBlock::Paragraph(index) = *block else {
+            continue;
+        };
+        let terms = paragraphs[index].auto.clone();
+        let mut before = settled(terms.before_auto, terms.before_tw);
+        let mut after = settled(terms.after_auto, terms.after_tw);
+        if at == 0 && terms.before_auto == Some(true) && !html.sum {
+            before = 0;
+        }
+        let in_list = terms.num_id.is_some_and(|id| id != 0);
+        if at + 1 == blocks.len() && terms.after_auto == Some(true) && !html.sum && !in_list {
+            after = 0;
+        }
+        let same_list = |other: usize| match blocks.get(other) {
+            Some(CellBlock::Paragraph(other)) => {
+                in_list && paragraphs[*other].auto.num_id == terms.num_id
+            }
+            _ => false,
+        };
+        if at > 0 && same_list(at - 1) && terms.before_auto.is_some() {
+            before = 0;
+        }
+        if same_list(at + 1) && terms.after_auto.is_some() {
+            after = 0;
+        }
+        paragraphs[index].spacing_before_tw = before;
+        paragraphs[index].spacing_after_tw = after;
+    }
+    if !html.sum {
+        return;
+    }
+    // The boundary of a cell takes the larger space: under the sum the
+    // upper paragraph carries both.
+    for pair in blocks.windows(2) {
+        let (CellBlock::Paragraph(upper), CellBlock::Paragraph(lower)) = (&pair[0], &pair[1])
+        else {
+            continue;
+        };
+        let (upper, lower) = (*upper, *lower);
+        let contextual = paragraphs[upper].contextual_spacing
+            && paragraphs[upper].style_id == paragraphs[lower].style_id;
+        if !contextual {
+            let before = std::mem::take(&mut paragraphs[lower].spacing_before_tw);
+            paragraphs[upper].spacing_after_tw += before;
+        }
+    }
 }
 
 /// The width of a table that declares none (law L-COLREL, R-41): the
@@ -10321,6 +10926,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                                 .rows
                                 .get(ri + 1)
                                 .is_some_and(|below| row_continues(&row.cells, ci, below)),
+                        vmerge_rows: covered_rows(&composed.rows, ri, ci),
                     })
                     .collect(),
             })
@@ -10376,6 +10982,7 @@ fn compose_cell_blocks(
     // LN4: whether the previous content block was an interned
     // nested table - the empty paragraph that follows collapses.
     let mut after_table = false;
+    let mut list_auto: Option<ListAuto> = None;
     for block in &cell.content {
         if let Block::Paragraph(paragraph) = block {
             if after_table && paragraph_collapses(paragraph, ctx.values) {
@@ -10385,7 +10992,11 @@ fn compose_cell_blocks(
                 continue;
             }
             after_table = false;
-            let composed = compose_cell_paragraph(
+            let upper = match blocks.last() {
+                Some(CellBlock::Paragraph(_)) => paragraphs.last().zip(list_auto),
+                _ => None,
+            };
+            let (composed, list) = compose_cell_paragraph(
                 table,
                 paragraph,
                 // G3 (lotto 33, law L-ANCSHAPE-CELL): the paragraph's
@@ -10397,7 +11008,9 @@ fn compose_cell_blocks(
                 box_left_tw,
                 box_width_tw,
                 width_pt,
+                upper,
             )?;
+            list_auto = Some(list);
             blocks.push(layout::CellBlock::Paragraph(paragraphs.len()));
             paragraphs.push(composed);
         } else if let Block::Table(nested) = block {
@@ -10509,6 +11122,7 @@ fn compose_cell_blocks(
             }
         }
     }
+    settle_cell_spacing(&mut paragraphs, &blocks, ctx.numbering.html_space);
     Ok((paragraphs, blocks))
 }
 
@@ -10679,7 +11293,9 @@ fn compose_cell_paragraph(
     box_left_tw: i32,
     box_width_tw: i32,
     width_pt: f64,
-) -> Result<ComposedCellParagraph, EngineError> {
+    // The paragraph right above, for the spacing of a list.
+    upper: Option<(&ComposedCellParagraph, ListAuto)>,
+) -> Result<(ComposedCellParagraph, ListAuto), EngineError> {
     // C3c (G3, law L-BTLR, stage 2): the ROTATED cell (`btLr` -
     // the L5-219 matrix headers) breaks its text against the
     // cell's HEIGHT, never its width: the paragraph rides ONE
@@ -11580,7 +12196,20 @@ fn compose_cell_paragraph(
         }
         rule = LineRule::Exact { twips: box_tw };
     }
-    Ok(ComposedCellParagraph {
+    let mut auto = AutoTerms {
+        num_id: ctx.styles.effective_num_id(&resolved),
+        before_auto: resolved.before_autospacing,
+        after_auto: resolved.after_autospacing,
+        before_tw: resolved.spacing_before.map_or(0, |tw| tw.get()),
+        after_tw: resolved.spacing_after.map_or(0, |tw| tw.get()),
+    };
+    let upper = upper.map(|(above, list)| {
+        let same_style = above.style_id == paragraph.style_id;
+        (above.auto.num_id, list, same_style)
+    });
+    let html_tw = ctx.numbering.html_space.tw;
+    let list = settle_list_terms(&mut auto, &paragraph.props, &resolved, html_tw, upper);
+    let composed = ComposedCellParagraph {
         keep_with_next: resolved.keep_with_next,
         line_rule: rule,
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
@@ -11593,7 +12222,9 @@ fn compose_cell_paragraph(
         lead_single_tw: paragraph_lead_single_tw(ctx.styles, paragraph),
         contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
         style_id: paragraph.style_id.clone(),
-    })
+        auto,
+    };
+    Ok((composed, list))
 }
 
 /// G3 (laws L-TBLROW-STACK-bis + L-DEF-11, `TMP\g3\wt-tblrow\`): the
@@ -17759,6 +18390,11 @@ fn compose_textbox(
         reasons: Vec::new(),
         location: "textbox".to_string(),
         default_tab_stop,
+        // Declared gap: the settings do not reach the text boxes.
+        html_space: HtmlSpace {
+            tw: 280,
+            sum: false,
+        },
     };
     // G3 (lotto 33, laws L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified -
     // the semantic merge of the two parallel developments of the same
@@ -17825,6 +18461,7 @@ fn compose_textbox(
             reasons: Vec::new(),
             location: "textbox".to_string(),
             default_tab_stop,
+            html_space: box_numbering.html_space,
         };
         // T31o mirror: the cell-image services - the interning joins
         // the caller's XObject table, the rejections surface once.

@@ -141,6 +141,18 @@ pub struct PageCellLine {
     /// table-relative line box, `y` from the effective metrics
     /// around the baseline.
     pub box_tw: Box,
+    /// L-VMERGE-PAGES (R-18): the row of `TableFlow::rows` that owns
+    /// the line when it is not the fragment's own - the text of a
+    /// merged cell beside a later row of its region.
+    pub host_row: Option<usize>,
+}
+
+impl PageTableRow {
+    /// The row of `TableFlow::rows` that owns one of the placed lines.
+    #[must_use]
+    pub fn owner(&self, line: &PageCellLine) -> usize {
+        line.host_row.unwrap_or(self.row)
+    }
 }
 
 /// One pBdr bottom rule on a page (I-06 amendment, 12 Nov 2026):

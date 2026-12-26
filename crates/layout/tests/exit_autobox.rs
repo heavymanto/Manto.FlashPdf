@@ -122,6 +122,7 @@ fn cell(rule: LineRule, v_align: VAlign) -> TableCellFlow {
         blocks: Vec::new(),
         v_align,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 
@@ -193,6 +194,7 @@ fn doc(cells: Vec<TableCellFlow>) -> Document {
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),

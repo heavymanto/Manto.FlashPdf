@@ -127,6 +127,7 @@ fn plain_cell(v_align: VAlign) -> TableCellFlow {
         blocks: Vec::new(),
         v_align,
         vmerge_host: false,
+        vmerge_rows: 0,
     }
 }
 
@@ -215,6 +216,7 @@ fn doc(tables: Vec<TableFlow>, with_paragraph: bool) -> Document {
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),

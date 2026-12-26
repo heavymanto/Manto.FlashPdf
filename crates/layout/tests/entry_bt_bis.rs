@@ -130,6 +130,7 @@ fn row_va(bt: i32, ct: i32, tr_height: Option<i32>, v_align: VAlign) -> TableRow
             blocks: Vec::new(),
             v_align,
             vmerge_host: false,
+            vmerge_rows: 0,
         }],
         tr_height: tr_height.map(|val| TrHeight {
             val: Twips::new(val),
@@ -171,6 +172,7 @@ fn doc(rows: Vec<TableRowFlow>, entry: i32) -> Document {
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
         spacing_sum: false,
+        web_view: false,
         vml_lines: Vec::new(),
         textboxes: Vec::new(),
         freeforms: Vec::new(),

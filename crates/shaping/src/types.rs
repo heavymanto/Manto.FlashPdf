@@ -23,6 +23,9 @@ use fonts::FontFace;
 /// The hyphen-division threshold factor of R-03 (D5): `c = k x body`
 /// with `k` the center of the measured bracket [1.83; 1.87] em.
 /// Changing it is a calibration event (ADR), not a refactor.
+///
+/// No longer read: L-HYPHENFREE (R-03) found that the reference has no
+/// threshold. It stays for the I-05 contract.
 pub const K_HYPHEN_DIVISION: f64 = 1.85;
 
 /// The PREFIX-regime character gate of the mid-token punctuation

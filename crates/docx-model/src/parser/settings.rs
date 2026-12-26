@@ -103,6 +103,34 @@ fn switched_on(package: &Package, name: &str) -> bool {
     }
 }
 
+/// Whether `w:view` declares the web view (L-WEBSPACE).
+pub(crate) fn web_view(package: &Package) -> bool {
+    setting_value(package, "w:view").is_some_and(|view| view.trim() == "web")
+}
+
+/// The last `w:val` the settings part gives to `name`; a part that is
+/// missing or broken gives what was read before.
+fn setting_value(package: &Package, name: &str) -> Option<String> {
+    let info = package.settings_part()?;
+    let bytes = package.read_part(&info.name).ok()?;
+    let xml = std::str::from_utf8(&bytes).ok()?;
+    let mut scanner = Scanner::new(xml, info.name.clone());
+    let mut value = None;
+    loop {
+        match scanner.next() {
+            Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
+                if element.name().as_ref() == name
+                    && let Some(text) = scanner.attribute(&element, "w:val").ok().flatten()
+                {
+                    value = Some(text.to_string());
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return value,
+            Ok(_) => continue,
+        }
+    }
+}
+
 /// The `w:defaultTabStop` value (DOCX-NEW causa 13, law L-NUMTAB):
 /// the step in twips of the default tab grid - the grid the
 /// numbering tab lands on when the marker's pen passes the level's
