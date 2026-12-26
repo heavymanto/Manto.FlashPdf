@@ -273,3 +273,26 @@ Righe a sinistra e modalità 14: nessuna compressione.
 
 Evidenza: `sonda172.py`, 9 serie su 9. Documenti: L6-237, L4-142, L5-209. Test: `shaping/tests/mode15_compression.rs`.
 **Lacuna:** i trattini delle date e dei codici non sono misurati e restano alla larghezza naturale.
+
+## L-PORTIONFIT — i tratti di formato uguale si misurano in twip interi (26 dicembre 2026)
+
+LibreOffice misura ogni **tratto** di testo in twip interi, troncando la frazione. Nella riga i tratti prima dell'ultimo
+perdono la frazione, l'ultimo resta esatto: una riga divisa in molti tratti può quindi sforare di qualche twip senza
+andare a capo. Con un solo tratto non c'è tolleranza.
+
+- Aprono un tratto: ogni differenza dichiarata in `w:rPr` (lingua, colore, sottolineatura, `w:spacing="0"`, `w:bCs`,
+  stile di carattere), i segnalibri, i campi, i collegamenti.
+- Non lo aprono: gli identificativi `rsid`, `w:proofErr`, `w:noProof`, i run uguali, i run senza testo.
+- Un tratto con crenatura (`w:kern`) conserva la larghezza esatta.
+
+Evidenza: `sonda174.py`, `sonda175.py` (23 casi su 23), `sonda176.py`. Test: `shaping/tests/portion_fit.rs`,
+`docx-model/tests/run_portions.rs`. **Lacuna:** le righe con lettere spaziate (`w:spacing` diverso da zero) seguono un'altra
+legge, non trovata (3 serie su 3 non riprodotte): lì non si applica alcuna tolleranza.
+
+## L-RUNMERGE — i run di formato uguale sono un testo solo (26 dicembre 2026)
+
+Run consecutivi con le stesse proprietà si compongono insieme: crenatura e legature agiscono anche attraverso il loro
+confine (riferimento di `L6-233` pag. 11: `preliminary` + `, material`, −0,93 pt sulla coppia «y,»). Li separa ciò che apre un tratto secondo
+L-PORTIONFIT, più ogni elemento che non è testo semplice (tabulazioni, note, immagini, simboli, caselle).
+
+Evidenza: 266 documenti del corpus su 322 cambiano, nessuno scende di classe. Test: `engine/tests/run_merge.rs`, `engine/tests/notes.rs`.

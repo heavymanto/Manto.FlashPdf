@@ -131,6 +131,25 @@ Evidenza: `TMP\confronto\sonde\sonda131.py` (24 casi: margini, distanze, `titleP
 colonne) e `sonda133.py` (16 casi: interruzioni × riferimenti), identici in
 LibreOffice 26.2.7.3 e 26.8.3.1. Documenti: L4-161, L4-160, L5-187.
 
+#### Il lato di pagina va al formato standard (L-PAPERSIDE)
+
+Misurato il 26 dicembre 2026. LibreOffice porta **ciascun lato** di `w:pgSz`, per conto suo, al lato di un formato standard distante al
+massimo **0,43 mm** (in centesimi di millimetro arrotondati), e impagina con il lato così corretto: una pagina larga 11899
+o 11920 twip è larga 11906. Larghezza e altezza usano lo stesso elenco; l'orientamento non conta.
+
+I lati, in centesimi di millimetro:
+5700 6200 7400 8100 8800 9208 9842 10000 10478 10500 11000 11400 11430 12065 12500 12800
+13000 13970 14000 14288 14800 15750 15875 16200 16510 17500 17600 18000 18200 18415 19050 19500
+19700 20000 20300 21000 21519 21590 22000 22542 22700 22860 22900 23000 24130 25000 25400 25700
+26000 26352 26670 27000 27300 27517 27940 28000 29210 29700 30480 30500 32233 32400 33000 33020
+33867 35300 35560 35600 36400 37782 38100 42000 43180 45720 45800 48700 50000 55880.
+
+Quando due lati sono a portata vince un ordine fisso, non la distanza: 140 su 139,7; 229 su 228,6; 114 su 114,3; 215,9 su 215,2;
+279,4 su 280; 458 su 457,2. Perdono contro ogni vicino 105, 304,8, 330 e 356.
+
+Evidenza: `sonda177.py` (55 sezioni su 55), `sonda178.py` (2391 misure da 3000 a 31680 twip, tutte riprodotte). Fuori da
+questo intervallo il lato resta quello dichiarato (**lacuna**). Test: `engine/tests/page_format_canonical.rs`.
+
 ## 5. Casi limite
 
 - **Prima pagina**: il flusso inizia a `text_top + before(prima ¶) + A` (R-04 D5).
