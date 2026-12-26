@@ -330,3 +330,13 @@ scatola non è più in virgola mobile. La scala asiatica si applica dopo (L-CJKL
 
 Evidenza: `sonda270.py`, 12 caratteri per 52 corpi, 624 misure e nessuno scarto. Nel corpus le righe del testo coincidono con
 LibreOffice al twip in quasi tutte le pagine. Test: `shaping/tests/lineq.rs`, `shaping/tests/line_metrics.rs`.
+
+## L-MIXBOX — riga con caratteri di forma diversa (26 dicembre 2026)
+
+L'altezza singola di una riga è l'ascesa più grande **più** la discesa più grande fra i suoi tratti di testo: può superare
+quella di ciascun carattere preso da solo (MS Gothic e Arial a 12 pt: 313 twip, non 305). Su questa altezza si calcola
+l'interlinea multipla, sopra e sotto 1. Con interlinea singola non cambia nulla, perché ascesa e discesa erano già
+prese separatamente. Errata del par. 4.2: prima si prendeva la più alta delle altezze singole.
+Il numero di un elenco e il testo della sua riga seguono la stessa legge.
+Evidenza: `sonda287.py` (396 righe su 396) e `sonda288.py` (660 su 660). Documenti: L5-223 (da B ad A), L1-009, L5-218.
+Test: `shaping/tests/line_metrics.rs`.
