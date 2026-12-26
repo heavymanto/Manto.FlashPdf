@@ -372,3 +372,10 @@ fn a_word_keeps_its_gate_on_every_line_it_reaches() {
 fn a_word_opening_the_paragraph_divides_freely() {
     assert_eq!(texts("bbb-cc/ddd/ee", 5.5), ["bbb-", "cc/", "ddd/", "ee"]);
 }
+
+#[test]
+fn leading_spaces_do_not_make_the_opening_word_a_later_one() {
+    // The real L4-130: two spaces open the line, the address after them
+    // divides at its question mark like an opening word.
+    assert_eq!(texts("  bb-cc?ddddd", 10.5)[0].trim_start(), "bb-cc?");
+}
