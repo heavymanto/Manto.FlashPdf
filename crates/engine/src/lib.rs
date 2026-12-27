@@ -41,6 +41,7 @@ pub mod compose;
 mod drawing;
 mod emf;
 mod figure;
+mod frame_box;
 pub mod hidden_mark;
 mod image;
 pub mod labels;
@@ -175,6 +176,7 @@ impl Engine {
         }
         hidden_mark::join_document(&mut model);
         let styles = Styles::from_package(&package)?;
+        frame_box::box_frames(&mut model, &styles);
         let cleared = clear_break::split_document(&mut model, &styles);
         // G3 L-FONTTABLE (b): the document font context - the
         // fontTable voices, the theme-reached families and the
@@ -189,7 +191,9 @@ impl Engine {
             docx.file_name()
                 .map(|name| name.to_string_lossy().into_owned()),
         );
-        let walk = |parted: &BTreeMap<usize, usize>, plan: &columns::ColumnPlan| {
+        let walk = |parted: &BTreeMap<usize, usize>,
+                    above: &BTreeMap<usize, i32>,
+                    plan: &columns::ColumnPlan| {
             compose::compose_document(
                 &model,
                 &styles,
@@ -198,17 +202,25 @@ impl Engine {
                 &package,
                 &cleared,
                 parted,
+                above,
                 &plan.runs,
             )
         };
         let mut plan = columns::ColumnPlan::default();
-        let mut walked = walk(&BTreeMap::new(), &plan)?;
+        let mut walked = walk(&BTreeMap::new(), &BTreeMap::new(), &plan)?;
         let mut pages = paginate(&walked.layout)?;
+        // L-PAGEWRAP (R-29): an object placed on the page meets the lines at
+        // its own height, wherever its paragraph stands.
+        let above = compose::first_lines_down(&walked.page_wraps, &pages);
+        if !above.is_empty() {
+            walked = walk(&BTreeMap::new(), &above, &plan)?;
+            pages = paginate(&walked.layout)?;
+        }
         // L-BANDPAGE (R-29): the text runs beside an object of its own page
         // only, and the walk learns the pages here. Once is enough.
         let parted = compose::parted_from_anchor(&walked.beside, &pages);
         if !parted.is_empty() {
-            walked = walk(&parted, &plan)?;
+            walked = walk(&parted, &above, &plan)?;
             pages = paginate(&walked.layout)?;
         }
         // L-COLFLOW (R-24): a line wraps at the width of the column it
@@ -217,7 +229,7 @@ impl Engine {
             if !plan.learn(&walked.layout, &pages) {
                 break;
             }
-            walked = walk(&parted, &plan)?;
+            walked = walk(&parted, &above, &plan)?;
             plan.hold(&mut walked.layout);
             pages = paginate(&walked.layout)?;
         }

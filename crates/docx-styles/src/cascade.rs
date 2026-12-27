@@ -600,6 +600,11 @@ fn merge_frame(
             v_anchor: high.v_anchor.clone().or_else(|| low.v_anchor.clone()),
             wrap: high.wrap.clone().or_else(|| low.wrap.clone()),
             x_align: high.x_align.clone().or_else(|| low.x_align.clone()),
+            y_align: high.y_align.clone().or_else(|| low.y_align.clone()),
+            height_rule: high.height_rule.clone().or_else(|| low.height_rule.clone()),
+            h_space: high.h_space.or(low.h_space),
+            v_space: high.v_space.or(low.v_space),
+            drop_cap: high.drop_cap.clone().or_else(|| low.drop_cap.clone()),
         }),
     }
 }

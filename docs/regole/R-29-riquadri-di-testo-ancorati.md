@@ -231,3 +231,46 @@ volte per vedove e orfane.
 **Celle di tabella** (`sonda419.py`): anche lì l'oggetto in mezzo o in fondo alla frase non la spezza e non aggiunge righe.
 Lacuna: nelle celle il testo non gira ancora attorno all'oggetto (nessun documento del corpus ha testo e un oggetto da aggirare
 nella stessa cella).
+
+## L-FRAMEBOX: la cornice di paragrafo (`w:framePr`) nel corpo
+
+Misura del 27 dicembre 2026, LibreOffice 26.2.7.3. Una cornice è una casella di testo senza margini interni, ancorata al
+paragrafo che la segue:
+
+- paragrafi consecutivi con la stessa cornice (diretta più stile) stanno in **una sola** casella, uno sotto l'altro;
+- il testo: `none` passa attraverso; `around`, `auto` e `through` scorre accanto; ogni altro valore, o nessuno, sta sotto;
+- senza ancora vale il margine, in orizzontale e in verticale; `text` in verticale è la cima del paragrafo seguente;
+- `w:h` con `hRule="exact"` è fissa e nasconde il testo in più, altrimenti è un minimo;
+- `hSpace` e `vSpace` allontanano il testo, non spostano la cornice.
+
+La vecchia lettura «una cornice ancorata al margine resta nel flusso» non regge alla misura (`sonda421.py`, caso `vecchia`).
+
+Evidenza: `sonda420.py` da 0 a 67 su 82. Test: `framepr.rs`. Caso reale: L5-210.
+
+**Lacune:** il capolettera (`w:dropCap`) resta nel flusso; senza `w:w` la cornice è larga quanto il testo, in LibreOffice si
+stringe sul contenuto; i bordi del paragrafo non allargano la cornice; `auto` e `through` in LibreOffice usano solo il lato più
+largo; una cornice senza un paragrafo dopo di sé resta come prima; intestazioni e piè di pagina seguono la loro regola.
+
+## L-PAGEWRAP: un oggetto posto sulla pagina incontra le righe alla sua altezza
+
+27 dicembre 2026, LibreOffice 26.2.7.3. Con la posizione verticale dalla **pagina** o dal **margine** il testo che scorre accanto
+si stringe all'altezza dell'oggetto, ovunque stia il paragrafo d'ancora. Prima il calcolo presumeva il paragrafo in cima alla
+pagina e stringeva le righe sbagliate, tanto più in basso quanto più in basso stava il paragrafo. Dove cade la sua prima riga lo
+dice una prima impaginazione, dopo la quale il testo si ricompone una volta.
+
+Evidenza: `sonda420.py` da 67 a 73 su 82, `sonda421.py` da 4 a 12 su 22. Test: `img_wrap_axes.rs`. Caso reale: L5-210 (righe
+uguali dall'87 al 100%, una pagina invece di due). **Lacuna:** le righe dei paragrafi **precedenti** l'ancora non si stringono.
+
+## L-BOXLINE: l'interlinea di ogni riga nella casella
+
+27 dicembre 2026, LibreOffice 26.2.7.3. Dentro una casella ogni riga sta nella propria fascia come nel corpo, anche la prima:
+
+- **esatta** N: linea di base a 0,8 N dalla cima della fascia, qualunque sia il carattere;
+- **minima** N: lo spazio in più sta tutto sopra la riga;
+- **multipla sotto 1**: la fascia si accorcia da sopra; da 1 in su nulla cambia;
+- il testo centrato o in basso conta l'altezza delle fasce, non quella dei caratteri.
+
+Prima la riga stava dove la metteva il carattere, con scarti fino a 10 punti; i passi fra le righe erano già giusti.
+
+Evidenza: `sonda422.py` 39 su 39, `sonda423.py` 30 su 30 (regole diverse fra i paragrafi; prima 2), `sonda424.py` 26 su 26
+(testo al centro e in basso; prima 12). Test: `anchor_lead.rs`. Caso reale: L5-210, L5-227, L5-170.

@@ -85,6 +85,16 @@ pub struct FrameProps {
     /// `center`, `right`. L-DIAG-093-B: the footer frame's x follows
     /// it (right = the right margin), the body frame ignores it.
     pub x_align: Option<String>,
+    /// Vertical alignment within the anchor (`w:yAlign`).
+    pub y_align: Option<String>,
+    /// How the height binds (`w:hRule`): `exact`, `atLeast` or `auto`.
+    pub height_rule: Option<String>,
+    /// Distance of the text at the sides, in twips (`w:hSpace`).
+    pub h_space: Option<Twips>,
+    /// Distance of the text above and below, in twips (`w:vSpace`).
+    pub v_space: Option<Twips>,
+    /// The frame is a drop cap (`w:dropCap`: `drop` or `margin`).
+    pub drop_cap: Option<String>,
 }
 
 /// Direct paragraph formatting (I-02). Every field is optional:

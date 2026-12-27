@@ -546,3 +546,35 @@ fn a_heading_follows_when_the_seat_cuts_the_line_under_it() {
         assert_eq!(pages[0].lines.len(), stay, "{n}");
     }
 }
+
+#[test]
+fn a_page_anchored_wrap_starts_at_its_own_height_down_the_page() {
+    // L-PAGEWRAP (R-29, `sonda420.py`): the region stands on the page, and
+    // the paragraph of the anchor may stand anywhere on it.
+    for (axis, offset_tw) in [("page", 3000), ("margin", 3000 - 720)] {
+        let dir = TempDir::new("imgwrap-down");
+        let vertical = format!(
+            r#"relativeFrom="{axis}"><wp:posOffset>{}</wp:posOffset>"#,
+            offset_tw * 635
+        );
+        let body = text_paragraph(&words(3)).repeat(5)
+            + &anchor_paragraph(
+                r#"relativeFrom="page"><wp:posOffset>2857500</wp:posOffset>"#,
+                &vertical,
+                r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+                DISTS_SIDES_9PT,
+                &words(200),
+            );
+        let composed = compose(&dir, &body);
+        let page = &composed.document.pages[0];
+        assert_eq!(page.anchored_images[0].y_tw, Twips::new(3000), "{axis}");
+        // The picture is 2000 twips high; a line is 220 high, 176 above
+        // its baseline.
+        for line in page.lines.iter().skip(5) {
+            let baseline = line.baseline_tw.get();
+            let beside = baseline - 176 < 5000 && baseline + 44 > 3000;
+            let glyphs: usize = line.runs.iter().map(|run| run.glyphs.len()).sum();
+            assert_eq!(glyphs < 60, beside, "{axis} {baseline} {glyphs}");
+        }
+    }
+}

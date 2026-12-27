@@ -532,6 +532,11 @@ fn parse_frame_pr(
         v_anchor: scanner.attribute(element, "w:vAnchor")?,
         wrap: scanner.attribute(element, "w:wrap")?,
         x_align: scanner.attribute(element, "w:xAlign")?,
+        y_align: scanner.attribute(element, "w:yAlign")?,
+        height_rule: scanner.attribute(element, "w:hRule")?,
+        h_space: scanner.attribute_twips(element, "w:hSpace")?,
+        v_space: scanner.attribute_twips(element, "w:vSpace")?,
+        drop_cap: scanner.attribute(element, "w:dropCap")?,
     };
     Ok(Some(frame))
 }

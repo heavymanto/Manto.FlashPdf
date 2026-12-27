@@ -467,6 +467,11 @@ fn parse_ppr(
                             v_anchor: attribute(scanner, &element, "w:vAnchor")?,
                             wrap: attribute(scanner, &element, "w:wrap")?,
                             x_align: attribute(scanner, &element, "w:xAlign")?,
+                            y_align: attribute(scanner, &element, "w:yAlign")?,
+                            height_rule: attribute(scanner, &element, "w:hRule")?,
+                            h_space: attribute_twips(scanner, &element, "w:hSpace")?,
+                            v_space: attribute_twips(scanner, &element, "w:vSpace")?,
+                            drop_cap: attribute(scanner, &element, "w:dropCap")?,
                         });
                         scanner.skip_content(empty)?;
                     }
