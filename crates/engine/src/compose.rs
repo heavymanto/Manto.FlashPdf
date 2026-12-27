@@ -778,7 +778,7 @@ fn cell_anchor_freeforms(
     page: &layout::Page,
     tables: &[ComposedTable],
     frame: &layout::SectionFrame,
-) -> Vec<pdf_out::RenderFreeform> {
+) -> Vec<layout::Freeform> {
     let mut out = Vec::new();
     for entry in &page.tables {
         let Some(composed) = tables.get(entry.table) else {
@@ -804,13 +804,13 @@ fn cell_anchor_freeforms(
                     .min();
                 y_tw = cell_top_tw.unwrap_or(0) + shape.position.top_tw;
             }
-            out.push(render_freeform(&layout::Freeform {
+            out.push(layout::Freeform {
                 x_tw,
                 y_tw,
                 width_tw: drawing.position.width_tw,
                 height_tw: drawing.position.height_tw,
                 ..drawing.clone()
-            }));
+            });
         }
     }
     out
@@ -905,7 +905,7 @@ pub fn assemble_document(
     hf: &[SectionHf],
     fonts: Vec<RenderFont>,
     table_fonts: Vec<RenderFont>,
-    images: Vec<RenderImageXObject>,
+    mut images: Vec<RenderImageXObject>,
     metadata: Metadata,
     textbox_lines: &[Vec<TextboxLine>],
     inline_textboxes: &[InlineTextbox],
@@ -1769,6 +1769,18 @@ pub fn assemble_document(
                     });
                 }
             }
+            let mut drawings = page.freeforms.clone();
+            if !page.tables.is_empty() {
+                let frame = &layout_doc.sections[page.section];
+                drawings.extend(cell_anchor_freeforms(page, tables, frame));
+            }
+            let mut shadows = Vec::new();
+            for drawing in &drawings {
+                if let Some((seat, image)) = crate::shadow::paint(drawing, images.len()) {
+                    images.push(image);
+                    shadows.push(seat);
+                }
+            }
             Ok(RenderPage {
                 width_tw: mantoconvert_units::Twips::new(width_tw),
                 height_tw: mantoconvert_units::Twips::new(height_tw),
@@ -1830,6 +1842,7 @@ pub fn assemble_document(
                                 crop: img.crop,
                             })
                     }))
+                    .chain(shadows)
                     .collect(),
                 textboxes: stacked(&page.textboxes)
                     .into_iter()
@@ -2012,15 +2025,10 @@ pub fn assemble_document(
                 // textbox twin law) chained with the section's
                 // header/footer ones (page-absolute, the variant
                 // selection of the floats, L-HF-SLOT).
-                freeforms: page
-                    .freeforms
+                freeforms: drawings
                     .iter()
+                    .filter(|drawing| drawing.shadow.is_none())
                     .map(render_freeform)
-                    .chain(if page.tables.is_empty() {
-                        Vec::new()
-                    } else {
-                        cell_anchor_freeforms(page, tables, &layout_doc.sections[page.section])
-                    })
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
                         let variant = page_hf_variant(
                             section_hf,
@@ -15813,6 +15821,7 @@ fn collect_freeforms(
                         y_tw: 0,
                         width_tw: line.position.width_tw,
                         height_tw: line.position.height_tw,
+                        shadow: None,
                     });
                 }
                 _ => {}
@@ -15883,6 +15892,9 @@ fn collect_connector(
     let thickness = f64::from(stroke_width_tw);
     let first = line_end(connector.start, start, stop, thickness);
     let last = line_end(connector.end, stop, start, thickness);
+    let shadow = connector
+        .shadow
+        .or_else(|| styles.theme_shadow(connector.style_effect?));
     let part = |points: Vec<(i32, i32)>,
                 fill,
                 stroke: Option<docx_model::Color>,
@@ -15900,12 +15912,22 @@ fn collect_connector(
         y_tw: 0,
         width_tw: width,
         height_tw: height,
+        shadow: None,
     };
     let seat = |end: &Option<LineEndInk>, bare| match end {
         Some((_, joint)) => *joint,
         None => bare,
     };
     let line = vec![seat(&first, (from_x, from_y)), seat(&last, (to_x, to_y))];
+    if shadow.is_some() {
+        let mut cast = part(line.clone(), None, Some(ink), stroke_width_tw);
+        cast.shadow = shadow;
+        for (outline, _) in [&first, &last].into_iter().flatten() {
+            cast.subpaths.push(outline.clone());
+            cast.subpaths_closed.push(true);
+        }
+        out.push(cast);
+    }
     out.push(part(line, None, Some(ink), stroke_width_tw));
     for (outline, _) in [first, last].into_iter().flatten() {
         out.push(part(outline, Some(ink), None, 0));
@@ -16039,8 +16061,10 @@ fn normalize_stroke(
         y_tw: 0,
         width_tw: 0,
         height_tw: 0,
+        shadow: None,
     }
 }
+
 /// Normalize one painted freeform onto its anchor-relative box (G3,
 /// lotto 30, law L-VMFREEFORM): the member geometry passes through
 /// the group transform (the measured L5-200 chain - the purple
@@ -16104,6 +16128,7 @@ fn normalize_freeform(
         y_tw: 0,
         width_tw: 0,
         height_tw: 0,
+        shadow: None,
     }
 }
 

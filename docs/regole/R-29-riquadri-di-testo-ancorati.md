@@ -187,3 +187,16 @@ composizione si ripete una volta.
 Evidenza: `sonda365.py` (15 su 15), `sonda368.py` (spazi 32 su 32, pagine 18 su 20). Documento: L5-179 da B ad A.
 Test: `wrap_beside.rs`.
 **Lacuna:** quando accanto all'oggetto entra una sola riga del paragrafo, LibreOffice la lascia in fondo alla pagina; noi ne vogliamo due.
+
+## L-SHADOW — l'ombra di una linea (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Una linea dritta con un'ombra esterna (`a:outerShdw`) la disegna come **una sola immagine sfumata** sotto la linea.
+
+- **Da dove viene**: dall'`a:effectLst` della forma oppure, se lì non c'è, dall'effetto del tema che `a:effectRef/@idx` indica (si conta da 1; 0 è nessuno). Un `a:effectLst` vuoto non toglie quella del tema.
+- **Dove**: il riquadro della linea, allargato di metà spessore e di `blurRad` per lato, spostato di `dist` nella direzione `dir`. Le punte di freccia entrano per il loro contorno esatto.
+- **Sfumatura**: la sagoma allargata con pesi che calano in linea retta fino a `blurRad`; poi l'opacità di `a:alpha`.
+- **Finezza**: circa 4,1 pixel per punto, al massimo 250.000 pixel; oltre, l'immagine diventa più grossolana.
+
+**Lacune dichiarate**: colore preso dal tema (`a:schemeClr`: LibreOffice disegna l'ombra, qui manca); con `blurRad="0"` LibreOffice usa un tracciato e non un'immagine; con sfocature di circa 1 pt è più fitto (10 pixel per punto); ombre di rettangoli e altre forme (misurate in `sonda377.py`, nessun caso nel corpus).
+
+Evidenza: `sonda377.py`; `s378` (varianti di L5-201). Test: `line_shadow.rs`. Caso reale: L5-201 (da D ad A).

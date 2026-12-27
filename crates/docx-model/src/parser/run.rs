@@ -23,7 +23,7 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
-    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, LineEnd, LineEndShape,
+    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, LineEnd, LineEndShape, Shadow,
     LineEndSize, PositionalTab, PtabAlignment, PtabRelative, Run, RunContent, Textbox,
     TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform,
     VmlGroupTransform, VmlLine, VmlStroke, WpgLine,
@@ -2967,6 +2967,10 @@ struct WpsChoice {
     style_scheme: Option<String>,
     /// The `wps:style/a:lnRef/@idx` (L-LINEEND).
     style_line: Option<u32>,
+    /// The `wps:style/a:effectRef/@idx` and the shape's own shadow
+    /// (L-SHADOW).
+    style_effect: Option<u32>,
+    shadow: Option<Shadow>,
     /// Whether the Choice can SERVE a shape alone (G3 lotto 33): the
     /// historical condition - a txbxContent, a wrap or the inline
     /// form. The Choice data now collects REGARDLESS (a painted
@@ -3148,6 +3152,8 @@ fn parse_wps_choice(
     let mut flip_h = false;
     let mut flip_v = false;
     let mut style_line: Option<u32> = None;
+    let mut style_effect: Option<u32> = None;
+    let mut shadow: Option<Shadow> = None;
     // Whether the `a:ln` colour was EXPLICIT (a parsed `a:solidFill`
     // child) or the black Word default the bare element carries (G3
     // law L-CONNECTOR-INK: under an lnRef the default never reaches
@@ -3669,6 +3675,12 @@ fn parse_wps_choice(
                                                 }
                                             }
                                         }
+                                        "a:effectLst" => {
+                                            shadow = parse_outer_shadow(scanner, inner_empty)?;
+                                            if shadow.is_none() && !inner_empty {
+                                                context.note_skipped("a:effectLst");
+                                            }
+                                        }
                                         name => {
                                             context.note_skipped(name);
                                             scanner.skip_content(inner_empty)?;
@@ -3726,6 +3738,11 @@ fn parse_wps_choice(
                                                 }
                                             }
                                         } else {
+                                            if element.name().as_ref() == "a:effectRef" {
+                                                style_effect = scanner
+                                                    .attribute(element, "idx")?
+                                                    .and_then(|idx| idx.trim().parse().ok());
+                                            }
                                             scanner.skip_content(ref_empty)?;
                                         }
                                     }
@@ -3843,6 +3860,8 @@ fn parse_wps_choice(
             stroke_explicit,
             style_scheme,
             style_line,
+            style_effect,
+            shadow,
             served,
         });
     }
@@ -4864,6 +4883,8 @@ fn parse_alternate_content(
                     flip_v: wps.flip_v,
                     start: wps.line_start,
                     end: wps.line_end,
+                    shadow: wps.shadow,
+                    style_effect: wps.style_effect,
                 }));
             } else {
                 run.content.push(RunContent::Textbox(Textbox {
@@ -5127,4 +5148,63 @@ pub(crate) fn collect_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<S
         }
     }
     Ok(text)
+}
+
+/// The outer shadow of an `a:effectLst`, when its color is a plain
+/// `a:srgbClr` (L-SHADOW).
+fn parse_outer_shadow(
+    scanner: &mut Scanner<'_>,
+    element_empty: bool,
+) -> Result<Option<Shadow>, ModelError> {
+    if element_empty {
+        return Ok(None);
+    }
+    let depth = scanner.depth;
+    let mut seen: Option<Shadow> = None;
+    let mut colored = false;
+    loop {
+        let event = scanner.next()?;
+        let inner_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    "a:outerShdw" => {
+                        let number = |raw: Option<String>| -> i64 {
+                            raw.and_then(|raw| raw.trim().parse().ok()).unwrap_or(0)
+                        };
+                        seen = Some(Shadow {
+                            blur_emu: number(scanner.attribute(element, "blurRad")?).max(0),
+                            distance_emu: number(scanner.attribute(element, "dist")?).max(0),
+                            direction_60000: i32::try_from(number(
+                                scanner.attribute(element, "dir")?,
+                            ))
+                            .unwrap_or(0),
+                            color: Color { r: 0, g: 0, b: 0 },
+                            alpha_1000: 100_000,
+                        });
+                    }
+                    "a:srgbClr" => {
+                        let raw = scanner.attribute(element, "val")?;
+                        let color = raw.and_then(|raw| parse_vml_color(&format!("#{raw}")));
+                        if let (Some(shadow), Some(color)) = (seen.as_mut(), color) {
+                            shadow.color = color;
+                            colored = true;
+                        }
+                    }
+                    "a:alpha" => {
+                        let raw = scanner.attribute(element, "val")?;
+                        let value = raw.and_then(|raw| raw.trim().parse().ok());
+                        if let (Some(shadow), Some(value)) = (seen.as_mut(), value) {
+                            shadow.alpha_1000 = value;
+                        }
+                    }
+                    _ => scanner.skip_content(inner_empty)?,
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(seen.filter(|_| colored))
 }

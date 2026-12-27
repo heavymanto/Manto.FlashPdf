@@ -684,6 +684,12 @@ impl Styles {
         self.theme.accent1()
     }
 
+    /// The shadow of the theme effect an `a:effectRef/@idx` names
+    /// (L-SHADOW, 1-based); `None` when that effect has none.
+    pub fn theme_shadow(&self, index: u32) -> Option<docx_model::Shadow> {
+        self.theme.shadow(index)
+    }
+
     /// The width in EMU of the theme line an `a:lnRef/@idx` names
     /// (L-LINEEND, 1-based); `None` when the theme has no such line.
     pub fn theme_line_width(&self, index: u32) -> Option<i64> {

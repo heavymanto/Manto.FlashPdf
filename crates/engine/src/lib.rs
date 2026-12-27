@@ -47,6 +47,7 @@ pub mod labels;
 mod math;
 mod pgframe;
 pub mod script;
+mod shadow;
 mod tiff;
 mod xmltree;
 

@@ -589,6 +589,9 @@ pub struct Freeform {
     pub width_tw: i32,
     /// The box height in twips.
     pub height_tw: i32,
+    /// Set on a freeform that is the shadow of its outlines (L-SHADOW,
+    /// R-29): it draws that instead of a fill and a stroke.
+    pub shadow: Option<docx_model::Shadow>,
 }
 
 /// The layout input (I-06): sections, paragraphs and tables,
