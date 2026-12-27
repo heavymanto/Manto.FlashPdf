@@ -179,7 +179,7 @@ fn only_the_word_that_overflows_is_divided() {
     let body = para("", "", "the recommendations:communications");
     assert_eq!(
         lines(ON, 21, &body),
-        ["the", "recommendations:com-", "munications"]
+        ["the", "recommendations:commu-", "nications"]
     );
 }
 
@@ -189,4 +189,21 @@ fn points_digits_and_underscores_stay_in_the_word() {
     assert_eq!(lines(ON, 22, &body)[0], "the recommendations_-");
     let accent = para("", "", "the recommendations\u{e9}");
     assert_eq!(lines(ON, 14, &accent)[0], "the recommend-");
+}
+
+#[test]
+fn digits_at_the_end_are_no_letters_behind_the_hyphen() {
+    let body = para("", "", "the recommendations2024");
+    assert_eq!(
+        lines(ON, 20, &body),
+        ["the recommenda-", "tions2024"],
+        "not recommendation-s2024"
+    );
+}
+
+#[test]
+fn a_slash_ends_the_line_where_words_are_divided() {
+    let body = para("", "", "the either/orrrrrrrr");
+    assert_eq!(lines(ON, 15, &body), ["the either/", "orrrrrrrr"]);
+    assert_eq!(lines("", 15, &body)[0], "the");
 }
