@@ -117,6 +117,7 @@ pub(crate) struct CascadeParagraph {
     pub spacing_after: Option<Twips>,
     pub indent: Option<Indent>,
     pub contextual_spacing: Option<bool>,
+    pub suppress_auto_hyphens: Option<bool>,
     pub page_break_before: Option<bool>,
     pub keep_with_next: Option<bool>,
     pub keep_lines: Option<bool>,
@@ -165,6 +166,7 @@ impl CascadeParagraph {
         self.spacing_after = higher.spacing_after.or(self.spacing_after);
         self.indent = higher.indent.or(self.indent);
         self.contextual_spacing = higher.contextual_spacing.or(self.contextual_spacing);
+        self.suppress_auto_hyphens = higher.suppress_auto_hyphens.or(self.suppress_auto_hyphens);
         self.page_break_before = higher.page_break_before.or(self.page_break_before);
         self.keep_with_next = higher.keep_with_next.or(self.keep_with_next);
         self.keep_lines = higher.keep_lines.or(self.keep_lines);
@@ -230,6 +232,7 @@ impl CascadeParagraph {
             // explicit off suppressing a style-declared on, the
             // L5-178 [89]/[91] shape; absent inherits the chain).
             contextual_spacing: direct.contextual_spacing.or(self.contextual_spacing),
+            suppress_auto_hyphens: direct.suppress_auto_hyphens.or(self.suppress_auto_hyphens),
             // G3 (law L-PBB-DIRECT, `TMP\g3\diag-c8\verbale.md`
             // par. 1): `w:pageBreakBefore` is a VALUE - the direct
             // declaration wins wholesale, an explicit off
@@ -322,6 +325,8 @@ pub(crate) struct CascadeRun {
     pub small_caps: Option<bool>,
     /// The `w:w` text scale percent (G3, law L-WSCALE).
     pub text_scale: Option<u32>,
+    /// The `w:lang/@w:val` (law L-HYPHENATE, R-47).
+    pub language: Option<String>,
     /// Complex-script size (G3 SCRIPT-COMPLESSI, law L-SIZCS):
     /// `w:szCs`, the twin of `font_size` for the CTL segment.
     pub font_size_cs: Option<HalfPoints>,
@@ -373,6 +378,7 @@ impl CascadeRun {
         self.caps = higher.caps.or(self.caps);
         self.small_caps = higher.small_caps.or(self.small_caps);
         self.text_scale = higher.text_scale.or(self.text_scale);
+        self.language = higher.language.clone().or(self.language.take());
         self.font_size_cs = higher.font_size_cs.or(self.font_size_cs);
         self.bold_cs = higher.bold_cs.or(self.bold_cs);
         self.italic_cs = higher.italic_cs.or(self.italic_cs);
@@ -431,6 +437,7 @@ impl CascadeRun {
             caps: direct.caps.or(self.caps),
             small_caps: direct.small_caps.or(self.small_caps),
             text_scale: direct.text_scale.or(self.text_scale),
+            language: direct.language.clone().or_else(|| self.language.clone()),
             font_size_cs: direct.font_size_cs.or(self.font_size_cs),
             bold_cs: direct.bold_cs.or(self.bold_cs),
             italic_cs: direct.italic_cs.or(self.italic_cs),

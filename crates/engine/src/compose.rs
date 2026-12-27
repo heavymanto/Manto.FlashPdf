@@ -3493,6 +3493,8 @@ pub(crate) fn compose_document(
     cell_fonts.load_embedded(package);
     table.balanced_spaces = document.balance_space_width;
     cell_fonts.balanced_spaces = document.balance_space_width;
+    table.hyphenation = document.auto_hyphenation;
+    cell_fonts.hyphenation = document.auto_hyphenation;
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
     let mut lines: Vec<Vec<ComposedLine>> = Vec::new();
     let mut tables: Vec<ComposedTable> = Vec::new();
@@ -13061,9 +13063,60 @@ impl Walk<'_> {
         let no_break: Vec<bool> = flags.iter().map(|flag| flag.no_break).collect();
         let opens: Vec<bool> = flags.iter().map(|flag| flag.opens).collect();
         let shaped = self.shaper.shape_no_break(runs, blank_blocked, &no_break)?;
-        Ok(shaped
+        let shaped = shaped
             .with_italic_room(self.italic_room)
-            .with_portions(&opens))
+            .with_portions(&opens);
+        let Some((rule, _)) = flags.iter().find_map(|flag| flag.hyphen) else {
+            return Ok(shaped);
+        };
+        let marks: Vec<_> = flags
+            .iter()
+            .map(|flag| flag.hyphen.map(|(_, mark)| mark))
+            .collect();
+        Ok(shaped.with_hyphenation(rule, &marks))
+    }
+
+    /// The hyphen `run` divides its words with, when the document asks for
+    /// it and the paragraph and the language of the run allow it (law
+    /// L-HYPHENATE, R-47). A run in `w:caps` keeps its words whole.
+    fn hyphen_of(
+        &self,
+        props: &RunProps,
+        run: &ShapeRun,
+        table: &FontTable,
+    ) -> Result<Option<(shaping::Hyphenation, shaping::HyphenMark)>, EngineError> {
+        let Some(rule) = table.hyphenation else {
+            return Ok(None);
+        };
+        let language = props.language.as_deref();
+        let Some(language) = language.and_then(shaping::HyphenLanguage::of_tag) else {
+            return Ok(None);
+        };
+        let resolved = self.styles.resolve_paragraph(self.paragraph);
+        if props.caps.unwrap_or(false) || resolved.suppress_auto_hyphens.unwrap_or(false) {
+            return Ok(None);
+        }
+        let shaped = self.shaper.shape(&[ShapeRun {
+            text: "-".to_string(),
+            ..run.clone()
+        }])?;
+        if shaped.glyph_count() != 1 {
+            return Ok(None);
+        }
+        let hyphen = shaped.glyph(0);
+        Ok(Some((
+            shaping::Hyphenation {
+                zone_pt: f64::from(rule.zone_tw) / 20.0,
+                limit: (rule.consecutive_limit > 0).then_some(rule.consecutive_limit),
+                capitals: !rule.keep_capitals,
+            },
+            shaping::HyphenMark {
+                language,
+                glyph: hyphen.id,
+                advance_pt: hyphen.advance_pt,
+                advance_units: hyphen.advance_units,
+            },
+        )))
     }
 
     /// L-NBSPGLUE (re-diagnosis): the paragraph-end tail machine's
@@ -13307,6 +13360,7 @@ impl Walk<'_> {
                 no_break.push(RunFlags {
                     no_break: false,
                     opens,
+                    hyphen: None,
                 });
                 line_runs.push(LineRun {
                     font: font_index,
@@ -13534,6 +13588,7 @@ impl Walk<'_> {
                         no_break.push(RunFlags {
                             no_break: chunk.no_break_hyphen,
                             opens: std::mem::take(&mut opens),
+                            hyphen: None,
                         });
                         line_runs.push(LineRun {
                             font: font_index,
@@ -13619,9 +13674,14 @@ impl Walk<'_> {
                     space_advance_em,
                     compression_space_pt,
                 });
+                let hyphen = match shape_runs.last() {
+                    Some(run) if !anchor => self.hyphen_of(&props, run, table)?,
+                    _ => None,
+                };
                 no_break.push(RunFlags {
                     no_break: chunk.no_break_hyphen,
                     opens: std::mem::take(&mut opens),
+                    hyphen,
                 });
                 line_runs.push(LineRun {
                     font: font_index,
@@ -14774,6 +14834,9 @@ pub(crate) struct FontTable {
     /// The spaces of an East Asian font are half an em wide in this
     /// document (L-BALANCESPACE).
     balanced_spaces: bool,
+    /// The automatic division of words the document asks for
+    /// (L-HYPHENATE).
+    hyphenation: Option<docx_model::AutoHyphenation>,
     /// The parsed OpenSymbol face of the math fallback (T30b),
     /// loaded once on the first math zone. The render font registers
     /// ONLY when a fallback atom actually occurs (the determinism
@@ -14798,6 +14861,7 @@ impl FontTable {
             widths: Vec::new(),
             embedded: HashMap::new(),
             balanced_spaces: false,
+            hyphenation: None,
             symbol_face: None,
             symbol_families: HashMap::new(),
             lucida_face: None,
@@ -15600,6 +15664,9 @@ fn merge_equal_runs(chunks: &mut Vec<Chunk<'_>>) {
 struct RunFlags {
     no_break: bool,
     opens: bool,
+    /// The hyphen that divides the words of the run, when it may
+    /// (L-HYPHENATE).
+    hyphen: Option<(shaping::Hyphenation, shaping::HyphenMark)>,
 }
 
 /// The output of [`Walk::runs`] (G3, law L-SDT-ROOM): the shaper
@@ -19110,6 +19177,30 @@ fn collect_glyphs(
                 run.units_per_em,
             );
         }
+    }
+    if let (Some(hyphen), Some(last)) = (broken.hyphen, glyphs.last().cloned()) {
+        let id = u16::try_from(hyphen.glyph).map_err(|_| {
+            EngineError::Incoherent(format!(
+                "glyph id {} exceeds the u16 face range",
+                hyphen.glyph
+            ))
+        })?;
+        let run = &runs[last.run - run_base];
+        table.note(run.font, id, "-", hyphen.advance_units, run.units_per_em);
+        uses.push(LineUse {
+            index: glyphs.len(),
+            text: "-".to_string(),
+        });
+        glyphs.push(LineGlyph {
+            id,
+            advance_pt: hyphen.advance_pt,
+            advance_units: hyphen.advance_units,
+            stretchable: false,
+            x_offset_pt: 0.0,
+            gap_tw: 0,
+            east_asian: false,
+            ..last
+        });
     }
     Ok((glyphs, actual, uses))
 }

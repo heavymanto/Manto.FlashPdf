@@ -108,6 +108,8 @@ pub struct ParagraphProps {
     /// a style-declared on; `None` (absent) inherits the chain. The
     /// engine normalizes the merged flag (`unwrap_or(false)`).
     pub contextual_spacing: Option<bool>,
+    /// `w:suppressAutoHyphens` (law L-HYPHENATE, R-47).
+    pub suppress_auto_hyphens: Option<bool>,
     /// Force the paragraph onto a new page. `None` = inherit from
     /// the style chain; `Some(false)` is the explicit OFF Word
     /// writes on the first part after the document start (G3 batch

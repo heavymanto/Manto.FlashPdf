@@ -1459,6 +1459,13 @@ pub(crate) fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // The other languages of the element stay out of the
+                    // vocabulary, so it still counts as skipped.
+                    "w:lang" => {
+                        run.props.language = scanner.attribute(&element, "w:val")?;
+                        context.note_skipped("w:lang");
+                        scanner.skip_content(empty)?;
+                    }
                     // T12e (I-02 amendment, 13 Nov 2026): pair
                     // kerning. The raw value survives so an explicit
                     // zero can override a style declaration; the

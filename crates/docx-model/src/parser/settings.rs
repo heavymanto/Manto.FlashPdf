@@ -19,6 +19,7 @@
 //! configuration, not content: this slice reads one flag and
 //! reports nothing - no unsupported feature, no skip count.
 
+use crate::document::AutoHyphenation;
 use quick_xml::events::Event;
 
 use ooxml_pkg::Package;
@@ -196,6 +197,39 @@ pub(crate) fn compatibility_mode(package: &Package) -> Option<u32> {
             // quick-xml keeps answering Eof once the input is over:
             // exit, never loop.
             Ok(Event::Eof) | Err(_) => return mode,
+            Ok(_) => continue,
+        }
+    }
+}
+
+/// The division of words the document asks for (law L-HYPHENATE).
+pub(crate) fn auto_hyphenation(package: &Package) -> Option<AutoHyphenation> {
+    if !switched_on(package, "w:autoHyphenation") {
+        return None;
+    }
+    let info = package.settings_part()?;
+    let bytes = package.read_part(&info.name).ok()?;
+    let xml = std::str::from_utf8(&bytes).ok()?;
+    let mut scanner = Scanner::new(xml, info.name.clone());
+    let mut rule = AutoHyphenation {
+        zone_tw: 360,
+        consecutive_limit: 0,
+        keep_capitals: switched_on(package, "w:doNotHyphenateCaps"),
+    };
+    loop {
+        match scanner.next() {
+            Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
+                let slot = match element.name().as_ref() {
+                    "w:hyphenationZone" => &mut rule.zone_tw,
+                    "w:consecutiveHyphenLimit" => &mut rule.consecutive_limit,
+                    _ => continue,
+                };
+                let raw = scanner.attribute(&element, "w:val").ok().flatten();
+                if let Some(value) = raw.and_then(|raw| raw.trim().parse().ok()) {
+                    *slot = value;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return Some(rule),
             Ok(_) => continue,
         }
     }

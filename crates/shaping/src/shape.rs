@@ -506,6 +506,7 @@ impl Shaper {
             byte_monotonic,
             italic_room: false,
             portions: Vec::new(),
+            divisions: None,
         })
     }
 

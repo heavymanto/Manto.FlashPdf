@@ -20,6 +20,7 @@
 //! (ADR-0006), filtered down to what the golden does: only after a
 //! space or a hyphen, never after NBSP, dot or slash.
 
+use crate::hyphen::HyphenMark;
 use unicode_linebreak::linebreaks;
 
 use crate::types::{
@@ -631,6 +632,19 @@ impl ShapedText {
                 }
             }
 
+            // L-HYPHENATE: a part of the word behind the chosen break
+            // still fits.
+            let from = chosen.map_or(start, |(_, next, _, _)| next);
+            if let Some((end, mark)) = self.word_division(start, from, width_pt, &lines) {
+                let mut line = self.line(start, end, BreakKind::WordDivision, false);
+                line.width_pt += mark.advance_pt;
+                line.centre_pt += mark.advance_pt;
+                line.hyphen = Some(mark);
+                lines.push(line);
+                start = end;
+                continue;
+            }
+
             // R-03 par. 4.4: no eligible opportunity - cut at the last
             // glyph that fits, one glyph minimum.
             let (end, next, mut kind, overfull) = match chosen {
@@ -660,6 +674,38 @@ impl ShapedText {
         }
 
         lines
+    }
+
+    /// The last place behind the glyph `from` where a word may be divided
+    /// and its first part fits the line that opens at `start`, with the
+    /// hyphen it takes (law L-HYPHENATE, R-47).
+    fn word_division(
+        &self,
+        start: usize,
+        from: usize,
+        width_pt: f64,
+        lines: &[Line],
+    ) -> Option<(usize, HyphenMark)> {
+        let divisions = self.divisions.as_ref()?;
+        let rule = divisions.rule;
+        if let Some(limit) = rule.limit {
+            let divided = lines.iter().rev().take_while(|line| line.hyphen.is_some());
+            if divided.count() >= limit as usize {
+                return None;
+            }
+        }
+        let behind = divisions
+            .places
+            .partition_point(|place| place.glyph <= from.max(start));
+        divisions.places[behind..]
+            .iter()
+            .take_while(|place| {
+                self.width_between(start, place.glyph) + place.mark.advance_pt <= width_pt
+                    && (place.word <= start
+                        || width_pt - self.width_between(start, place.word) > rule.zone_pt)
+            })
+            .last()
+            .map(|place| (place.glyph, place.mark))
     }
 
     /// Whether the glyph at `index` is an NBSP (U+00A0): the
@@ -1473,6 +1519,7 @@ impl ShapedText {
             centre_pt: self.width_between(start, self.text_end(start, end)),
             break_kind: kind,
             compressed,
+            hyphen: None,
             metrics: LineMetrics {
                 ascent_pt: ascent,
                 ambient_ascent_pt: if ambient.is_finite() { ambient } else { ascent },

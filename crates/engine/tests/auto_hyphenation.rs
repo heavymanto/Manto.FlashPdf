@@ -90,21 +90,21 @@ fn a_word_that_does_not_fit_is_divided() {
     // Three letters and a space of half a letter leave room for nine
     // letters and the hyphen; the next cut needs one more.
     let divided = lines(ON, 14, &para("", "", TEXT));
-    assert_eq!(divided, ["the recommend\u{ad}", "ations"]);
+    assert_eq!(divided, ["the recommend-", "ations"]);
 }
 
 #[test]
 fn only_where_the_document_asks_for_it() {
     let whole = ["the", "recommendations"];
-    assert_eq!(lines("", 14, &para("", "", TEXT)), whole);
+    assert_eq!(lines("", 15, &para("", "", TEXT)), whole);
     let off = r#"<w:autoHyphenation w:val="0"/>"#;
-    assert_eq!(lines(off, 14, &para("", "", TEXT)), whole);
+    assert_eq!(lines(off, 15, &para("", "", TEXT)), whole);
     let kept = para("<w:suppressAutoHyphens/>", "", TEXT);
-    assert_eq!(lines(ON, 14, &kept), whole);
+    assert_eq!(lines(ON, 15, &kept), whole);
     let italian = para("", r#"<w:lang w:val="it-IT"/>"#, TEXT);
-    assert_eq!(lines(ON, 14, &italian), whole);
+    assert_eq!(lines(ON, 15, &italian), whole);
     let caps = para("", "<w:caps/>", TEXT);
-    assert_eq!(lines(ON, 14, &caps), ["THE", "RECOMMENDATIONS"]);
+    assert_eq!(lines(ON, 15, &caps), ["THE", "RECOMMENDATIONS"]);
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn american_patterns_differ() {
     let american = para("", r#"<w:lang w:val="en-US"/>"#, "the photography");
     assert_eq!(
         lines(ON, 12, &american),
-        ["the photog\u{ad}", "raphy"],
+        ["the photog-", "raphy"],
         "pho-tog-ra-phy"
     );
 }
@@ -123,7 +123,7 @@ fn the_zone_keeps_a_word_whole() {
     let zone = |tw: i32| format!(r#"{ON}<w:hyphenationZone w:val="{tw}"/>"#);
     let body = para("", "", TEXT);
     assert_eq!(lines(&zone(1150), 14, &body).len(), 2);
-    assert_eq!(lines(&zone(1150), 14, &body)[0], "the recommend\u{ad}");
+    assert_eq!(lines(&zone(1150), 14, &body)[0], "the recommend-");
     assert_eq!(lines(&zone(1180), 14, &body)[0], "the");
 }
 
@@ -139,7 +139,7 @@ fn the_limit_counts_the_lines_in_a_row() {
         let found = lines(settings, 14, &body);
         found
             .windows(2)
-            .filter(|pair| pair.iter().all(|line| line.ends_with('\u{ad}')))
+            .filter(|pair| pair.iter().all(|line| line.ends_with('-')))
             .count()
     };
     assert!(ends(ON) > 0);
@@ -149,7 +149,7 @@ fn the_limit_counts_the_lines_in_a_row() {
 #[test]
 fn capital_words_divide_unless_the_document_refuses() {
     let body = para("", "", "THE RECOMMENDATIONS");
-    assert_eq!(lines(ON, 14, &body)[0], "THE RECOMMEND\u{ad}");
+    assert_eq!(lines(ON, 14, &body)[0], "THE RECOMMEND-");
     let refused = format!("{ON}<w:doNotHyphenateCaps/>");
     assert_eq!(lines(&refused, 14, &body)[0], "THE");
 }
