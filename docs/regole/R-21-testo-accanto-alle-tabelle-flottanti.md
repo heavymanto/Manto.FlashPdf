@@ -59,6 +59,20 @@ Conta solo se le due tabelle si incontrano, in altezza e in larghezza.
 Evidenza: `sonda372.py` (82 su 84; in modalità 14, 46 su 48), `sonda371.py` (da 17 a 62 su 81). Test: `float_beside.rs`.
 Prima la tabella non si spostava mai di lato (L-TFFLOW-TBL).
 
+## 6. L-FLOATEXIT — dove riparte il testo sotto la tabella (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+La prima riga sotto la tabella parte dal fondo dell'ultima cella più, nell'ordine: il **bordo inferiore**, lo **spazio dopo**
+dell'ultimo paragrafo, il suo **avanzo d'interlinea** proporzionale e `w:bottomFromText`. Vale sia quando la tabella comincia a
+filo del paragrafo, sia quando sopra la tabella trova posto qualche riga di testo; in questo secondo caso prima contavamo
+solo il fondo della cella. `w:bottomFromText` sposta allo stesso modo il testo dopo una tabella divisa fra due pagine e
+la tabella normale che va sotto; non si leggeva.
+
+Evidenza: `sonda437.py`, `sonda438.py` (29 su 31; i 2 restanti sono bordi `sz="0"`), `sonda439.py` (30 su 30).
+Documenti: L4-125 e L2-020 da B ad A. Test: `float_beside.rs`.
+
+**Lacune:** `w:topFromText` non si legge (nessun documento del corpus lo usa): se supera `tblpY` LibreOffice fa scendere il testo di
+una riga in più. Con `vertAnchor="page"` LibreOffice manda il testo sotto la tabella, noi no (L-PAGINE-DRIFT).
+
 ## Lacune dichiarate
 
 - **Tabella centrata** che incontra una flottante staccata dal margine: LibreOffice la lascia al suo posto (`sonda372.py`, 2 casi).
