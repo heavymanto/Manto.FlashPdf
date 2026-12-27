@@ -393,3 +393,156 @@ fn a_page_anchored_wrap_none_never_wraps() {
     assert_eq!(runs[0], (722, 97), "no line narrows without a wrap");
     assert!(runs.iter().all(|&(x, _)| x == 722));
 }
+
+/// `n` one-line paragraphs, then a top-and-bottom picture (2000 tw
+/// high) anchored `offset_emu` below its paragraph, then one line.
+fn late_top_and_bottom(name: &str, n: usize, offset_emu: i32) -> Composed {
+    let dir = TempDir::new(name);
+    let body = (0..n).map(|_| text_paragraph("aaaaaa")).collect::<String>()
+        + &anchor_paragraph(
+            r#"relativeFrom="column"><wp:posOffset>0</wp:posOffset>"#,
+            &format!(r#"relativeFrom="paragraph"><wp:posOffset>{offset_emu}</wp:posOffset>"#),
+            r#"<wp:wrapTopAndBottom/>"#,
+            DISTS_SIDES_9PT,
+            "aaaaaa",
+        )
+        + &text_paragraph("aaaaaa");
+    compose(&dir, &body)
+}
+
+/// L-ANCHORNEXT (R-45, `sonda326.py`): a top-and-bottom picture that
+/// does not fit below its anchor takes the whole paragraph to the
+/// next page, whatever its offset; the text before it stays.
+#[test]
+fn a_top_and_bottom_picture_that_does_not_fit_moves_with_its_paragraph() {
+    for (name, offset_emu, top_tw) in [
+        ("anchornext-zero", 0, 720),
+        ("anchornext-below", 254_000, 1120),
+        // On the new page the picture never climbs above the text area.
+        ("anchornext-above", -254_000, 720),
+    ] {
+        let composed = late_top_and_bottom(name, 54, offset_emu);
+        let pages = &composed.document.pages;
+        assert_eq!(pages.len(), 2, "{name}");
+        assert_eq!(pages[0].lines.len(), 54, "{name}: the text before stays");
+        assert!(pages[0].anchored_images.is_empty(), "{name}");
+        assert_eq!(pages[1].lines.len(), 2, "{name}");
+        assert_eq!(
+            pages[1].anchored_images[0].y_tw,
+            Twips::new(top_tw),
+            "{name}"
+        );
+        let first = pages[1].lines[0].baseline_tw.get();
+        if offset_emu > 0 {
+            assert!(first < top_tw, "{name}: the line fits above the picture");
+        } else {
+            // L-FLOATLEAD: 33 tw of proportional spacing.
+            assert_eq!(first, 2720 + 176 + 33, "{name}: the line starts below it");
+        }
+    }
+}
+
+/// The same picture with room below its anchor stays where it is.
+#[test]
+fn a_top_and_bottom_picture_that_fits_keeps_its_page() {
+    let composed = late_top_and_bottom("anchornext-fits", 40, 254_000);
+    assert_eq!(composed.document.pages.len(), 1);
+    assert_eq!(composed.document.pages[0].anchored_images.len(), 1);
+}
+
+/// The text area ends at 16118: a picture 2000 tw high has its lowest
+/// seat at 14118. The line `i` opens at 720 + 253 i: the 52nd at 13876.
+const LAST_SEAT_TW: i32 = 14118;
+
+/// L-SEATUP (R-45, `sonda328.py`): a picture that would leave the
+/// page climbs to its lowest seat when the anchor's own line stays
+/// above it.
+#[test]
+fn a_picture_past_the_page_end_climbs_when_the_line_fits_above_it() {
+    let composed = late_top_and_bottom("seatup", 40, 3_810_000);
+    let pages = &composed.document.pages;
+    assert_eq!(pages[0].lines.len(), 42, "both last lines sit above it");
+    assert_eq!(
+        pages[0].anchored_images[0].y_tw,
+        Twips::new(LAST_SEAT_TW),
+        "the picture ends with the text area"
+    );
+}
+
+/// L-SEATUP: an empty anchor needs no room under its picture.
+#[test]
+fn an_empty_anchor_stays_with_the_picture_that_fills_the_page() {
+    let dir = TempDir::new("seatup-empty");
+    let anchor = anchor_paragraph(
+        r#"relativeFrom="column"><wp:posOffset>0</wp:posOffset>"#,
+        r#"relativeFrom="paragraph"><wp:posOffset>127000</wp:posOffset>"#,
+        r#"<wp:wrapTopAndBottom/>"#,
+        DISTS_SIDES_9PT,
+        "",
+    );
+    let body = (0..52)
+        .map(|_| text_paragraph("aaaaaa"))
+        .collect::<String>()
+        + &anchor
+        + &text_paragraph("aaaaaa");
+    let composed = compose(&dir, &body);
+    let pages = &composed.document.pages;
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0].anchored_images.len(), 1, "the picture fits");
+    assert_eq!(pages[1].lines.len(), 1, "only the last line moves");
+}
+
+/// L-TWOREGIONS (R-45, `sonda327.py`): the text clears every
+/// top-and-bottom object of its paragraph, not only the first.
+#[test]
+fn the_text_clears_both_pictures_of_one_anchor() {
+    let dir = TempDir::new("tworegions");
+    let part = |offset: i32| {
+        let p = anchor_paragraph(
+            r#"relativeFrom="column"><wp:posOffset>0</wp:posOffset>"#,
+            &format!(r#"relativeFrom="paragraph"><wp:posOffset>{offset}</wp:posOffset>"#),
+            r#"<wp:wrapTopAndBottom/>"#,
+            DISTS_SIDES_9PT,
+            "",
+        );
+        let start = p.find("<w:r><w:drawing>").expect("the drawing");
+        let end = p.find("</w:drawing></w:r>").expect("its end") + "</w:drawing></w:r>".len();
+        p[start..end].to_string()
+    };
+    // Pictures at [720, 2720] and [2720, 4720].
+    let body = format!(
+        "<w:p>{}{}<w:r><w:t>aaaaaa</w:t></w:r></w:p>",
+        part(0),
+        part(1_270_000)
+    );
+    let composed = compose(&dir, &body);
+    let first = composed.document.pages[0].lines[0].baseline_tw.get();
+    // Pushed twice, the line takes no proportional spacing.
+    assert_eq!(first, 4720 + 176, "right below the second picture");
+}
+
+/// L-KEEPPICTURE (R-45, `sonda328.py`): when the seat the picture
+/// cannot take cuts the first line of the paragraph before the anchor,
+/// a heading kept with that paragraph moves along with it.
+#[test]
+fn a_heading_follows_when_the_seat_cuts_the_line_under_it() {
+    let heading = text_paragraph("aaaaaa").replace("<w:pPr>", "<w:pPr><w:keepNext/>");
+    for (n, moved) in [(51, false), (52, true), (53, false)] {
+        let dir = TempDir::new(&format!("keeppicture-{n}"));
+        let body = (0..n).map(|_| text_paragraph("aaaaaa")).collect::<String>()
+            + &heading
+            + &text_paragraph("aaaaaa")
+            + &anchor_paragraph(
+                r#"relativeFrom="column"><wp:posOffset>0</wp:posOffset>"#,
+                r#"relativeFrom="paragraph"><wp:posOffset>762000</wp:posOffset>"#,
+                r#"<wp:wrapTopAndBottom/>"#,
+                DISTS_SIDES_9PT,
+                "aaaaaa",
+            );
+        let composed = compose(&dir, &body);
+        let pages = &composed.document.pages;
+        assert_eq!(pages.len(), 2, "{n}");
+        let stay = if moved { n } else { n + 2 };
+        assert_eq!(pages[0].lines.len(), stay, "{n}");
+    }
+}

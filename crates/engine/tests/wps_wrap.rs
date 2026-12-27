@@ -366,3 +366,47 @@ fn a_wps_shape_with_an_unserved_wrap_keeps_the_honest_reason() {
         "the shape itself still renders"
     );
 }
+
+/// L-BOXGROW (R-29, `sonda330.py`): a shape that fits its text is as
+/// high as the text, whatever height it declares, and the lines below
+/// clear that height. A fixed shape keeps the declared height.
+#[test]
+fn a_shape_that_fits_its_text_is_as_high_as_it() {
+    let shape = |fit: &str, height: &str| {
+        wps_shape_paragraph(
+            r#"<wp:wrapTopAndBottom/>"#,
+            r#"distT="0" distB="0" distL="0" distR="0""#,
+            "aaaaaa",
+        )
+        .replace(
+            "<wps:wsp>",
+            r#"<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>"#,
+        )
+        .replace("</wps:wsp>", "</wps:wsp></a:graphicData></a:graphic>")
+        .replace(r#"cy="1270000""#, &format!(r#"cy="{height}""#))
+        .replace(
+            "</wps:txbx>",
+            &format!(
+                r#"</wps:txbx><wps:bodyPr lIns="0" tIns="0" rIns="0" bIns="0">{fit}</wps:bodyPr>"#
+            ),
+        )
+    };
+    let first = |fit: &str, height: &str, name: &str| {
+        let composed = compose(&TempDir::new(name), &shape(fit, height));
+        let page = &composed.document.pages[0];
+        (
+            page.textboxes[0].height_tw.get(),
+            page.lines[0].baseline_tw.get(),
+        )
+    };
+    let (fixed_height, fixed_baseline) = first("<a:noAutofit/>", "635", "boxgrow-fixed");
+    assert_eq!(fixed_height, 1);
+    let (height, baseline) = first("<a:spAutoFit/>", "635", "boxgrow-fit");
+    assert!((220..=260).contains(&height), "one line high: {height}");
+    assert_eq!(baseline, fixed_baseline + height - 1, "the text clears it");
+    assert_eq!(
+        first("<a:spAutoFit/>", "1270000", "boxgrow-shrink"),
+        (height, baseline),
+        "a taller declaration shrinks to the same box"
+    );
+}

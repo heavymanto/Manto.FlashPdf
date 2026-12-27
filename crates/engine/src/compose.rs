@@ -4429,7 +4429,7 @@ pub(crate) fn compose_document(
                         // fit is the line's own (L-IW4): an unbreakable
                         // line migrates whole, never split.
                         if textbox.position.inline {
-                            let textbox_composed_lines = compose_textbox(
+                            let (textbox_composed_lines, _) = compose_textbox(
                                 textbox,
                                 section_index,
                                 styles,
@@ -4497,7 +4497,7 @@ pub(crate) fn compose_document(
                         // Compose the textbox blocks against the box
                         // width (the cascade resolves the runs: the
                         // mkt-10 carrier has no direct rFonts).
-                        let textbox_composed_lines = compose_textbox(
+                        let (textbox_composed_lines, needed_tw) = compose_textbox(
                             textbox,
                             section_index,
                             styles,
@@ -4520,9 +4520,15 @@ pub(crate) fn compose_document(
                         // one paragraph, each its own text).
                         let source_index = all_textbox_lines.len();
                         all_textbox_lines.push(textbox_composed_lines);
+                        let mut position = textbox.position.clone();
+                        if needed_tw > position.height_tw
+                            || (needed_tw > 0 && holds_only_text(textbox))
+                        {
+                            position.height_tw = needed_tw;
+                        }
                         all_textboxes.push(layout::Textbox {
                             image_index: None,
-                            position: textbox.position.clone(),
+                            position,
                             paragraph_index: paragraphs.len(),
                             section_index,
                             source_index,
@@ -5450,7 +5456,7 @@ pub(crate) fn compose_document(
             if !para_carries_content {
                 mark_only.push(paragraphs.len());
             }
-            if all_textboxes.len() > textbox_mark
+            if (all_textboxes.len() > textbox_mark || !anchored_images.is_empty())
                 && flow_lines.len() <= 1
                 && placed_lines.iter().all(|line| {
                     line.runs.is_empty() && line.images.is_empty() && line.math.is_empty()
@@ -8335,7 +8341,7 @@ fn compose_hf_lines(
                 // paragraph whose only segment is the anchor keeps
                 // its pilcrow (the body law).
                 if let WrapKind::Textbox(textbox) = &image_ref.wrap {
-                    let lines = compose_textbox(
+                    let (lines, _) = compose_textbox(
                         textbox,
                         section_index,
                         styles,
@@ -18749,6 +18755,24 @@ fn corner_radius_tw(position: &docx_model::TextboxPosition) -> i32 {
     corner_radius(position).round() as i32
 }
 
+/// Whether every run of a box is text the box measures: a picture or a
+/// nested shape it skips would make the box too short (L-BOXGROW).
+fn holds_only_text(textbox: &docx_model::Textbox) -> bool {
+    textbox.blocks.iter().all(|block| match block {
+        docx_model::Block::Paragraph(para) => para.runs.iter().all(|run| {
+            !run.content.iter().any(|content| {
+                matches!(
+                    content,
+                    RunContent::Image(_) | RunContent::Textbox(_) | RunContent::Math(_)
+                )
+            })
+        }),
+        _ => false,
+    })
+}
+
+/// The lines of a box, and the height they need when the box fits its
+/// text (0 for a fixed box).
 #[allow(clippy::too_many_arguments)]
 fn compose_textbox(
     textbox: &docx_model::Textbox,
@@ -18776,7 +18800,7 @@ fn compose_textbox(
     // The page's field values when a header or footer part carries the
     // box.
     values: Option<&FieldValues>,
-) -> Result<Vec<TextboxLine>, EngineError> {
+) -> Result<(Vec<TextboxLine>, i32), EngineError> {
     // The content box (T22f second cycle, mkt-10 geometry
     // diagnosis): the text wraps at the box width minus the VML
     // insets (LO wraps at 200 - 5.85 - 5.85 = 188.3 pt) and the
@@ -19006,7 +19030,13 @@ fn compose_textbox(
     for line in &mut composed_lines {
         line.box_left_tw += corner_tw;
     }
-    Ok(composed_lines)
+    // L-BOXGROW (R-29): the height a box that fits its text needs.
+    let needed_tw = if position.fits_text && upright {
+        flow_bottom_tw + position.inset_bottom_tw + corner_tw
+    } else {
+        0
+    };
+    Ok((composed_lines, needed_tw))
 }
 
 /// Composes one textbox paragraph (T22f; L-TXBX-PAR, G3 fila A): a
