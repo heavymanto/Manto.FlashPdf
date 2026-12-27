@@ -231,3 +231,22 @@ volte per vedove e orfane.
 **Celle di tabella** (`sonda419.py`): anche lì l'oggetto in mezzo o in fondo alla frase non la spezza e non aggiunge righe.
 Lacuna: nelle celle il testo non gira ancora attorno all'oggetto (nessun documento del corpus ha testo e un oggetto da aggirare
 nella stessa cella).
+
+## L-FRAMEBOX: la cornice di paragrafo (`w:framePr`) nel corpo
+
+Misura del 27 dicembre 2026, LibreOffice 26.2.7.3. Una cornice è una casella di testo senza margini interni, ancorata al
+paragrafo che la segue:
+
+- paragrafi consecutivi con la stessa cornice (diretta più stile) stanno in **una sola** casella, uno sotto l'altro;
+- il testo: `none` passa attraverso; `around`, `auto` e `through` scorre accanto; ogni altro valore, o nessuno, sta sotto;
+- senza ancora vale il margine, in orizzontale e in verticale; `text` in verticale è la cima del paragrafo seguente;
+- `w:h` con `hRule="exact"` è fissa e nasconde il testo in più, altrimenti è un minimo;
+- `hSpace` e `vSpace` allontanano il testo, non spostano la cornice.
+
+La vecchia lettura «una cornice ancorata al margine resta nel flusso» non regge alla misura (`sonda421.py`, caso `vecchia`).
+
+Evidenza: `sonda420.py` da 0 a 67 su 82. Test: `framepr.rs`. Caso reale: L5-210.
+
+**Lacune:** il capolettera (`w:dropCap`) resta nel flusso; senza `w:w` la cornice è larga quanto il testo, in LibreOffice si
+stringe sul contenuto; i bordi del paragrafo non allargano la cornice; `auto` e `through` in LibreOffice usano solo il lato più
+largo; una cornice senza un paragrafo dopo di sé resta come prima; intestazioni e piè di pagina seguono la loro regola.

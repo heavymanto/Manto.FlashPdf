@@ -102,11 +102,30 @@ fn fixture(dir: &TempDir, body: &str) -> Composed {
 /// The fixtures place each paragraph at a distinct x, so this
 /// identifies the paragraph without reading glyph characters.
 fn baseline_at_x(composed: &Composed, x_tw: i32) -> Option<i32> {
-    composed.document.pages[0]
-        .lines
-        .iter()
-        .find(|line| line.runs.iter().any(|run| run.x_tw.get() == x_tw))
-        .map(|line| line.baseline_tw.get())
+    let mut spots = pens(composed).into_iter();
+    spots.find(|spot| spot.1 == x_tw).map(|spot| spot.0)
+}
+
+/// The baseline and the pen of every line of the first page, the lines
+/// of the boxes included, top to bottom.
+fn pens(composed: &Composed) -> Vec<(i32, i32)> {
+    let page = &composed.document.pages[0];
+    let boxed = page.textboxes.iter().flat_map(|area| {
+        area.lines.iter().filter_map(|line| {
+            let run = line.runs.first()?;
+            Some((
+                area.y_tw.get() + run.baseline_offset_tw.get(),
+                area.x_tw.get() + run.x_tw.get(),
+            ))
+        })
+    });
+    let lines = page.lines.iter().filter_map(|line| {
+        let run = line.runs.first()?;
+        Some((line.baseline_tw.get(), run.x_tw.get()))
+    });
+    let mut spots: Vec<_> = lines.chain(boxed).collect();
+    spots.sort_unstable();
+    spots
 }
 
 #[test]
@@ -153,18 +172,11 @@ fn a_margin_anchored_frame_leaves_the_flow() {
     assert!((frame_bl - 720 - 4_470).abs() < 60, "{frame_bl}");
 }
 
-/// The baseline and the pen of every line, top to bottom.
 fn spots(name: &str, body: &str) -> Vec<(i32, i32)> {
-    let composed = fixture(&TempDir::new(name), body);
-    let lines = composed.document.pages[0].lines.iter();
-    let mut spots: Vec<_> = lines
-        .filter(|line| !line.runs.is_empty())
-        .map(|line| (line.baseline_tw.get(), line.runs[0].x_tw.get()))
-        .collect();
-    spots.sort_unstable();
-    spots
+    pens(&fixture(&TempDir::new(name), body))
 }
 
+const SINGLE: &str = r#"<w:spacing w:line="240" w:lineRule="auto"/>"#;
 const AT: &str = r#"w:hAnchor="page" w:vAnchor="page" w:x="1500""#;
 
 #[test]
@@ -189,7 +201,7 @@ fn the_text_keeps_clear_of_a_frame_by_its_wrap() {
         let frame = format!(
             r#"<w:framePr w:w="4000" w:h="1000" w:hRule="exact" {wrap} {AT} w:y="720" {more}/>"#
         );
-        let body = para_styled("", &frame, "B") + &para_styled("", "", &words);
+        let body = para_styled("", &frame, "B") + &para_styled("", SINGLE, &words);
         let spots = spots("framepr-wrap", &body);
         *spots.iter().find(|spot| spot.1 != 1502).expect("the text")
     };

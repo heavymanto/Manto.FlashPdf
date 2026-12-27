@@ -41,6 +41,7 @@ pub mod compose;
 mod drawing;
 mod emf;
 mod figure;
+mod frame_box;
 pub mod hidden_mark;
 mod image;
 pub mod labels;
@@ -175,6 +176,7 @@ impl Engine {
         }
         hidden_mark::join_document(&mut model);
         let styles = Styles::from_package(&package)?;
+        frame_box::box_frames(&mut model, &styles);
         let cleared = clear_break::split_document(&mut model, &styles);
         // G3 L-FONTTABLE (b): the document font context - the
         // fontTable voices, the theme-reached families and the

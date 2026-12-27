@@ -526,6 +526,9 @@ pub struct TextboxPosition {
     /// (`a:spAutoFit`, VML `mso-fit-shape-to-text:t`); a fixed box hides
     /// the lines below its bottom.
     pub fits_text: bool,
+    /// L-FRAMEBOX (R-29, I-02 amendment): `height_tw` is the least height
+    /// of a box that fits its text (a frame with a height of its own).
+    pub least_height: bool,
     /// `wp:effectExtent` of the anchor: left, top, right, bottom
     /// (L-BOXEFFECT, R-29). It widens the wrap distances.
     pub effect_extent: [Emu; 4],

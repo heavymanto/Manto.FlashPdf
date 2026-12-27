@@ -4680,7 +4680,7 @@ pub(crate) fn compose_document(
                         all_textbox_lines.push(textbox_composed_lines);
                         let mut position = textbox.position.clone();
                         if needed_tw > position.height_tw
-                            || (needed_tw > 0 && holds_only_text(textbox))
+                            || (needed_tw > 0 && !position.least_height && holds_only_text(textbox))
                         {
                             position.height_tw = needed_tw;
                         }
@@ -4691,6 +4691,8 @@ pub(crate) fn compose_document(
                             let rule = line_rule(resolved.line_spacing);
                             position.top_tw += rule_line_top_tw(&flow_lines, &mark, &rule);
                         }
+                        // The text keeps clear of the grown box.
+                        let anchor = anchor_position_of_textbox(&position);
                         all_textboxes.push(layout::Textbox {
                             image_index: None,
                             position,
@@ -4721,7 +4723,7 @@ pub(crate) fn compose_document(
                             docx_model::AnchorWrap::Square
                             | docx_model::AnchorWrap::Tight { polygon: true } => {
                                 match wrap_region_of(
-                                    &anchor_position_of_textbox(&textbox.position),
+                                    &anchor,
                                     line_rule(resolved.line_spacing),
                                     walk.box_left_tw,
                                     walk.box_width_tw,
@@ -4734,7 +4736,7 @@ pub(crate) fn compose_document(
                                     // topAndBottom one.
                                     Some(region)
                                         if lacks_side_room(
-                                            &anchor_position_of_textbox(&textbox.position),
+                                            &anchor,
                                             &region,
                                             &walk,
                                             first_box,
