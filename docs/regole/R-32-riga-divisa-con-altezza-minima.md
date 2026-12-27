@@ -130,3 +130,18 @@ Con `w:widowControl` a 0 le celle si dividono come nelle tabelle normali, dove i
 Evidenza: `sonda303.py` (546 su 546), `sonda304.py` (600 su 600). Documenti: L5-214, L4-101. Test: `atsplit.rs`.
 Lacuna: quando la riga dura più pagine LibreOffice spesso rinuncia al primo pezzo e accorcia il secondo, senza una regola
 riconoscibile; in due casi non termina nemmeno la conversione (`sonda305.py`).
+
+## L-EMPTYHEAD — il paragrafo vuoto in testa a una cella non resta solo (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Una cella comincia con un paragrafo vuoto e ha altro testo sotto. Se di quel paragrafo entra la riga ma **non il suo spazio dopo**,
+la riga di tabella passa intera alla pagina seguente, anche quando il testo delle altre celle entrerebbe. Appena lo spazio
+dopo entra, la riga si divide e il segno vuoto resta sulla pagina.
+
+- Fa eccezione la riga con un'altezza minima che supera il fondo della pagina: si divide comunque.
+- Un paragrafo con del testo in testa alla cella non trattiene la riga; un paragrafo vuoto più sotto nemmeno.
+- La cella con soli segni vuoti segue L-EMPTYSPLIT, che non ha quell'eccezione.
+
+Evidenza: `sonda335.py` (L4-108 spostato a passi), `sonda336.py`, `sonda337.py` (soglie a passo di un punto), `sonda338.py`.
+Test: `table_split_fit.rs`. Documento: L4-108, pagina 7.
+Lacune: cella che apre un'unione verticale o contiene una tabella (non misurate); senza altezza minima, il pezzo che segue
+un paragrafo il cui spazio dopo non entra è più alto in LibreOffice (`sonda333.py`, `sonda337.py`, casi con altezza 0).

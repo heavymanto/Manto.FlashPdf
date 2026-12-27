@@ -583,3 +583,25 @@ fn a_covered_cell_is_not_an_empty_one() {
     let lines = baselines(&composed, 0);
     assert!(lines.contains(&15956), "the covered row stays: {lines:?}");
 }
+
+#[test]
+fn an_empty_paragraph_does_not_stay_alone_at_the_top_of_a_cell() {
+    // L-EMPTYHEAD (R-32, `sonda337.py`): the row moves whole while the
+    // mark that opens a cell, with its after, does not fit; a minimum
+    // height over the page bottom splits it anyway.
+    let first = |tag: &str, after: i32, min_height: i32| {
+        let cell = format!(
+            r#"<w:p><w:pPr><w:spacing w:after="{after}"/></w:pPr></w:p><w:p><w:r><w:t>solo</w:t></w:r></w:p>"#
+        );
+        let row = beside(&cell).replace(
+            r#"<w:trHeight w:val="0"/>"#,
+            &format!(r#"<w:trHeight w:val="{min_height}"/>"#),
+        );
+        let composed = compose_table(&TempDir::new(tag), &(fillers(63) + &row));
+        baselines(&composed, 0).contains(&15756)
+    };
+    assert!(first("empty-head-fits", 200, 0));
+    assert!(!first("empty-head-moves", 400, 0));
+    assert!(!first("empty-head-low", 400, 330));
+    assert!(first("empty-head-tall", 400, 600));
+}
