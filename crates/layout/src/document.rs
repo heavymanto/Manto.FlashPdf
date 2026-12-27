@@ -2708,6 +2708,7 @@ fn declared_box_tw(
     ri: usize,
     left_tw: i32,
     content_top: i32,
+    bt: i32,
     own_bt: i32,
 ) -> Option<i32> {
     let tr = tables[ti].rows[ri].tr_height?;
@@ -2724,12 +2725,12 @@ fn declared_box_tw(
             // top below the filetto, the bottom below the stack
             // (per row now, the aggregate of the cells).
             let footprint = tables[ti].rows[ri].anchor_footprint_tw.unwrap_or(0);
-            Some(
-                own_bt
-                    + tables[ti].rows[ri].margin_top_tw
-                    + (dry.content_bottom - content_top).max(h).max(footprint)
-                    + tables[ti].rows[ri].margin_bottom_tw,
-            )
+            // The own top belongs to the floor; the text hangs from the
+            // border it really has above (`sonda447.py`).
+            let floor = own_bt + h.max(footprint);
+            let text = bt + dry.content_bottom - content_top;
+            let margins = tables[ti].rows[ri].margin_top_tw + tables[ti].rows[ri].margin_bottom_tw;
+            Some(floor.max(text) + margins)
         }
     }
 }
@@ -7079,7 +7080,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         table.rows[active].own_border_top_tw
                     };
                     let mut declared_box = if resume.is_none() || header_copy {
-                        declared_box_tw(&doc.tables, ti, active, left_tw, content_top, box_own_bt)
+                        declared_box_tw(
+                            &doc.tables,
+                            ti,
+                            active,
+                            left_tw,
+                            content_top,
+                            bt,
+                            box_own_bt,
+                        )
                     } else {
                         None
                     };
@@ -7607,20 +7616,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // and the margins, the natural stack
                         // height without the bottom margin (the
                         // margins never enter the centering
-                        // arithmetic, probe4). L-EMPTYROW-H: the
-                        // filetto subtracted is the OWN top (the
-                        // arithmetic coherence with the box; the
-                        // nil-top vAlign variant sits at the
-                        // sonda's noise floor, declared lacuna).
-                        // G3 (law L-ENTRY-BT): the subtraction uses
-                        // the box's own top term (`box_own_bt`) -
-                        // the entry at a genuine opening (the p4
-                        // probe: the LO centered row stayed fixed
-                        // for top sz 8 vs nil).
+                        // arithmetic, probe4). The filetto
+                        // subtracted is the one the text really
+                        // hangs from, not the own top of the floor
+                        // (`sonda449.py`); at a genuine opening it
+                        // is the entry's (law L-ENTRY-BT).
                         let centering_box = match declared_box {
                             Some(box_h) => {
                                 box_h
-                                    - box_own_bt
+                                    - bt
                                     - table.rows[active].margin_top_tw
                                     - table.rows[active].margin_bottom_tw
                             }
@@ -8040,7 +8044,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     rule: HeightRule::AtLeast,
                                 }) => {
                                     let room = row_fit_bottom - content_top;
-                                    frag_box.max(val.get().min(room))
+                                    // The floor starts from the own top, the
+                                    // text from its border (`sonda452.py`).
+                                    let floor = val.get() + box_own_bt - bt;
+                                    frag_box.max(floor.min(room))
                                 }
                                 _ => frag_box,
                             };

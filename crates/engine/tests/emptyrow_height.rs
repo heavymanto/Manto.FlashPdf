@@ -307,6 +307,33 @@ fn the_text_above_the_floor_keeps_the_border_it_hangs_from() {
 }
 
 #[test]
+fn a_bottom_aligned_text_ends_with_its_row_under_a_border_from_above() {
+    // `sonda449.py`: the text aligns in the room below the filetto it
+    // really has above, so the bottom ones step like their rows.
+    let dir = TempDir::new("emptyrow-valign");
+    let low = |top: &str| {
+        row(top, "due", Some(600), None)
+            .replace("</w:tcPr>", r#"<w:vAlign w:val="bottom"/></w:tcPr>"#)
+    };
+    let rows = [
+        row("single", "uno", None, None),
+        low("nil"),
+        low("nil"),
+        row("single", "tre", None, None),
+    ];
+    let composed = compose_body(&dir, &table(&rows));
+    let page = &composed.document.pages[0];
+    let grid = grid_ys(&page.tables[0]);
+    let text = |at: usize| {
+        let inside = |y: i32| y > grid[at] && y < grid[at + 1];
+        let mut lines = page.lines.iter().map(|l| l.baseline_tw.get());
+        lines.find(|y| inside(*y)).expect("the row has a line")
+    };
+    assert_eq!(grid[2] - grid[1], 600);
+    assert_eq!(grid[2] - text(1), grid[1] - text(0));
+}
+
+#[test]
 fn hf_atleast_floor_reads_the_own_top() {
     // The header/footer twin (flatten_hf_table): the same law on
     // the part-table path. The header anchors its table at 360; the

@@ -7996,13 +7996,10 @@ fn flatten_hf_table(
             docx_model::HeightRule::Auto => None,
             docx_model::HeightRule::Exact => Some(tr.val.get()),
             docx_model::HeightRule::AtLeast => {
-                let h = tr.val.get();
-                Some(
-                    row.own_border_top_tw
-                        + row.margin_top_tw
-                        + (content_bottom - content_top).max(h)
-                        + row.margin_bottom_tw,
-                )
+                // The own top belongs to the floor; the text hangs from
+                // the border it really has above (`sonda447.py`).
+                let floor = row.own_border_top_tw + row.margin_top_tw + tr.val.get();
+                Some(floor.max(content_bottom - b) + row.margin_bottom_tw)
             }
         });
         let row_bottom = match declared_box {
@@ -8028,7 +8025,7 @@ fn flatten_hf_table(
             }
         }
         let centering_box = match declared_box {
-            Some(box_h) => box_h - row.own_border_top_tw - row.margin_top_tw - row.margin_bottom_tw,
+            Some(box_h) => b + box_h - content_top - row.margin_bottom_tw,
             None => stack_only_bottom - content_top,
         };
         for (ci, cell) in row.cells.iter().enumerate() {
