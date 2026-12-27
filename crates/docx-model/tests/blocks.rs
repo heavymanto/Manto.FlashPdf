@@ -59,6 +59,7 @@ fn paragraph_carries_style_props_and_tabs() {
                 hanging: None,
             }),
             contextual_spacing: None,
+            suppress_auto_hyphens: None,
             mark_revision: false,
             page_break_before: Some(true),
             keep_with_next: true,
