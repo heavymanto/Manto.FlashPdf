@@ -4689,6 +4689,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // (top, bottom, page, column) no later line may cross.
     let mut float_top_tw: Option<i32> = None;
     let mut float_barrier: Option<(i32, i32, usize, u32)> = None;
+    // L-FLOATLEAD (R-22): the last block was a floating table cut between
+    // two pages, and the text goes on below its last part.
+    let mut cut_float = false;
     // C3c (G3, law L-TFFLOW-TBL): the float's right edge - the
     // side lane of the following in-flow table (L4-120).
     let mut float_sides_tw: Option<(i32, i32, i32)> = None;
@@ -4706,6 +4709,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 "the document paginates beyond {MAX_PAGES} pages (a conversion may fail, never the machine)"
             )));
         }
+        cut_float &= matches!(blocks[bi], FlowBlock::Paragraph(_));
         match blocks[bi] {
             FlowBlock::Paragraph(pi) => {
                 let mut li = resume_line;
@@ -4758,6 +4762,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         }
                     }
                 }
+                let mut below_table = below_float;
+                let mut below_cut = std::mem::take(&mut cut_float)
+                    && li == 0
+                    && last.is_some()
+                    && pages.len() == float_dep_page;
                 let mut moved: Option<(usize, usize)> = None;
                 while li < doc.paragraphs[pi].lines.len() {
                     let para = &doc.paragraphs[pi];
@@ -5413,16 +5422,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             baseline = bottom_tw + before_tw.max(0) + ascent_tw(&eff);
                             float_barrier = None;
                             below_float = true;
+                            below_table = true;
                         }
                     }
-                    // L-FLOATLEAD: the first line below the float keeps
-                    // its proportional spacing.
-                    if std::mem::take(&mut below_float)
-                        && let shaping::LineRule::Auto { line } = para.line_rule
-                        && line > 240
-                    {
-                        let single_tw = ascent_tw(&eff) + descent_tw(&eff);
-                        baseline += single_tw * (line - 240) / 240;
+                    // L-FLOATLEAD: the first line below the float keeps its
+                    // proportional spacing and ignores a minimum height;
+                    // below a cut one it loses the space before.
+                    let cut = std::mem::take(&mut below_cut) && last.is_some();
+                    if cut {
+                        baseline -= para.spacing_before_tw.max(0);
+                    }
+                    let under_table = std::mem::take(&mut below_table) || cut;
+                    if std::mem::take(&mut below_float) || cut {
+                        match para.line_rule {
+                            shaping::LineRule::Auto { line } if line > 240 => {
+                                let single_tw = ascent_tw(&eff) + descent_tw(&eff);
+                                baseline += single_tw * (line - 240) / 240;
+                            }
+                            shaping::LineRule::AtLeast { .. } if under_table => {
+                                baseline -=
+                                    at_least_shift_tw(&para.line_rule, &para.lines[li].metrics);
+                            }
+                            _ => {}
+                        }
                     }
 
                     // The fit test (R-12 D2): `baseline + descent
@@ -8021,6 +8043,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // of the table the text starts at the page top.
                             let beside = top_float.is_some_and(|f| !f.y_page)
                                 && float_leaves_room(table, frame);
+                            cut_float = !beside;
                             last.filter(|_| !beside)
                         } else {
                             last_before
