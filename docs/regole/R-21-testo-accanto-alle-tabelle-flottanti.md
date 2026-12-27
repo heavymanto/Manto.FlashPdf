@@ -30,17 +30,21 @@ spinge in basso il contenuto delle pagine successive.
 
 Test: `float_beside.rs`.
 
+## 3. L-FLOATCONT — dopo una tabella divisa fra due pagine (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Se accanto alla tabella restano almeno 300 twip, ciò che la segue riparte **dalla cima della pagina nuova**, accanto al pezzo
+continuato: i paragrafi vuoti occupano le loro righe lì. Il primo paragrafo con testo, e la riga dopo `w:br w:clear="all"` (R-28),
+vanno sotto la tabella. Senza quello spazio tutto va sotto, come prima.
+
+Evidenza: `sonda357.py` (11 su 12), `sonda364.py` (tutti i casi con `clear` e spazio a lato). Documenti: L5-175 da D ad A, L5-179, L5-180.
+Test: `float_beside.rs`.
+
 ## Lacune dichiarate
 
-- **`<w:br w:clear="all"/>`** (L5-182): la riga dopo l'interruzione riprende sotto la tabella. Il modello
-  non conserva `w:clear`; serve un valore nuovo in `BreakKind` (interfaccia I-02), quindi una decisione
-  del revisore.
 - Se la prima parola entra ma una successiva no, LibreOffice manda sotto solo il resto; noi l'intero
   paragrafo.
 - Testo su entrambi i lati della stessa riga: noi usiamo un lato solo.
 - Spazio sotto i 300 twip con a capo nel paragrafo: LibreOffice lascia accanto la prima riga.
 - Paragrafi con tabulazioni, immagini, formule o note: vanno sotto, non misurati.
-- **Tabella flottante divisa tra due pagine** (26 dic 2026, LibreOffice 26.2.7.3, `sonda187.py`, 22 casi su 30 non riprodotti):
-  il paragrafo che la segue comincia **in cima alla pagina nuova, accanto al pezzo continuato**, se c'è posto a sinistra o a
-  destra; vale anche con `horzAnchor="margin"`. Noi lo mettiamo sotto la tabella. Serve sapere dove cade il salto pagina
-  prima di spezzare le righe, quindi un secondo passaggio di composizione. Caso reale: L5-175, 13,6 pt a pagina 4.
+- **Testo accanto a una tabella con `horzAnchor="margin"`** (`sonda364.py`, 24 casi): LibreOffice lo mette accanto, noi sotto.
+- **Testo dopo una tabella divisa** (`sonda187.py`, `sonda364.py`): un paragrafo con testo va accanto al pezzo continuato; noi sotto.

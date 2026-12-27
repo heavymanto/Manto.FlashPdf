@@ -7908,7 +7908,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             float_dep_page = pages.len();
                         }
                         last = if pages.len() > pages_before {
-                            last
+                            // L-FLOATCONT (R-21): with room beside the rest
+                            // of the table the text starts at the page top.
+                            let beside = top_float.is_some_and(|f| !f.y_page)
+                                && float_leaves_room(table, frame);
+                            last.filter(|_| !beside)
                         } else {
                             last_before
                         };

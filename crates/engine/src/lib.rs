@@ -49,6 +49,7 @@ pub mod script;
 mod tiff;
 mod xmltree;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use docx_model::{
@@ -186,15 +187,26 @@ impl Engine {
             docx.file_name()
                 .map(|name| name.to_string_lossy().into_owned()),
         );
-        let mut walked = compose::compose_document(
-            &model,
-            &styles,
-            &self.store,
-            &self.shaper,
-            &package,
-            &cleared,
-        )?;
-        let pages = paginate(&walked.layout)?;
+        let walk = |parted: &BTreeMap<usize, usize>| {
+            compose::compose_document(
+                &model,
+                &styles,
+                &self.store,
+                &self.shaper,
+                &package,
+                &cleared,
+                parted,
+            )
+        };
+        let mut walked = walk(&BTreeMap::new())?;
+        let mut pages = paginate(&walked.layout)?;
+        // L-BANDPAGE (R-29): the text runs beside an object of its own page
+        // only, and the walk learns the pages here. Once is enough.
+        let parted = compose::parted_from_anchor(&walked.beside, &pages);
+        if !parted.is_empty() {
+            walked = walk(&parted)?;
+            pages = paginate(&walked.layout)?;
+        }
         // T20b (law L6): the per-page header/footer values compose
         // between the pagination and the assembly - PAGE needs the
         // page numbers, NUMPAGES the total - and their reasons join
