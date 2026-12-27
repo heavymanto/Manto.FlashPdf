@@ -223,6 +223,10 @@ fn at(units: u16, size_pt: f64) -> f64 {
     f64::from(units) / 1000.0 * size_pt
 }
 
+/// The automatic space of an ideograph before a letter (L-SCRIPTGAP, R-03,
+/// `sonda369.py`): a fifth of an em, in thousandths rounded down.
+const SCRIPT_GAP: u16 = 199;
+
 #[test]
 fn cjk_resolves_the_east_asia_slot() {
     // The L5-175 law: the CJK text reads the `w:eastAsia` slot - the
@@ -245,7 +249,7 @@ fn cjk_resolves_the_east_asia_slot() {
         FallbackDecision::Convert,
         "the slot law is a modeled property, never a reason"
     );
-    assert_advances(&composed, &[at(800, 11.0), at(500, 11.0)]);
+    assert_advances(&composed, &[at(800 + SCRIPT_GAP, 11.0), at(500, 11.0)]);
 }
 
 #[test]
@@ -419,12 +423,12 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
     ] {
         let slots = format!(r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="{declared}""#);
         let composed = compose_body(&dir, &paragraph(&slots, "", "移a"));
-        assert_advances(&composed, &[at(units, 11.0), at(500, 11.0)]);
+        assert_advances(&composed, &[at(units + SCRIPT_GAP, 11.0), at(500, 11.0)]);
     }
     // The empty name of a theme without an eastAsia face (L-EATHEME).
     let slots = r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsiaTheme="minorEastAsia""#;
     let composed = compose_body(&dir, &paragraph(slots, "", "移a"));
-    assert_advances(&composed, &[at(750, 11.0), at(500, 11.0)]);
+    assert_advances(&composed, &[at(750 + SCRIPT_GAP, 11.0), at(500, 11.0)]);
 }
 
 #[test]
@@ -540,7 +544,7 @@ fn a_shared_mark_follows_the_run_before_it() {
             hint,
             "→",
             "a",
-            vec![ideograph, letter, latin, letter],
+            vec![ideograph + SCRIPT_GAP, letter, latin, letter],
         ),
         // At the start of the paragraph the text after it still decides.
         ("", "", "→", "移", vec![east, ideograph]),
