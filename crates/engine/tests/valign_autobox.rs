@@ -170,6 +170,8 @@ fn vmerge_center_autoline_reads_the_full_box() {
     // exitbis trailing) landed the label 18 tw low (cat 1410); the
     // pre-merge vmerge-only reading (bare single box, offset 600)
     // landed it 120 tw below the middle row.
+    // REPIN: the lead was computed, LibreOffice draws 275 of it
+    // (L-CELLTAIL, R-02, `sonda409.py`, `sonda413.py`): 515 a row.
     let composed = compose_fixture("vmv-abox-c", "center", "cat", 3);
     let lines = line_baselines(&composed);
     let cat = baseline_of(&lines, "cat");
@@ -177,7 +179,7 @@ fn vmerge_center_autoline_reads_the_full_box() {
     let sc = baseline_of(&lines, "sc");
     assert_eq!(
         sc - sb,
-        516,
+        515,
         "the auto-480 plain rows pitch single + S (L-TBLROW-STACK): \
           sb {sb} sc {sc}"
     );
@@ -275,11 +277,13 @@ fn vmerge_single_lines_keep_the_c3c_arithmetic() {
     let sb = baseline_of(&lines, "sb");
     let sc = baseline_of(&lines, "sc");
     // Region 480+480+516 (the last row carries the S-lead 276),
+    // REPIN 138 -> 137: LibreOffice draws 275 of the lead (L-CELLTAIL,
+    // R-02) and puts the label 137 below (`sonda413.py`).
     // single-240 stack: offset (1476 - 240) / 2 = 618 - the label
     // sits 138 tw above the middle row's baseline.
     assert_eq!(
         cat - sb,
-        138,
+        137,
         "the single-240 merged host keeps the C3c centering: cat {cat} sb {sb} sc {sc}"
     );
 }
