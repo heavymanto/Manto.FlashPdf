@@ -354,6 +354,21 @@ fn an_image_after_the_text_of_the_body_stays_on_its_line() {
         );
         assert!(text[0].0 > 5000, "{text:?}");
     }
+    // A member of a VML group stays where it was: the line belongs to the
+    // whole group (the real L5-187, declared lacuna).
+    let member = concat!(
+        r##"<w:r><w:pict><v:group style="width:50pt;height:100pt" coordsize="1000,2000">"##,
+        r##"<v:shape style="left:0;top:0;width:1000;height:2000">"##,
+        r##"<v:imagedata r:id="IMAGE"/></v:shape></v:group></w:pict></w:r>"##
+    );
+    let id = image(1, 1);
+    let id = id
+        .split("r:embed=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next());
+    let member = member.replace("IMAGE", id.expect("the picture has a relationship"));
+    let (grouped, _) = body("left", &(run(" ") + &member));
+    assert!(grouped[0].1 > alone[0].1, "{grouped:?}");
     // Without room the image opens its own line, as before.
     let (wide, text) = body("left", &(run("AB") + &image(9800, 2000)));
     assert!(wide[0].1 > text[0].1);

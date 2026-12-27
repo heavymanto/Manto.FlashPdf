@@ -113,3 +113,13 @@ Un `v:rect` in linea con `o:hr` e larghezza zero è la riga orizzontale di Word:
 Evidenza: `sonda386.py` (da 4 a 23 casi su 29). Documento: L4-163, dieci righe. Test: `engine/tests/horizontal_rule.rs`.
 Lacune: altezza maggiore della riga di testo; interlinea sotto 1; larghezza dichiarata; testo dopo la riga (non misurato);
 intestazioni e piè di pagina, dove resta larga zero.
+
+## L-CHOICE-BOX — riquadro senza testo e colori con nome (27 dicembre 2026)
+
+- Un riquadro `rect` senza testo prende il disegno dalla copia VML. Se la copia non dichiara alcun colore (Word tace il nero
+  predefinito) il bordo è quello della forma DrawingML, purché ne dichiari colore e spessore. Il riempimento non si disegna.
+- `fillcolor="white [3201]"` riempie di bianco: i nomi `white` e `black` valgono per il riempimento come già per il bordo.
+  `filled="f"` lo spegne.
+
+Documenti: L1-005 (due riquadri), L5-224 (caselle bianche sopra le figure). Test: `docx-model/tests/vml_rect.rs`.
+Lacune: un riempimento opaco della forma DrawingML assente nella copia VML; le linee di richiamo dei fumetti `borderCallout1`.

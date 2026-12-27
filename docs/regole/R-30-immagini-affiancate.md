@@ -18,14 +18,19 @@
 
 ## L-IMGAFTER
 
-In una cella, un'immagine in riga che segue del testo resta sulla stessa riga se entra nello spazio rimasto a destra: parte dove
-finisce il testo, spazi finali compresi, e poggia sulla sua linea di base. La riga cresce se l'immagine è più alta del testo.
-Se non entra apre una riga propria.
+Un'immagine in riga che segue del testo resta sulla stessa riga se entra nello spazio rimasto a destra: parte dove finisce il
+testo, spazi finali compresi, e poggia sulla sua linea di base. La riga cresce se l'immagine è più alta del testo. Se non entra
+apre una riga propria. Vale in una cella e, dal 27 dicembre 2026 (LibreOffice 26.2.7.3), nel corpo del documento:
 
-- Riferimento: L4-086 pagina 5, icona a 126,15 pt e base a 253,3 (noi 126,15 e 253,35); L4-087 pagina 4.
-- Valgono solo gli allineamenti a sinistra e giustificato; centrato, a destra e corpo del documento non sono misurati.
+- `w:jc` centra o porta a destra testo e immagine insieme, spazi compresi;
+- se prima dell'immagine ci sono **solo spazi** la riga è alta come con l'immagine da sola;
+- il testo che segue l'immagine continua sulla stessa riga.
 
-**Lacune dichiarate:** nel corpo uno spazio fra due immagini non occupa la sua larghezza e un'immagine che segue del testo
-resta su una riga propria.
+Riferimenti: L4-086 pagina 5, icona a 126,15 pt e base a 253,3 (noi 126,15 e 253,35); L4-087 pagina 4; L5-224 pagina 6.
+Evidenza nel corpo: `sonda392.py`, da 27 a 97 casi su 104.
+
+**Lacune dichiarate:** nel corpo uno spazio fra due immagini non occupa la sua larghezza; un'immagine che non entra, seguita da
+altro testo o con interlinea sopra 1, resta da 1,8 a 2,5 pt fuori posto; accanto a una figura flottante e per le immagini di un
+gruppo VML (L5-187, dove la riga appartiene al gruppo intero) tutto resta com'era.
 
 Test: `image_row.rs`. Casi reali: L5-202, L5-203, L5-208, L5-231 (da D ad A), L4-074, L6-234.

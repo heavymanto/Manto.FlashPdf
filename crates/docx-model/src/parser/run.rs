@@ -800,6 +800,7 @@ fn parse_drawing(
                 dist_left: Emu::new(114_300),
                 dist_right: Emu::new(114_300),
                 src_rect: None,
+                group_member: false,
             }));
             return Ok(());
         }
@@ -829,6 +830,7 @@ fn parse_drawing(
         // L-SRCRECT (G3, law 4): the inline channel carries the
         // crop on the reference itself.
         src_rect: inline.src_rect,
+        group_member: false,
     }));
     Ok(())
 }
@@ -2920,6 +2922,7 @@ fn finish_shape(
             // crop attribute stays out of perimeter, zero measured
             // instances on the carriers).
             src_rect: None,
+            group_member: !top_level,
         }));
         return true;
     }
@@ -4405,6 +4408,7 @@ fn collect_wpg_group(
             dist_left: Emu::new(114_300),
             dist_right: Emu::new(114_300),
             src_rect: None,
+            group_member: false,
         });
     }
     for group in group_lines.drain(..) {
