@@ -765,6 +765,33 @@ struct Barrier {
     dist_b_tw: i32,
 }
 
+/// L-KEEPPICTURE (R-45): where the paragraph before the anchor starts in
+/// `current`, when the seat its picture could not take cuts the first line
+/// of that paragraph and a paragraph kept with it stands above.
+fn cut_paragraph_start(
+    doc: &Document,
+    current: &[Placed],
+    column_start: usize,
+    seat_tw: i32,
+) -> Option<usize> {
+    let Placed::Line(tail) = current.last()? else {
+        return None;
+    };
+    let start = current
+        .iter()
+        .position(|item| matches!(item, Placed::Line(l) if l.paragraph == tail.paragraph))?;
+    if start <= column_start {
+        return None;
+    }
+    let (Placed::Line(above), Placed::Line(first)) = (&current[start - 1], &current[start]) else {
+        return None;
+    };
+    (doc.paragraphs[above.paragraph].keep_with_next
+        && above.box_tw.y0_tw + above.box_tw.height_tw <= seat_tw
+        && seat_tw < first.box_tw.y0_tw + first.box_tw.height_tw)
+        .then_some(start)
+}
+
 /// The vertical origin of a barrier region (L-IMGWRAP).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BarrierOrigin {
@@ -4383,16 +4410,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // paragraph (the L5-104 law), and its own natural-top map
     // keeps the shape at the natural anchor while the text moves
     // below.
-    let mut barriers: std::collections::HashMap<usize, Barrier> = std::collections::HashMap::new();
+    // L-TWOREGIONS (R-45): the text clears every object of its anchor.
+    let mut barriers: std::collections::HashMap<usize, Vec<Barrier>> =
+        std::collections::HashMap::new();
     for (image_index, img) in doc.anchored_images.iter().enumerate() {
         if img.position.wrap == docx_model::AnchorWrap::TopAndBottom
             && let Some(v_origin) = barrier_origin(img.position.vertical.relative_from)
             && let docx_model::PosOrAlign::Offset(offset) = img.position.vertical.pos_or_align
-            && !barriers.contains_key(&img.paragraph_index)
         {
-            barriers.insert(
-                img.paragraph_index,
-                Barrier {
+            barriers
+                .entry(img.paragraph_index)
+                .or_default()
+                .push(Barrier {
                     image_index: Some(image_index),
                     textbox_index: None,
                     v_origin,
@@ -4400,8 +4429,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     height_tw: (img.position.extent_cy / 635) as i32,
                     dist_t_tw: (img.position.dist_top.get() / 635) as i32,
                     dist_b_tw: (img.position.dist_bottom.get() / 635) as i32,
-                },
-            );
+                });
         }
     }
     for (textbox_index, tb) in doc.textboxes.iter().enumerate() {
@@ -4418,11 +4446,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             && let Some(v_origin) = v_origin
             && (tb.position.v_relative == docx_model::TextboxRelative::Text
                 || tb.position.v_align.is_none())
-            && !barriers.contains_key(&tb.paragraph_index)
         {
-            barriers.insert(
-                tb.paragraph_index,
-                Barrier {
+            barriers
+                .entry(tb.paragraph_index)
+                .or_default()
+                .push(Barrier {
                     image_index: None,
                     textbox_index: Some(textbox_index),
                     v_origin,
@@ -4437,8 +4465,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         tb.position.dist_bottom.get(),
                         tb.position.effect_extent[3].get(),
                     ),
-                },
-            );
+                });
         }
     }
     // G3 (law L-VLINE-WRAP, lotto 25): the `v:line` half of the
@@ -4454,17 +4481,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         // clippy::map_entry).
         barriers
             .entry(line_barrier.paragraph_index)
-            .or_insert_with(|| Barrier {
-                image_index: None,
-                textbox_index: None,
-                v_origin: BarrierOrigin::Paragraph,
-                offset_tw: line_barrier.region_top_tw,
-                height_tw: line_barrier.region_height_tw,
-                dist_t_tw: 0,
-                dist_b_tw: 0,
+            .or_insert_with(|| {
+                vec![Barrier {
+                    image_index: None,
+                    textbox_index: None,
+                    v_origin: BarrierOrigin::Paragraph,
+                    offset_tw: line_barrier.region_top_tw,
+                    height_tw: line_barrier.region_height_tw,
+                    dist_t_tw: 0,
+                    dist_b_tw: 0,
+                }]
             });
     }
-    let mut active_barrier: Option<(i32, i32)> = None;
+    let mut active_barriers: Vec<(i32, i32)> = Vec::new();
     let mut barrier_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
     let mut textbox_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
 
@@ -5006,39 +5035,62 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // clears the barrier - the region never crosses
                     // a page break (declared lacuna).
                     if last.is_none() {
-                        active_barrier = None;
+                        active_barriers.clear();
                     }
-                    if li == 0
-                        && let Some(barrier) = barriers.get(&pi)
-                    {
-                        let para_top = baseline - ascent_tw(&eff);
+                    // L-KEEPPICTURE: the seat an anchor sent to the next
+                    // page could not take.
+                    let mut refused_seat_tw: Option<i32> = None;
+                    let para_top = baseline - ascent_tw(&eff);
+                    let anchored: &[Barrier] = match barriers.get(&pi) {
+                        Some(list) if li == 0 => list,
+                        _ => &[],
+                    };
+                    if !anchored.is_empty() {
+                        active_barriers.clear();
+                    }
+                    for barrier in anchored {
                         // L-IMGWRAP: the region base reads the
                         // barrier's vertical origin - the anchor
                         // paragraph's top (N2-1), the text area top
                         // (margin) or the page top edge (page), the
                         // two page-absolute axes of the G3
                         // carriers.
-                        let region_base = match barrier.v_origin {
+                        let by_paragraph = barrier.v_origin == BarrierOrigin::Paragraph;
+                        let object = barrier.image_index.or(barrier.textbox_index).is_some();
+                        let mut region_base = match barrier.v_origin {
                             BarrierOrigin::Paragraph => para_top + barrier.offset_tw,
                             BarrierOrigin::Margin => frame.text_top_tw + barrier.offset_tw,
                             BarrierOrigin::Page => barrier.offset_tw,
                         };
+                        // L-SEATUP (R-45): an object past the page end
+                        // climbs to its lowest seat, when the anchor's
+                        // first line (or its bare mark) stays above it.
+                        let seat_tw = area_bottom - barrier.height_tw;
+                        let line_floor_tw = if doc.empty_box_hosts.contains(&pi) {
+                            para_top + 1
+                        } else {
+                            baseline + descent_tw(&eff)
+                        };
+                        if by_paragraph
+                            && object
+                            && region_base > seat_tw
+                            && seat_tw >= line_floor_tw
+                        {
+                            region_base = seat_tw;
+                        }
                         // L-ANCHORNEXT (R-45): a picture placed by its
                         // paragraph. On a fresh page it never climbs
                         // above the text area; elsewhere, without room
                         // below, it takes the paragraph to the next page.
-                        let paragraph_picture = barrier.image_index.is_some()
-                            && barrier.v_origin == BarrierOrigin::Paragraph;
-                        let region_base = if paragraph_picture && last.is_none() {
-                            region_base.max(area_top)
-                        } else {
-                            region_base
-                        };
+                        let paragraph_picture = barrier.image_index.is_some() && by_paragraph;
+                        if paragraph_picture && last.is_none() {
+                            region_base = region_base.max(area_top);
+                        }
                         let may_move = paragraph_picture
                             && last.is_some()
                             && current.len() > column.start
                             && barrier.height_tw <= area_bottom - area_top;
-                        let mut moves = may_move && region_base + barrier.height_tw > area_bottom;
+                        let mut moves = may_move && region_base > seat_tw;
                         let region_top = region_base - barrier.dist_t_tw;
                         let region_bottom = region_base + barrier.height_tw + barrier.dist_b_tw;
                         // The retro-push: the trailing placed lines
@@ -5117,17 +5169,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 barrier_tops.insert(image_index, region_base - barrier.offset_tw);
                             }
                             if let Some(textbox_index) = barrier.textbox_index {
-                                textbox_tops.insert(textbox_index, para_top);
+                                textbox_tops.insert(textbox_index, region_base - barrier.offset_tw);
                             }
                         }
                         if moves {
-                            active_barrier = None;
+                            active_barriers.clear();
                             baseline = area_bottom + 1 + ascent_tw(&eff);
-                        } else {
-                            active_barrier = Some((region_top, region_bottom));
+                            refused_seat_tw = Some(seat_tw);
+                            break;
                         }
+                        active_barriers.push((region_top, region_bottom));
                     }
-                    if let Some((region_top, region_bottom)) = active_barrier {
+                    active_barriers.sort_unstable();
+                    active_barriers.retain(|&(region_top, region_bottom)| {
                         let top = baseline - ascent_tw(&eff);
                         let bottom = baseline + descent_tw(&eff);
                         if top < region_bottom && bottom > region_top {
@@ -5150,12 +5204,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             below_float = li == 0;
                             // L-BOXHOST: the mark needs no room.
                             if region_bottom <= area_bottom && doc.empty_box_hosts.contains(&pi) {
-                                baseline = baseline.min(area_bottom - descent_tw(&eff));
+                                let lowest = area_bottom - descent_tw(&eff);
+                                if baseline >= lowest {
+                                    baseline = lowest;
+                                    below_float = false;
+                                }
                             }
-                        } else if top >= region_bottom {
-                            active_barrier = None;
+                            true
+                        } else {
+                            top < region_bottom
                         }
-                    }
+                    });
 
                     if let Some((top_tw, bottom_tw, page, at_column)) = float_barrier {
                         let line_top_tw = baseline - ascent_tw(&eff);
@@ -5683,6 +5742,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // page; before the fix the loop underflowed
                     // `current[split - 1]` and panicked, the
                     // 2608.30231v1 production crash).
+                    let refused = refused_seat_tw.filter(|_| k == 0).and_then(|seat_tw| {
+                        cut_paragraph_start(doc, &current, column.start, seat_tw)
+                    });
+                    if let Some(start) = refused {
+                        split = start;
+                    }
                     if keep == 0 && split > 0 {
                         while let Placed::Line(trailing) = &current[split - 1] {
                             let prev_para = &doc.paragraphs[trailing.paragraph];
@@ -5741,6 +5806,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             }
                             split = prev_first;
                         }
+                    }
+
+                    // L-KEEPPICTURE: without the heading nothing follows.
+                    if refused == Some(split) {
+                        split = current.len();
                     }
 
                     // Progress guard: a whole move that cannot fit a
@@ -6355,7 +6425,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && top_float.is_none()
                         && !table_started
                         && last.is_some()
-                        && let Some((region_top, region_bottom)) = active_barrier
+                        && let Some(&(region_top, region_bottom)) = active_barriers.first()
                         && b < region_bottom
                         && {
                             // G3 (law L-ENTRY-BT): the clamp probe

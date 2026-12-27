@@ -5450,7 +5450,7 @@ pub(crate) fn compose_document(
             if !para_carries_content {
                 mark_only.push(paragraphs.len());
             }
-            if all_textboxes.len() > textbox_mark
+            if (all_textboxes.len() > textbox_mark || !anchored_images.is_empty())
                 && flow_lines.len() <= 1
                 && placed_lines.iter().all(|line| {
                     line.runs.is_empty() && line.images.is_empty() && line.math.is_empty()
