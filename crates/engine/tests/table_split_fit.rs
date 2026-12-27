@@ -648,3 +648,25 @@ fn a_merged_text_goes_on_beside_the_after_left_behind() {
     let next = baselines(&composed, 1);
     assert_eq!(next[..3], [896, 1116, 720 + 220 + 400 + 176]);
 }
+
+#[test]
+fn a_paragraph_takes_its_room_again_when_its_after_does_not_fit() {
+    // L-AFTERROOM (R-32, `sonda337.py`): the line stays on the page, and
+    // the next one shows its room, empty, above the rest of the cell. A
+    // minimum height that fits drops it.
+    let next = |tag: &str, min_height: &str| {
+        let cell = concat!(
+            r#"<w:p><w:pPr><w:spacing w:after="400"/></w:pPr><w:r><w:t>solo</w:t></w:r></w:p>"#,
+            r#"<w:p><w:r><w:t>sotto</w:t></w:r></w:p>"#
+        );
+        let row = beside(cell)
+            .replace("<w:t>uno</w:t><w:br/><w:t>due</w:t>", "<w:t>uno</w:t>")
+            .replace(r#"<w:trPr><w:trHeight w:val="0"/></w:trPr>"#, min_height);
+        let composed = compose_table(&TempDir::new(tag), &(fillers(63) + &row));
+        assert!(baselines(&composed, 0).contains(&15756));
+        baselines(&composed, 1)[0]
+    };
+    assert_eq!(next("after-room", ""), 720 + 220 + 400 + 176);
+    let low = r#"<w:trPr><w:trHeight w:val="330"/></w:trPr>"#;
+    assert_eq!(next("after-room-low", low), 896);
+}
