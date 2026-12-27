@@ -199,7 +199,7 @@ fn a_slash_ends_the_line_where_words_are_divided() {
 }
 
 #[test]
-fn a_word_in_two_formats_is_cut_in_the_one_that_overflows() {
+fn a_cut_between_two_formats_keeps_the_zone_free() {
     let run = |rpr: &str, text: &str| {
         format!(r#"<w:r><w:rPr>{rpr}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
     };
@@ -209,5 +209,5 @@ fn a_word_in_two_formats_is_cut_in_the_one_that_overflows() {
         lines(ON, 14, &format!("<w:p>{runs}</w:p>"))
     };
     assert_eq!(two("")[0], "the recommend-");
-    assert_eq!(two(red)[0], "the");
+    assert_eq!(two(red)[0], "the recom-");
 }

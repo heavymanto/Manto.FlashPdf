@@ -709,6 +709,11 @@ impl ShapedText {
         }
         let opened = divisions.words.partition_point(|&word| word <= over);
         let word = *divisions.words.get(opened.checked_sub(1)?)?;
+        // Between two formats the zone counts from the division itself.
+        let meets_zone = |glyph: usize| {
+            self.portions.binary_search(&glyph).is_err()
+                || width_pt - self.width_between(start, glyph) > rule.zone_pt
+        };
         let behind = divisions
             .places
             .partition_point(|place| place.glyph <= from.max(start));
@@ -717,6 +722,7 @@ impl ShapedText {
             .take_while(|place| place.word <= word)
             .filter(|place| {
                 place.word == word
+                    && meets_zone(place.glyph)
                     && self.width_between(start, place.glyph) + place.mark.advance_pt <= width_pt
                     && (place.stretch <= start
                         || width_pt - self.width_between(start, place.stretch) > rule.zone_pt)

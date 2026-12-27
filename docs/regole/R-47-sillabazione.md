@@ -1,0 +1,43 @@
+# R-47 — Sillabazione automatica dell'inglese
+
+> **Stato: ratificata** (27 dic 2026, delega del committente) — derivata in black-box (DOCX sintetici →
+> LibreOffice 26.2.7.3 → PDF → misura; nessun sorgente o dizionario di LibreOffice letto né tradotto). Schemi:
+> hyph-utf8 (ADR-0023). Serve per: `docx-model`, `docx-styles`, `shaping` (`hyphen.rs`), `engine`.
+> Sonde: `TMP\confronto\sonde\sonda380.py`…`sonda384.py`.
+
+## L-HYPHENATE
+
+**Quando.** Il documento ha `w:autoHyphenation` attivo e il testo è in inglese: `en-US` e `en` usano gli schemi
+americani, ogni altro inglese quelli britannici. Non si divide un paragrafo con `w:suppressAutoHyphens`, un testo con
+`w:caps`, una parola tutta maiuscola se c'è `w:doNotHyphenateCaps`. `w:noProof` non conta.
+
+**Dove si taglia una parola.** Dove lo permettono gli schemi, con almeno due lettere prima e tre dopo; ciò che chiude la
+parola dopo l'ultima lettera (cifre, apostrofo) non conta. Punti, cifre, trattini bassi e apostrofi interni fanno parte
+della parola e per gli schemi valgono come fine di parola (`recommendation-s.international`).
+
+**Quale parola.** Solo quella in cui la riga trabocca, col taglio più a destra che entra insieme al trattino. Se nessuno
+entra, si va a capo come senza sillabazione.
+
+**Quando conviene.** Lo spazio libero dopo lo spazio che precede la parola deve superare la zona
+(`w:hyphenationZone`, 360 twip se manca). `w:consecutiveHyphenLimit` limita le righe divise di seguito; assente o zero,
+nessun limite. Un paragrafo che dichiara `w:suppressAutoHyphens w:val="0"`, da sé o dallo stile, non conosce né zona né
+limite. Un taglio sul confine fra due formattazioni chiede che lo spazio superi la zona anche in quel punto.
+
+**Indirizzi.** Un testo con `://`, che comincia con `www.` o che è un indirizzo di posta resta intero.
+
+**Barra.** Dove si dividono le parole, la riga può finire dopo `/`, `?` o `!` senza la soglia di R-03; gli indirizzi la
+mantengono.
+
+Il trattino ha il carattere dell'ultima lettera della riga e si estrae come «-».
+
+## Verifica
+
+Parole singole: 1303 tagli britannici su 1303 e 1315 americani su 1325. Righe: 21 casi su 26 di `sonda380` e 78 su 80 di
+`sonda382`; in `sonda384` celle, tabelle adattive, colonne, rientri, tabulazioni e salti di pagina sono identici.
+
+## Lacune dichiarate
+
+- Lingue diverse dall'inglese e testo senza lingua: LibreOffice li divide, noi no.
+- Dieci tagli americani in più di LibreOffice (`ar-rangements`, `over-view`, `pipe-line`…).
+- Parola a metà fra due formattazioni o due lingue: qualche riga diversa.
+- Interruzione prima della barra rovesciata.
