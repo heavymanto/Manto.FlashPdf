@@ -273,11 +273,11 @@ fn footnote_reference_in_table_cell_renders_end_to_end() {
     assert_eq!(note_line.runs[1].baseline_offset_tw.get(), 74);
 
     // The separator band: 2 tw left of the column, 2880 long, 10
-    // thick, topping 104 tw above the first note line top (15794).
+    // thick, topping 90 tw above the first note line top (15808).
     let rule = separator(&pages[0]);
     assert_eq!(rule.x0_tw.get(), 718);
     assert_eq!(rule.x1_tw.get(), 3598);
-    assert_eq!(rule.top_tw.get(), 15794);
+    assert_eq!(rule.top_tw.get(), 15808);
     assert_eq!(rule.thickness_tw.get(), 10);
 }
 

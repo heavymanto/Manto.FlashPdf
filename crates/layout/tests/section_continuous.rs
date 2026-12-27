@@ -123,6 +123,7 @@ fn document(sections: Vec<SectionFrame>, paragraphs: Vec<ParagraphFlow>) -> Docu
         float_push: Vec::new(),
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
+        line_drops: Vec::new(),
         spacing_sum: false,
         web_view: false,
         vml_lines: Vec::new(),

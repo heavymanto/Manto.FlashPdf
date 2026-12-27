@@ -184,6 +184,7 @@ fn note_document(
         float_push: Vec::new(),
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
+        line_drops: Vec::new(),
         spacing_sum: false,
         web_view: false,
         vml_lines: Vec::new(),
@@ -196,6 +197,7 @@ fn note_document(
             footnotes,
             endnotes,
             refs,
+            separator_tw: 255,
         },
         paragraphs,
         tables: Vec::new(),
@@ -249,44 +251,85 @@ fn separator(top: i32) -> PageRule {
 // --- L2/L3/L4: the bottom anchor and the separator -------------------------
 
 #[test]
-fn the_note_floor_tests_the_baseline_not_the_bottom() {
-    // T31k stage 2a (law L-NOTEFLOOR, ratifica differita): LO's
-    // fit against the note-area floor reads the BASELINE, not
-    // `baseline + descent` - measured on the real 2512.07725v1 p3
-    // (content stream, `rhythm_both.py`): LO places the line whose
-    // BOTTOM crosses the floor while its baseline stays under it;
-    // our bottom-form test dropped exactly one body descent (the
-    // 44-twip miss that the widow rule then amplified into two
-    // moved lines). The probe sweep confirms the baseline-form
-    // bracket (`floor_exact.py`: floor = band top - the separator
-    // line's ascent, in baseline form).
-    //
-    // Discriminator: the host paragraph (before 150, widow control
-    // off) walks baselines 1350..4650; the reference on line 0
-    // pulls the floor to 4396 from the start. The eleventh line
-    // (baseline 4350, bottom 4450) crosses the floor with its
-    // bottom but not with its baseline: it PLACES. The twelfth
-    // (4650) fails both and moves to page 2.
-    let mut host = para_widow_off(lines(12));
-    host.spacing_before_tw = 150;
-    let doc = note_document(
-        vec![host],
-        vec![note_para(lines(1), 0)],
-        vec![flow(&[1])],
+fn the_note_floor_leaves_the_separator_line_under_the_text() {
+    // L-SEPLINE (R-27, `sonda347.py`): the bottom of a line stays one
+    // separator line above the first note. The host walks baselines
+    // 1350..4650; the eleventh line ends at 4450, the note box starts at
+    // 4700.
+    for (separator_tw, placed) in [(250, 11), (251, 10)] {
+        let mut host = para_widow_off(lines(12));
+        host.spacing_before_tw = 150;
+        let mut doc = note_document(
+            vec![host],
+            vec![note_para(lines(1), 0)],
+            vec![flow(&[1])],
+            Vec::new(),
+            vec![reference(0, 0, 0)],
+        );
+        doc.notes.separator_tw = separator_tw;
+        let pages = run(&doc);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(baselines(&pages[0]).len(), placed);
+        assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+    }
+}
+
+/// Twelve lines ending at 1300 + 300 i; the line `at` refers to the notes,
+/// whose lines are 300 tw high above 5000.
+fn noted(at: usize, notes: &[usize]) -> Vec<Page> {
+    let count = notes.len();
+    run(&note_document(
+        vec![para_widow_off(lines(12))],
+        notes.iter().map(|&n| note_para(lines(n), 0)).collect(),
+        (1..=count).map(|paragraph| flow(&[paragraph])).collect(),
         Vec::new(),
-        vec![reference(0, 0, 0)],
-    );
-    let pages = run(&doc);
+        (0..count).map(|note| reference(0, at, note)).collect(),
+    ))
+}
+
+#[test]
+fn a_note_without_room_goes_on_at_the_next_page() {
+    // L-NOTESPLIT (R-27, `sonda341.py`): the tenth line ends at 4000, the
+    // floor is 4145 over two lines of the note and 3845 over three.
+    let pages = noted(9, &[3]);
     assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[0]).len(), 10);
     assert_eq!(
-        baselines(&pages[0]),
-        vec![
-            1350, 1650, 1950, 2250, 2550, 2850, 3150, 3450, 3750, 4050, 4350
-        ],
-        "the line whose baseline fits the floor places (bottom-form would stop at 4050)"
+        footnote_triples(&pages[0]),
+        vec![(1, 0, 4600), (1, 1, 4900)]
     );
+    assert_eq!(baselines(&pages[1]).len(), 2);
+    assert_eq!(footnote_triples(&pages[1]), vec![(1, 2, 4900)]);
+    assert_eq!(pages[1].footnote_separators, vec![separator(4596)]);
+}
+
+#[test]
+fn a_line_without_room_for_one_line_of_its_note_moves() {
+    // The last line ends at 4600, over the 4445 of one note line. The lines
+    // before it do not wait for the note.
+    let pages = noted(11, &[3]);
+    assert_eq!(baselines(&pages[0]).len(), 11);
+    assert!(pages[0].footnotes.is_empty());
     assert_eq!(baselines(&pages[1]), vec![1200]);
-    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+    assert_eq!(footnote_triples(&pages[1]).len(), 3);
+}
+
+#[test]
+fn only_the_last_note_of_a_line_is_cut() {
+    // L-NOTESPLIT (`sonda344.py`): two lines of note fit under the tenth
+    // line, a whole one and the first of the next.
+    let pages = noted(9, &[1, 3]);
+    assert_eq!(baselines(&pages[0]).len(), 10);
+    assert_eq!(
+        footnote_triples(&pages[0]),
+        vec![(1, 0, 4600), (2, 0, 4900)]
+    );
+    assert_eq!(footnote_triples(&pages[1]).len(), 2);
+    // A first note that does not fit whole moves the line.
+    let pages = noted(9, &[3, 1]);
+    assert_eq!(baselines(&pages[0]).len(), 9);
+    assert!(pages[0].footnotes.is_empty());
+    assert_eq!(footnote_triples(&pages[1]).len(), 4);
 }
 
 #[test]
@@ -402,50 +445,6 @@ fn note_area_pulls_the_body_fit_floor_up() {
 }
 
 #[test]
-fn the_note_floor_reads_the_separator_ascent_not_the_notes() {
-    // T31m (law L-SEPASCENT, ratifica differita): the note-area
-    // floor sits one SEPARATOR-line ascent below the band - the
-    // separator paragraph renders at LibreOffice's built-in
-    // Footnote style (10 pt of the default serif, A = 178 tw),
-    // NOT at the first note's own effective ascent. Measured on
-    // the real 07725 (content stream: the 12 pt note lines with
-    // 7 pt superscript marks, the band 104 tw above the note box
-    // top - our band position is already the law - and the floor
-    // bracket band - (149..221] tw) crossing the real-shape
-    // probe's (163..187] at exactly A(10 pt) = 178; the driver of
-    // the p4/p5 residual (our floor ~80 tw below LO's flipped
-    // the deferral decisions on ~50-tw margins).
-    //
-    // Discriminator: the host paragraph (before 210, widow
-    // control off) walks baselines 1410..4710; the reference on
-    // line 0 brings a single-line note whose effective ascent is
-    // 200 tw (the probe face). The old law's floor is
-    // 4596 - 200 = 4396; the law's is 4596 - 178 = 4418. The
-    // eleventh line (baseline 4410) crosses the old floor but not
-    // the new one: it PLACES. The twelfth (4710) fails both.
-    let mut host = para_widow_off(lines(12));
-    host.spacing_before_tw = 210;
-    let doc = note_document(
-        vec![host],
-        vec![note_para(lines(1), 0)],
-        vec![flow(&[1])],
-        Vec::new(),
-        vec![reference(0, 0, 0)],
-    );
-    let pages = run(&doc);
-    assert_eq!(pages.len(), 2);
-    assert_eq!(
-        baselines(&pages[0]),
-        vec![
-            1410, 1710, 2010, 2310, 2610, 2910, 3210, 3510, 3810, 4110, 4410
-        ],
-        "the eleventh line's baseline (4410) fits the separator-ascent floor (4418), not the note-ascent one (4396)"
-    );
-    assert_eq!(baselines(&pages[1]), vec![1200]);
-    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
-}
-
-#[test]
 fn body_floor_lifts_one_note_ascent_above_the_separator() {
     // T21c law (leg-10 p6 diagnosis, `TMP\t22\fix3`), RE-PINNED by
     // the T31k stage 2a errata: the separator is itself a line of
@@ -530,6 +529,7 @@ fn table_placement_respects_the_note_floor() {
         float_push: Vec::new(),
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
+        line_drops: Vec::new(),
         spacing_sum: false,
         web_view: false,
         vml_lines: Vec::new(),
@@ -542,6 +542,7 @@ fn table_placement_respects_the_note_floor() {
             footnotes: vec![flow(&[1])],
             endnotes: Vec::new(),
             refs: vec![reference(0, 0, 0)],
+            separator_tw: 255,
         },
         paragraphs: vec![para(lines(1)), note_para(lines(1), 0)],
         tables: vec![table(11)],
@@ -763,6 +764,7 @@ fn note_paragraphs_are_exempt_from_block_references() {
         float_push: Vec::new(),
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
+        line_drops: Vec::new(),
         spacing_sum: false,
         web_view: false,
         vml_lines: Vec::new(),
@@ -775,6 +777,7 @@ fn note_paragraphs_are_exempt_from_block_references() {
             footnotes: vec![flow(&[1])],
             endnotes: Vec::new(),
             refs: vec![reference(0, 0, 0)],
+            separator_tw: 255,
         },
         paragraphs: vec![para(lines(1)), note_para(lines(1), 0)],
         tables: Vec::new(),
@@ -791,6 +794,7 @@ fn a_block_referencing_a_note_paragraph_is_rejected() {
         float_push: Vec::new(),
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
+        line_drops: Vec::new(),
         spacing_sum: false,
         web_view: false,
         vml_lines: Vec::new(),
@@ -803,6 +807,7 @@ fn a_block_referencing_a_note_paragraph_is_rejected() {
             footnotes: vec![flow(&[1])],
             endnotes: Vec::new(),
             refs: Vec::new(),
+            separator_tw: 255,
         },
         paragraphs: vec![para(lines(1)), note_para(lines(1), 0)],
         tables: Vec::new(),
@@ -865,6 +870,7 @@ fn note_start_beyond_the_paragraphs_is_rejected() {
         float_push: Vec::new(),
         mark_only: Vec::new(),
         empty_box_hosts: Vec::new(),
+        line_drops: Vec::new(),
         spacing_sum: false,
         web_view: false,
         vml_lines: Vec::new(),
@@ -877,6 +883,7 @@ fn note_start_beyond_the_paragraphs_is_rejected() {
             footnotes: Vec::new(),
             endnotes: Vec::new(),
             refs: Vec::new(),
+            separator_tw: 255,
         },
         paragraphs: vec![para(lines(1)), note_para(lines(1), 0)],
         tables: Vec::new(),

@@ -934,9 +934,19 @@ fn place_line_law(
                 i += 1;
                 continue;
             }
-            let followed_by_mark = glyphs
-                .get(i + 1)
-                .is_some_and(|next| next.run == run_index && is_mark(next));
+            // L-GROUPANCHOR: the glyphs of one cluster stay in one placed
+            // run, anchored at its start and closed at its end.
+            let group = line
+                .actual
+                .iter()
+                .find(|span| span.start <= i && i < span.end);
+            let within = group.is_some_and(|span| i > span.start);
+            let followed_by_mark = match group {
+                Some(span) => i + 1 < span.end,
+                None => glyphs
+                    .get(i + 1)
+                    .is_some_and(|next| next.run == run_index && is_mark(next)),
+            };
             // A cluster base or a naked label mismatch re-anchors
             // (fix3/fix4): the open span closes BEFORE it and the
             // new span opens at the integer pen - the emitted
@@ -944,6 +954,7 @@ fn place_line_law(
             // or a mismatching `/Span ActualText` use (the reference
             // emits a fresh Tm at both).
             if (followed_by_mark || extra.contains(&i))
+                && !within
                 && !span_glyphs.is_empty()
                 && let Some(origin) = span_origin.take()
             {
@@ -961,9 +972,12 @@ fn place_line_law(
                     x_offset_pt: glyph.x_offset_pt,
                 });
                 // A mark run closes the span after its LAST mark.
-                let closes = glyphs
-                    .get(i + 1)
-                    .is_none_or(|next| next.run != run_index || !is_mark(next));
+                let closes = match group {
+                    Some(span) => i + 1 == span.end,
+                    None => glyphs
+                        .get(i + 1)
+                        .is_none_or(|next| next.run != run_index || !is_mark(next)),
+                };
                 if closes && let Some(origin) = span_origin.take() {
                     let first = i + 1 - span_glyphs.len();
                     push_span(
@@ -1018,7 +1032,7 @@ fn place_line_law(
             // following glyph re-anchors at the floor of the
             // continuing pen. A cluster base never takes this path -
             // its mark closes the span instead.
-            if extra.contains(&i)
+            if (extra.contains(&i) || within)
                 && !followed_by_mark
                 && let Some(origin) = span_origin.take()
             {

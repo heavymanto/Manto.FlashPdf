@@ -14,38 +14,19 @@
 // Affero General Public License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! L1 tests of the note CONTINUATION across pages (T31l, law
-//! L-NOTECONT; ratifica differita): the note-area floor counts
-//! only the AGGREGATED notes - a note joins its page's stack when
-//! its reference's line places, IF the floor with it still admits
-//! that line's baseline; otherwise the note is DEFERRED to the
-//! next page (with every note after it - the stack is a prefix in
-//! reference order), landing at the TOP of the next page's stack,
-//! before that page's own notes. The line whose reference is
-//! deferred may still place.
-//!
-//! The law reproduces the real 2512.07725v1 p5 col2 (LO keeps two
-//! more body lines because only the fitting note - brave - raises
-//! the floor; the lumo/dia notes continue on page 6's stack top)
-//! and the synthetic `cont_probe2.py` (six two-line notes: LO's
-//! page 1 carries the body through the third reference's line
-//! with notes 1-2 in the area and note 3 deferred to page 2's
-//! stack top; we stop one line earlier - our floor counts all
-//! three notes).
+//! L-NOTESPLIT (R-27, `sonda341.py`, `sonda344.py`, `sonda345.py`): a
+//! line with a footnote reference stays on the page when at least one line
+//! of the note fits under it; the rest of the note tops the note area of
+//! the next page. (Until 27 December 2026 this file asked for the whole
+//! third note on page 2: LibreOffice does not do that in one column.)
 //!
 //! Fixture arithmetic (the notes.rs A4 shape, margins 720):
-//! - body: docDefaults exact-100 grid, A 80 / D 20, first
-//!   baseline 800, line i at 800 + 100i, text bottom 16118;
-//! - FootnoteText: 240 auto at 7.5 pt on the probe face
-//!   (A 120 / D 30, single 150, the between-paragraph step 150);
-//! - one note (2 lines): virtual baselines 120/270, bottom 300;
-//!   the floor with k notes = 16118 - 300k - 104 - 120
-//!   (1 note: 15594, 2: 15294, 3: 14994);
-//! - references at lines 141/143/144 (baselines 14900/15100/15200)
-//!   and 146/148/150 of page 2: note 1 joins (15594 >= 14900),
-//!   note 2 joins (15294 >= 15100), note 3 would give 14994 <
-//!   15200 -> DEFERRED, and line 144 still places (15200 <=
-//!   15294); line 145 (15300) fails and moves.
+//! - body: exact 100, A 80 / D 20, line i ends at 820 + 100 i, the text
+//!   area at 16118;
+//! - the separator: one line of Normal, 5 pt, 100 tw (L-SEPLINE);
+//! - a note: two paragraphs of one 150 tw line;
+//! - the references of page 1 stand on lines 141, 143 and 144. The last one
+//!   ends at 15220: the floor is 15268 over five note lines, 15118 over six.
 
 mod support;
 
@@ -201,18 +182,13 @@ fn note_lines(page: &pdf_out::RenderPage) -> Vec<(String, i32)> {
 }
 
 #[test]
-fn the_overflowing_note_defers_and_its_line_still_places() {
+fn the_third_note_begins_on_the_page_of_its_line() {
     let dir = TempDir::new("note-cont");
     let composed = compose(&dir);
     let pages = &composed.document.pages;
     assert!(pages.len() >= 2, "the fixture spans pages");
     let p1 = &pages[0];
 
-    // Line 144 (baseline 15200, the third reference's line) PLACES
-    // on page 1: the floor stays at the two-aggregated-notes value
-    // (15294) because note 3's aggregation would give 14994 < 15200
-    // - the note defers instead of rejecting the line. Today the
-    // floor counts all three notes and line 144 moves.
     let notes_probe = note_lines(p1);
     let note_baselines: Vec<i32> = notes_probe.iter().map(|n| n.1).collect();
     let last = p1
@@ -227,37 +203,22 @@ fn the_overflowing_note_defers_and_its_line_still_places() {
         "the third reference's line (baseline 15200) must place on page 1"
     );
 
-    // The note area of page 1: notes 1-2 only (four lines,
-    // bottom-anchored - the stack's virtual baselines 120/270/420/570
-    // shift by 16118 - 600 = 15518).
-    let notes1 = note_lines(p1);
+    let texts = |page| {
+        note_lines(page)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
-        notes1,
-        vec![
-            ("n1alpha".to_string(), 15638),
-            ("n1bravo".to_string(), 15788),
-            ("n2alpha".to_string(), 15938),
-            ("n2bravo".to_string(), 16088),
-        ],
-        "page 1 carries notes 1-2 only"
+        texts(p1),
+        ["n1alpha", "n1bravo", "n2alpha", "n2bravo", "n3alpha"]
     );
-
-    // Page 2: the deferred note 3 rides at the TOP of the stack,
-    // before page 2's own notes 4-6 (the eight-line stack shifts
-    // by 16118 - 1200 = 14918).
-    let notes2 = note_lines(&pages[1]);
     assert_eq!(
-        notes2,
-        vec![
-            ("n3alpha".to_string(), 15038),
-            ("n3bravo".to_string(), 15188),
-            ("n4alpha".to_string(), 15338),
-            ("n4bravo".to_string(), 15488),
-            ("n5alpha".to_string(), 15638),
-            ("n5bravo".to_string(), 15788),
-            ("n6alpha".to_string(), 15938),
-            ("n6bravo".to_string(), 16088),
-        ],
-        "the deferred note 3 tops page 2's stack, then notes 4-6"
+        note_lines(p1)[4].1,
+        16088,
+        "the area stays on the page bottom"
     );
+    let rest = texts(&pages[1]);
+    assert_eq!(rest[0], "n3bravo", "the rest of the note comes first");
+    assert_eq!(rest.len(), 7);
 }

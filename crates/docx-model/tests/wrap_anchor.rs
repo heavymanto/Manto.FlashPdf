@@ -189,9 +189,24 @@ fn wrap_tight_without_polygon_parses_bare() {
 }
 
 #[test]
-fn wrap_through_stays_other() {
-    // Declared out of scope (3 instances): through stays the
-    // generic Other carrying the raw name.
+fn wrap_through_with_polygon_wraps_like_a_tight_one() {
+    // L-WRAPTHROUGH (R-29, `sonda340.py`).
+    let document = parse_anchor(&anchor_with_wrap(
+        concat!(
+            r#"<wp:wrapThrough wrapText="bothSides"><wp:wrapPolygon edited="0">"#,
+            r#"<wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/>"#,
+            r#"<wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/>"#,
+            r#"<wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapThrough>"#,
+        ),
+        r#"distT="0" distB="0" distL="0" distR="114300""#,
+    ));
+    let pos = floating_position(&document);
+    assert_eq!(pos.wrap, AnchorWrap::Tight { polygon: true });
+}
+
+#[test]
+fn wrap_through_without_polygon_stays_other() {
+    // Not measured: the generic Other carrying the raw name.
     let document = parse_anchor(&anchor_with_wrap(
         r#"<wp:wrapThrough wrapText="bothSides"/>"#,
         r#"distT="0" distB="0" distL="0" distR="0""#,

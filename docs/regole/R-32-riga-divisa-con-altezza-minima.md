@@ -166,3 +166,14 @@ quanto quel paragrafo con il suo spazio dopo. Con un'altezza minima già raggiun
 
 Evidenza: `sonda337.py` e `sonda338.py` (tutti i casi senza altezza), nessuno scarto nuovo in `sonda299.py`, `sonda300.py`, `sonda302.py`;
 `sonda305.py` da 146 a 153 su 219. Test: `table_split_fit.rs`. Lacuna: `w:contextualSpacing` non misurato (resta come prima).
+
+## Misurato e non riprodotto — l'ultima riga di un paragrafo accanto a un'altra cella (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+L-SPLITLAST vale per 1.075 casi su 1.080 anche con margini di cella e tabelle flottanti (`sonda350.py`). LibreOffice però tiene la
+riga, anche se il suo spazio dopo non entra, in alcuni casi che dipendono dall'**altra** cella (`sonda353.py`, `sonda354.py`, `sonda355.py`):
+
+- le due celle finiscono entrambe il loro testo sulla stessa riga e lo spazio dopo non entra in nessuna delle due: restano entrambe;
+- è l'ultima riga della cella e l'altra cella, che continua, si ferma alla stessa altezza: resta.
+
+Non basta che l'altra cella arrivi più in basso. In L4-101, pagina 3, la riga resta quando la quarta cella ha almeno dieci
+paragrafi e passa quando ne ha nove (`sonda352.py`): lì la riga di tabella è già al secondo pezzo. Serve una regola unica prima di scrivere codice.

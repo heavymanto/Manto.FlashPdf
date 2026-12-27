@@ -152,3 +152,24 @@ dopo l'ultimo paragrafo non conta. L'altezza vale per il fondo, per il bordo e p
 Evidenza: `sonda330.py`. Test: `engine/tests/wps_wrap.rs`. Documenti: L6-233, L6-241.
 **Lacune:** un riquadro che contiene immagini, equazioni, tabelle o altre forme può solo crescere; il testo ai lati usa ancora l'altezza
 dichiarata; la variante VML (`mso-fit-shape-to-text:t`) segue la stessa legge ma non è misurata a parte.
+
+## L-WORDBELOW, L-WRAPIMAGELINE, L-WRAPTHROUGH — testo accanto a un'immagine (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+**L-WORDBELOW.** Se accanto a un'immagine ancorata resta posto, ma la prossima parola non ci sta intera, LibreOffice non la
+spezza: la riga scende sotto l'immagine e riprende a tutta larghezza. Le righe già messe accanto restano dove sono.
+
+- `wrapSquare`: il testo della riga comincia **esattamente al fondo** della zona (immagine più `distB`);
+- `wrapTight`: la riga scende **a passi della propria altezza naturale** (senza interlinea) dal suo posto, fino al primo passo che non
+  tocca più la zona (tolleranza 0,2 pt). La prima riga di un paragrafo con interlinea multipla conta i passi senza quella interlinea.
+
+**L-WRAPIMAGELINE.** Un'immagine in linea nel paragrafo che ospita l'ancora, sopra la zona, prende la sua altezza e non chiude
+la zona: il testo che segue continua a girare attorno all'immagine ancorata.
+
+**L-WRAPTHROUGH.** `wrapThrough` con il suo `wrapPolygon` si comporta come `wrapTight` (rettangolo dell'immagine).
+
+Sonde: `sonda342.py` (90 casi su 90: due tipi, cinque interlinee, parola a inizio o a metà paragrafo, tre altezze), `sonda343.py` (66 su 68: interlinee
+miste fra ancora e testo), `sonda340.py` (42 su 48,
+erano 0). Documento: L2-038. Test: `engine/tests/wrap_beside.rs`, `docx-model/tests/wrap_anchor.rs`.
+**Lacune:** una riga con interlinea «almeno» che tocca il bordo alto della zona solo con lo spazio aggiunto sopra il testo (`sonda343.py`, 2 casi);
+testo su **entrambi** i lati dell'immagine quando a sinistra restano pochi punti (i 6 casi mancanti); un'immagine in linea che tocca
+la zona la chiude; `wrapThrough` senza poligono; i riquadri di testo e le celle.
