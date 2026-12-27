@@ -143,5 +143,26 @@ dopo entra, la riga si divide e il segno vuoto resta sulla pagina.
 
 Evidenza: `sonda335.py` (L4-108 spostato a passi), `sonda336.py`, `sonda337.py` (soglie a passo di un punto), `sonda338.py`.
 Test: `table_split_fit.rs`. Documento: L4-108, pagina 7.
-Lacune: cella che apre un'unione verticale o contiene una tabella (non misurate); senza altezza minima, il pezzo che segue
-un paragrafo il cui spazio dopo non entra è più alto in LibreOffice (`sonda333.py`, `sonda337.py`, casi con altezza 0).
+Lacune: cella che apre un'unione verticale o contiene una tabella (non misurate); scarti di 1-2 punti attorno all'altezza minima.
+
+## L-MERGEDSLOT — lo spazio dopo rimasto indietro, accanto a una cella unita (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Il testo di una riga entra nella pagina, il suo spazio dopo no, e accanto una cella unita in verticale ha ancora testo:
+
+- sulla pagina seguente si apre comunque il pezzo vuoto della riga (L-SPLIT-CONT), come senza la cella unita;
+- il testo della cella unita riprende **in cima a quel pezzo**, non nella riga dopo;
+- sulla prima pagina il testo della cella unita si ferma dove finisce il testo proprio della riga.
+
+Evidenza: `sonda333.py` (da 72 a 82 su 120), `sonda334.py` (con una nota, da 83 a 93 su 128), `sonda339.py` (102 su 120).
+Test: `table_split_fit.rs`. Documento: L6-239.
+Lacune: con un'altezza minima che entra LibreOffice non apre il pezzo vuoto; celle unite centrate e divise; la cella unita con
+il testo tutto sulla pagina ma non il suo spazio dopo; riga di sole celle normali con spazio dopo molto lungo (`sonda339.py`).
+
+## L-AFTERROOM — il paragrafo rioccupa il suo posto (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Di una cella sta sulla pagina **un solo paragrafo di una riga**, il suo spazio dopo no, e sotto ci sono altri paragrafi. Se la
+riga di tabella non dichiara un'altezza, sulla pagina seguente il resto della cella comincia più in basso, dopo un vuoto alto
+quanto quel paragrafo con il suo spazio dopo. Con un'altezza minima già raggiunta il resto comincia in cima.
+
+Evidenza: `sonda337.py` e `sonda338.py` (tutti i casi senza altezza), nessuno scarto nuovo in `sonda299.py`, `sonda300.py`, `sonda302.py`;
+`sonda305.py` da 146 a 153 su 219. Test: `table_split_fit.rs`. Lacuna: `w:contextualSpacing` non misurato (resta come prima).
