@@ -101,9 +101,8 @@ fn the_size_of_the_table_style_reaches_the_text() {
 
 #[test]
 fn a_condition_gives_its_size_over_the_style() {
-    let condition = concat!(
-        r#"<w:tblStylePr w:type="firstCol"><w:rPr><w:sz w:val="28"/></w:rPr></w:tblStylePr>"#
-    );
+    let condition =
+        r#"<w:tblStylePr w:type="firstCol"><w:rPr><w:sz w:val="28"/></w:rPr></w:tblStylePr>"#;
     let table = style(r#"<w:sz w:val="32"/>"#, condition);
     let look = format!(r#"{USED}<w:tblLook w:firstColumn="1" w:val="0080"/>"#);
     assert_eq!(rows(&table, &look, "").0, 14.0);
