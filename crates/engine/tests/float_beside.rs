@@ -345,30 +345,49 @@ fn a_table_behind_a_centred_float_keeps_its_place() {
     assert_eq!(table_after(centred_float(3000, 4), 9000), (0, 1));
 }
 
-/// The baselines, from the line before it, of the two lines behind a table
-/// as wide as the text, one 400 tw row in a 1 pt box.
-fn behind_a_wide_float(attributes: &str, y: i32, cell: &str) -> [i32; 2] {
+/// A table as wide as the text, one paragraph a row, in a 1 pt box.
+fn wide_table(tblpr: &str, cell: &str, words: &str, rows: usize) -> String {
     let side = |name: &str| format!(r#"<w:{name} w:val="single" w:sz="8" w:space="0"/>"#);
-    let table = format!(
+    let row = format!(
         concat!(
-            r#"<w:tbl><w:tblPr><w:tblpPr {} w:vertAnchor="text" w:horzAnchor="margin" "#,
-            r#"w:tblpY="{}"/><w:tblW w:w="9906" w:type="dxa"/><w:tblBorders>{}{}</w:tblBorders>"#,
-            r#"</w:tblPr><w:tblGrid><w:gridCol w:w="9906"/></w:tblGrid><w:tr><w:tc><w:tcPr>"#,
-            r#"<w:tcW w:w="9906" w:type="dxa"/></w:tcPr><w:p><w:pPr>{}</w:pPr></w:p></w:tc></w:tr></w:tbl>"#
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="9906" w:type="dxa"/></w:tcPr>"#,
+            r#"<w:p><w:pPr>{}</w:pPr>{}</w:p></w:tc></w:tr>"#
         ),
-        attributes,
-        y,
+        cell, words
+    );
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr>{}<w:tblW w:w="9906" w:type="dxa"/><w:tblBorders>{}{}</w:tblBorders>"#,
+            r#"</w:tblPr><w:tblGrid><w:gridCol w:w="9906"/></w:tblGrid>{}</w:tbl>"#
+        ),
+        tblpr,
         side("top"),
         side("bottom"),
-        cell
+        row.repeat(rows)
+    )
+}
+
+fn wide_float(attributes: &str, y: i32, cell: &str) -> String {
+    let place = format!(
+        r#"<w:tblpPr {attributes} w:vertAnchor="text" w:horzAnchor="margin" w:tblpY="{y}"/>"#
     );
-    let body = par("", "<w:t>top</w:t>") + &table + &par("", WORD) + &par("", WORD);
-    let composed = compose(&body);
+    wide_table(&place, cell, "", 1)
+}
+
+/// The baselines of the words, from the line before `body`.
+fn baselines(body: &str) -> Vec<i32> {
+    let composed = compose(&(par("", "<w:t>top</w:t>") + body));
     let lines = &composed.document.pages[0].lines;
-    let words: Vec<_> = (lines.iter().filter(|line| !line.runs.is_empty()))
-        .map(|line| line.baseline_tw.get())
-        .collect();
-    [words[1] - words[0], words[2] - words[0]]
+    let words = lines.iter().filter(|line| !line.runs.is_empty());
+    let all: Vec<_> = words.map(|line| line.baseline_tw.get()).collect();
+    all[1..].iter().map(|tw| tw - all[0]).collect()
+}
+
+/// The two lines behind a table of one 400 tw row.
+fn behind_a_wide_float(attributes: &str, y: i32, cell: &str) -> [i32; 2] {
+    let two = par("", WORD) + &par("", WORD);
+    let lines = baselines(&(wide_float(attributes, y, cell) + &two));
+    [lines[0], lines[1]]
 }
 
 const CELL: &str = r#"<w:spacing w:line="400" w:lineRule="exact"/>"#;
@@ -395,4 +414,23 @@ fn the_bottom_clearance_of_a_float_lowers_the_text() {
     assert_eq!(behind_a_wide_float(gap, 1, CELL), plain.map(|y| y + 202));
     let [first, second] = behind_a_wide_float("", 500, CELL);
     assert_eq!(behind_a_wide_float(gap, 500, CELL), [first, second + 202]);
+}
+
+#[test]
+fn a_wide_table_meets_a_lowered_float() {
+    // L-FLOATTBL (`sonda440.py`, `sonda441.py`): the table stays above the
+    // float when all of it fits there; otherwise it starts below the whole
+    // exit, its own rule apart.
+    let words = format!("<w:r>{WORD}</w:r>");
+    let table = |rows: usize| wide_table("", CELL, &words, rows);
+    let float = |y: i32| wide_float("", y, CELL);
+    let own = 20;
+    let below = |y: i32| y + 20 + 400 + 20 + own + 400;
+    assert_eq!(baselines(&(float(1) + &table(1))), [below(1)]);
+    assert_eq!(baselines(&(float(500) + &table(1))), [own + 400]);
+    assert_eq!(baselines(&(float(500) + &table(2)))[0], below(500));
+    // A paragraph between them changes nothing.
+    let after_a_word = |y: i32| baselines(&(float(y) + &par("", WORD) + &table(1)));
+    assert_eq!(after_a_word(500), [400, below(500)]);
+    assert_eq!(after_a_word(900), [400, 400 + own + 400]);
 }
