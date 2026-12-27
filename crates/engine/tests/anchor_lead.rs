@@ -175,3 +175,23 @@ fn an_object_does_not_cut_the_sentence_it_is_anchored_in() {
         }
     }
 }
+
+#[test]
+fn an_object_behind_the_text_of_a_cell_adds_no_line() {
+    // L-ANCHORFIRST (R-29, `sonda419.py`).
+    let below = |inner: &str| {
+        let composed = compose(&format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr><w:p>{inner}</w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>B</w:t></w:r></w:p>"#
+        ));
+        let line = composed.document.pages[0].lines.last();
+        line.expect("the text below the table").baseline_tw.get()
+    };
+    let run = r#"<w:r><w:t>A</w:t></w:r>"#;
+    for object in [picture("wrapNone"), BOX.to_string()] {
+        assert_eq!(
+            below(&format!("{run}{object}")),
+            below(&format!("{object}{run}"))
+        );
+        assert_eq!(below(&format!("{run}{object}{run}")), below(run));
+    }
+}
