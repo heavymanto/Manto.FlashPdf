@@ -344,3 +344,55 @@ fn a_table_behind_a_centred_float_keeps_its_place() {
     assert_eq!(table_after(centred_float(3000, 4), 3000), (0, 1));
     assert_eq!(table_after(centred_float(3000, 4), 9000), (0, 1));
 }
+
+/// The baselines, from the line before it, of the two lines behind a table
+/// as wide as the text, one 400 tw row in a 1 pt box.
+fn behind_a_wide_float(attributes: &str, y: i32, cell: &str) -> [i32; 2] {
+    let side = |name: &str| format!(r#"<w:{name} w:val="single" w:sz="8" w:space="0"/>"#);
+    let table = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblpPr {} w:vertAnchor="text" w:horzAnchor="margin" "#,
+            r#"w:tblpY="{}"/><w:tblW w:w="9906" w:type="dxa"/><w:tblBorders>{}{}</w:tblBorders>"#,
+            r#"</w:tblPr><w:tblGrid><w:gridCol w:w="9906"/></w:tblGrid><w:tr><w:tc><w:tcPr>"#,
+            r#"<w:tcW w:w="9906" w:type="dxa"/></w:tcPr><w:p><w:pPr>{}</w:pPr></w:p></w:tc></w:tr></w:tbl>"#
+        ),
+        attributes,
+        y,
+        side("top"),
+        side("bottom"),
+        cell
+    );
+    let body = par("", "<w:t>top</w:t>") + &table + &par("", WORD) + &par("", WORD);
+    let composed = compose(&body);
+    let lines = &composed.document.pages[0].lines;
+    let words: Vec<_> = (lines.iter().filter(|line| !line.runs.is_empty()))
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    [words[1] - words[0], words[2] - words[0]]
+}
+
+const CELL: &str = r#"<w:spacing w:line="400" w:lineRule="exact"/>"#;
+
+#[test]
+fn the_text_below_a_lowered_float_clears_its_whole_exit() {
+    // L-FLOATEXIT (`sonda438.py`, `sonda439.py`): the first line fits above
+    // the table, the second one starts below the bottom rule and the
+    // spacing after of the last cell.
+    assert_eq!(
+        behind_a_wide_float("", 500, CELL),
+        [400, 500 + 400 + 40 + 400]
+    );
+    let after = CELL.replace("/>", r#" w:after="160"/>"#);
+    let below = 500 + 400 + 40 + 160 + 400;
+    assert_eq!(behind_a_wide_float("", 500, &after), [400, below]);
+}
+
+#[test]
+fn the_bottom_clearance_of_a_float_lowers_the_text() {
+    // L-FLOATEXIT (`sonda437.py`), L4-125.
+    let gap = r#"w:bottomFromText="202""#;
+    let plain = behind_a_wide_float("", 1, CELL);
+    assert_eq!(behind_a_wide_float(gap, 1, CELL), plain.map(|y| y + 202));
+    let [first, second] = behind_a_wide_float("", 500, CELL);
+    assert_eq!(behind_a_wide_float(gap, 500, CELL), [first, second + 202]);
+}
