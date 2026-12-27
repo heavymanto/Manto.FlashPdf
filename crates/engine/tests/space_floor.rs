@@ -70,6 +70,14 @@ fn glyph(id: u16, units: i32) -> LineGlyph {
     }
 }
 
+/// The last glyph of a stretch tracked by `-back_tw` twips.
+fn held(id: u16, units: i32, back_tw: i32) -> LineGlyph {
+    LineGlyph {
+        gap_tw: back_tw,
+        ..glyph(id, units)
+    }
+}
+
 /// A stretchable space glyph (id 3, the lo_law convention).
 fn space(units: i32) -> LineGlyph {
     LineGlyph {
@@ -130,15 +138,16 @@ fn assert_runs(placed: &[PlacedRun], expected: &[ExpectedRun]) {
 }
 
 #[test]
-fn left_line_negative_tracking_never_touches_a_space() {
+fn left_line_negative_tracking_reaches_the_space() {
     // A(500u) + space(250u) + B(500u) at 11 pt in a run tracked
-    // -10 tw: the letters step 100 tw (5.005 pt emitted by the
-    // per-mille law), the space keeps its natural 55 tw (2.75 pt).
+    // -10 tw: the first letter steps 100 tw (5.005 pt emitted by the
+    // per-mille law), the space 45 tw (2.255 pt), the last glyph of the
+    // stretch its natural 110 tw (L-TRACKEND).
     let placed = place_line(
         &line(
             Alignment::Left,
             true,
-            vec![glyph(40, 500), space(250), glyph(41, 500)],
+            vec![glyph(40, 500), space(250), held(41, 500, 10)],
             vec![tracked_run(-10)],
             13.0,
         ),
@@ -147,20 +156,20 @@ fn left_line_negative_tracking_never_touches_a_space() {
     );
     assert_runs(
         &placed,
-        &[(1442, &[(40, 5.005, 0.0), (3, 2.75, 0.0), (41, 5.005, 0.0)])],
+        &[(1442, &[(40, 5.005, 0.0), (3, 2.255, 0.0), (41, 5.5, 0.0)])],
     );
 }
 
 #[test]
-fn justified_line_the_stretch_sums_the_natural_space() {
-    // Same glyphs, justified, box 261 tw: N = 100 + 55 + 100 = 255
-    // (the space natural), e = floor((261 + 1 - 255)/1) = 7 split
+fn justified_line_the_stretch_sums_the_tracked_space() {
+    // Same glyphs, justified, box 261 tw: N = 100 + 45 + 110 = 255
+    // (the last glyph natural), e = floor((261 + 1 - 255)/1) = 7 split
     // e_l = 3 on the letter and e_s = 4 on the space.
     let placed = place_line(
         &line(
             Alignment::Justify,
             false,
-            vec![glyph(40, 500), space(250), glyph(41, 500)],
+            vec![glyph(40, 500), space(250), held(41, 500, 10)],
             vec![tracked_run(-10)],
             12.75,
         ),
@@ -169,7 +178,7 @@ fn justified_line_the_stretch_sums_the_natural_space() {
     );
     assert_runs(
         &placed,
-        &[(1442, &[(40, 5.148, 0.0), (3, 2.937, 0.0), (41, 5.005, 0.0)])],
+        &[(1442, &[(40, 5.148, 0.0), (3, 2.453, 0.0), (41, 5.5, 0.0)])],
     );
 }
 
