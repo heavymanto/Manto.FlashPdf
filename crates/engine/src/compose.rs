@@ -17309,6 +17309,7 @@ fn lacks_side_room(
 /// room). Flow coordinates are twips from the anchor paragraph's
 /// first line top. `None` = an axis outside the measured law, the
 /// honest reason stays.
+#[allow(clippy::too_many_arguments)]
 fn wrap_region_of(
     position: &docx_model::AnchorPosition,
     // L-PAGEWRAP: where the first line stands below the top of the text.
