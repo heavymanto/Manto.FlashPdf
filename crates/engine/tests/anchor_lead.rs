@@ -15,7 +15,7 @@
 
 mod support;
 
-use engine::{Engine, EngineOptions};
+use engine::{Composed, Engine, EngineOptions};
 use support::{DocxSpec, TempDir, docx_bytes, flat_png, font_config, write_probe_font};
 
 const OFFSET_TW: i32 = 100;
@@ -51,6 +51,21 @@ const BOX: &str = concat!(
 
 /// The tops of the object and of the first line of its paragraph.
 fn tops(above: &str, props: &str, object: &str) -> (i32, i32) {
+    let run = r#"<w:r><w:t>A</w:t></w:r>"#;
+    let composed = compose(&format!(
+        "{above}<w:p><w:pPr>{props}</w:pPr>{object}{run}</w:p>"
+    ));
+    let page = &composed.document.pages[0];
+    let object = page.anchored_images.first().map(|image| image.y_tw.get());
+    let object = object.or(page.textboxes.first().map(|area| area.y_tw.get()));
+    let line = page.lines.last().expect("the paragraph has a line");
+    (
+        object.expect("the object is placed"),
+        line.baseline_tw.get(),
+    )
+}
+
+fn compose(body: &str) -> Composed {
     let dir = TempDir::new("anchor-lead");
     write_probe_font(&dir);
     let styles = format!(
@@ -62,26 +77,15 @@ fn tops(above: &str, props: &str, object: &str) -> (i32, i32) {
         support::W_NS
     );
     let mut spec = DocxSpec::a4(&[]).with_styles(&styles);
-    spec.extra_body = format!(
-        "{above}<w:p><w:pPr>{props}</w:pPr>{}<w:r><w:t>A</w:t></w:r></w:p>",
-        object.replace("MEDIA", MEDIA)
-    );
+    spec.extra_body = body.replace("MEDIA", MEDIA);
     spec.media = vec![("word/media/image1.png".to_string(), flat_png(2, 2, 2, 200))];
     let docx = dir.write("input.docx", &docx_bytes(&spec));
-    let composed = Engine::new(&EngineOptions {
+    Engine::new(&EngineOptions {
         fonts: font_config(&dir),
     })
     .expect("the hermetic engine builds")
     .compose(&docx)
-    .expect("the fixture composes");
-    let page = &composed.document.pages[0];
-    let object = page.anchored_images.first().map(|image| image.y_tw.get());
-    let object = object.or(page.textboxes.first().map(|area| area.y_tw.get()));
-    let line = page.lines.last().expect("the paragraph has a line");
-    (
-        object.expect("the object is placed"),
-        line.baseline_tw.get(),
-    )
+    .expect("the fixture composes")
 }
 
 #[test]
@@ -120,5 +124,54 @@ fn an_object_stands_above_the_space_before_of_its_paragraph() {
         // The space after of the paragraph above moves the object.
         let near = tops(&above(0), &spacing(240), object).0;
         assert_eq!(tops(&above(120), &spacing(240), object).0 - near, 120);
+    }
+}
+
+#[test]
+fn an_object_does_not_cut_the_sentence_it_is_anchored_in() {
+    // L-ANCHORFIRST (R-29, `sonda418.py`): the place of the anchor in the
+    // text does not count.
+    let words = |count: usize| vec!["AAAA"; count].join(" ");
+    let run = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let spots = |body: &str| {
+        let composed = compose(&format!("<w:p>{body}</w:p>"));
+        let lines = composed.document.pages[0].lines.iter();
+        lines
+            .map(|line| {
+                let glyphs: usize = line.runs.iter().map(|run| run.glyphs.len()).sum();
+                (line.baseline_tw.get(), line.runs[0].x_tw.get(), glyphs)
+            })
+            .collect::<Vec<_>>()
+    };
+    let objects = [
+        picture("wrapNone"),
+        picture("wrapSquare wrapText=\"bothSides\""),
+        picture("wrapTopAndBottom"),
+        BOX.to_string(),
+    ];
+    for object in &objects {
+        let whole = spots(&format!("{object}{}", run(&words(90))));
+        for before in [3, 60, 89] {
+            let (head, tail) = (words(before) + " ", words(90 - before));
+            let cut = spots(&format!("{}{object}{}", run(&head), run(&tail)));
+            assert_eq!(cut, whole, "{before} {object}");
+        }
+        let last = spots(&format!("{}{object}", run(&words(90))));
+        assert_eq!(last, whole, "{object}");
+        // A tab in the sentence changes nothing.
+        let tab = r#"<w:r><w:tab/></w:r>"#;
+        let cut = spots(&format!("{}{tab}{object}{}", run("A"), run("B")));
+        let plain = spots(&format!("{object}{}{tab}{}", run("A"), run("B")));
+        assert_eq!(cut, plain, "{object}");
+        assert_eq!(cut.len(), 1, "{object}");
+        // The paragraph behind a line with a tab stays beside the object.
+        if object.contains("wrapSquare") {
+            let behind = spots(&format!(
+                "{}{tab}{object}</w:p><w:p>{}",
+                run("A"),
+                run(&words(90))
+            ));
+            assert_eq!(behind[1].0, behind[2].0, "both sides of one line");
+        }
     }
 }
