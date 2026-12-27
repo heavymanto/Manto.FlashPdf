@@ -230,6 +230,9 @@ pub struct LineImage {
     /// box left, in twips. `None` on every ordinary image line (the
     /// `w:jc` law owns the placement).
     pub x_offset_tw: Option<i32>,
+    /// L-IMGFLOW (R-30): the offset is a place in the row of texts and
+    /// images, which the alignment moves as a whole; a tab keeps its stop.
+    pub in_row: bool,
     /// T31q-A2 (the arXiv figure tables): the `wp:inline` wrap
     /// distances in twips - an ABSENT attribute carries the
     /// reference's default 9 pt (180 tw) per side. The image
@@ -1386,11 +1389,10 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
         .filter(|image| image.x_offset_tw.is_none())
         .map(padded)
         .sum();
-    // L-IMGAFTER (R-30): behind a text the image follows the shift of the
-    // line; a tab keeps its stop.
+    // L-IMGFLOW (R-30): in a row with a text the image follows the shift of
+    // the line; a tab keeps its stop.
     let slack_pt = (f64::from(box_width_tw) / 20.0 - line.width_pt).max(0.0);
     let shift_pt = match line.alignment {
-        _ if !line.anchors.is_empty() || line.runs.is_empty() => 0.0,
         Alignment::Center => slack_pt / 2.0,
         Alignment::Right => slack_pt,
         _ => 0.0,
@@ -1400,7 +1402,8 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
         .iter()
         .map(|image| {
             let x_tw = match image.x_offset_tw {
-                Some(offset) => box_left_tw + offset + round_twips(shift_pt),
+                Some(offset) if image.in_row => box_left_tw + offset + round_twips(shift_pt),
+                Some(offset) => box_left_tw + offset,
                 None => {
                     let slack_tw = (box_width_tw - row_tw).max(0);
                     let shift_tw = match line.alignment {

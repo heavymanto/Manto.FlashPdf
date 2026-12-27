@@ -374,3 +374,42 @@ fn an_image_after_the_text_of_the_body_stays_on_its_line() {
     assert!(wide[0].1 > text[0].1);
     assert_eq!(wide[0].0, alone[0].0);
 }
+
+#[test]
+fn text_blanks_and_images_stand_in_a_row() {
+    // L-IMGFLOW (R-30, `sonda410.py`, the real L6-234): everything keeps its
+    // width and the alignment moves the whole row.
+    let run = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let small = image(1000, 800);
+    let large = image(2000, 1500);
+    let near = |a: i32, b: i32| (a - b).abs() <= 3;
+    let (alone, _) = body("left", &small);
+    let left = alone[0].0;
+    // Blanks between two images.
+    let (pair, _) = body("left", &format!("{small}{}{large}", run("   ")));
+    assert_eq!(pair[0].1, pair[1].1, "one line");
+    assert!(near(pair[1].0 - left, 1000 + 165), "{pair:?}");
+    // Text, image, blanks, image, text.
+    let mixed = format!("{}{small}{}{large}{}", run("AB "), run("   "), run(" AB"));
+    let (first, texts) = body("left", &mixed);
+    let text_tw = first[0].0 - left;
+    assert!(text_tw > 55, "{first:?}");
+    assert!(near(first[1].0 - first[0].0, 1000 + 165), "{first:?}");
+    assert_eq!(first[0].1, first[1].1, "one line");
+    assert_eq!(texts[0].1, first[0].1, "one baseline");
+    let width_tw = 2 * text_tw + 1000 + 165 + 2000;
+    for (alignment, share) in [("center", 2), ("right", 1)] {
+        let (moved, _) = body(alignment, &mixed);
+        let shift_tw = (9906 - width_tw) / share;
+        assert!(near(moved[0].0 - first[0].0, shift_tw), "{moved:?}");
+        assert!(near(moved[1].0 - first[1].0, shift_tw), "{moved:?}");
+        // An image with the text behind it moves by the whole line too.
+        let (led, _) = body(alignment, &format!("{small}{}", run(" AB")));
+        let shift_tw = (9906 - 1000 - text_tw) / share;
+        assert!(near(led[0].0 - left, shift_tw), "{led:?}");
+    }
+    // An image behind the text that follows another one.
+    let (three, _) = body("left", &format!("{small}{}{large}", run("AB ")));
+    assert_eq!(three[0].1, three[1].1, "{three:?}");
+    assert!(near(three[1].0 - left, 1000 + text_tw), "{three:?}");
+}
