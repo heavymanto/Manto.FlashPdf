@@ -13787,7 +13787,7 @@ impl Walk<'_> {
                             face: face.clone(),
                             size_pt: segment_size,
                             kern: props.kern.is_some_and(|value| value > 0),
-                            tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                            tracking_pt: f64::from(tracking_tw(&props, segment_size)) / 20.0,
                             scale_percent: props.text_scale.unwrap_or(100),
                             advance_tw: None,
                             raise_tw,
@@ -13816,7 +13816,7 @@ impl Walk<'_> {
                             baseline_offset_tw: placement
                                 .map_or(raise_tw, |placed| placed.baseline_offset_tw),
                             units_per_em: table.face_metrics(font_index).units_per_em,
-                            tracking_tw: props.tracking.unwrap_or(0),
+                            tracking_tw: tracking_tw(&props, segment_size),
                             revision,
                             scale,
                             zero_ink,
@@ -13879,7 +13879,7 @@ impl Walk<'_> {
                     face,
                     size_pt: run_size_pt,
                     kern: props.kern.is_some_and(|value| value > 0),
-                    tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                    tracking_pt: f64::from(tracking_tw(&props, run_size_pt)) / 20.0,
                     scale_percent: props.text_scale.unwrap_or(100),
                     advance_tw: anchor.then_some(0),
                     raise_tw,
@@ -13909,7 +13909,7 @@ impl Walk<'_> {
                     baseline_offset_tw: placement
                         .map_or(raise_tw, |placed| placed.baseline_offset_tw),
                     units_per_em: table.face_metrics(font_index).units_per_em,
-                    tracking_tw: props.tracking.unwrap_or(0),
+                    tracking_tw: tracking_tw(&props, run_size_pt),
                     revision,
                     scale,
                     zero_ink,
@@ -13960,7 +13960,7 @@ impl Walk<'_> {
                 highlight: highlight_color(props.highlight),
                 baseline_offset_tw: placement.map_or(raise_tw, |placed| placed.baseline_offset_tw),
                 units_per_em: table.face_metrics(font_index).units_per_em,
-                tracking_tw: props.tracking.unwrap_or(0),
+                tracking_tw: tracking_tw(&props, run_size_pt),
                 // The tab leader never carries a tracked change (the
                 // runs it mirrors may; the leader itself is synthetic).
                 revision: None,
@@ -15880,6 +15880,13 @@ fn merge_equal_runs(chunks: &mut Vec<Chunk<'_>>) {
         }
         equal
     });
+}
+
+/// The tracking of a run of `size_pt` points: a negative one takes a sixth
+/// of the size at most (law L-TRACKEND, R-03, `sonda431.py`).
+fn tracking_tw(props: &RunProps, size_pt: f64) -> i32 {
+    let most_tw = (size_pt * 20.0 / 6.0) as i32;
+    props.tracking.unwrap_or(0).max(-most_tw)
 }
 
 /// What the breaker needs to know of a shaped run: whether its hyphen
@@ -19679,6 +19686,10 @@ fn collect_glyphs(
             x_offset_pt: data.x_offset_pt,
             gap_tw: if index + 1 < broken.glyph_end {
                 round_twips(data.script_gap_pt)
+            } else {
+                0
+            } - if data.tracking_held {
+                run.tracking_tw
             } else {
                 0
             },

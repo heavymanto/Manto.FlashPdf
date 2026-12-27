@@ -153,7 +153,9 @@ pub struct LineGlyph {
     /// zero-advance combining marks.
     pub x_offset_pt: f64,
     /// The automatic space after the glyph, in twips (I-08 amendment, law
-    /// L-SCRIPTGAP, R-03). Zero at the end of a line.
+    /// L-SCRIPTGAP, R-03), zero at the end of a line, plus what gives the
+    /// last glyph of a stretch its width back under a negative tracking
+    /// (law L-TRACKEND, R-03).
     pub gap_tw: i32,
     /// Whether the glyph is Chinese, Japanese or Korean text, which a
     /// justified line widens (law L-EASTJUSTIFY, R-03).
@@ -584,18 +586,9 @@ fn law_advance(size_pt: f64, w_pm: i64, t_layout: i64) -> i64 {
     w_pm + adj
 }
 
-/// The space-floor tracking law (T28t, measured black-box
-/// `TMP\t28\t28t\o2-tracking.txt`): a negative `w:spacing` never
-/// reaches the pen step of a plain space glyph - the space keeps its
-/// natural advance - while a positive one applies and letters take
-/// both signs. Every consumer of `tracking_tw` in this file reads
-/// the pen through this guard.
+/// What a glyph adds to the pen after its own width: the tracking of its
+/// run and its own `gap_tw`.
 fn glyph_tracking(glyph: &LineGlyph, tracking_tw: i32) -> i32 {
-    let tracking_tw = if glyph.stretchable && tracking_tw < 0 {
-        0
-    } else {
-        tracking_tw
-    };
     tracking_tw + glyph.gap_tw
 }
 

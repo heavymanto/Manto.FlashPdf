@@ -190,6 +190,7 @@ impl ShapedText {
     /// amendment, law L-PORTIONFIT, R-03), in the order of the runs
     /// given to the shaper; the ones without text included.
     pub fn with_portions(mut self, opens: &[bool]) -> Self {
+        self.join_tracking(opens);
         self.portions = self
             .glyphs
             .iter()
@@ -205,6 +206,33 @@ impl ShapedText {
             .map(|(index, _)| index)
             .collect();
         self
+    }
+
+    /// Gives the negative tracking back to the last glyph of a run whose
+    /// formatting goes on into the next one (law L-TRACKEND, R-03).
+    fn join_tracking(&mut self, opens: &[bool]) {
+        let no_break = |glyph: &Glyph| {
+            self.text
+                .get(glyph.byte_start..)
+                .is_some_and(|rest| rest.starts_with('\u{a0}'))
+        };
+        let mut shift = 0.0;
+        for index in 1..self.glyphs.len() {
+            let (last, next) = (&self.glyphs[index - 1], &self.glyphs[index]);
+            let goes_on = last.run != next.run
+                && !opens
+                    .get(self.runs[next.run].source)
+                    .copied()
+                    .unwrap_or(true);
+            if last.tracking_held && goes_on && !no_break(last) && !no_break(next) {
+                shift += self.runs[last.run].tracking_pt;
+                self.glyphs[index - 1].tracking_held = false;
+            }
+            self.prefix[index] += shift;
+        }
+        if let Some(total) = self.prefix.last_mut() {
+            *total += shift;
+        }
     }
 
     /// Divides the English words that do not fit (I-05 amendment, law
@@ -282,6 +310,7 @@ impl ShapedText {
             x_offset_pt: glyph.x_offset_pt,
             y_offset_pt: glyph.y_offset_pt,
             script_gap_pt: glyph.script_gap_pt,
+            tracking_held: glyph.tracking_held,
             cluster: self
                 .text
                 .get(glyph.byte_start..glyph.byte_end)
@@ -333,6 +362,10 @@ pub struct GlyphData<'a> {
     /// The automatic space after the glyph, in pt, already in
     /// `advance_pt` (I-05 amendment, law L-SCRIPTGAP, R-03).
     pub script_gap_pt: f64,
+    /// The glyph closes a stretch of equal formatting and keeps its width
+    /// under the negative tracking of its run (I-05 amendment, law
+    /// L-TRACKEND, R-03).
+    pub tracking_held: bool,
 }
 
 /// Per-run geometry and R-02 metrics (internal).
@@ -344,7 +377,7 @@ pub(crate) struct RunInfo {
     /// Whether the run has pair kerning or letter spacing (law
     /// L-PORTIONFIT).
     pub(crate) kern: bool,
-    pub(crate) tracked: bool,
+    pub(crate) tracking_pt: f64,
     /// The face the run was shaped with (I-05 amendment: the
     /// composition needs it back).
     pub(crate) face: FontFace,
@@ -409,6 +442,8 @@ pub(crate) struct Glyph {
     pub(crate) byte_end: usize,
     /// The automatic space after the glyph (law L-SCRIPTGAP).
     pub(crate) script_gap_pt: f64,
+    /// Law L-TRACKEND: the negative tracking spares the glyph.
+    pub(crate) tracking_held: bool,
 }
 
 /// A line produced by `ShapedText::break_lines` (I-05).

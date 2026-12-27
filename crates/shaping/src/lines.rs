@@ -287,7 +287,7 @@ impl ShapedText {
             // The margin keeps a whole number whole whatever the sums
             // round to.
             let run = &self.runs[self.glyphs[from].run];
-            if run.tracked {
+            if run.tracking_pt != 0.0 {
                 return 0.0;
             }
             if !run.kern {
