@@ -24,6 +24,10 @@
 //! The law (the T28o M3c mirror at the top level): the first
 //! content paragraph after a top-level float pushes below the
 //! float's exit; empty paragraphs pass.
+//!
+//! Narrowed by R-21 (27 December 2026, `sonda379.py`): a table that leaves
+//! room beside it takes the text there, and one as wide as the column sends
+//! the empty paragraphs below it too.
 
 mod support;
 
@@ -62,15 +66,21 @@ fn empty_para() -> String {
     r#"<w:p/>"#.to_string()
 }
 
-/// One floating top-level table of `rows` single-line rows.
+/// One floating top-level table of `rows` single-line rows, as wide as
+/// the column: no text fits beside it.
 fn float_table(rows: usize) -> String {
+    float_table_of(rows, 10_400)
+}
+
+fn float_table_of(rows: usize, width: i32) -> String {
     let mut trs = String::new();
     for index in 0..rows {
         trs.push_str(&format!(
             concat!(
-                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="8000" w:type="dxa"/></w:tcPr>"#,
+                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/></w:tcPr>"#,
                 r#"{}</w:tc></w:tr>"#
             ),
+            width,
             row_para(&format!("riga {:03}", index))
         ));
     }
@@ -78,11 +88,11 @@ fn float_table(rows: usize) -> String {
         concat!(
             r#"<w:tbl><w:tblPr>"#,
             r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpX="0" w:tblpY="45"/>"#,
-            r#"<w:tblW w:w="8000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
-            r#"<w:tblGrid><w:gridCol w:w="8000"/></w:tblGrid>{}"#,
+            r#"<w:tblW w:w="{}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="{}"/></w:tblGrid>{}"#,
             r#"</w:tbl>"#
         ),
-        trs,
+        width, width, trs,
     )
 }
 
@@ -160,60 +170,58 @@ fn the_text_after_a_float_lands_below_its_footprint() {
 }
 
 #[test]
-fn empty_paragraphs_flow_under_the_float_overlay() {
-    // 013749590 (the degenerate pin): the EMPTY paragraphs after
-    // the float keep their natural position - they flow under the
-    // overlay, never pushed - while the first paragraph WITH
-    // CONTENT still lands below the footprint.
+fn the_text_after_a_narrower_float_starts_beside_it() {
+    // L-FLOATMARGIN (R-21, `sonda379.py`): 2466 twips stay free at the
+    // right of the table, and LibreOffice puts the text there.
     let composed = compose_body(
-        "c3c-empties",
+        "c3c-beside",
         &format!(
-            "{}{}{}{}",
-            float_table(30),
-            empty_para(),
-            empty_para(),
-            row_para("coda dopo la tabella"),
+            "{}{}",
+            float_table_of(30, 8_000),
+            row_para("coda dopo la tabella")
         ),
     );
     let lines = line_texts(&composed, 0);
-    // The empty paragraphs render as run-less lines at the
-    // natural position (the top of the page, above the table's
-    // deepest row).
-    let empties: Vec<(String, i32, usize)> = lines
-        .iter()
-        .filter(|(_, _, runs)| *runs == 0)
-        .cloned()
-        .collect();
-    assert_eq!(
-        empties.len(),
-        2,
-        "the two empty paragraphs render as run-less lines: {empties:?}"
-    );
-    let last_row = lines
-        .iter()
-        .find(|(text, _, _)| text.contains("riga029") || text.contains("riga 029"))
-        .expect("the last table row renders");
-    for empty in &empties {
-        assert!(
-            empty.1 < last_row.1,
-            "the empty paragraph stays at its natural position (013749590): \
-             {} at {}, last row at {}",
-            empty.0,
-            empty.1,
-            last_row.1
+    let find = |mark: &str| {
+        let found = lines.iter().find(|(text, _, _)| text.contains(mark));
+        found.expect("the line renders").1
+    };
+    assert!(find("coda") < find("001"), "beside the first row");
+}
+
+#[test]
+fn empty_paragraphs_take_their_lines_where_the_text_goes() {
+    // R-21, `sonda379.py`: beside a narrower table the empty paragraphs
+    // stay at the top with the text behind them; at a table as wide as the
+    // column all of them go below it.
+    for (width, beside) in [(8_000, true), (10_400, false)] {
+        let composed = compose_body(
+            "c3c-empties",
+            &format!(
+                "{}{}{}{}",
+                float_table_of(30, width),
+                empty_para(),
+                empty_para(),
+                row_para("coda dopo la tabella"),
+            ),
         );
+        let lines = line_texts(&composed, 0);
+        let empties: Vec<i32> = lines
+            .iter()
+            .filter(|(_, _, runs)| *runs == 0)
+            .map(|(_, baseline, _)| *baseline)
+            .collect();
+        assert_eq!(empties.len(), 2, "the empty paragraphs render: {lines:?}");
+        let find = |mark: &str| {
+            let found = lines.iter().find(|(text, _, _)| text.contains(mark));
+            found.expect("the line renders").1
+        };
+        let (last_row, coda) = (find("029"), find("coda"));
+        assert!(empties[0] < empties[1] && empties[1] < coda, "in order");
+        for baseline in [empties[0], empties[1], coda] {
+            assert_eq!(baseline < last_row, beside, "width {width}: {baseline}");
+        }
     }
-    let coda = lines
-        .iter()
-        .find(|(text, _, _)| text.contains("coda"))
-        .expect("the trailing paragraph renders");
-    assert!(
-        coda.1 > last_row.1,
-        "the first CONTENT paragraph pushes below the footprint: \
-         coda at {}, last row at {}",
-        coda.1,
-        last_row.1
-    );
 }
 
 #[test]
