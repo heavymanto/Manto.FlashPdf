@@ -287,7 +287,7 @@ impl ShapedText {
             // The margin keeps a whole number whole whatever the sums
             // round to.
             let run = &self.runs[self.glyphs[from].run];
-            if run.tracked {
+            if run.tracking_pt != 0.0 {
                 return 0.0;
             }
             if !run.kern {
@@ -1356,6 +1356,29 @@ impl ShapedText {
                 });
             }
             before = Some(character);
+        }
+        // L-SIGNBRACKET (R-03): a sign before or behind a number lets go of
+        // an opening bracket, unless a number stands in it; the classifier
+        // holds them all.
+        let mut sign = false;
+        for (index, character) in self.text.char_indices() {
+            if sign && matches!(character, '(' | '[' | '{') {
+                let inside = &self.text[index + 1..];
+                let number = inside.strip_prefix(['.', ',']).unwrap_or(inside);
+                if !number.starts_with(|c: char| c.is_ascii_digit()) {
+                    out.push(Opportunity {
+                        pos: index,
+                        glued: false,
+                        hyphen: true,
+                        punct: false,
+                        structural: true,
+                    });
+                }
+            }
+            sign = matches!(
+                character,
+                '£' | '$' | '€' | '¥' | '¢' | '%' | '‰' | '°' | '+' | '±'
+            );
         }
         for (index, character) in self.text.char_indices() {
             // L-DASHBEFORE: the en dash that does not fit opens the next

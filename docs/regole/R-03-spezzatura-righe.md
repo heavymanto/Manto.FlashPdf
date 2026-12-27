@@ -456,3 +456,36 @@ Le righe senza testo orientale seguono la legge di prima.
 Evidenza: `sonda358.py` (27 su 27), `sonda361.py`, `sonda362.py`, `sonda363.py`. Scarto massimo 0,05 pt.
 Test: `engine/tests/lo_law.rs`. Documento: L5-175 (parole da 98,83 a 100).
 **Lacuna:** la compressione (riga che si stringe) con testo orientale non è misurata: resta quella dei soli spazi.
+
+## L-TRACKEND: la spaziatura negativa dei caratteri
+
+27 dicembre 2026, LibreOffice 26.2.7.3. `w:spacing` negativo su un testo:
+
+- stringe **ogni** carattere, spazi compresi, tranne **l'ultimo** di ogni tratto con le stesse proprietà, qualunque carattere sia;
+- lo spazio indivisibile fa tratto a sé: né lui né il carattere che lo precede si stringono;
+- due `w:r` consecutivi con proprietà uguali sono un tratto solo (lo stesso confine di L-PORTIONFIT);
+- non può togliere più di **un sesto del corpo**, troncato al twip (36 twip a 11 punti), con qualsiasi font.
+
+Una spaziatura positiva si applica a tutti i caratteri, come prima.
+
+**Errata.** Prima valeva «la spaziatura negativa non tocca mai uno spazio» (T28t). Quella misura usava `w:r` fatti di un solo
+spazio, cioè tratti dove lo spazio è l'ultimo carattere: la regola nuova la spiega senza eccezioni. In un testo normale invece
+ogni spazio restava troppo largo e la riga si allungava.
+
+Evidenza: `sonda429.py` da 9 a 82 su 82, `sonda430.py` da 7 a 42 su 42, `sonda431.py` (il tetto) da 0 a 93 su 96: i tre casi
+rimasti, Courier New 14, distano 0,09 punti. Test: `space_floor.rs` in `shaping` e in `engine`. Casi reali: L3-062, L3-063,
+L4-075, L5-170, L5-187, L5-198.
+
+**Lacuna:** l'ultimo carattere prima di un a capo automatico non è trattato come fine del tratto.
+
+## L-SIGNBRACKET: a capo fra un simbolo e una parentesi aperta
+
+27 dicembre 2026, LibreOffice 26.2.7.3. Dopo `£ $ € ¥ ¢ % ‰ ° + ±` la riga può finire prima di `(`, `[` o `{`, comunque sia
+attaccato il simbolo (`£[`, `50%(n`, `ab£(`), **salvo** che dentro la parentesi ci sia subito un numero (`£(12`, `£[.5`). Le
+virgolette aperte (`«`, `“`) restano unite.
+
+Evidenza: `sonda432.py` da 156 a 177 su 225, `sonda433.py` da 44 a 98 su 120. Test: `sign_bracket.rs`. Caso reale: L3-062 («£[ ]»).
+
+**Lacune:** dopo punto e virgola isolati (`q .[`) LibreOffice va a capo e noi no; dopo la barra (`q /[`) il contrario; fra due
+simboli seguiti da un numero (`£€[12`) divide i due simboli. Con uno spazio subito dentro la parentesi e una parola lunga
+attaccata alla chiusura (`£[ ]mmmm`) LibreOffice divide e noi portiamo giù anche il simbolo; `£[ ].` è corretto.

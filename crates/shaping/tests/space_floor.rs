@@ -65,36 +65,60 @@ fn shape_one(text: &str, tracking_pt: f64) -> shaping::ShapedText {
         .expect("the fixture face shapes")
 }
 
-#[test]
-fn negative_tracking_never_shrinks_a_space() {
-    let shaped = shape_one("A B", -0.5);
-    assert!(
-        (shaped.glyph(1).advance_pt - 2.5).abs() < 1e-9,
-        "space keeps its natural 2.5 pt under -0.5 tracking, got {}",
-        shaped.glyph(1).advance_pt
-    );
-    assert!(
-        (shaped.glyph(0).advance_pt - 4.5).abs() < 1e-9,
-        "letters do take the negative tracking: 5 - 0.5, got {}",
-        shaped.glyph(0).advance_pt
-    );
+fn assert_advances(shaped: &shaping::ShapedText, expected: &[f64]) {
+    let got: Vec<f64> = (0..shaped.glyph_count())
+        .map(|index| shaped.glyph(index).advance_pt)
+        .collect();
+    assert_eq!(got.len(), expected.len());
+    for (got, expected) in got.iter().zip(expected) {
+        assert!((got - expected).abs() < 1e-9, "{got} is not {expected}");
+    }
 }
 
+/// L-TRACKEND (R-03, `sonda429` and `sonda430`): a negative tracking
+/// reaches the spaces too, and spares the last glyph of its stretch.
 #[test]
-fn strong_negative_tracking_keeps_the_space_natural() {
-    // -3.0 pt would take the 2.5 pt space below zero: the floor is
-    // the natural advance, not zero.
-    let shaped = shape_one("A B", -3.0);
-    assert!(
-        (shaped.glyph(1).advance_pt - 2.5).abs() < 1e-9,
-        "space keeps its natural 2.5 pt under -3.0 tracking, got {}",
-        shaped.glyph(1).advance_pt
+fn negative_tracking_spares_only_the_last_glyph() {
+    assert_advances(&shape_one("A B", -0.5), &[4.5, 2.0, 5.0]);
+    assert_advances(&shape_one("AB ", -0.5), &[4.5, 4.5, 2.5]);
+    assert_advances(&shape_one("  ", -0.5), &[2.0, 2.5]);
+}
+
+/// The measure behind the old space floor: a run of one space.
+#[test]
+fn a_lone_space_keeps_its_natural_width() {
+    assert_advances(&shape_one(" ", -3.0), &[2.5]);
+}
+
+/// L-TRACKEND: equal formatting goes on into the next run; a no-break
+/// space stands alone.
+#[test]
+fn the_stretch_of_equal_formatting_decides_the_last_glyph() {
+    let run = |text: &str| ShapeRun {
+        text: text.to_string(),
+        face: face(&plain_face().with_glyph('\u{a0}', 250)),
+        size_pt: SIZE_PT,
+        kern: false,
+        tracking_pt: -0.5,
+        scale_percent: 100,
+        advance_tw: None,
+        raise_tw: 0,
+        box_size_pt: None,
+        space_advance_em: None,
+        compression_space_pt: None,
+    };
+    let shape = |runs: &[ShapeRun]| Shaper::new().shape(runs).expect("the fixture face shapes");
+    let runs = [run("A "), run("B")];
+    let joined = shape(&runs).with_portions(&[true, false]);
+    assert_advances(&joined, &[4.5, 2.0, 5.0]);
+    assert_eq!(
+        joined.break_lines(11.6).len(),
+        1,
+        "the line is 11.5 pt wide"
     );
-    assert!(
-        (shaped.glyph(0).advance_pt - 2.0).abs() < 1e-9,
-        "letters: 5 - 3, got {}",
-        shaped.glyph(0).advance_pt
-    );
+    let divided = shape(&runs).with_portions(&[true, true]);
+    assert_advances(&divided, &[4.5, 2.5, 5.0]);
+    assert_advances(&shape(&[run("AB\u{a0}CD")]), &[4.5, 5.0, 2.5, 4.5, 5.0]);
 }
 
 #[test]
