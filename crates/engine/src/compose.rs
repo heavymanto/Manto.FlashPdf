@@ -4453,7 +4453,7 @@ pub(crate) fn compose_document(
                 // in the layout.
                 if let Some(image_ref) = &segment.image {
                     // T29c: an image line never receives a graft.
-                    graft = None;
+                    let graft_before = graft.take();
                     // N2-1 stage B: a textbox is outside the band
                     // driver (a declared lacuna) - the region closes.
                     if matches!(image_ref.wrap, WrapKind::Textbox(_)) {
@@ -4877,6 +4877,25 @@ pub(crate) fn compose_document(
                                 wrap_bands = image_bands
                                     .clone()
                                     .and_then(|bands| bands.past(&flow_lines[line_index].metrics));
+                                continue;
+                            }
+                            // L-IMGAFTER (R-30): an image that fits right
+                            // of the text before it stays on that line.
+                            if let Some((line_index, box_width_tw)) = graft_before
+                                && wrap_bands.is_none()
+                                && !image_ref.group_member
+                                && line_index + 1 == flow_lines.len()
+                                && join_image_after_text(
+                                    &mut flow_lines[line_index],
+                                    &mut placed_lines[line_index],
+                                    &flow,
+                                    &placed,
+                                    box_width_tw,
+                                    segment_list[number - 1].is_space_only(),
+                                )
+                            {
+                                img_graft = Some((line_index, box_width_tw));
+                                after_image_line = true;
                                 continue;
                             }
                             // G3 (law L-IMGLINE, the p4 probe): the
@@ -12211,6 +12230,7 @@ fn compose_cell_paragraph(
                             // L-IMGAFTER (R-30): an image that fits right
                             // of the text before it stays on that line.
                             if let Some((line, box_width_tw)) = graft.take()
+                                && !image_ref.group_member
                                 && line + 1 == flow_lines.len()
                                 && join_image_after_text(
                                     &mut flow_lines[line],
@@ -12218,6 +12238,7 @@ fn compose_cell_paragraph(
                                     &flow,
                                     &placed,
                                     box_width_tw,
+                                    false,
                                 )
                             {
                                 continue;
@@ -16701,6 +16722,7 @@ fn segments_with<'a>(
                         dist_left: mantoconvert_units::Emu::new(114_300),
                         dist_right: mantoconvert_units::Emu::new(114_300),
                         src_rect: None,
+                        group_member: false,
                     };
                     let current = out.last_mut().expect("the first segment opens the list");
                     if current.chunks.is_empty() && current.image.is_none() {
@@ -16916,22 +16938,22 @@ fn join_image_row(
 
 /// Put the image of `add` after the text of a line, on its baseline (law
 /// L-IMGAFTER, R-30): `false`, with nothing changed, when it does not fit
-/// the box. Only a line that starts at the left edge takes one.
+/// the box. Behind nothing but `blanks` the line is as tall as with the
+/// image alone.
 fn join_image_after_text(
     line_flow: &mut LineFlow,
     line: &mut ComposedLine,
     add_flow: &LineFlow,
     add: &ComposedLine,
     box_width_tw: i32,
+    blanks: bool,
 ) -> bool {
-    let left = matches!(line.alignment, Alignment::Left | Alignment::Justify);
     let [image] = add.images.as_slice() else {
         return false;
     };
     // The blanks after the text are part of its width.
     let start_tw = round_twips(line.width_pt);
-    if !left
-        || line.glyphs.is_empty()
+    if line.glyphs.is_empty()
         || !line.images.is_empty()
         || !line.math.is_empty()
         || start_tw + image.width_tw > box_width_tw
@@ -16942,6 +16964,13 @@ fn join_image_after_text(
     image.x_offset_tw = Some(start_tw);
     line.width_pt = f64::from(start_tw + image.width_tw) / 20.0;
     line.images.push(image);
+    // The blanks count before the image: the line centres as a whole.
+    line.centre_pt = None;
+    if blanks {
+        line_flow.metrics = add_flow.metrics;
+        line_flow.image_height_tw = add_flow.image_height_tw;
+        return true;
+    }
     let metrics = &mut line_flow.metrics;
     metrics.ascent_pt = metrics.ascent_pt.max(add_flow.metrics.ascent_pt);
     true

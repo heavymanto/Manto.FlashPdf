@@ -647,3 +647,23 @@ fn a_minimum_height_lets_the_after_of_one_cell_fall() {
     assert_eq!(one_cell(1, 900, atleast(700)).1[0].0, 11);
     assert_eq!(one_cell(1, 900, atleast(100)).1[0].0, 10);
 }
+
+#[test]
+fn a_later_cell_that_stops_between_two_paragraphs_keeps_the_line() {
+    // L-CLEANCUT (R-32, `sonda388.py`, the real L4-101): the page holds two
+    // lines and no after of 400. The cell behind stops between two of its
+    // paragraphs and goes on: the last line of the first one stays.
+    let mut two = cell(2, 400);
+    two.paragraphs.push(cell_para(3));
+    let singles = |count: usize| {
+        let mut singles = cell(1, 0);
+        singles.paragraphs = vec![cell_para(1); count];
+        singles
+    };
+    let cut = |cells: [&TableCellFlow; 2]| kept(cells.map(Clone::clone).to_vec(), None);
+    assert_eq!(cut([&two, &singles(4)]), Some(vec![2, 2]));
+    // Before it, finished, or in the middle of a paragraph it does nothing.
+    assert_eq!(cut([&singles(4), &two]), Some(vec![2, 1]));
+    assert_eq!(cut([&two, &singles(2)]), Some(vec![1, 2]));
+    assert_eq!(cut([&two, &cell(6, 0)]), Some(vec![1, 2]));
+}

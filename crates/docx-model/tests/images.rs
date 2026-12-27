@@ -225,6 +225,7 @@ fn an_inline_drawing_becomes_an_image_reference() {
             dist_left: Emu::new(0),
             dist_right: Emu::new(0),
             src_rect: None,
+            group_member: false,
         })],
         "the inline drawing parses to the image reference"
     );
@@ -343,6 +344,7 @@ fn a_nested_child_pair_before_the_blip_does_not_stop_the_walk() {
             dist_left: Emu::new(0),
             dist_right: Emu::new(0),
             src_rect: None,
+            group_member: false,
         })],
         "the corpus shape parses to the image reference"
     );

@@ -51,6 +51,9 @@ pub struct ImageRef {
     /// the enlarged frame `extent / (1 - crop%)` per axis, clipped
     /// to the extent. `None` when the blip carries no crop.
     pub src_rect: Option<SrcRect>,
+    /// Whether the image is a member of a VML group: the group, not the
+    /// image, is the object that stands in the line (L-IMGAFTER, R-30).
+    pub group_member: bool,
 }
 
 /// The `a:srcRect` crop of one blip (I-02 amendment, L-SRCRECT,

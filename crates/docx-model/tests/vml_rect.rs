@@ -380,3 +380,42 @@ fn g_bare_twin_keeps_its_own_stroke_colour() {
         .expect("the outline carries its stroke");
     assert_eq!((stroke.r, stroke.g, stroke.b), (0x2f, 0x52, 0x8f));
 }
+
+/// L-CHOICE-BOX, second errata (the real L1-005): Word writes no
+/// `strokecolor` for the black default, so the twin carries no ink of its
+/// own and the outline of the Choice draws the box.
+#[test]
+fn h_a_twin_without_ink_takes_the_box_of_the_choice() {
+    let plain = CHOICE_FALLBACK_FRAME
+        .replace(
+            r##" filled="f" strokecolor="#1f3763" strokeweight="1pt"/>"##,
+            r##"><v:fill opacity="0"/></v:rect>"##,
+        )
+        .replace("1F3763", "000000")
+        .replace(r#"<a:ln w="12700">"#, r#"<a:ln w="9525">"#);
+    let document = parse_body(&plain);
+    let textbox = body_textbox(&document).expect("the box of the Choice is painted");
+    assert_eq!(textbox.stroke, Some(docx_model::Color { r: 0, g: 0, b: 0 }));
+    assert_eq!((textbox.stroke_width_tw, textbox.fill), (15, None));
+    assert_eq!(textbox.position.width_tw, 1574, "the extent of the Choice");
+
+    let unstroked = plain.replace(r#"<a:ln w="9525">"#, "<a:ln>");
+    assert!(body_textbox(&parse_body(&unstroked)).is_none());
+}
+
+/// L-VML-FILL, errata (the real L5-224): the keyword colours fill too.
+#[test]
+fn i_a_keyword_fillcolor_paints_the_fill() {
+    let white = FILLED_BAR_PICT.replace("#fc0 [3209]", "white [3201]");
+    let fill = |xml: &str| body_textbox(&parse_body(xml)).and_then(|textbox| textbox.fill);
+    let paper = docx_model::Color {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+    assert_eq!(fill(&white), Some(paper));
+    assert_eq!(
+        fill(&white.replace("fillcolor", r#"filled="f" fillcolor"#)),
+        None
+    );
+}

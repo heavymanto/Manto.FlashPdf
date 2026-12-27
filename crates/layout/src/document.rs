@@ -2661,6 +2661,49 @@ fn place_row_lines(
     page_empty: bool,
     cursor: &[CellCursor],
 ) -> RowPlacement {
+    let place = |loose| {
+        place_row_piece(
+            tables,
+            ti,
+            ri,
+            left_tw,
+            content_top,
+            bottom,
+            page_empty,
+            cursor,
+            loose,
+        )
+    };
+    let placed = place(None);
+    // L-CLEANCUT (R-32, `sonda388.py`): behind them a cell that stops
+    // between two paragraphs and goes on frees the cells from their after,
+    // down from where it stops.
+    let clean = placed.remaining.last().and_then(|last| {
+        let own = placed.lines.iter().filter(|line| line.cell == last.cell);
+        let stop = own.map(|line| line.baseline_tw).max()?;
+        let clean = last.line == 0 && !last.ghost && last.inner.is_empty();
+        (clean && placed.remaining.len() > 1).then_some((last.cell, stop))
+    });
+    match clean {
+        Some(_) => place(clean),
+        None => placed,
+    }
+}
+
+/// One walk of [`place_row_lines`]: the cells before the one of `loose`
+/// read no after on a line that stands no higher than its baseline.
+#[allow(clippy::too_many_arguments)]
+fn place_row_piece(
+    tables: &[TableFlow],
+    ti: usize,
+    ri: usize,
+    left_tw: i32,
+    content_top: i32,
+    bottom: i32,
+    page_empty: bool,
+    cursor: &[CellCursor],
+    loose: Option<(usize, i32)>,
+) -> RowPlacement {
     let table = &tables[ti];
     let row = &table.rows[ri];
     // G3 (law L-ROWSPLIT-CUT): the cursor is per-cell - a row split
@@ -2866,9 +2909,18 @@ fn place_row_lines(
                         // stays. A row of a single cell keeps it: the
                         // 26.2.7.3 reference of L4-163 (declared lacuna).
                         let opens_last = cl == 0 && cb + 1 == block_list.len();
+                        // L-CLEANCUT; a floating table moves whole the
+                        // paragraph that would leave no line behind.
+                        let leaves_whole = table.top_float.is_some()
+                            && para.widow_control
+                            && two_line_split(cl, para.lines.len()) == 0;
+                        let freed = loose.is_some_and(|(cell, stop)| {
+                            ci < cell && baseline >= stop && !leaves_whole
+                        });
                         let after = if (opens_last || cl + 1 == para.lines.len())
                             && (row.cells.len() > 1 || one_cell && !held_past(line_bottom))
                             && !fills_page
+                            && !freed
                             && lines.iter().any(|l: &PageCellLine| l.cell == ci)
                         {
                             let next = match block_list.get(cb + 1) {

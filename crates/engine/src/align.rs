@@ -1386,12 +1386,21 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
         .filter(|image| image.x_offset_tw.is_none())
         .map(padded)
         .sum();
+    // L-IMGAFTER (R-30): behind a text the image follows the shift of the
+    // line; a tab keeps its stop.
+    let slack_pt = (f64::from(box_width_tw) / 20.0 - line.width_pt).max(0.0);
+    let shift_pt = match line.alignment {
+        _ if !line.anchors.is_empty() || line.runs.is_empty() => 0.0,
+        Alignment::Center => slack_pt / 2.0,
+        Alignment::Right => slack_pt,
+        _ => 0.0,
+    };
     let mut pen_tw = 0;
     line.images
         .iter()
         .map(|image| {
             let x_tw = match image.x_offset_tw {
-                Some(offset) => box_left_tw + offset,
+                Some(offset) => box_left_tw + offset + round_twips(shift_pt),
                 None => {
                     let slack_tw = (box_width_tw - row_tw).max(0);
                     let shift_tw = match line.alignment {

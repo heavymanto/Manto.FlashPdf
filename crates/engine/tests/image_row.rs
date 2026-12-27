@@ -282,3 +282,95 @@ fn an_image_after_the_text_of_a_cell_stays_on_its_line() {
     assert!(wide.0 < near.0, "back to the left edge");
     assert!(wide.1 > text[0]);
 }
+
+/// The pictures (x, baseline) and the texts (x, baseline) of a paragraph of
+/// the body and of the one behind it.
+type Placed = (Vec<(i32, i32)>, Vec<(i32, i32)>);
+
+fn body(alignment: &str, runs: &str) -> Placed {
+    let dir = TempDir::new("image-body-text");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let styles = format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}"><w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/>"#,
+            r#"</w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#,
+        ),
+        support::W_NS
+    );
+    let mut spec = DocxSpec::a4(&[]).with_styles(&styles).with_sectpr(concat!(
+        r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+        r#"<w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/></w:sectPr>"#
+    ));
+    spec.extra_body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:jc w:val="{}"/></w:pPr>{}</w:p>"#,
+            r#"<w:p><w:r><w:t>BB</w:t></w:r></w:p>"#
+        ),
+        alignment, runs
+    );
+    spec.media = vec![("word/media/image1.png".to_string(), flat_png(2, 2, 2, 200))];
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let lines = &composed.document.pages[0].lines;
+    let pictures = lines.iter().flat_map(|line| {
+        let images = line.images.iter();
+        images.map(|image| (image.x_tw.get(), line.baseline_tw.get()))
+    });
+    let texts = lines.iter().filter(|line| !line.runs.is_empty());
+    (
+        pictures.collect(),
+        texts
+            .map(|l| (l.runs[0].x_tw.get(), l.baseline_tw.get()))
+            .collect(),
+    )
+}
+
+#[test]
+fn an_image_after_the_text_of_the_body_stays_on_its_line() {
+    // L-IMGAFTER (R-30, `sonda392.py`).
+    let run = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let (alone, behind) = body("left", &image(1000, 2000));
+    let (spaced, after) = body("left", &(run(" ") + &image(1000, 2000)));
+    assert_eq!(spaced[0].1, alone[0].1, "the blank opens no line");
+    assert_eq!(spaced[0].0 - alone[0].0, 55, "and keeps its width");
+    assert_eq!(after.last(), behind.last(), "nor makes the line taller");
+
+    let (near, text) = body("left", &(run("AB") + &image(1000, 2000)));
+    assert_eq!((text.len(), text[0].1), (2, near[0].1), "one baseline");
+    // The two share the shift of the paragraph.
+    let gap = near[0].0 - text[0].0;
+    for alignment in ["center", "right"] {
+        let (moved, text) = body(alignment, &(run("AB") + &image(1000, 2000)));
+        assert_eq!((text.len(), text[0].1), (2, moved[0].1));
+        assert!(
+            (moved[0].0 - text[0].0 - gap).abs() <= 2,
+            "{moved:?} {text:?}"
+        );
+        assert!(text[0].0 > 5000, "{text:?}");
+    }
+    // A member of a VML group stays where it was: the line belongs to the
+    // whole group (the real L5-187, declared lacuna).
+    let member = concat!(
+        r##"<w:r><w:pict><v:group style="width:50pt;height:100pt" coordsize="1000,2000">"##,
+        r##"<v:shape style="left:0;top:0;width:1000;height:2000">"##,
+        r##"<v:imagedata r:id="IMAGE"/></v:shape></v:group></w:pict></w:r>"##
+    );
+    let id = image(1, 1);
+    let id = id
+        .split("r:embed=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next());
+    let member = member.replace("IMAGE", id.expect("the picture has a relationship"));
+    let (grouped, _) = body("left", &(run(" ") + &member));
+    assert!(grouped[0].1 > alone[0].1, "{grouped:?}");
+    // Without room the image opens its own line, as before.
+    let (wide, text) = body("left", &(run("AB") + &image(9800, 2000)));
+    assert!(wide[0].1 > text[0].1);
+    assert_eq!(wide[0].0, alone[0].0);
+}

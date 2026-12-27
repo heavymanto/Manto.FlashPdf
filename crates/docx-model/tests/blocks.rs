@@ -198,6 +198,7 @@ fn run_content_covers_the_contract_kinds() {
             dist_left: Emu::new(0),
             dist_right: Emu::new(0),
             src_rect: None,
+            group_member: false,
         }),
         RunContent::Hyperlink(Hyperlink {
             target: "https://example.com/page".to_owned(),
@@ -385,6 +386,7 @@ fn image_is_a_lazy_part_reference() {
         dist_left: Emu::new(0),
         dist_right: Emu::new(0),
         src_rect: None,
+        group_member: false,
     };
     assert_eq!(image.part, "word/media/image2.png");
     assert_eq!(image.dimensions.width, Emu::new(952_500));
