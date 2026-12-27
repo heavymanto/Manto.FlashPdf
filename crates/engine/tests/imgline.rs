@@ -345,3 +345,80 @@ fn a_tight_line_rule_shrinks_the_image_line_by_its_ratio() {
     ) + &target_paragraph("TARGETEIGHT");
     assert_eq!(baselines(&fixture(&dir, &body), 0).last(), Some(&2266));
 }
+
+/// The steps between the lines of one paragraph: `parts` split by breaks.
+fn steps(tag: &str, line: i32, rule: &str, parts: &[String]) -> Vec<i32> {
+    let dir = TempDir::new(tag);
+    let ppr = format!(r#"<w:spacing w:after="0" w:line="{line}" w:lineRule="{rule}"/>"#);
+    let body = format!(
+        "<w:p><w:pPr>{ppr}</w:pPr>{}</w:p><w:p><w:pPr>{ppr}</w:pPr>{}</w:p>",
+        parts.join("<w:r><w:br/></w:r>"),
+        text_run("END")
+    );
+    let got = baselines(&fixture(&dir, &body), 0);
+    got[1..].windows(2).map(|pair| pair[1] - pair[0]).collect()
+}
+
+/// L-IMGNEXT (R-43): text under an image of its own paragraph has the
+/// multiple's extra once, not below the image as well (`sonda425`,
+/// `sonda427`: 40 of 70 and 32 of 56 cases before).
+#[test]
+fn a_multiple_counts_once_between_an_image_and_its_text() {
+    let parts = [
+        inline_drawing("rIdMedia1"),
+        text_run("ONE"),
+        text_run("TWO"),
+    ];
+    // Ascent 176 + the extra 220 of the double line; then 440 a line.
+    assert_eq!(
+        steps("imgnext-double", 480, "auto", &parts),
+        [396, 440, 440]
+    );
+}
+
+/// L-IMGNEXT: a line with an image and text ends at the descent of the
+/// text, also as the last of its paragraph (`sonda428`).
+#[test]
+fn a_multiple_adds_nothing_below_text_beside_an_image() {
+    let parts = [
+        inline_drawing("rIdMedia1") + &text_run("ONE"),
+        text_run("TWO"),
+    ];
+    // Descent 44 + ascent 176 + extra 220.
+    assert_eq!(steps("imgnext-beside", 480, "auto", &parts), [440, 440]);
+}
+
+/// L-IMGNEXT: an image taller than the least height needs no more room
+/// (`sonda428`: 20 pt too much between two images).
+#[test]
+fn an_image_counts_against_the_least_height() {
+    let parts = [
+        inline_drawing("rIdMedia1"),
+        inline_drawing("rIdMedia1"),
+        inline_drawing("rIdMedia1") + &text_run("ONE"),
+    ];
+    // The next paragraph sits at 44 + 176 + (400 - 220).
+    assert_eq!(
+        steps("imgnext-least", 400, "atLeast", &parts),
+        [1500, 1500, 400]
+    );
+}
+
+/// L-IMGNEXT: below the single a line with an image and text is as tall as
+/// the ratio of its box, not of the text alone (`sonda425`: up to 74 pt
+/// lost); after the first line only the font's line shrinks.
+#[test]
+fn a_tight_rule_reads_the_image_beside_text() {
+    let mixed = inline_drawing("rIdMedia1") + &text_run("ONE");
+    let first = steps(
+        "imgnext-tight",
+        120,
+        "auto",
+        &[mixed.clone(), text_run("TWO")],
+    );
+    // Boxes of (1500 + 44) / 2 = 772 and 110: 0.2 x 772 + 0.8 x 110.
+    assert_eq!(first[0], 242);
+    let after = steps("imgnext-tight2", 120, "auto", &[text_run("TWO"), mixed]);
+    // The box is 1544 - 110 = 1434: 0.2 x 110 + 0.8 x 1434.
+    assert_eq!(after[0], 1169);
+}
