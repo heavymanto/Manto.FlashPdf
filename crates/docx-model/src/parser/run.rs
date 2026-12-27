@@ -23,8 +23,8 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
-    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, LineEnd, LineEndShape, Shadow,
-    LineEndSize, PositionalTab, PtabAlignment, PtabRelative, Run, RunContent, Textbox,
+    BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, LineEnd, LineEndShape,
+    LineEndSize, PositionalTab, PtabAlignment, PtabRelative, Run, RunContent, Shadow, Textbox,
     TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform,
     VmlGroupTransform, VmlLine, VmlStroke, WpgLine,
 };
