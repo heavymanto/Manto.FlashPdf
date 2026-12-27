@@ -987,9 +987,14 @@ fn collect_anchor(
                         anchor.wrap = AnchorWrap::TopAndBottom;
                         scanner.skip_content(empty)?;
                     }
+                    // L-WRAPTHROUGH (R-29): with its polygon it wraps
+                    // like a tight one.
                     "wp:wrapThrough" => {
-                        anchor.wrap = AnchorWrap::Other(name.to_string());
-                        scanner.skip_content(empty)?;
+                        let other = AnchorWrap::Other(name.to_string());
+                        anchor.wrap = match wrap_tight(scanner, context, empty, element)? {
+                            tight @ AnchorWrap::Tight { polygon: true } => tight,
+                            _ => other,
+                        };
                     }
                     // L-SRCRECT (G3, law 4): the crop of the blip -
                     // a sibling of `a:blip` inside `pic:blipFill`.

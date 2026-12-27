@@ -632,6 +632,10 @@ pub struct Document {
     /// A paragraph with nothing but its anchored picture counts too
     /// (L-SEATUP, R-45).
     pub empty_box_hosts: Vec<usize>,
+    /// L-WORDBELOW (I-06 amendment, R-29): the lines that go below the
+    /// object beside them, as (paragraph, line, twips), in order. A line
+    /// that opens a page does not drop.
+    pub line_drops: Vec<(usize, usize, i32)>,
     /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
     /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
     /// boundary sums `after + before` instead of the max. Fed by
@@ -5091,6 +5095,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // a page break (declared lacuna).
                     if last.is_none() {
                         active_barriers.clear();
+                    } else if let Ok(at) = doc
+                        .line_drops
+                        .binary_search_by_key(&(pi, li), |&(para, line, _)| (para, line))
+                    {
+                        baseline += doc.line_drops[at].2;
                     }
                     // L-KEEPPICTURE: the seat an anchor sent to the next
                     // page could not take.

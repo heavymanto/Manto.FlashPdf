@@ -3515,6 +3515,7 @@ pub(crate) fn compose_document(
     // flag is future law.
     let mut mark_only: Vec<usize> = Vec::new();
     let mut empty_box_hosts: Vec<usize> = Vec::new();
+    let mut line_drops: Vec<(usize, usize, i32)> = Vec::new();
     // Interning of the style identity (T16a): one key per distinct
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
@@ -4324,6 +4325,8 @@ pub(crate) fn compose_document(
             // in the same paragraph grafts onto it (the T29c
             // machinery), while math zones keep their no-graft law.
             let mut img_graft: Option<(usize, i32)> = None;
+            // The wrap cursor above the last image line, which may grow.
+            let mut image_bands: Option<WrapBands> = None;
             // G3 (law L-IMGLINE, the p2 probe): whether the previous
             // segment was an image that pushed its own line - the
             // space-only runs the image paragraph trails are inert.
@@ -4402,10 +4405,9 @@ pub(crate) fn compose_document(
                 if let Some(image_ref) = &segment.image {
                     // T29c: an image line never receives a graft.
                     graft = None;
-                    // N2-1 stage B: an inline image or a textbox is
-                    // outside the band driver (a declared lacuna) -
-                    // the region closes.
-                    if !matches!(image_ref.wrap, WrapKind::Floating(_)) {
+                    // N2-1 stage B: a textbox is outside the band
+                    // driver (a declared lacuna) - the region closes.
+                    if matches!(image_ref.wrap, WrapKind::Textbox(_)) {
                         wrap_bands = None;
                     }
                     // T22f: a VML textbox carries no image part, so
@@ -4807,6 +4809,9 @@ pub(crate) fn compose_document(
                                     box_width_tw,
                                 )
                             {
+                                wrap_bands = image_bands
+                                    .clone()
+                                    .and_then(|bands| bands.past(&flow_lines[line_index].metrics));
                                 continue;
                             }
                             // G3 (law L-IMGLINE, the p4 probe): the
@@ -4816,6 +4821,8 @@ pub(crate) fn compose_document(
                             // the text's pen anchored at the image's
                             // right edge.
                             img_graft = Some((flow_lines.len(), flow.box_width_tw));
+                            image_bands.clone_from(&wrap_bands);
+                            wrap_bands = wrap_bands.and_then(|bands| bands.past(&flow.metrics));
                             flow_lines.push(flow);
                             placed_lines.push(placed);
                             after_image_line = true;
@@ -5078,6 +5085,7 @@ pub(crate) fn compose_document(
                     );
                 }
                 let base_line = flow_lines.len();
+                let mut drops: Vec<(usize, i32)> = Vec::new();
                 // The note chunks of this segment by shape-run index
                 // (T21b): `runs` skips the empty chunks on both
                 // sides, so the indices stay aligned.
@@ -5323,6 +5331,7 @@ pub(crate) fn compose_document(
                         // owns the plain text of a wrapped region.
                         compose_segment_bands(
                             &walk, &mirrored, number, first_box, bands, &mut table, seg_final,
+                            &mut drops,
                         )?
                     } else {
                         compose_segment(&walk, &mirrored, number, first_box, &mut table, seg_final)?
@@ -5379,6 +5388,12 @@ pub(crate) fn compose_document(
                         });
                     }
                 }
+                let paragraph_index = paragraphs.len();
+                line_drops.extend(
+                    drops
+                        .into_iter()
+                        .map(|(local, drop_tw)| (paragraph_index, base_line + local, drop_tw)),
+                );
                 for (flow, placed) in pairs {
                     flow_lines.push(flow);
                     placed_lines.push(placed);
@@ -5935,6 +5950,7 @@ pub(crate) fn compose_document(
             // G3 (law L-SECTMARK-COALESCE): the mark-only paragraphs.
             mark_only,
             empty_box_hosts,
+            line_drops,
             // G3 (law L-SPACINGSUM): the settings flag - the
             // boundary step sums after+before instead of the max.
             spacing_sum: document.do_not_use_html_paragraph_auto_spacing,
@@ -16883,6 +16899,8 @@ fn wrap_region_of(
         prev_border_tw: 0,
         curr_before_tw: 0,
         curr_rule: rule,
+        below: Some(if tight { Below::Steps } else { Below::Bottom }),
+        drop_tw: 0,
     })
 }
 
@@ -16972,6 +16990,9 @@ enum LaneFit {
 /// (measured between 297 and 300, whatever the font size).
 const MIN_LANE_TW: i32 = 300;
 
+/// How far above the bottom of a tight region a line may land.
+const STEP_SLACK_TW: i32 = 4;
+
 /// The least room an empty host of a square text box takes beside it (law
 /// L-ANCBOX: 30 serves and 20 does not).
 const MIN_BOX_LANE_TW: i32 = 30;
@@ -17019,6 +17040,8 @@ impl FloatLanes {
             prev_border_tw: 0,
             curr_before_tw: 0,
             curr_rule: LineRule::Auto { line: 240 },
+            below: None,
+            drop_tw: 0,
         }
     }
 
@@ -17219,6 +17242,21 @@ struct WrapBands {
     curr_before_tw: i32,
     /// The current paragraph's line rule.
     curr_rule: LineRule,
+    /// How a line goes below the region when its word does not fit beside
+    /// it (L-WORDBELOW); `None` keeps every line beside.
+    below: Option<Below>,
+    /// The drop of the next line.
+    drop_tw: i32,
+}
+
+/// Where a line that goes below an object lands (L-WORDBELOW, R-29,
+/// `sonda342.py`).
+#[derive(Clone, Copy)]
+enum Below {
+    /// On the bottom of a square region.
+    Bottom,
+    /// Below a tight region, by steps of one line.
+    Steps,
 }
 
 impl WrapBands {
@@ -17238,7 +17276,7 @@ impl WrapBands {
     /// paragraph, the R-02 line step within one.
     fn landing(&self, eff: &LineMetrics) -> i32 {
         let ascent_tw = (eff.ascent_pt * 20.0).round() as i32;
-        match (&self.last, self.new_paragraph) {
+        let natural = match (&self.last, self.new_paragraph) {
             (None, _) => ascent_tw,
             (Some((baseline, prev_eff, prev_rule)), true) => {
                 baseline
@@ -17249,7 +17287,40 @@ impl WrapBands {
             (Some((baseline, prev_eff, _)), false) => {
                 baseline + line_advance_tw(prev_eff, eff, &self.curr_rule)
             }
-        }
+        };
+        natural + self.drop_tw
+    }
+
+    /// Sends the next line below the region, whose word does not fit
+    /// beside it, and returns the drop (L-WORDBELOW, R-29). The region is
+    /// over.
+    fn drop_below(&mut self, below: Below, eff: &LineMetrics) -> i32 {
+        let height_tw = (ascent_tw(eff) + descent_tw(eff)).max(1);
+        let top_tw = self.landing(eff) - ascent_tw(eff);
+        let extra_tw = trailing_extra_tw(self.curr_rule, eff).max(0);
+        // The cursor leaves out the room `atLeast` adds above the ink: on
+        // the page the line sits that much lower.
+        let floor_tw = match self.curr_rule {
+            LineRule::AtLeast { .. } => self.region_bottom_tw - extra_tw,
+            _ => self.region_bottom_tw,
+        };
+        let drop_tw = match below {
+            Below::Bottom => floor_tw - top_tw,
+            Below::Steps => {
+                // The first line of a paragraph steps from the line above,
+                // without the lead of a multiple.
+                let lead_tw = match self.curr_rule {
+                    LineRule::Auto { .. } if self.new_paragraph && self.last.is_some() => extra_tw,
+                    _ => 0,
+                };
+                let room_tw = floor_tw - STEP_SLACK_TW - (top_tw - lead_tw);
+                let steps = (room_tw + height_tw - 1).div_euclid(height_tw);
+                steps * height_tw - lead_tw
+            }
+        };
+        self.drop_tw = drop_tw.max(0);
+        self.region_bottom_tw = self.region_top_tw;
+        self.drop_tw
     }
 
     /// Lands the line: the cursor moves.
@@ -17258,6 +17329,17 @@ impl WrapBands {
         self.baseline = Some(baseline);
         self.last = Some((baseline, eff, self.curr_rule));
         self.new_paragraph = false;
+        self.drop_tw = 0;
+    }
+
+    /// The cursor below an image line that stays clear of the region
+    /// (L-WRAPIMAGELINE, R-29). A picture beside it is not measured: the
+    /// region closes.
+    fn past(mut self, metrics: &LineMetrics) -> Option<Self> {
+        let eff = band_effective(&self.curr_rule, metrics);
+        let clear = !self.intersects(self.landing(&eff), &eff);
+        self.land(eff);
+        clear.then_some(self)
     }
 
     /// Whether a line landing at `baseline` with `eff` intersects
@@ -17374,6 +17456,7 @@ fn compose_segment_bands(
     bands: &mut WrapBands,
     table: &mut FontTable,
     final_flow: bool,
+    drops: &mut Vec<(usize, i32)>,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
     let tail_glue = walk.tail_glue(final_flow);
     let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) = walk.runs(chunks, table)?;
@@ -17440,6 +17523,15 @@ fn compose_segment_bands(
             let line_band = bands.thread_of(landing, &eff);
             if line_band != band {
                 switched = Some((line.glyph_start, line_band));
+                break;
+            }
+            // L-WORDBELOW (R-29): the word does not fit beside the object.
+            if let Some(below) = bands.below
+                && matches!(band, BandThread::Beside(_))
+                && line.break_kind == shaping::BreakKind::EmergencyCut
+            {
+                drops.push((pairs.len(), bands.drop_below(below, &eff)));
+                switched = Some((line.glyph_start, BandThread::Full));
                 break;
             }
             // The box of this line: the band's, with the first-line box
