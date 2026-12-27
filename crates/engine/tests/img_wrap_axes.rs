@@ -517,7 +517,8 @@ fn the_text_clears_both_pictures_of_one_anchor() {
     );
     let composed = compose(&dir, &body);
     let first = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert!(first >= 4720 + 176, "below both pictures: {first}");
+    // Pushed twice, the line takes no proportional spacing.
+    assert_eq!(first, 4720 + 176, "right below the second picture");
 }
 
 /// L-KEEPPICTURE (R-45, `sonda328.py`): when the seat the picture
