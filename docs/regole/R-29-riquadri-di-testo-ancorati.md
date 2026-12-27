@@ -250,3 +250,13 @@ Evidenza: `sonda420.py` da 0 a 67 su 82. Test: `framepr.rs`. Caso reale: L5-210.
 **Lacune:** il capolettera (`w:dropCap`) resta nel flusso; senza `w:w` la cornice è larga quanto il testo, in LibreOffice si
 stringe sul contenuto; i bordi del paragrafo non allargano la cornice; `auto` e `through` in LibreOffice usano solo il lato più
 largo; una cornice senza un paragrafo dopo di sé resta come prima; intestazioni e piè di pagina seguono la loro regola.
+
+## L-PAGEWRAP: un oggetto posto sulla pagina incontra le righe alla sua altezza
+
+27 dicembre 2026, LibreOffice 26.2.7.3. Con la posizione verticale dalla **pagina** o dal **margine** il testo che scorre accanto
+si stringe all'altezza dell'oggetto, ovunque stia il paragrafo d'ancora. Prima il calcolo presumeva il paragrafo in cima alla
+pagina e stringeva le righe sbagliate, tanto più in basso quanto più in basso stava il paragrafo. Dove cade la sua prima riga lo
+dice una prima impaginazione, dopo la quale il testo si ricompone una volta.
+
+Evidenza: `sonda420.py` da 67 a 73 su 82, `sonda421.py` da 4 a 12 su 22. Test: `img_wrap_axes.rs`. Caso reale: L5-210 (righe
+uguali dall'87 al 100%, una pagina invece di due). **Lacuna:** le righe dei paragrafi **precedenti** l'ancora non si stringono.

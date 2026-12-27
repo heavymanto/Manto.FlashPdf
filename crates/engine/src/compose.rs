@@ -3035,6 +3035,9 @@ pub(crate) struct WalkOutput {
     /// The paragraphs composed beside an object of an earlier one, as
     /// (anchor, paragraph).
     pub(crate) beside: Vec<(usize, usize)>,
+    /// The paragraphs whose text runs beside an object placed on the page,
+    /// with the top of the text there.
+    pub(crate) page_wraps: Vec<(usize, i32)>,
     pub(crate) layout: LayoutDocument,
     /// Per paragraph, its lines in the same order as
     /// `ParagraphFlow::lines` - the placement key of I-06.
@@ -3477,11 +3480,15 @@ pub(crate) fn compose_document(
     // L-BANDPAGE: the paragraphs that reach a later page than the object the
     // walk would run them beside, with their first line there.
     parted: &std::collections::BTreeMap<usize, usize>,
+    // L-PAGEWRAP: how far below the top of the text the first line of the
+    // `page_wraps` paragraphs stands.
+    above: &std::collections::BTreeMap<usize, i32>,
     // L-COLFLOW: the columns the paragraphs stand in; without an entry the
     // explicit column breaks tell.
     column_runs: &crate::columns::ColumnRuns,
 ) -> Result<WalkOutput, EngineError> {
     let mut beside: Vec<(usize, usize)> = Vec::new();
+    let mut page_wraps: Vec<(usize, i32)> = Vec::new();
     let mut sections: Vec<SectionFrame> = document
         .sections
         .iter()
@@ -4722,8 +4729,14 @@ pub(crate) fn compose_document(
                         match &textbox.position.wrap {
                             docx_model::AnchorWrap::Square
                             | docx_model::AnchorWrap::Tight { polygon: true } => {
+                                let above_tw = above.get(&paragraphs.len());
+                                if anchor.vertical.relative_from != RelativeFrom::Paragraph {
+                                    let text_top_tw = sections[section_index].text_top_tw;
+                                    page_wraps.push((paragraphs.len(), text_top_tw));
+                                }
                                 match wrap_region_of(
                                     &anchor,
+                                    above_tw.copied().unwrap_or(0),
                                     line_rule(resolved.line_spacing),
                                     walk.box_left_tw,
                                     walk.box_width_tw,
@@ -4843,8 +4856,16 @@ pub(crate) fn compose_document(
                                 match &wrap {
                                     docx_model::AnchorWrap::Square
                                     | docx_model::AnchorWrap::Tight { polygon: true } => {
+                                        let above_tw = above.get(&paragraphs.len());
+                                        if position.vertical.relative_from
+                                            != RelativeFrom::Paragraph
+                                        {
+                                            let text_top_tw = sections[section_index].text_top_tw;
+                                            page_wraps.push((paragraphs.len(), text_top_tw));
+                                        }
                                         match wrap_region_of(
                                             &position,
+                                            above_tw.copied().unwrap_or(0),
                                             line_rule(resolved.line_spacing),
                                             walk.box_left_tw,
                                             walk.box_width_tw,
@@ -6163,6 +6184,7 @@ pub(crate) fn compose_document(
     let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
     Ok(WalkOutput {
         beside,
+        page_wraps,
         layout: snap_to_grid(LayoutDocument {
             sections,
             // T21b: the note vocabulary - the flows whose paragraphs
@@ -17277,6 +17299,8 @@ fn lacks_side_room(
 /// honest reason stays.
 fn wrap_region_of(
     position: &docx_model::AnchorPosition,
+    // L-PAGEWRAP: where the first line stands below the top of the text.
+    above_tw: i32,
     rule: LineRule,
     box_left_tw: i32,
     box_width_tw: i32,
@@ -17290,8 +17314,9 @@ fn wrap_region_of(
         return None;
     };
     let v_off = match position.vertical.relative_from {
-        RelativeFrom::Paragraph | RelativeFrom::Margin => *v_off,
-        RelativeFrom::Page => *v_off - text_top_tw,
+        RelativeFrom::Paragraph => *v_off,
+        RelativeFrom::Margin => *v_off - above_tw,
+        RelativeFrom::Page => *v_off - text_top_tw - above_tw,
         RelativeFrom::Column => return None,
     };
     let img_width_tw = emu_to_twips(position.extent_cx);
@@ -17727,6 +17752,28 @@ impl Side {
         }
         (start_tw, (right_tw - start_tw).max(0))
     }
+}
+
+/// How far below the top of the text the first lines of the given
+/// paragraphs stand, the ones at the top left out (law L-PAGEWRAP, R-29).
+pub(crate) fn first_lines_down(
+    paragraphs: &[(usize, i32)],
+    pages: &[Page],
+) -> std::collections::BTreeMap<usize, i32> {
+    let mut lines = pages.iter().flat_map(|page| &page.lines);
+    let mut above = std::collections::BTreeMap::new();
+    for &(paragraph, text_top_tw) in paragraphs {
+        // The paragraphs come in document order, as the lines do.
+        if above.contains_key(&paragraph) {
+            continue;
+        }
+        let Some(first) = lines.find(|line| line.paragraph == paragraph && line.line == 0) else {
+            break;
+        };
+        above.insert(paragraph, first.box_tw.y0_tw - text_top_tw);
+    }
+    above.retain(|_, above_tw| *above_tw > 0);
+    above
 }
 
 /// The paragraphs that reach a later page than the object they were
