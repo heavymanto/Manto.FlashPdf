@@ -605,3 +605,55 @@ fn the_text_goes_beside_the_figure_after_an_inline_picture() {
     assert!(beside.iter().filter(|&&side| side).count() >= 6);
     assert!(!beside[beside.len() - 1], "the last lines stay below it");
 }
+
+/// The glyphs in the first line of the last paragraph: 76 beside the
+/// picture, 97 in the full thread.
+fn last_paragraph_glyphs(name: &str, before: &str, page: usize) -> usize {
+    let dir = TempDir::new(name);
+    let composed = compose(&dir, &(before.to_string() + &text_paragraph(&words(60))));
+    assert_eq!(composed.document.pages.len(), page + 1);
+    let lines = &composed.document.pages[page].lines;
+    // Sixty words take more than one line: the first of them that is full.
+    let first = lines.iter().find(|line| line.runs[0].glyphs.len() > 7);
+    first.expect("the long paragraph").runs[0].glyphs.len()
+}
+
+/// A one-word anchor paragraph with its picture on the right.
+fn one_word_anchor() -> String {
+    wrap_paragraph(r#"<wp:wrapSquare wrapText="bothSides"/>"#, DISTS_9PT, "a")
+}
+
+#[test]
+fn the_space_below_a_paragraph_counts_beside_a_picture() {
+    // L-BANDGAP (R-29): the 2000 tw belong to the paragraph that ends, and
+    // send the next one below the picture.
+    let spaced = one_word_anchor().replace(r#"w:after="0""#, r#"w:after="2000""#);
+    assert_eq!(last_paragraph_glyphs("band-after", &spaced, 0), 97);
+    assert_eq!(
+        last_paragraph_glyphs("band-plain", &one_word_anchor(), 0),
+        76
+    );
+}
+
+#[test]
+fn contextual_spacing_counts_beside_a_picture() {
+    // L-BANDGAP (R-29, `sonda365.py`): between paragraphs of one style the
+    // space is left out, and the last one still meets the picture.
+    let gap = |text: String| {
+        text.replace(
+            r#"w:after="0" w:line="276" w:lineRule="auto"/>"#,
+            concat!(r#"w:after="600" w:line="276" w:lineRule="auto"/><w:contextualSpacing/>"#),
+        )
+    };
+    let before = gap(one_word_anchor() + &text_paragraph("a").repeat(4));
+    assert_eq!(last_paragraph_glyphs("band-contextual", &before, 0), 76);
+}
+
+#[test]
+fn the_text_of_the_next_page_ignores_the_picture() {
+    // L-BANDPAGE (R-29): the picture hangs from the last line of page 1.
+    let before = |lines| text_paragraph("a").repeat(lines) + &one_word_anchor();
+    assert_eq!(last_paragraph_glyphs("band-page", &before(59), 1), 97);
+    // So do the lines of a paragraph that goes on there.
+    assert_eq!(last_paragraph_glyphs("band-split", &before(56), 1), 97);
+}
