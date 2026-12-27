@@ -92,6 +92,9 @@ fn the_size_of_the_table_style_reaches_the_text() {
     // The paragraph style stands above it.
     let own = r#"<w:pStyle w:val="P"/>"#;
     assert_eq!(rows(&table, USED, own).0, 10.0);
+    // Nor does a table style without a name (L4-076, L5-172).
+    let nameless = table.replace(r#"<w:name w:val="T"/>"#, "");
+    assert_eq!(rows(&nameless, USED, "").0, 12.0);
     // The parent of the table style does not count.
     assert_eq!(rows(&style("", ""), USED, "").0, 12.0);
 }
@@ -104,7 +107,8 @@ fn a_condition_gives_its_size_over_the_style() {
     let table = style(r#"<w:sz w:val="32"/>"#, condition);
     let look = format!(r#"{USED}<w:tblLook w:firstColumn="1" w:val="0080"/>"#);
     assert_eq!(rows(&table, &look, "").0, 14.0);
-    assert_eq!(rows(&table, USED, "").0, 16.0);
+    let no_look = format!(r#"{USED}<w:tblLook w:firstColumn="0" w:val="0000"/>"#);
+    assert_eq!(rows(&table, &no_look, "").0, 16.0);
 }
 
 #[test]

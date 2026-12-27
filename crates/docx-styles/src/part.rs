@@ -858,6 +858,8 @@ fn parse_cond_rpr(
     let mut italic = None;
     let mut caps = None;
     let mut color = None;
+    let mut font_size = None;
+    let mut ascii = None;
     loop {
         let event = scanner.next()?;
         let element_empty = matches!(event, Event::Empty(_));
@@ -874,6 +876,14 @@ fn parse_cond_rpr(
                 }
                 "w:caps" => {
                     caps = Some(on_off(scanner, &element)?);
+                    scanner.skip_content(element_empty)?;
+                }
+                "w:sz" => {
+                    font_size = attribute_u32(scanner, &element, "w:val")?.map(HalfPoints::new);
+                    scanner.skip_content(element_empty)?;
+                }
+                "w:rFonts" => {
+                    ascii = parse_rfonts(scanner, &element)?.ascii;
                     scanner.skip_content(element_empty)?;
                 }
                 "w:color" => {
@@ -905,6 +915,8 @@ fn parse_cond_rpr(
         }
         slot.italic = italic.or(slot.italic);
         slot.caps = caps.or(slot.caps);
+        slot.font_size = font_size.or(slot.font_size);
+        slot.ascii = ascii.or(slot.ascii.take());
         if color.is_some() {
             slot.color = color;
         }

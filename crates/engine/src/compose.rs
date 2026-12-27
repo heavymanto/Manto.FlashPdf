@@ -9673,7 +9673,8 @@ fn text_condition(
         }
     });
     let mut text = docx_styles::TableCondProps::default();
-    for condition in [row_edge, column_edge, vertical, horizontal]
+    let whole = Some(&conditional.whole);
+    for condition in [row_edge, column_edge, vertical, horizontal, whole]
         .into_iter()
         .flatten()
     {
@@ -12830,7 +12831,7 @@ fn compose_cell_paragraph(
         let single_tw = first.metrics.single_tw;
         let grown_tw = if closes_cell {
             let mark = paragraph.mark.clone().unwrap_or_default();
-            standard_single_tw(ctx.styles, paragraph, &mark)
+            standard_single_tw(ctx.styles, &ctx.cond_run, paragraph, &mark)
         } else {
             single_tw
         };
@@ -12869,7 +12870,7 @@ fn compose_cell_paragraph(
         flow_lines,
         lines: placed_lines,
         note_flows: line_note_flows,
-        lead_single_tw: paragraph_lead_single_tw(ctx.styles, paragraph),
+        lead_single_tw: paragraph_lead_single_tw(ctx.styles, &ctx.cond_run, paragraph),
         contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
         style_id: paragraph.style_id.clone(),
         auto,
@@ -12892,13 +12893,37 @@ fn compose_cell_paragraph(
 /// 12 pt cells at `auto 276`, i.e. S = 253), NOT the 10 pt render
 /// default of `ldef_size` (the five no-size goldens' dominant `Tf`
 /// - the L2-051 regression read it and lost 3 tw per row).
-fn paragraph_lead_single_tw(styles: &Styles, paragraph: &Paragraph) -> i32 {
-    standard_single_tw(styles, paragraph, &docx_model::Run::default())
+fn paragraph_lead_single_tw(
+    styles: &Styles,
+    cond_run: &docx_styles::TableCondProps,
+    paragraph: &Paragraph,
+) -> i32 {
+    standard_single_tw(styles, cond_run, paragraph, &docx_model::Run::default())
+}
+
+/// One run in its paragraph; in a cell, over the text of the table style
+/// and its conditions (C5b, L-TBLSTYLETEXT).
+fn cell_run_props(
+    styles: &Styles,
+    cond_run: &docx_styles::TableCondProps,
+    paragraph: &Paragraph,
+    run: &docx_model::Run,
+) -> RunProps {
+    if cond_run.formats_text() {
+        styles.resolve_cell_run(cond_run, paragraph, run)
+    } else {
+        styles.resolve_run(paragraph, run)
+    }
 }
 
 /// The standard-metrics single line at the size `run` resolves to.
-fn standard_single_tw(styles: &Styles, paragraph: &Paragraph, run: &docx_model::Run) -> i32 {
-    let props = styles.resolve_run(paragraph, run);
+fn standard_single_tw(
+    styles: &Styles,
+    cond_run: &docx_styles::TableCondProps,
+    paragraph: &Paragraph,
+    run: &docx_model::Run,
+) -> i32 {
+    let props = cell_run_props(styles, cond_run, paragraph, run);
     let size_pt = props.font_size.map_or(11.0, |size| size.to_points());
     (2355.0 / 2048.0 * size_pt * 20.0).round() as i32
 }
@@ -13540,12 +13565,7 @@ impl Walk<'_> {
             // nothing and places nothing). The square geometry rides
             // the run-keyed vector the line assembly reads back.
             if let Some(checked) = chunk.checkbox {
-                let props = if !self.cond_run.formats_text() {
-                    self.styles.resolve_run(self.paragraph, chunk.run)
-                } else {
-                    self.styles
-                        .resolve_cell_run(&self.cond_run, self.paragraph, chunk.run)
-                };
+                let props = self.run_props(chunk.run);
                 let family = ldef_family(&props, self.styles);
                 let size_pt = ldef_size(&props, self.styles);
                 let (face, font_index) = table.select(
@@ -13613,14 +13633,7 @@ impl Walk<'_> {
             if chunk.text.is_empty() {
                 continue;
             }
-            let props = if !self.cond_run.formats_text() {
-                self.styles.resolve_run(self.paragraph, chunk.run)
-            } else {
-                // C5b: the cell sits on a conditional row/column -
-                // the condition's rPr underlays the resolution.
-                self.styles
-                    .resolve_cell_run(&self.cond_run, self.paragraph, chunk.run)
-            };
+            let props = self.run_props(chunk.run);
             // Causa 19 (REVISIONI-MARCHE): a run parsed inside a
             // tracked-change wrapper paints in the mark color and
             // carries its stroke pattern.
@@ -13938,7 +13951,7 @@ impl Walk<'_> {
         run: &Run,
         table: &mut FontTable,
     ) -> Result<(FontFace, LineRun), EngineError> {
-        let props = self.styles.resolve_run(self.paragraph, run);
+        let props = self.run_props(run);
         let family = ldef_family(&props, self.styles);
         let size_pt = ldef_size(&props, self.styles);
         let (face, font_index) = table.select(
@@ -14250,7 +14263,8 @@ impl Walk<'_> {
         // line stays below the image.
         let excess_tw = match self.styles.resolve_paragraph(self.paragraph).line_spacing {
             Some(LineSpacing::Multiple(ratio)) if ratio > 1.0 => {
-                let single_tw = paragraph_lead_single_tw(self.styles, self.paragraph);
+                let single_tw =
+                    paragraph_lead_single_tw(self.styles, &self.cond_run, self.paragraph);
                 (f64::from(ratio - 1.0) * f64::from(single_tw)).trunc()
             }
             _ => 0.0,
@@ -14477,6 +14491,12 @@ impl Walk<'_> {
             .transpose()
     }
 
+    /// The run in its paragraph; in a cell, over the text of the table
+    /// style and its conditions (C5b, L-TBLSTYLETEXT).
+    fn run_props(&self, run: &Run) -> RunProps {
+        cell_run_props(self.styles, &self.cond_run, self.paragraph, run)
+    }
+
     /// The single line of the paragraph's STYLE: its face and its size,
     /// without the paragraph mark and without the runs.
     fn style_single_tw(&self, table: &mut FontTable) -> Result<i32, EngineError> {
@@ -14488,7 +14508,7 @@ impl Walk<'_> {
         probe: &Run,
         table: &mut FontTable,
     ) -> Result<LineMetrics, EngineError> {
-        let props = self.styles.resolve_run(self.paragraph, probe);
+        let props = self.run_props(probe);
         let family = ldef_family(&props, self.styles);
         let size_pt = ldef_size(&props, self.styles);
         let (face, font) = table.select(
@@ -14536,7 +14556,7 @@ impl Walk<'_> {
     /// numbering marker (L-POSITION): a negative one only. The mark's own
     /// never counts.
     fn style_lowering(&self) -> RunProps {
-        let mut props = self.styles.resolve_run(self.paragraph, &Run::default());
+        let mut props = self.run_props(&Run::default());
         props.position = props.position.filter(|steps| *steps < 0);
         props
     }
@@ -14632,7 +14652,7 @@ impl Walk<'_> {
         };
         let space_tw = if suffix == NumberSuffix::Space {
             let mark = self.paragraph.mark.clone().unwrap_or_default();
-            let props = self.styles.resolve_run(self.paragraph, &mark);
+            let props = self.run_props(&mark);
             let family = level.marker_font.clone();
             let family = family.unwrap_or_else(|| ldef_family(&props, self.styles));
             let size_pt = level
@@ -14692,10 +14712,7 @@ impl Walk<'_> {
         // "1." as Arial-BoldMT; the L1-013 probe: the mark's sz 22
         // renders the Symbol bullet at 11.0 (we fell to the default,
         // ignoring the direct pPr/rPr).
-        let mut props = self.styles.resolve_run(
-            self.paragraph,
-            &self.paragraph.mark.clone().unwrap_or_default(),
-        );
+        let mut props = self.run_props(&self.paragraph.mark.clone().unwrap_or_default());
         // L-MARKSTYLE: level > paragraph mark > style.
         props.bold = level.marker_bold.or(props.bold);
         props.italic = level.marker_italic.or(props.italic);
