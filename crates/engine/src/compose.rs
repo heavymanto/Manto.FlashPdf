@@ -5391,7 +5391,15 @@ pub(crate) fn compose_document(
                             seg_final,
                             &turns,
                             placed_lines.len(),
-                        )?
+                        )
+                        .and_then(|mut pairs| {
+                            if let Some(metrics) = walk.blank_break_metrics(segment, &mut table)? {
+                                for (flow, _) in &mut pairs {
+                                    flow.metrics = metrics;
+                                }
+                            }
+                            Ok(pairs)
+                        })?
                     }
                 };
                 if segment.closes_page
@@ -12451,7 +12459,11 @@ fn compose_cell_paragraph(
                 fonts,
                 seg_final,
             )?;
-            if segment.is_space_only() && segment.image.is_none() && segment.math.is_none() {
+            if let Some(metrics) = walk.blank_break_metrics(segment, fonts)? {
+                for (flow, _) in &mut pairs {
+                    flow.metrics = metrics;
+                }
+            } else if segment.is_space_only() && segment.image.is_none() && segment.math.is_none() {
                 let mark = walk.pilcrow_metrics(fonts)?;
                 for (flow, _) in &mut pairs {
                     flow.metrics = merge_metrics(flow.metrics, mark);
@@ -14141,6 +14153,29 @@ impl Walk<'_> {
         let (mut flow, placed) = self.pilcrow(table)?;
         flow.metrics = metrics;
         Ok((flow, placed))
+    }
+
+    /// The metrics of a line around a hard break that shows no text (law
+    /// L-BLANKBREAK, R-28): the run of the break that closes it, the mark
+    /// behind the last one. `None` when the line reads its own content.
+    fn blank_break_metrics(
+        &self,
+        segment: &Segment<'_>,
+        table: &mut FontTable,
+    ) -> Result<Option<LineMetrics>, EngineError> {
+        if segment.image.is_some() || segment.math.is_some() {
+            return Ok(None);
+        }
+        if let Some(run) = segment.break_run {
+            let bare = segment.chunks.is_empty();
+            return bare
+                .then(|| self.pilcrow_metrics_of(run, table))
+                .transpose();
+        }
+        let blank = segment.chunks.is_empty() || segment.is_space_only();
+        (segment.after_line_break && blank)
+            .then(|| self.pilcrow_metrics(table))
+            .transpose()
     }
 
     /// The single line of the paragraph's STYLE: its face and its size,
@@ -19583,12 +19618,18 @@ fn compose_textbox_paragraph(
             .iter()
             .any(|chunk| !chunk.text.is_empty() || chunk.checkbox.is_some());
         let has_tab_chunks = segment.chunks.iter().any(|chunk| chunk.tab);
-        if !has_visible && !has_tab_chunks && !segment.closes_page && !segment.after_page_break {
+        let blank = walk.blank_break_metrics(segment, table)?;
+        if blank.is_none()
+            && !has_visible
+            && !has_tab_chunks
+            && !segment.closes_page
+            && !segment.after_page_break
+        {
             // Empty segment - skip unless it's a hard break
             continue;
         }
 
-        if !has_visible && !has_tab_chunks {
+        if blank.is_none() && !has_visible && !has_tab_chunks {
             // Hard break or page break - advance baseline
             // Use default line metrics for the step
             let props = styles.resolve_run(para, &Run::default());
@@ -19664,14 +19705,20 @@ fn compose_textbox_paragraph(
             )?
         } else {
             let mirrored = mirror_tabs(&segment.chunks);
-            compose_segment(
+            let mut pairs = compose_segment(
                 &walk,
                 &mirrored,
                 number,
                 first_box.as_ref(),
                 table,
                 glue_final && number + 1 == segment_list.len(),
-            )?
+            )?;
+            if let Some(metrics) = blank {
+                for (flow, _) in &mut pairs {
+                    flow.metrics = metrics;
+                }
+            }
+            pairs
         };
 
         // The table-exit anchor (L-TXBX-TBL): the first line
