@@ -3129,8 +3129,10 @@ fn place_row_lines(
         exits.any(|&(cell, exit)| exit > bottom && row.cells[cell].blank == blank)
     };
     let cut = !slot && !lines.is_empty() && !bypassed;
+    // The text of a merged cell runs beside the row and does not count.
+    let beside = |c: &CellCursor| flows_beside(&row.cells[c.cell]);
     let trailing_split = cut
-        && remaining.is_empty()
+        && remaining.iter().all(beside)
         && content_bottom > bottom
         && (over(false) || !over(true) || !nested.is_empty());
     // A cell with a single line keeps it and its after stays behind: the
@@ -6823,7 +6825,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // L-VMERGE-PAGES (R-18): the text of a merged cell
                     // never holds back its own row - what is left goes
                     // on beside the next ones.
-                    let walks = !header_copy && !slot_pass && table.nested.is_none();
+                    let walks = !header_copy && table.nested.is_none();
                     let mut opening: Vec<MergedText> = Vec::new();
                     if walks
                         && resume.is_none()
