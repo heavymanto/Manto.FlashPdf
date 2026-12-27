@@ -197,3 +197,17 @@ fn a_slash_ends_the_line_where_words_are_divided() {
     assert_eq!(lines(ON, 15, &body), ["the either/", "orrrrrrrr"]);
     assert_eq!(lines("", 15, &body)[0], "the");
 }
+
+#[test]
+fn a_word_in_two_formats_is_cut_in_the_one_that_overflows() {
+    let run = |rpr: &str, text: &str| {
+        format!(r#"<w:r><w:rPr>{rpr}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+    };
+    let red = r#"<w:color w:val="FF0000"/>"#;
+    let two = |rpr: &str| {
+        let runs = run("", "the recommend") + &run(rpr, "ations");
+        lines(ON, 14, &format!("<w:p>{runs}</w:p>"))
+    };
+    assert_eq!(two("")[0], "the recommend-");
+    assert_eq!(two(red)[0], "the");
+}
