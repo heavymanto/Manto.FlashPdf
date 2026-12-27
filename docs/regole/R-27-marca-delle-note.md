@@ -37,3 +37,40 @@ Evidenza: `sonda281.py`. Documento: L4-110.
 
 Evidenza: `sonda281.py`. Documento: L4-108 (da D a C). Le note di chiusura hanno un'unica sequenza con quelle a piè di
 pagina: scelta non misurata. Test: `engine/tests/notes.rs`.
+
+## L-SEPLINE — la linea sopra le note (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Sopra le note di una pagina (o in testa alle note di chiusura) la linea di separazione occupa **una riga dello stile di paragrafo
+predefinito**: altezza *H* del carattere di Normal, senza la sua interlinea né i suoi spazi. Non contano il carattere e gli spazi
+dichiarati nella voce `separator`.
+
+- La linea sta a **0,407 · H** sopra la prima riga di nota.
+- Il **fondo** dell'ultima riga del testo (o dell'ultima riga di tabella) deve stare almeno *H* sopra la prima riga di nota.
+
+| Normal | H (pt) | Linea sopra la nota (pt) |
+|---|---|---|
+| Arial 5 | 5,75 | 2,35 |
+| Arial 11 | 12,65 | 5,15 |
+| Times New Roman 12 | 13,8 | 5,6 |
+| Calibri 11 | 13,43 | 5,47 |
+| Arial 16 | 18,4 | 7,5 |
+
+Sostituisce due valori fissi (104 e 178 twip) e la prova sulla linea di base (L-NOTEFLOOR, L-SEPASCENT), tarati su un solo documento.
+Evidenza: `sonda347.py` (20 soglie su 20), `sonda348.py` (note di chiusura). Documenti: L4-088 e L5-194 (da B ad A).
+**Lacuna:** se Normal è più piccolo del testo, le note di chiusura cominciano qualche punto troppo in basso.
+
+## L-NOTESPLIT — note divise fra due pagine (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una sezione a **una colonna**:
+
+1. la riga con il richiamo resta sulla pagina se sotto di lei entra **almeno una riga** della sua nota; altrimenti passa alla pagina
+   dopo, con le regole di vedove e orfane;
+2. la nota riempie il posto che c'è e il resto apre l'area note della pagina dopo, sotto la sua linea;
+3. se una riga ha più richiami, le note prima dell'ultima devono entrare **intere**; solo l'ultima si divide;
+4. le righe che precedono il richiamo non aspettano la nota: il paragrafo non si sposta in anticipo;
+5. dopo una nota divisa sulla pagina non entra altro testo.
+
+Evidenza: `sonda341.py` (192 casi su 192), `sonda344.py` (192 su 192), `sonda345.py` (29 su 31). Documento: L4-094.
+Test: `layout/tests/notes.rs`, `engine/tests/note_continuation.rs` (chiedeva la terza nota intera a pagina 2: LibreOffice non lo fa).
+**Lacune:** sezioni a più colonne (restano le regole misurate su 07725); note richiamate dalle celle di tabella, che non si dividono;
+un resto di nota più alto della pagina dopo; un documento in cui una tabella passa alla pagina dopo pur entrando (L4-094, pagina 14).

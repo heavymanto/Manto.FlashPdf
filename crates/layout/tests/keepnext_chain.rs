@@ -170,6 +170,7 @@ fn note_document(
             }],
             endnotes: Vec::new(),
             refs,
+            separator_tw: 255,
         },
         paragraphs,
         tables: Vec::new(),

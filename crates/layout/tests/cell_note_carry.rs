@@ -202,6 +202,7 @@ fn document() -> Document {
             footnotes,
             endnotes: Vec::new(),
             refs: Vec::new(),
+            separator_tw: 255,
         },
         paragraphs,
         tables: vec![table_one(), table_two()],
@@ -254,6 +255,7 @@ fn wall_document(body: usize) -> Document {
             footnotes,
             endnotes: Vec::new(),
             refs: Vec::new(),
+            separator_tw: 255,
         },
         paragraphs,
         tables: vec![table(vec![row(vec![cell_paragraph(

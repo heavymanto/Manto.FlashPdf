@@ -5910,6 +5910,11 @@ pub(crate) fn compose_document(
         });
     }
 
+    let separator_tw = if footnote_flows.is_empty() && endnote_flows.is_empty() {
+        0
+    } else {
+        default_line_tw(styles, shaper, store, &mut table)?
+    };
     let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
     Ok(WalkOutput {
         layout: snap_to_grid(LayoutDocument {
@@ -5926,6 +5931,7 @@ pub(crate) fn compose_document(
                 footnotes: footnote_flows,
                 endnotes: endnote_flows,
                 refs: note_refs,
+                separator_tw,
             },
             paragraphs,
             tables: layout_tables,
@@ -17626,6 +17632,32 @@ fn compose_segment(
         }
     }
     Ok(pairs)
+}
+
+/// The single line of the default paragraph style (L-SEPLINE, R-27).
+fn default_line_tw(
+    styles: &Styles,
+    shaper: &Shaper,
+    store: &FontStore,
+    table: &mut FontTable,
+) -> Result<i32, EngineError> {
+    let walk = Walk {
+        paragraph: &Paragraph::default(),
+        styles,
+        shaper,
+        store,
+        alignment: Alignment::default(),
+        box_left_tw: 0,
+        box_width_tw: 0,
+        width_pt: 0.0,
+        justify_compression: false,
+        cond_run: Default::default(),
+        dark_cell: false,
+        in_cell: false,
+        glue_modern: false,
+        italic_room: false,
+    };
+    walk.style_single_tw(table)
 }
 
 /// The field-wise max of two line metric sets (R-02 par. 4.2/4.4):

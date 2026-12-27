@@ -165,6 +165,7 @@ fn document() -> Document {
                 line: 7,
                 footnote: 0,
             }],
+            separator_tw: 255,
         },
         paragraphs,
         tables: Vec::new(),
