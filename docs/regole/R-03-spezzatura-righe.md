@@ -477,3 +477,15 @@ rimasti, Courier New 14, distano 0,09 punti. Test: `space_floor.rs` in `shaping`
 L4-075, L5-170, L5-187, L5-198.
 
 **Lacuna:** l'ultimo carattere prima di un a capo automatico non è trattato come fine del tratto.
+
+## L-SIGNBRACKET: a capo fra un simbolo e una parentesi aperta
+
+27 dicembre 2026, LibreOffice 26.2.7.3. Dopo `£ $ € ¥ ¢ % ‰ ° + ±` la riga può finire prima di `(`, `[` o `{`, comunque sia
+attaccato il simbolo (`£[`, `50%(n`, `ab£(`), **salvo** che dentro la parentesi ci sia subito un numero (`£(12`, `£[.5`). Le
+virgolette aperte (`«`, `“`) restano unite.
+
+Evidenza: `sonda432.py` da 156 a 177 su 225, `sonda433.py` da 44 a 98 su 120. Test: `sign_bracket.rs`. Caso reale: L3-062 («£[ ]»).
+
+**Lacune:** dopo punto e virgola isolati (`q .[`) LibreOffice va a capo e noi no; dopo la barra (`q /[`) il contrario; fra due
+simboli seguiti da un numero (`£€[12`) divide i due simboli. Con uno spazio subito dentro la parentesi e una parola lunga
+attaccata alla chiusura (`£[ ]mmmm`) LibreOffice divide e noi portiamo giù anche il simbolo; `£[ ].` è corretto.
