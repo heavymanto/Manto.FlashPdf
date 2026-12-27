@@ -4484,6 +4484,8 @@ pub(crate) fn compose_document(
             // segment was an image that pushed its own line - the
             // space-only runs the image paragraph trails are inert.
             let mut after_image_line = false;
+            // L-IMGFLOW (R-30): the width of the blanks between two images.
+            let mut blank_tw = 0;
             // L-NBSPGLUE (re-diagnosis): whether the paragraph's flow
             // truly ends on a plain text segment - the tail machine
             // may fire only there (a math zone, an image or an empty
@@ -4976,8 +4978,10 @@ pub(crate) fn compose_document(
                                     &flow,
                                     &placed,
                                     box_width_tw,
+                                    std::mem::take(&mut blank_tw),
                                 )
                             {
+                                after_image_line = true;
                                 wrap_bands = image_bands
                                     .clone()
                                     .and_then(|bands| bands.past(&flow_lines[line_index].metrics));
@@ -5080,6 +5084,19 @@ pub(crate) fn compose_document(
                         !chunk.tab && !chunk.text.is_empty() && chunk.text.chars().all(|c| c == ' ')
                     })
                 {
+                    // L-IMGFLOW: before another image they keep their width.
+                    if img_graft.is_some()
+                        && segment_list.get(number + 1).is_some_and(|next| {
+                            next.image.as_ref().is_some_and(|image| !image.group_member)
+                        })
+                    {
+                        let blanks =
+                            compose_segment(&walk, &segment.chunks, 1, None, &mut table, false)?;
+                        blank_tw = blanks
+                            .iter()
+                            .map(|(_, line)| round_twips(line.width_pt))
+                            .sum();
+                    }
                     continue;
                 }
                 // T27b (R-16 Q2) + T29c (the inline-flow law): a math
@@ -5446,6 +5463,7 @@ pub(crate) fn compose_document(
                             // (the probe: the text at the image's
                             // right edge, x 187.60 = 72 + 115.6).
                             if from_image {
+                                stand_in_row(&mut placed_lines[index]);
                                 placed_lines[index].anchors.push(LineAnchor {
                                     glyph_index: glyph_base,
                                     x_offset_tw: round_twips(fill_pt),
@@ -5612,7 +5630,10 @@ pub(crate) fn compose_document(
                     None
                 } else if let (Some(flow), Some(placed)) = (flow_lines.last(), placed_lines.last())
                 {
-                    if flow.page_break_after || !placed.anchors.is_empty() {
+                    if flow.page_break_after
+                        || !placed.anchors.is_empty()
+                            && !placed.images.iter().any(|image| image.in_row)
+                    {
                         None
                     } else {
                         Some((flow_lines.len() - 1, flow.box_width_tw))
@@ -14058,6 +14079,7 @@ impl Walk<'_> {
                     width_tw,
                     height_tw,
                     x_offset_tw: None,
+                    in_row: false,
                     dist_left_tw,
                     dist_right_tw,
                     // L-SRCRECT (G3, law 4): the crop is render-only
@@ -14213,6 +14235,7 @@ impl Walk<'_> {
                                 width_tw,
                                 height_tw,
                                 x_offset_tw: None,
+                                in_row: false,
                                 dist_left_tw,
                                 dist_right_tw,
                                 crop: src_rect.and_then(|src| {
@@ -17012,31 +17035,72 @@ fn image_strut_pt(height_tw: i32, strut_tw: i32) -> f64 {
     f64::from((strut_tw - height_tw).max(0)) / 20.0
 }
 
-/// Join the image of `add` to a line of images (law L-IMGROW, R-30):
-/// `false`, with nothing changed, when the widths do not fit the box. The
-/// wrap distances of an inline image take no room in a row.
+/// Give every image of a line of images its place in the row (law
+/// L-IMGFLOW, R-30), so that the alignment moves it with the line.
+fn stand_in_row(line: &mut ComposedLine) {
+    let padded = !matches!(line.alignment, Alignment::Left | Alignment::Justify);
+    let mut pen_tw = 0;
+    for image in &mut line.images {
+        if image.x_offset_tw.is_none() {
+            let dist_tw = if padded { image.dist_left_tw } else { 0 };
+            image.x_offset_tw = Some(pen_tw + dist_tw);
+            image.in_row = true;
+        }
+        pen_tw += image.dist_left_tw + image.width_tw + image.dist_right_tw;
+    }
+}
+
+/// Join the image of `add` to a line of images (law L-IMGROW, R-30), behind
+/// `blank_tw` of blanks: `false`, with nothing changed, when the widths do
+/// not fit the box. The wrap distances of an inline image take no room in a
+/// row.
 fn join_image_row(
     line_flow: &mut LineFlow,
     line: &mut ComposedLine,
     add_flow: &LineFlow,
     add: &ComposedLine,
     box_width_tw: i32,
+    blank_tw: i32,
 ) -> bool {
-    let width_tw: i32 = line
-        .images
-        .iter()
-        .chain(&add.images)
-        .map(|image| image.width_tw)
-        .sum();
+    let sum_tw = |images: &[LineImage]| images.iter().map(|image| image.width_tw).sum::<i32>();
+    let in_row = line.images.iter().any(|image| image.in_row);
+    let start_tw = blank_tw
+        + if in_row {
+            round_twips(line.width_pt)
+        } else {
+            sum_tw(&line.images)
+        };
+    let width_tw = start_tw + sum_tw(&add.images);
     if width_tw > box_width_tw {
         return false;
     }
-    line.images.extend(add.images.iter().cloned());
-    for image in &mut line.images {
-        image.dist_left_tw = 0;
-        image.dist_right_tw = 0;
+    let bare = |image: &LineImage| LineImage {
+        dist_left_tw: 0,
+        dist_right_tw: 0,
+        ..image.clone()
+    };
+    line.images = line.images.iter().map(bare).collect();
+    if in_row || blank_tw > 0 {
+        stand_in_row(line);
+        let mut pen_tw = start_tw;
+        for image in &add.images {
+            line.images.push(LineImage {
+                x_offset_tw: Some(pen_tw),
+                in_row: true,
+                ..bare(image)
+            });
+            pen_tw += image.width_tw;
+        }
+    } else {
+        line.images.extend(add.images.iter().map(bare));
     }
     line.width_pt = f64::from(width_tw) / 20.0;
+    if line_flow.image_height_tw.is_none() {
+        // The line has the height of its text already.
+        let metrics = &mut line_flow.metrics;
+        metrics.ascent_pt = metrics.ascent_pt.max(add_flow.metrics.ascent_pt);
+        return true;
+    }
     // L-IMGSTRUT (R-43): the taller box wins, not the deeper descent.
     let box_pt = |metrics: LineMetrics| metrics.ascent_pt + metrics.descent_pt;
     let height_pt = box_pt(line_flow.metrics).max(box_pt(add_flow.metrics));
@@ -17063,15 +17127,12 @@ fn join_image_after_text(
     };
     // The blanks after the text are part of its width.
     let start_tw = round_twips(line.width_pt);
-    if line.glyphs.is_empty()
-        || !line.images.is_empty()
-        || !line.math.is_empty()
-        || start_tw + image.width_tw > box_width_tw
-    {
+    if line.glyphs.is_empty() || !line.math.is_empty() || start_tw + image.width_tw > box_width_tw {
         return false;
     }
     let mut image = image.clone();
     image.x_offset_tw = Some(start_tw);
+    image.in_row = true;
     line.width_pt = f64::from(start_tw + image.width_tw) / 20.0;
     line.images.push(image);
     // The blanks count before the image: the line centres as a whole.
@@ -18379,6 +18440,7 @@ fn tab_segment(
                 width_tw,
                 height_tw,
                 x_offset_tw: Some(round_twips(pen_pt)),
+                in_row: false,
                 dist_left_tw: 0,
                 dist_right_tw: 0,
                 crop,
@@ -18905,6 +18967,7 @@ fn tab_segment(
                             width_tw,
                             height_tw,
                             x_offset_tw: Some(stop_x_tw - box_left_tw),
+                            in_row: false,
                             // T31q-A2 declared lacuna: the tab-flow
                             // placement measures AT the stop (T30e,
                             // golden-identical on the letter); the wrap
@@ -19121,6 +19184,7 @@ fn tab_segment(
                                     width_tw,
                                     height_tw,
                                     x_offset_tw: Some(pen_tw - box_left_tw),
+                                    in_row: false,
                                     // T31q-A2 declared lacuna: see the
                                     // left-stop site above.
                                     dist_left_tw: 0,

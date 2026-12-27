@@ -29,8 +29,25 @@ apre una riga propria. Vale in una cella e, dal 27 dicembre 2026 (LibreOffice 26
 Riferimenti: L4-086 pagina 5, icona a 126,15 pt e base a 253,3 (noi 126,15 e 253,35); L4-087 pagina 4; L5-224 pagina 6.
 Evidenza nel corpo: `sonda392.py`, da 27 a 97 casi su 104.
 
-**Lacune dichiarate:** nel corpo uno spazio fra due immagini non occupa la sua larghezza; un'immagine che non entra, seguita da
+**Lacune dichiarate:** un'immagine che non entra, seguita da
 altro testo o con interlinea sopra 1, resta da 1,8 a 2,5 pt fuori posto; accanto a una figura flottante e per le immagini di un
 gruppo VML (L5-187, dove la riga appartiene al gruppo intero) tutto resta com'era.
 
 Test: `image_row.rs`. Casi reali: L5-202, L5-203, L5-208, L5-231 (da D ad A), L4-074, L6-234.
+
+## L-IMGFLOW
+
+Testo, spazi e immagini in riga dello stesso paragrafo formano **una sola fila** (27 dicembre 2026, LibreOffice 26.2.7.3):
+
+- ogni elemento occupa la propria larghezza, anche gli spazi fra due immagini;
+- `w:jc` centra o porta a destra la fila intera: le immagini si spostano insieme al testo, anche a quello che le segue;
+- un'immagine può seguire un testo che a sua volta segue un'altra immagine;
+- la riga ha la discesa del testo se contiene del testo, altrimenti quella delle immagini.
+
+**Errata di L-IMGAFTER:** la prima versione univa l'immagine al testo, ma con altro testo dopo l'immagine non la spostava con
+`w:jc`. In L6-234 le coppie di figure centrate finivano da 46 a 80 punti a sinistra. La sonda di allora non aveva quel caso.
+
+Evidenza: `sonda410.py`, da 12 a 47 casi su 51. Test: `image_row.rs`. Caso reale: L6-234 (pagine 19, 20, 30, 31, 41).
+
+**Lacuna:** gli spazi in fondo alla riga, dopo l'ultima immagine, in LibreOffice contano come uno solo nel centrare; da noi non
+contano (1,5 punti al centro, 3 a destra).
