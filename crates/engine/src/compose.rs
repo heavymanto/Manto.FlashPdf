@@ -4340,6 +4340,7 @@ pub(crate) fn compose_document(
             let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
             let mut segment_list =
                 segments_with(paragraph, None, Some(&note_numbers), tabs_flow, false);
+            anchors_first(&mut segment_list);
             // G3 (law L-BRSEG): set when the leading empty
             // page-break segment is skipped below - the close rides
             // the paragraph's own pageBreakBefore.
@@ -5276,12 +5277,6 @@ pub(crate) fn compose_document(
                 // keeps its own honest reason at the carrying block
                 // (zero instances in the park census) and its chunk
                 // renders nothing - the text flows on unsegmented.
-                // N2-1 stage B: the tab path is outside the band
-                // driver (a declared lacuna, zero instances in the
-                // censused carriers) - the region closes before it.
-                if takes_tab_path {
-                    wrap_bands = None;
-                }
                 if segment.chunks.iter().any(|chunk| chunk.ptab.is_some()) {
                     push_reason_once(
                         &mut fallback_reasons,
@@ -5291,6 +5286,7 @@ pub(crate) fn compose_document(
                 }
                 let base_line = flow_lines.len();
                 let mut drops: Vec<(usize, i32)> = Vec::new();
+                let mut tab_bands = wrap_bands.take_if(|_| takes_tab_path);
                 // The note chunks of this segment by shape-run index
                 // (T21b): `runs` skips the empty chunks on both
                 // sides, so the indices stay aligned.
@@ -5560,6 +5556,14 @@ pub(crate) fn compose_document(
                         })?
                     }
                 };
+                // The lines with a tab keep the whole thread (declared
+                // lacuna, R-29); the text behind them finds the region.
+                if let Some(mut bands) = tab_bands.take() {
+                    for (flow, _) in &pairs {
+                        bands.land(band_effective(&bands.curr_rule, &flow.metrics));
+                    }
+                    wrap_bands = Some(bands);
+                }
                 if segment.closes_page
                     && let Some((flow, _)) = pairs.last_mut()
                 {
@@ -16432,6 +16436,58 @@ fn segments_without_math<'a>(list: &'a [Segment<'a>]) -> Vec<&'a Segment<'a>> {
     kept
 }
 
+/// Move the anchored objects of a paragraph before its text, on the page
+/// they stand on, and join the text around them (law L-ANCHORFIRST, R-29):
+/// where in the sentence an object is anchored does not count.
+fn anchors_first(list: &mut Vec<Segment<'_>>) {
+    let plain = |segment: &Segment<'_>| segment.image.is_none() && segment.math.is_none();
+    let mut head = 0;
+    let mut at = 0;
+    while at < list.len() {
+        let opens = list[at].after_page_break
+            || (at > 0 && (list[at - 1].closes_page || list[at - 1].column_break_after));
+        if opens {
+            head = at;
+        }
+        let anchored = list[at]
+            .image
+            .as_ref()
+            .is_some_and(|image| match &image.wrap {
+                WrapKind::Floating(_) => !image.group_member,
+                WrapKind::Textbox(shape) => {
+                    !shape.position.inline && !shape.position.horizontal_rule
+                }
+                _ => false,
+            });
+        if !anchored {
+            at += 1;
+            continue;
+        }
+        if at > head {
+            let mut object = list.remove(at);
+            if let Some(next) = list.get_mut(at) {
+                next.after_line_break |= std::mem::take(&mut object.after_line_break);
+            }
+            let joins = list
+                .get(at)
+                .is_some_and(|next| plain(next) && plain(&list[at - 1]) && !next.after_line_break);
+            if joins {
+                let next = list.remove(at);
+                let text = &mut list[at - 1];
+                text.chunks.extend(next.chunks);
+                text.closes_page = next.closes_page;
+                text.column_break_after = next.column_break_after;
+                text.break_run = next.break_run;
+                mark_sdt_blocked(&mut text.chunks);
+                merge_equal_runs(&mut text.chunks);
+            }
+            list.insert(head, object);
+        }
+        head += 1;
+        at += 1;
+    }
+}
+
 /// The paragraph split into breaking units, with the field values
 /// of the page being composed (T20b, law L6) and the note numbers of
 /// the document (T21b, law L6): a PAGE/NUMPAGES placeholder becomes
@@ -16779,7 +16835,7 @@ fn segments_with<'a>(
                 // carrier: the marker composed a PHANTOM LINE above
                 // the field text, one line taller than LO's stack).
                 RunContent::Image(image) => {
-                    if tabs_flow {
+                    if tabs_flow && !matches!(image.wrap, WrapKind::Floating(_)) {
                         out.last_mut()
                             .expect("the first segment opens the list")
                             .chunks
