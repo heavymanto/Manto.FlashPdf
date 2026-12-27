@@ -142,3 +142,13 @@ calcolati (fondo + 176), non misurati.
 se la riga entrerebbe sopra, da noi resta sopra (i 4 casi mancanti). Nei file **senza `word/settings.xml`** LibreOffice somma
 gli spazi prima e dopo invece di prendere il maggiore, noi prendiamo sempre il maggiore (`sonda197.py`; nessun documento del
 corpus è in questo stato).
+
+## L-BOXGROW — altezza di un riquadro che si adatta al testo (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Un riquadro con `a:spAutoFit` è alto **quanto il suo testo più `tIns` e `bIns`**, qualunque altezza dichiari: cresce e si riduce. Lo spazio
+dopo l'ultimo paragrafo non conta. L'altezza vale per il fondo, per il bordo e per il testo che passa sotto. Un riquadro fisso
+(`a:noAutofit`) tiene l'altezza dichiarata.
+
+Evidenza: `sonda330.py`. Test: `engine/tests/wps_wrap.rs`. Documenti: L6-233, L6-241.
+**Lacune:** un riquadro che contiene immagini, equazioni, tabelle o altre forme può solo crescere; il testo ai lati usa ancora l'altezza
+dichiarata; la variante VML (`mso-fit-shape-to-text:t`) segue la stessa legge ma non è misurata a parte.

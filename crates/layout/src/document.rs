@@ -629,6 +629,8 @@ pub struct Document {
     /// L-BOXHOST (I-06 amendment): the paragraphs whose whole content is
     /// an anchored text box. When the box fits the page the host stays
     /// with it, even without room for its own mark below the box.
+    /// A paragraph with nothing but its anchored picture counts too
+    /// (L-SEATUP, R-45).
     pub empty_box_hosts: Vec<usize>,
     /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
     /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
