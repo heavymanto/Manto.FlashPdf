@@ -571,6 +571,7 @@ fn parse_pbdr(
                     scanner.skip_content(empty)?;
                 }
                 "w:between" => {
+                    paragraph.border_between = true;
                     drop_one(dropped, Property::ParagraphBorder);
                     scanner.skip_content(empty)?;
                 }

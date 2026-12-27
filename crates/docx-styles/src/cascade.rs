@@ -141,6 +141,8 @@ pub(crate) struct CascadeParagraph {
     pub border_right: Option<Box<BorderBottom>>,
     /// The paragraph fill (law L-PARASHD, R-26): `Clear` is a value and
     /// suppresses a lower colour.
+    /// `w:pBdr/w:between` is declared, whatever its value.
+    pub border_between: bool,
     pub shading: Option<ParagraphFill>,
     /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
     /// verbale-passo0.md`): `w:beforeAutospacing` declared at this
@@ -187,6 +189,7 @@ impl CascadeParagraph {
         self.border_top = higher.border_top.clone().or(self.border_top.take());
         self.border_left = higher.border_left.clone().or(self.border_left.take());
         self.border_right = higher.border_right.clone().or(self.border_right.take());
+        self.border_between |= higher.border_between;
         self.shading = higher.shading.or(self.shading);
         self.before_autospacing = higher.before_autospacing.or(self.before_autospacing);
         self.after_autospacing = higher.after_autospacing.or(self.after_autospacing);
@@ -280,6 +283,7 @@ impl CascadeParagraph {
                 .clone()
                 .or_else(|| self.border_right.clone()),
             border_between: direct.border_between,
+            border_between_inherited: self.border_between,
             indent_chars: direct.indent_chars,
             shading: direct.shading.or(self.shading),
             // ERRATA L-LISTSPACING: the direct declaration wins, an

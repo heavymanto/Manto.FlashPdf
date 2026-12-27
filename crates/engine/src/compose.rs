@@ -2825,6 +2825,7 @@ fn box_sides(resolved: &ParagraphProps, level_hanging_tw: i32) -> layout::BoxSid
         left: drawn_rule(&resolved.border_left.as_deref().cloned()),
         right: drawn_rule(&resolved.border_right.as_deref().cloned()),
         between: resolved.border_between,
+        between_inherited: resolved.border_between_inherited,
         fill,
     }
 }

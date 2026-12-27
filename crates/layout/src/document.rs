@@ -1080,8 +1080,19 @@ pub struct BoxSides {
     /// `w:between` is declared (law L-PBDRBETWEEN, R-26): the paragraph
     /// keeps the room of its bottom border inside the box.
     pub between: bool,
+    /// A style or the defaults declare it: it only counts for the
+    /// paragraph above.
+    pub between_inherited: bool,
     /// The fill behind the box.
     pub fill: Option<Color>,
+}
+
+impl BoxSides {
+    /// L-PBDRBETWEEN (R-26): the paragraph parts its box from the next one,
+    /// which stays open only when it declares `w:between` itself.
+    fn parts_below(&self) -> bool {
+        self.between || self.between_inherited
+    }
 }
 
 /// Whether two paragraphs stand in one border box (law L-PBDRBOX,
@@ -1108,7 +1119,7 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
     let borders = sides(a);
     if borders.iter().all(Option::is_none)
         || borders != sides(b)
-        || a.sides.between != b.sides.between
+        || a.sides.parts_below() != b.sides.between
         || a.section != b.section
         || a.out_of_flow
         || b.out_of_flow
@@ -1486,7 +1497,7 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             // (R-04 D1 without the flag; the L4-160 pitch probes:
             // after=284 + before=120 = 404 tw with it, 284 without).
             + boundary_gap_tw(doc, terms)
-            + if prev_para.sides.between && next_para.sides.between {
+            + if prev_para.sides.parts_below() && next_para.sides.between {
                 between_room_tw(prev_para)
             } else if shares_box(doc, prev.0, next.0) {
                 0
@@ -5041,7 +5052,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // (L-PBDRBETWEEN).
                             let above = bi.checked_sub(1).map(|above| blocks[above]);
                             let open = matches!(above, Some(FlowBlock::Paragraph(above))
-                                if para.sides.between && doc.paragraphs[above].sides.between);
+                                if para.sides.between && doc.paragraphs[above].sides.parts_below());
                             if li == 0 && !open {
                                 baseline += border_tw(para.border_top.as_ref());
                             }
@@ -5254,7 +5265,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     if li == 0 {
                         let above = bi.checked_sub(1).map(|above| blocks[above]);
                         let joined = matches!(above, Some(FlowBlock::Paragraph(above))
-                            if (para.sides.between && doc.paragraphs[above].sides.between)
+                            if (para.sides.between && doc.paragraphs[above].sides.parts_below())
                                 || (last.is_some() && shares_box(doc, above, pi)));
                         let border = border_tw(para.border_top.as_ref());
                         leads[pi] = if joined { 0 } else { border }
