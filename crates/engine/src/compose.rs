@@ -6987,7 +6987,8 @@ fn compose_note_flow(
             box_left_tw: thread.left_tw,
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
-            justify_compression: false,
+            // L-SQUEEZEALL (R-03): the budget of the body.
+            justify_compression: italic_room && resolved.alignment == Some(Alignment::Justify),
             cond_run: Default::default(),
             dark_cell: false,
             in_cell: false,
@@ -8276,7 +8277,9 @@ fn compose_hf_lines(
             box_left_tw: thread.left_tw,
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
-            justify_compression: false,
+            // L-SQUEEZEALL (R-03): the budget of the body.
+            justify_compression: document.compatibility_mode.is_some_and(|mode| mode >= 15)
+                && resolved.alignment == Some(Alignment::Justify),
             cond_run: Default::default(),
             dark_cell: false,
             in_cell: false,
@@ -19124,7 +19127,8 @@ fn compose_textbox_paragraph(
         box_left_tw: thread.left_tw,
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
-        justify_compression: false,
+        // L-SQUEEZEALL (R-03): the budget of the body.
+        justify_compression: italic_room && resolved.alignment == Some(Alignment::Justify),
         cond_run: Default::default(),
         dark_cell: dark_box,
         in_cell: false,
