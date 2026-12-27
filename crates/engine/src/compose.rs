@@ -18524,6 +18524,8 @@ fn tab_segment(
                                 stretchable: false,
                                 advance_units: dot_data.advance_units,
                                 x_offset_pt: 0.0,
+                                gap_tw: 0,
+                                east_asian: false,
                             });
                         }
                     }
@@ -18787,6 +18789,16 @@ fn collect_glyphs(
             stretchable: is_space_cluster(data.cluster),
             advance_units: data.advance_units,
             x_offset_pt: data.x_offset_pt,
+            gap_tw: if index + 1 < broken.glyph_end {
+                round_twips(data.script_gap_pt)
+            } else {
+                0
+            },
+            east_asian: data
+                .cluster
+                .chars()
+                .next()
+                .is_some_and(shaping::is_justified_east_asian),
         });
         // L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
         // spaces-only run draws no ink. Its glyph keeps its line slot

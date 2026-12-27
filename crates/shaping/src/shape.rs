@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use fonts::FontFace;
 use rustybuzz::{Direction, Script, ShapePlan, UnicodeBuffer};
 
+use crate::lines::takes_script_gap;
 use crate::types::{Glyph, RunInfo, ShapeRun, ShapedText, ShapingError};
 
 /// Cache entry: the compiled plan plus the face bytes that keep the
@@ -465,8 +466,31 @@ impl Shaper {
                     y_offset_pt: positions[index].y_offset as f64 / upem * size,
                     byte_start,
                     byte_end,
+                    script_gap_pt: 0.0,
                 });
             }
+        }
+
+        // L-SCRIPTGAP (R-03, `sonda359.py`): a fifth of the size of the
+        // glyph before the boundary.
+        let mut widened = 0.0;
+        for index in 1..glyphs.len() {
+            let at = glyphs[index].byte_start;
+            let left = &glyphs[index - 1];
+            let before = text.get(..at).and_then(|text| text.chars().next_back());
+            let after = text.get(at..).and_then(|text| text.chars().next());
+            if left.byte_start < at
+                && let (Some(before), Some(after)) = (before, after)
+                && takes_script_gap(before, after)
+            {
+                let gap = infos[left.run].size_pt * 0.2;
+                glyphs[index - 1].script_gap_pt = gap;
+                widened += gap;
+            }
+            prefix[index] += widened;
+        }
+        if let Some(total) = prefix.last_mut() {
+            *total += widened;
         }
 
         // C2 (G3, stability): true unless an RTL run's visual

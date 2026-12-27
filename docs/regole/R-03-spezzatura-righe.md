@@ -428,3 +428,31 @@ testo stringono gli spazi per tenere una parola con le stesse soglie del corpo (
 
 Evidenza: `sonda331.py` (corpo e intestazione 60 su 60; nelle note coincidono tutte le righe), `sonda332.py` (caselle, 60 su 60).
 Test: `squeeze_everywhere.rs`. Documenti: L4-108, L5-170.
+
+## L-SCRIPTGAP — lo spazio automatico accanto agli ideogrammi (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Fra un ideogramma o un kana (compresi 々, 〇 e ー) e una lettera o una cifra di un'altra scrittura, nei due sensi, si apre uno
+spazio pari a **un quinto del corpo del carattere che sta a sinistra** del confine.
+
+- Non si apre accanto a coreano, punteggiatura, segni, simboli, caratteri a larghezza piena, spazi.
+- `w:autoSpaceDE` e `w:autoSpaceDN` a zero non lo tolgono. `w:w` non lo scala. Con l'apice vale il corpo ridotto.
+- Si somma a `w:spacing` e vale anche fra due run diversi.
+- **A fine riga non conta**, né per l'a capo né per l'allineamento.
+
+Evidenza: `sonda359.py`, `sonda360.py` (54 su 54). Test: `shaping/tests/cjk_break.rs`. Documento: L5-175.
+
+## L-EASTJUSTIFY — la giustificazione del testo orientale (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una riga giustificata che si allarga ricevono la stessa aggiunta, in twip interi:
+
+1. ogni spazio, come nel testo latino;
+2. ogni carattere orientale (ideogrammi, kana, segni a larghezza piena, coreano compreso);
+3. ogni carattere che sta subito prima di uno orientale, anche con uno spazio in mezzo.
+
+L'ultimo carattere della riga non riceve nulla. Ogni tratto di uno stesso run riceve la parte intera di
+`posti del tratto × spazio della riga / posti della riga`; ciò che avanza dopo l'aggiunta uguale per tutti sta **alla fine del tratto**.
+Le righe senza testo orientale seguono la legge di prima.
+
+Evidenza: `sonda358.py` (27 su 27), `sonda361.py`, `sonda362.py`, `sonda363.py`. Scarto massimo 0,05 pt.
+Test: `engine/tests/lo_law.rs`. Documento: L5-175 (parole da 98,83 a 100).
+**Lacuna:** la compressione (riga che si stringe) con testo orientale non è misurata: resta quella dei soli spazi.
