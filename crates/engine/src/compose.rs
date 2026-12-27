@@ -2555,7 +2555,15 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     // The interior boundaries.
     for pair in fragment.rows.windows(2) {
         let columns = boundary_columns(pair[0].row, pair[1].row);
-        let edges = band_edges(pair[1].row);
+        let mut edges = band_edges(pair[1].row);
+        // L-SHORTROW: over columns the row leaves out the row above decides.
+        let above = band_edges(pair[0].row);
+        let cells = &composed.rows[pair[1].row].cells;
+        for (cell, edge) in [(cells.first(), 0), (cells.last(), n)] {
+            if cell.is_some_and(|cell| cell.absent) {
+                edges[edge] = above[edge];
+            }
+        }
         push_runs(&mut horizontals, &columns, &edges, pair[1].top_tw, false);
     }
     // The fragment end: closing, cut and bottom are one law - the
@@ -2621,14 +2629,21 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         *sy1 = y1;
                     }
                     (Some((sy0, sy1, st, sc)), _) => {
+                        // A stroke that stops dips below the top border of
+                        // the band, as the interior ones do.
+                        let dip = if thickness == 0 {
+                            composed.rows[model_row].border_top_tw
+                        } else {
+                            0
+                        };
                         verticals.push(RenderTableVertical {
                             x_tw: Twips::new(x_edges[edge_index]),
                             y0_tw: Twips::new(*sy0),
-                            y1_tw: Twips::new(*sy1),
+                            y1_tw: Twips::new(*sy1 + dip),
                             thickness_tw: Twips::new(*st),
                             color: *sc,
                         });
-                        pending = Some((y0, y1, thickness, color));
+                        pending = (thickness > 0).then_some((y0, y1, thickness, color));
                     }
                     (None, t) if t > 0 => pending = Some((y0, y1, thickness, color)),
                     (None, _) => {}
@@ -3351,6 +3366,8 @@ pub struct ComposedTableCell {
     pub span: u32,
     /// Vertical merge state (`w:vMerge`).
     pub v_merge: VMerge,
+    /// L-SHORTROW (R-19): the columns the row leaves out, not a cell.
+    pub absent: bool,
     /// Cell background (`w:shd`, law L6): the fill renders at T17e.
     pub shd: Option<Color>,
     /// The cell's borders resolved against the table sides for its
@@ -10485,15 +10502,18 @@ fn compose_table<'w>(
         for (ci, cell) in row.cells.iter().enumerate() {
             let start = column.min(table.grid.len());
             let end = (start + cell.grid_span.max(1) as usize).min(table.grid.len());
-            let col_first = start == 0;
-            let col_last = end >= table.grid.len();
+            // L-SHORTROW: beside a column the row leaves out a cell is an
+            // outer one.
+            let col_first = start == 0 || ci.checked_sub(1).is_some_and(|i| row.cells[i].absent);
+            let col_last =
+                end >= table.grid.len() || row.cells.get(ci + 1).is_some_and(|c| c.absent);
             // T28k law L1: the cell sides resolve against the
             // table sides their position faces - a declared side
             // carries verbatim (`nil` included), an absent side
             // inherits. C5c-bis: the inner horizontal sides read
             // the BOUNDARY filetti (the departing condition's
             // bottom owning its boundary, `nil` suppressing).
-            let borders = ResolvedCellBorders {
+            let mut borders = ResolvedCellBorders {
                 top: cell.borders.top.clone().or_else(|| boundaries[ri].clone()),
                 bottom: cell
                     .borders
@@ -10515,6 +10535,9 @@ fn compose_table<'w>(
                     }
                 }),
             };
+            if cell.absent {
+                borders = ResolvedCellBorders::default();
+            }
             // T28k law L5: the cell's effective margins - the
             // declared sides replace the table values.
             let cell_margins = docx_styles::CellMargins {
@@ -10539,7 +10562,7 @@ fn compose_table<'w>(
             } else {
                 cell_band_shd(ri, row_last, start, col_first, col_last)
             };
-            let composed = if cell.v_merge == VMerge::Continue {
+            let composed = if cell.absent || cell.v_merge == VMerge::Continue {
                 // Law L5: the continued region belongs to its
                 // restart row - no text, no height contribution.
                 // The resolved borders stay (T28k law L8: continue
@@ -10547,6 +10570,7 @@ fn compose_table<'w>(
                 ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
+                    absent: cell.absent,
                     // G3 (law L-SOLIDSHD): the solid band wins over the fill
                     // and the conditional band (the w:fill never
                     // participates under solid).
@@ -10658,6 +10682,7 @@ fn compose_table<'w>(
                 let composed = ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
+                    absent: cell.absent,
                     // G3 (law L-SOLIDSHD): the solid band wins over the fill
                     // and the conditional band (the w:fill never
                     // participates under solid).

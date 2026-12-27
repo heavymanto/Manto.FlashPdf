@@ -128,6 +128,10 @@ pub struct TableCell {
     /// are all `btLr`; corpus and campaign carry zero). `None` is
     /// the normal `lrTb` flow.
     pub text_direction: Option<TextDirection>,
+    /// L-SHORTROW (R-19): no cell of the file but the grid columns a row
+    /// leaves out (`w:gridBefore`, `w:gridAfter`). It keeps the cells
+    /// beside it in their columns; it has no content and draws nothing.
+    pub absent: bool,
     /// Cell content: paragraphs and nested tables.
     pub content: Vec<Block>,
 }
