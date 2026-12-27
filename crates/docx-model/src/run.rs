@@ -651,6 +651,25 @@ pub struct Connector {
     pub start: Option<LineEnd>,
     /// The `a:tailEnd`, drawn where the line stops.
     pub end: Option<LineEnd>,
+    /// The `a:outerShdw` of the shape itself (L-SHADOW, R-29).
+    pub shadow: Option<Shadow>,
+    /// The `wps:style/a:effectRef/@idx`: which effect of the theme
+    /// gives the shadow the shape does not declare (1-based).
+    pub style_effect: Option<u32>,
+}
+
+/// An `a:outerShdw` in a plain color (L-SHADOW).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shadow {
+    /// How far the edge spreads (`@blurRad`), EMU.
+    pub blur_emu: i64,
+    /// How far the shadow lies from the shape (`@dist`), EMU.
+    pub distance_emu: i64,
+    /// Which way (`@dir`), 60000ths of a degree clockwise from right.
+    pub direction_60000: i32,
+    pub color: Color,
+    /// The `a:alpha/@val`, 1000ths of a percent.
+    pub alpha_1000: u32,
 }
 
 /// The ornament at one end of a line (L-LINEEND).

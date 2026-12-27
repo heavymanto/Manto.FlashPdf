@@ -142,6 +142,9 @@ pub struct TopFloat {
     /// `horzAnchor` floating table whose bar the golden draws at the
     /// next table's width). `None` keeps the table's own width.
     pub width_tw: Option<i32>,
+    /// The room a table behind it keeps on its right (`w:rightFromText`,
+    /// law L-FLOATTBL). `None`: such a table ignores the float.
+    pub table_gap_tw: Option<i32>,
 }
 
 /// The host geometry of a nested table (I-06 amendment, T22b, laws

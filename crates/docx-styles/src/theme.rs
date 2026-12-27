@@ -95,6 +95,9 @@ pub(crate) struct Theme {
     /// The `a:lnStyleLst/a:ln/@w` widths, in EMU, in list order
     /// (L-LINEEND): what `a:lnRef/@idx` counts, from 1.
     line_widths: Vec<i64>,
+    /// The shadow of every `a:effectStyleLst/a:effectStyle`, in list
+    /// order (L-SHADOW): what `a:effectRef/@idx` counts, from 1.
+    shadows: Vec<Option<docx_model::Shadow>>,
 }
 
 impl Theme {
@@ -139,6 +142,9 @@ impl Theme {
                         }
                         "a:lnStyleLst" => {
                             theme.read_line_styles(&mut scanner, empty)?;
+                        }
+                        "a:effectStyleLst" => {
+                            theme.read_effect_styles(&mut scanner, empty)?;
                         }
                         // Everything else (`a:theme`, `a:themeElements`,
                         // `a:fontScheme`, the per-script `a:font`
@@ -298,6 +304,80 @@ impl Theme {
             }
         }
         Ok(())
+    }
+
+    /// The outer shadows of the theme effects, until the list's `End`.
+    /// Only a plain `a:srgbClr` colors one.
+    fn read_effect_styles(
+        &mut self,
+        scanner: &mut Scanner<'_>,
+        empty: bool,
+    ) -> Result<(), StylesError> {
+        if empty {
+            return Ok(());
+        }
+        let mut open: Option<docx_model::Shadow> = None;
+        loop {
+            match scanner.next()? {
+                Event::Start(element) | Event::Empty(element) => {
+                    let number = |key| -> Result<Option<i64>, StylesError> {
+                        let raw = attribute(scanner, &element, key)?;
+                        Ok(raw.and_then(|raw| raw.trim().parse().ok()))
+                    };
+                    match element.name().as_ref() {
+                        "a:effectStyle" => {
+                            self.shadows.push(None);
+                            open = None;
+                        }
+                        "a:outerShdw" => {
+                            open = Some(docx_model::Shadow {
+                                blur_emu: number("blurRad")?.unwrap_or(0).max(0),
+                                distance_emu: number("dist")?.unwrap_or(0).max(0),
+                                direction_60000: number("dir")?
+                                    .and_then(|dir| i32::try_from(dir).ok())
+                                    .unwrap_or(0),
+                                color: docx_model::Color { r: 0, g: 0, b: 0 },
+                                alpha_1000: 100_000,
+                            });
+                        }
+                        "a:srgbClr" => {
+                            let raw = attribute(scanner, &element, "val")?;
+                            let value = raw.and_then(|raw| u32::from_str_radix(&raw, 16).ok());
+                            if let (Some(mut shadow), Some(value)) = (open, value) {
+                                let [_, r, g, b] = value.to_be_bytes();
+                                shadow.color = docx_model::Color { r, g, b };
+                                if let Some(last) = self.shadows.last_mut() {
+                                    *last = Some(shadow);
+                                }
+                            }
+                        }
+                        "a:alpha" if open.is_some() => {
+                            let value = number("val")?.and_then(|val| u32::try_from(val).ok());
+                            if let (Some(Some(last)), Some(value)) =
+                                (self.shadows.last_mut(), value)
+                            {
+                                last.alpha_1000 = value;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Event::End(element) => match element.name().as_ref() {
+                    "a:outerShdw" => open = None,
+                    "a:effectStyleLst" => break,
+                    _ => {}
+                },
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The shadow of the 1-based theme effect `index`.
+    pub(crate) fn shadow(&self, index: u32) -> Option<docx_model::Shadow> {
+        let slot = usize::try_from(index).ok()?.checked_sub(1)?;
+        self.shadows.get(slot).copied().flatten()
     }
 
     /// The width of the 1-based theme line `index`, in EMU.

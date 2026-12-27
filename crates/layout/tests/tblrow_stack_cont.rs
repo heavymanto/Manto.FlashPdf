@@ -321,6 +321,7 @@ fn the_split_float_continuation_anchors_at_the_area_top() {
         y_page: false,
         page_height_tw: 6000,
         width_tw: None,
+        table_gap_tw: Some(180),
     };
     let pages = run(&doc(vec![row(single(), 240); 16], Some(float)));
     assert_eq!(

@@ -778,7 +778,7 @@ fn cell_anchor_freeforms(
     page: &layout::Page,
     tables: &[ComposedTable],
     frame: &layout::SectionFrame,
-) -> Vec<pdf_out::RenderFreeform> {
+) -> Vec<layout::Freeform> {
     let mut out = Vec::new();
     for entry in &page.tables {
         let Some(composed) = tables.get(entry.table) else {
@@ -804,13 +804,13 @@ fn cell_anchor_freeforms(
                     .min();
                 y_tw = cell_top_tw.unwrap_or(0) + shape.position.top_tw;
             }
-            out.push(render_freeform(&layout::Freeform {
+            out.push(layout::Freeform {
                 x_tw,
                 y_tw,
                 width_tw: drawing.position.width_tw,
                 height_tw: drawing.position.height_tw,
                 ..drawing.clone()
-            }));
+            });
         }
     }
     out
@@ -905,7 +905,7 @@ pub fn assemble_document(
     hf: &[SectionHf],
     fonts: Vec<RenderFont>,
     table_fonts: Vec<RenderFont>,
-    images: Vec<RenderImageXObject>,
+    mut images: Vec<RenderImageXObject>,
     metadata: Metadata,
     textbox_lines: &[Vec<TextboxLine>],
     inline_textboxes: &[InlineTextbox],
@@ -1769,6 +1769,18 @@ pub fn assemble_document(
                     });
                 }
             }
+            let mut drawings = page.freeforms.clone();
+            if !page.tables.is_empty() {
+                let frame = &layout_doc.sections[page.section];
+                drawings.extend(cell_anchor_freeforms(page, tables, frame));
+            }
+            let mut shadows = Vec::new();
+            for drawing in &drawings {
+                if let Some((seat, image)) = crate::shadow::paint(drawing, images.len()) {
+                    images.push(image);
+                    shadows.push(seat);
+                }
+            }
             Ok(RenderPage {
                 width_tw: mantoconvert_units::Twips::new(width_tw),
                 height_tw: mantoconvert_units::Twips::new(height_tw),
@@ -1830,6 +1842,7 @@ pub fn assemble_document(
                                 crop: img.crop,
                             })
                     }))
+                    .chain(shadows)
                     .collect(),
                 textboxes: stacked(&page.textboxes)
                     .into_iter()
@@ -2012,15 +2025,10 @@ pub fn assemble_document(
                 // textbox twin law) chained with the section's
                 // header/footer ones (page-absolute, the variant
                 // selection of the floats, L-HF-SLOT).
-                freeforms: page
-                    .freeforms
+                freeforms: drawings
                     .iter()
+                    .filter(|drawing| drawing.shadow.is_none())
                     .map(render_freeform)
-                    .chain(if page.tables.is_empty() {
-                        Vec::new()
-                    } else {
-                        cell_anchor_freeforms(page, tables, &layout_doc.sections[page.section])
-                    })
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
                         let variant = page_hf_variant(
                             section_hf,
@@ -3352,6 +3360,7 @@ pub struct ComposedCellParagraph {
 /// the flow blocks the paginator reads (T17d) and render through
 /// the assembly (T17e). Engine-internal since T13 (I-08 Q5): the
 /// entry points are `Engine::convert`/`Engine::compose`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn compose_document(
     document: &Document,
     styles: &Styles,
@@ -3364,6 +3373,9 @@ pub(crate) fn compose_document(
     // L-BANDPAGE: the paragraphs that reach a later page than the object the
     // walk would run them beside, with their first line there.
     parted: &std::collections::BTreeMap<usize, usize>,
+    // L-COLFLOW: the columns the paragraphs stand in; without an entry the
+    // explicit column breaks tell.
+    column_runs: &crate::columns::ColumnRuns,
 ) -> Result<WalkOutput, EngineError> {
     let mut beside: Vec<(usize, usize)> = Vec::new();
     let mut sections: Vec<SectionFrame> = document
@@ -3379,6 +3391,12 @@ pub(crate) fn compose_document(
                 ColumnLayout::Multiple { count, space_tw } => (count, space_tw.get()),
             };
             let filo = page.width.get() - page.margins.left.get() - page.margins.right.get();
+            let widths: Vec<i32> = section.column_widths.iter().map(|w| w.get()).collect();
+            let column_gaps_tw: Vec<i32> = section.column_spaces.iter().map(|s| s.get()).collect();
+            // L-COLFIT (R-24): the columns fill the text area.
+            let gaps: Vec<i32> = (0..widths.len())
+                .map(|j| column_gaps_tw.get(j).copied().unwrap_or(column_gap_tw))
+                .collect();
             SectionFrame {
                 text_top_tw: page.margins.top.get(),
                 text_bottom_tw: page.height.get() - page.margins.bottom.get(),
@@ -3390,8 +3408,8 @@ pub(crate) fn compose_document(
                 },
                 column_count,
                 column_gap_tw,
-                column_widths_tw: section.column_widths.iter().map(|w| w.get()).collect(),
-                column_gaps_tw: section.column_spaces.iter().map(|s| s.get()).collect(),
+                column_widths_tw: crate::columns::fitted_widths(&widths, &gaps, filo),
+                column_gaps_tw,
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
@@ -3759,6 +3777,8 @@ pub(crate) fn compose_document(
                                 // L-ROWFIT-BOTTOM: the page height feeds
                                 // the translated-body clamp (layout law).
                                 page_height_tw: document.sections[section_index].page.height.get(),
+                                table_gap_tw: (!props.tblp_x_spec_center)
+                                    .then(|| props.right_from_text.map_or(0, |gap| gap.get())),
                             });
                             // C3c (law L-TFPUSH): the first content
                             // paragraph after this float anchors
@@ -3890,13 +3910,25 @@ pub(crate) fn compose_document(
             }
             let (leading, breaks) = column_breaks(paragraph);
             let own_widths = &sections[section_index].column_widths_tw;
+            let own_runs = column_runs
+                .get(&paragraphs.len())
+                .filter(|_| !own_widths.is_empty());
             let (wrap_tw, wrap_pt) = if own_widths.is_empty() {
                 wrap_widths[section_index]
             } else {
-                let width = own_widths[(column + leading) % own_widths.len()];
+                let own = own_runs.map_or(column + leading, |runs| runs[0].1 as usize);
+                let width = own_widths[own % own_widths.len()];
                 (width, f64::from(width) / 20.0)
             };
             column += breaks;
+            // The lines behind the first column, each with how much wider
+            // its own column is.
+            let turns: Vec<(usize, i32)> = own_runs.map_or_else(Vec::new, |runs| {
+                let turned = runs[1..].iter();
+                turned
+                    .map(|(line, own)| (*line, own_widths[*own as usize] - wrap_tw))
+                    .collect()
+            });
             let thread = thread(&resolved, wrap_tw, wrap_pt);
             // T18a (I-08 amendment, ratifica differita): the
             // first-line box applies unless the numbering is
@@ -5358,7 +5390,24 @@ pub(crate) fn compose_document(
                             &mut drops,
                         )?
                     } else {
-                        compose_segment(&walk, &mirrored, number, first_box, &mut table, seg_final)?
+                        compose_turning_segment(
+                            &walk,
+                            &mirrored,
+                            number,
+                            first_box,
+                            &mut table,
+                            seg_final,
+                            &turns,
+                            placed_lines.len(),
+                        )
+                        .and_then(|mut pairs| {
+                            if let Some(metrics) = walk.blank_break_metrics(segment, &mut table)? {
+                                for (flow, _) in &mut pairs {
+                                    flow.metrics = metrics;
+                                }
+                            }
+                            Ok(pairs)
+                        })?
                     }
                 };
                 if segment.closes_page
@@ -12418,7 +12467,11 @@ fn compose_cell_paragraph(
                 fonts,
                 seg_final,
             )?;
-            if segment.is_space_only() && segment.image.is_none() && segment.math.is_none() {
+            if let Some(metrics) = walk.blank_break_metrics(segment, fonts)? {
+                for (flow, _) in &mut pairs {
+                    flow.metrics = metrics;
+                }
+            } else if segment.is_space_only() && segment.image.is_none() && segment.math.is_none() {
                 let mark = walk.pilcrow_metrics(fonts)?;
                 for (flow, _) in &mut pairs {
                     flow.metrics = merge_metrics(flow.metrics, mark);
@@ -14110,6 +14163,29 @@ impl Walk<'_> {
         Ok((flow, placed))
     }
 
+    /// The metrics of a line around a hard break that shows no text (law
+    /// L-BLANKBREAK, R-28): the run of the break that closes it, the mark
+    /// behind the last one. `None` when the line reads its own content.
+    fn blank_break_metrics(
+        &self,
+        segment: &Segment<'_>,
+        table: &mut FontTable,
+    ) -> Result<Option<LineMetrics>, EngineError> {
+        if segment.image.is_some() || segment.math.is_some() {
+            return Ok(None);
+        }
+        if let Some(run) = segment.break_run {
+            let bare = segment.chunks.is_empty();
+            return bare
+                .then(|| self.pilcrow_metrics_of(run, table))
+                .transpose();
+        }
+        let blank = segment.chunks.is_empty() || segment.is_space_only();
+        (segment.after_line_break && blank)
+            .then(|| self.pilcrow_metrics(table))
+            .transpose()
+    }
+
     /// The single line of the paragraph's STYLE: its face and its size,
     /// without the paragraph mark and without the runs.
     fn style_single_tw(&self, table: &mut FontTable) -> Result<i32, EngineError> {
@@ -15745,6 +15821,7 @@ fn collect_freeforms(
                         y_tw: 0,
                         width_tw: line.position.width_tw,
                         height_tw: line.position.height_tw,
+                        shadow: None,
                     });
                 }
                 _ => {}
@@ -15815,6 +15892,9 @@ fn collect_connector(
     let thickness = f64::from(stroke_width_tw);
     let first = line_end(connector.start, start, stop, thickness);
     let last = line_end(connector.end, stop, start, thickness);
+    let shadow = connector
+        .shadow
+        .or_else(|| styles.theme_shadow(connector.style_effect?));
     let part = |points: Vec<(i32, i32)>,
                 fill,
                 stroke: Option<docx_model::Color>,
@@ -15832,12 +15912,22 @@ fn collect_connector(
         y_tw: 0,
         width_tw: width,
         height_tw: height,
+        shadow: None,
     };
     let seat = |end: &Option<LineEndInk>, bare| match end {
         Some((_, joint)) => *joint,
         None => bare,
     };
     let line = vec![seat(&first, (from_x, from_y)), seat(&last, (to_x, to_y))];
+    if shadow.is_some() {
+        let mut cast = part(line.clone(), None, Some(ink), stroke_width_tw);
+        cast.shadow = shadow;
+        for (outline, _) in [&first, &last].into_iter().flatten() {
+            cast.subpaths.push(outline.clone());
+            cast.subpaths_closed.push(true);
+        }
+        out.push(cast);
+    }
     out.push(part(line, None, Some(ink), stroke_width_tw));
     for (outline, _) in [first, last].into_iter().flatten() {
         out.push(part(outline, Some(ink), None, 0));
@@ -15971,8 +16061,10 @@ fn normalize_stroke(
         y_tw: 0,
         width_tw: 0,
         height_tw: 0,
+        shadow: None,
     }
 }
+
 /// Normalize one painted freeform onto its anchor-relative box (G3,
 /// lotto 30, law L-VMFREEFORM): the member geometry passes through
 /// the group transform (the measured L5-200 chain - the purple
@@ -16036,6 +16128,7 @@ fn normalize_freeform(
         y_tw: 0,
         width_tw: 0,
         height_tw: 0,
+        shadow: None,
     }
 }
 
@@ -17058,7 +17151,11 @@ impl FloatLanes {
     /// table is not of the measured shape.
     fn of(table: &Table, column_tw: i32, styles: &Styles, legacy_cellmar: bool) -> Option<Self> {
         let props = table.props.floating.as_ref()?;
-        if !is_column_float(table) {
+        let in_text = is_column_float(table)
+            || (is_text_float(table)
+                && props.horz_anchor == docx_model::HorzAnchor::Margin
+                && !props.horz_anchor_absent);
+        if !in_text {
             return None;
         }
         let shift_tw = if legacy_cellmar {
@@ -17067,7 +17164,11 @@ impl FloatLanes {
             0
         };
         let grid_tw: i32 = table.grid.iter().map(|column| column.get()).sum();
-        let table_left_tw = props.tblp_x.map_or(0, |x| x.get()) - shift_tw;
+        let table_left_tw = if props.tblp_x_spec_center {
+            (column_tw - grid_tw) / 2
+        } else {
+            props.tblp_x.map_or(0, |x| x.get()) - shift_tw
+        };
         let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
         let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
         let right_tw = table_left_tw + grid_tw + right_gap_tw;
@@ -17715,6 +17816,31 @@ fn compose_segment(
     table: &mut FontTable,
     final_flow: bool,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    compose_turning_segment(walk, chunks, number, first_box, table, final_flow, &[], 0)
+}
+
+/// `compose_segment` for a paragraph that goes on in columns of another
+/// width (law L-COLFLOW, R-24): `turns` gives the line each of them opens
+/// with and how much wider it is, `opened` the lines above the segment.
+#[allow(clippy::too_many_arguments)]
+fn compose_turning_segment(
+    walk: &Walk<'_>,
+    chunks: &[Chunk<'_>],
+    number: usize,
+    first_box: Option<&FirstLineBox>,
+    table: &mut FontTable,
+    final_flow: bool,
+    turns: &[(usize, i32)],
+    opened: usize,
+) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    let turned_box = |wider_tw: i32| {
+        let width_tw = (walk.box_width_tw + wider_tw).max(1);
+        FirstLineBox {
+            left_tw: walk.box_left_tw,
+            width_tw,
+            width_pt: f64::from(width_tw) / 20.0,
+        }
+    };
     let tail_glue = walk.tail_glue(final_flow);
     let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let shaped = if shape_runs.is_empty() {
@@ -17731,23 +17857,40 @@ fn compose_segment(
             // first-line box; the lines after an embedded page
             // break (R-12 D8) or a hard line break (T18b) resume
             // the thread.
-            let broken = if number == 0
+            let mut broken = if number == 0
                 && let Some(first) = first_box
             {
                 break_cell_or_body(shaped, walk, first.width_pt, walk.width_pt, tail_glue)
             } else {
                 break_cell_or_body(shaped, walk, walk.width_pt, walk.width_pt, tail_glue)
             };
+            let mut boxes: Vec<(usize, FirstLineBox)> = Vec::new();
+            for &(line, wider_tw) in turns {
+                let at = line.saturating_sub(opened);
+                let Some(start) = broken.get(at).map(|line| line.glyph_start) else {
+                    break;
+                };
+                let turned = turned_box(wider_tw);
+                broken.truncate(at);
+                broken.extend(shaped.break_lines_from_tail_glue(
+                    start,
+                    turned.width_pt,
+                    walk.compression(),
+                    tail_glue,
+                ));
+                boxes.push((at, turned));
+            }
             if broken.is_empty() {
                 pairs.push(walk.pilcrow(table)?);
             } else {
                 for (index, line) in broken.iter().enumerate() {
                     // The first-line box belongs to the paragraph's
                     // first line only.
+                    let turned = boxes.iter().rfind(|(at, _)| *at <= index);
                     let first = if number == 0 && index == 0 {
                         first_box
                     } else {
-                        None
+                        turned.map(|(_, turned)| turned)
                     };
                     pairs.push(walk.line(shaped, line, &line_runs, &checkboxes, first, table)?);
                 }
@@ -19500,12 +19643,18 @@ fn compose_textbox_paragraph(
             .iter()
             .any(|chunk| !chunk.text.is_empty() || chunk.checkbox.is_some());
         let has_tab_chunks = segment.chunks.iter().any(|chunk| chunk.tab);
-        if !has_visible && !has_tab_chunks && !segment.closes_page && !segment.after_page_break {
+        let blank = walk.blank_break_metrics(segment, table)?;
+        if blank.is_none()
+            && !has_visible
+            && !has_tab_chunks
+            && !segment.closes_page
+            && !segment.after_page_break
+        {
             // Empty segment - skip unless it's a hard break
             continue;
         }
 
-        if !has_visible && !has_tab_chunks {
+        if blank.is_none() && !has_visible && !has_tab_chunks {
             // Hard break or page break - advance baseline
             // Use default line metrics for the step
             let props = styles.resolve_run(para, &Run::default());
@@ -19581,14 +19730,20 @@ fn compose_textbox_paragraph(
             )?
         } else {
             let mirrored = mirror_tabs(&segment.chunks);
-            compose_segment(
+            let mut pairs = compose_segment(
                 &walk,
                 &mirrored,
                 number,
                 first_box.as_ref(),
                 table,
                 glue_final && number + 1 == segment_list.len(),
-            )?
+            )?;
+            if let Some(metrics) = blank {
+                for (flow, _) in &mut pairs {
+                    flow.metrics = metrics;
+                }
+            }
+            pairs
         };
 
         // The table-exit anchor (L-TXBX-TBL): the first line

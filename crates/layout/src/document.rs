@@ -589,6 +589,9 @@ pub struct Freeform {
     pub width_tw: i32,
     /// The box height in twips.
     pub height_tw: i32,
+    /// Set on a freeform that is the shadow of its outlines (L-SHADOW,
+    /// R-29): it draws that instead of a fill and a stroke.
+    pub shadow: Option<docx_model::Shadow>,
 }
 
 /// The layout input (I-06): sections, paragraphs and tables,
@@ -4609,7 +4612,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     let mut float_barrier: Option<(i32, i32, usize, u32)> = None;
     // C3c (G3, law L-TFFLOW-TBL): the float's right edge - the
     // side lane of the following in-flow table (L4-120).
-    let mut float_right_tw: Option<i32> = None;
+    let mut float_sides_tw: Option<(i32, i32, i32)> = None;
     while bi < blocks.len() {
         // The page-count backstop (the 6 dic 2026 incident: the
         // page-taller row loop grew a conversion to 72,7 GB of
@@ -6120,28 +6123,31 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // C3c (G3, law L-TFFLOW-TBL, the L4-120 release
                 // note): an in-flow TABLE following the float
                 // anchors BELOW the float's exit when its right
-                // edge does not fit the side lane (the column
-                // right minus the float's right edge minus the
-                // 180-tw `fromText`); the narrow table and the
-                // paragraphs keep the beside flow (the sonda
-                // `TMP\g3\c3c\l4120-sonda1`: wide table under the
-                // footprint, narrow beside, paragraph beside).
+                // edge does not fit the side lane; the paragraphs
+                // keep the beside flow.
+                // L-FLOATTBL (R-21): a table that meets the float
+                // slides to its right when it fits there, the gap
+                // aside.
+                let mut slide_tw = 0;
                 if table.top_float.is_none()
                     && pages.len() == float_dep_page
                     && let Some(dep) = float_dep
-                    && let Some(float_right) = float_right_tw
-                    && frame.column_left_tw(column.current)
-                        + table.left_offset_tw
-                        + table.grid.iter().sum::<i32>()
-                        > frame.column_left_tw(column.current) + frame.column_width_tw
-                            - float_right
-                            - 180
+                    && let Some((float_left, float_right, gap)) = float_sides_tw
+                    && let own_left = frame.column_left_tw(column.current) + table.left_offset_tw
+                    && let width = table.grid.iter().sum::<i32>()
+                    && own_left < float_right + gap
+                    && own_left + width > float_left
                     // L-FLOATGAP: as for a paragraph, the spacing counts.
                     && content_bottom_tw(&Some(dep), doc) > natural_top_tw(&last, doc, 0)
                 {
-                    last = Some(dep);
-                    float_dep = None;
-                    float_right_tw = None;
+                    let column_right = frame.column_left_tw(column.current) + frame.column_width_tw;
+                    if float_right + width <= column_right {
+                        slide_tw = float_right + gap - own_left;
+                    } else {
+                        last = Some(dep);
+                        float_dep = None;
+                        float_sides_tw = None;
+                    }
                 }
                 let top_float = table.top_float;
                 let pages_before = pages.len();
@@ -6253,7 +6259,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         Some(f) => {
                             frame.column_left_tw(column.current) + table.left_offset_tw + f.x_tw
                         }
-                        None => frame.column_left_tw(column.current) + table.left_offset_tw,
+                        None => {
+                            let beside = pages.len() == pages_before;
+                            frame.column_left_tw(column.current)
+                                + table.left_offset_tw
+                                + if beside { slide_tw } else { 0 }
+                        }
                     };
                     // T28c law L5: a continuation page of the table
                     // re-opens with the leading header run before
@@ -7916,20 +7927,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         } else {
                             last_before
                         };
-                        // C3c (L-TFFLOW-TBL): the float's right edge
-                        // feeds the side lane of the next in-flow
-                        // table (the opening column's geometry -
+                        // C3c (L-TFFLOW-TBL): the float's left edge
+                        // and the start of the lane on its right
+                        // place the next in-flow table (the opening column's geometry -
                         // declared approximation, the floats of the
                         // park never cross a column; G3 L-PGFLOAT:
                         // a page-anchored X reads the page edge
                         // here too).
-                        float_right_tw = top_float.map(|f| {
+                        float_sides_tw = top_float.and_then(|f| {
                             let left = if f.x_page {
                                 f.x_tw + table.left_offset_tw
                             } else {
                                 frame.column_left_tw(column.current) + table.left_offset_tw + f.x_tw
                             };
-                            left + table.grid.iter().sum::<i32>()
+                            let gap = f.table_gap_tw?;
+                            Some((left, left + table.grid.iter().sum::<i32>(), gap))
                         });
                     }
                 }

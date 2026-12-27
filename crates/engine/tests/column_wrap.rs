@@ -23,7 +23,7 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use engine::{Engine, EngineOptions};
+use engine::{Composed, Engine, EngineOptions};
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
 const RPR: &str = concat!(
@@ -44,6 +44,16 @@ fn words(column_break: bool) -> String {
 
 /// How many lines start at each x, from the left.
 fn lines_per_column(body: String, cols: &str) -> Vec<usize> {
+    let mut columns = BTreeMap::new();
+    for line in &compose(body, cols).document.pages[0].lines {
+        if let Some(run) = line.runs.first() {
+            *columns.entry(run.x_tw.get()).or_insert(0) += 1;
+        }
+    }
+    columns.into_values().collect()
+}
+
+fn compose(body: String, cols: &str) -> Composed {
     let dir = TempDir::new("column-wrap");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let sectpr = format!(
@@ -68,14 +78,7 @@ fn lines_per_column(body: String, cols: &str) -> Vec<usize> {
         fonts: font_config(&dir),
     })
     .expect("the hermetic engine builds");
-    let composed = engine.compose(&docx).expect("the fixture composes");
-    let mut columns = BTreeMap::new();
-    for line in &composed.document.pages[0].lines {
-        if let Some(run) = line.runs.first() {
-            *columns.entry(run.x_tw.get()).or_insert(0) += 1;
-        }
-    }
-    columns.into_values().collect()
+    engine.compose(&docx).expect("the fixture composes")
 }
 
 const UNEQUAL: &str = concat!(
@@ -94,4 +97,47 @@ fn each_column_wraps_at_its_own_width() {
 fn the_paragraphs_behind_a_break_stay_in_its_column() {
     let body = [words(false), words(true), words(false), words(true)].concat();
     assert_eq!(lines_per_column(body, UNEQUAL), [2, 8, 2]);
+}
+
+/// The left edge of each column of the first page from the first one,
+/// with the widest line in it, in words of five characters.
+fn words_per_column(body: String, cols: &str) -> Vec<(i32, usize)> {
+    let mut columns = BTreeMap::new();
+    for line in &compose(body, cols).document.pages[0].lines {
+        if let Some(run) = line.runs.first() {
+            let glyphs: usize = line.runs.iter().map(|run| run.glyphs.len()).sum();
+            let widest = columns.entry(run.x_tw.get()).or_insert(0);
+            *widest = glyphs.div_ceil(5).max(*widest);
+        }
+    }
+    let first = *columns.keys().next().expect("a column");
+    columns.into_iter().map(|(x, n)| (x - first, n)).collect()
+}
+
+#[test]
+fn text_that_flows_on_wraps_at_the_width_of_the_new_column() {
+    // L-COLFLOW (`sonda373.py`): one long paragraph, then many short ones.
+    let long = format!(
+        r#"<w:p><w:r>{RPR}<w:t>{}</w:t></w:r></w:p>"#,
+        ["aaaa"; 2000].join(" ")
+    );
+    let widest = |body| {
+        let columns = words_per_column(body, UNEQUAL);
+        columns.into_iter().map(|(_, n)| n).collect::<Vec<_>>()
+    };
+    assert_eq!(widest(long), [6, 3, 8]);
+    assert_eq!(widest(words(false).repeat(200)), [6, 3, 8]);
+}
+
+#[test]
+fn the_columns_fill_the_page_in_proportion() {
+    // L-COLFIT (`sonda374.py`): a column with the half gaps beside it takes
+    // its share of the 9026 twips, the gaps keep their width.
+    let cols = concat!(
+        r#"<w:cols w:num="2" w:space="720" w:equalWidth="0"><w:col w:w="2000" w:space="200"/>"#,
+        r#"<w:col w:w="2800"/></w:cols>"#
+    );
+    // 2100 of 5000 is 3790: 3690 twips and seven words, from 3890 on 5136.
+    let body = words(false).repeat(200);
+    assert_eq!(words_per_column(body, cols), [(0, 7), (3890, 10)]);
 }

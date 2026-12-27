@@ -292,3 +292,55 @@ fn behind_a_split_table_the_text_starts_at_the_page_top() {
     // Without room beside the rest of the table all of it goes below.
     assert_eq!(row_of_word(9800, &rest), 7);
 }
+
+/// The float of the margin frame, centred on it.
+fn centred_float(width: i32, rows: usize) -> String {
+    margin_float(width, 0, rows).replace(r#"w:tblpX="0""#, r#"w:tblpXSpec="center""#)
+}
+
+#[test]
+fn the_text_runs_beside_a_table_of_the_margin() {
+    // L-FLOATMARGIN (`sonda364.py`, `sonda370.py`).
+    assert_eq!(last(margin_float(4000, 0, 6), &par("", WORD)), (4182, 1));
+    assert_eq!(last(margin_float(4000, 3000, 6), &par("", WORD)), (2, 1));
+    assert_eq!(last(centred_float(4000, 6), &par("", WORD)), (2, 1));
+    // Centred, 123 twips are left on each side.
+    assert_eq!(last(centred_float(9300, 6), &par("", WORD)), (2, 7));
+}
+
+/// Where a table of one word, `width` wide, lands after a float: the
+/// slide from its own place and the row.
+fn table_after(float: String, width: i32) -> (i32, i32) {
+    let table = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="{0}" w:type="dxa"/><w:tblLayout w:type="fixed"/>"#,
+            r#"</w:tblPr><w:tblGrid><w:gridCol w:w="{0}"/></w:tblGrid><w:tr><w:tc><w:tcPr>"#,
+            r#"<w:tcW w:w="{0}" w:type="dxa"/></w:tcPr>{1}</w:tc></w:tr></w:tbl>"#
+        ),
+        width,
+        par("", WORD)
+    );
+    let alone = last(String::new(), &table);
+    let (x, row) = last(float, &table);
+    (x - alone.0, row)
+}
+
+#[test]
+fn a_table_behind_a_float_goes_beside_it() {
+    // L-FLOATTBL (`sonda372.py`): right of the float when it fits there,
+    // the gap aside.
+    assert_eq!(table_after(margin_float(3000, 0, 4), 1000), (3180, 1));
+    assert_eq!(table_after(margin_float(3000, 0, 4), 6906), (3180, 1));
+    assert_eq!(table_after(margin_float(3000, 0, 4), 6907), (0, 5));
+    assert_eq!(table_after(float(3000, 0, 4), 1000), (3180, 1));
+    // Left of it the table keeps its place, up to the border.
+    assert_eq!(table_after(margin_float(3000, 1000, 4), 1000), (0, 1));
+    assert_eq!(table_after(margin_float(3000, 6000, 4), 3000), (0, 1));
+    assert_eq!(table_after(margin_float(3000, 1000, 4), 3000), (4180, 1));
+}
+
+#[test]
+fn a_table_behind_a_centred_float_keeps_its_place() {
+    assert_eq!(table_after(centred_float(3000, 4), 3000), (0, 1));
+    assert_eq!(table_after(centred_float(3000, 4), 9000), (0, 1));
+}

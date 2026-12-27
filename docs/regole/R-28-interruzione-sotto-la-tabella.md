@@ -26,3 +26,14 @@ pagine (R-21, L-FLOATCONT).
 - restano interi i paragrafi con numerazione, quelli in cornice e quelli dopo un sommario.
 
 Test: `float_beside.rs`. Casi reali: L5-175, L5-179, L5-180, L5-182.
+
+## L-BLANKBREAK — le righe vuote intorno a un «a capo» (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Vale nel corpo, nelle celle e nelle caselle di testo.
+
+- Una riga che contiene **solo** il `w:br` che la chiude è alta come il carattere del tratto che porta il `w:br`.
+- La riga dopo l'**ultimo** `w:br`, se è vuota o contiene solo spazi, è alta come il **segno di paragrafo**; gli spazi non contano.
+
+Prima le celle usavano sempre il segno di paragrafo, le caselle saltavano del tutto queste righe e nel corpo contavano gli spazi.
+
+Evidenza: `sonda376.py` (96 su 96), `sonda356.py` (49 su 49). Test: `blank_break.rs`. Casi reali: L5-201, L5-217 e L5-222 (da B ad A), L4-093.

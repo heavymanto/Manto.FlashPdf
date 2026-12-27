@@ -63,7 +63,7 @@ pub use paragraph::{
 pub use parser::parse;
 pub use run::{
     BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, Hyperlink, LineEnd,
-    LineEndShape, LineEndSize, PositionalTab, PtabAlignment, PtabRelative, Revision, RevisionKind,
+    LineEndShape, LineEndSize, Shadow, PositionalTab, PtabAlignment, PtabRelative, Revision, RevisionKind,
     Run, RunContent, RunProps, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind,
     UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlStroke, WpgLine,
 };

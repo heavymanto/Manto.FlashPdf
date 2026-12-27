@@ -39,12 +39,35 @@ vanno sotto la tabella. Senza quello spazio tutto va sotto, come prima.
 Evidenza: `sonda357.py` (11 su 12), `sonda364.py` (tutti i casi con `clear` e spazio a lato). Documenti: L5-175 da D ad A, L5-179, L5-180.
 Test: `float_beside.rs`.
 
+## 4. L-FLOATMARGIN — tabella ancorata al margine (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+La legge 1 vale anche con `w:horzAnchor="margin"`, con ogni `tblpY`. Con `w:tblpXSpec="center"` il bordo sinistro è
+(colonna − larghezza) / 2. Resta esclusa la tabella con `tblpY` negativo che non dichiara `horzAnchor` (L5-173).
+
+Evidenza: `sonda364.py` (da 90 a 114 casi su 126), `sonda370.py`. Test: `float_beside.rs`.
+
+## 5. L-FLOATTBL — una tabella normale dopo una flottante (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Conta solo se le due tabelle si incontrano, in altezza e in larghezza.
+
+- Se finisce entro il bordo sinistro della flottante, o comincia dopo il suo bordo destro più `rightFromText`, resta al suo posto.
+- Altrimenti va a destra della flottante, a `rightFromText` dal bordo, se **bordo destro + larghezza** sta nella colonna
+  (la distanza non entra nel conto).
+- Altrimenti va sotto.
+- Se la flottante è centrata (`tblpXSpec="center"`) la tabella resta sempre al suo posto, anche sovrapposta.
+
+Evidenza: `sonda372.py` (82 su 84; in modalità 14, 46 su 48), `sonda371.py` (da 17 a 62 su 81). Test: `float_beside.rs`.
+Prima la tabella non si spostava mai di lato (L-TFFLOW-TBL).
+
 ## Lacune dichiarate
+
+- **Tabella centrata** che incontra una flottante staccata dal margine: LibreOffice la lascia al suo posto (`sonda372.py`, 2 casi).
+- **Testo sui due lati** di una flottante centrata: LibreOffice riempie la stessa riga a sinistra e a destra (`sonda370.py`).
+- **Rientro sporgente** accanto alla flottante: LibreOffice lo conserva, noi no (`sonda370.py`, casi `rien`).
+- `tblpXSpec="left"` e `"right"`, `horzAnchor="page"` con testo accanto: misurati in `sonda370.py`, non ancora fatti.
 
 - Se la prima parola entra ma una successiva no, LibreOffice manda sotto solo il resto; noi l'intero
   paragrafo.
 - Testo su entrambi i lati della stessa riga: noi usiamo un lato solo.
 - Spazio sotto i 300 twip con a capo nel paragrafo: LibreOffice lascia accanto la prima riga.
 - Paragrafi con tabulazioni, immagini, formule o note: vanno sotto, non misurati.
-- **Testo accanto a una tabella con `horzAnchor="margin"`** (`sonda364.py`, 24 casi): LibreOffice lo mette accanto, noi sotto.
-- **Testo dopo una tabella divisa** (`sonda187.py`, `sonda364.py`): un paragrafo con testo va accanto al pezzo continuato; noi sotto.
