@@ -1003,6 +1003,9 @@ struct RowPlacement {
     /// continuation re-opens the next page as an EMPTY slot (the
     /// walk's `usize::MAX` resume cursor).
     trailing_split: bool,
+    /// The after that does not fit is lost: the minimum height of the
+    /// row holds its text on the page (law L-ONECELL, R-32).
+    after_falls: bool,
 }
 
 /// One nested-table row fragment placed inside a host cell (T22b):
@@ -2706,6 +2709,15 @@ fn place_row_lines(
     let fills_page = row.tr_height.is_some_and(|height| {
         height.rule == HeightRule::AtLeast && content_top.saturating_add(height.val.get()) > bottom
     });
+    // L-ONECELL (R-32, `sonda387.py`): in a row of a single cell a minimum
+    // height that runs past the line before the last one keeps the text.
+    let one_cell = row.cells.len() == 1 && table.nested.is_none() && table.top_float.is_none();
+    let held_past = |line_bottom: i32| {
+        row.tr_height.is_some_and(|height| {
+            height.rule == HeightRule::AtLeast
+                && content_top.saturating_add(height.val.get()) > line_bottom
+        })
+    };
     if cursor.is_empty()
         && !page_empty
         && empty_cell_overflows(row, content_top, bottom, fills_page)
@@ -2855,7 +2867,7 @@ fn place_row_lines(
                         // 26.2.7.3 reference of L4-163 (declared lacuna).
                         let opens_last = cl == 0 && cb + 1 == block_list.len();
                         let after = if (opens_last || cl + 1 == para.lines.len())
-                            && row.cells.len() > 1
+                            && (row.cells.len() > 1 || one_cell && !held_past(line_bottom))
                             && !fills_page
                             && lines.iter().any(|l: &PageCellLine| l.cell == ci)
                         {
@@ -2916,6 +2928,7 @@ fn place_row_lines(
                                     content_bottom,
                                     remaining: vec![CellCursor::at(ci, cb, cl)],
                                     trailing_split: false,
+                                    after_falls: false,
                                 };
                             }
                             // L-FLOATWIDOW (R-32, `sonda304.py`): in a
@@ -3212,6 +3225,17 @@ fn place_row_lines(
         && remaining.iter().all(beside)
         && content_bottom > bottom
         && (over(false) || !over(true) || !nested.is_empty());
+    let last = lines.len().checked_sub(2).map(|at| &lines[at].box_tw);
+    let after_falls = trailing_split
+        && one_cell
+        && !row.cant_split
+        && cursor.is_empty()
+        && nested.is_empty()
+        && match last {
+            Some(above) => held_past(above.y0_tw + above.height_tw),
+            // A line alone needs the whole minimum on the page.
+            None => held_past(line_bottom) && !fills_page,
+        };
     // A cell with a single line keeps it and its after stays behind: the
     // piece ends at the deepest line, or at an exit that fits.
     // The text of a merged cell runs beside the row and does not count.
@@ -3235,6 +3259,7 @@ fn place_row_lines(
         },
         remaining,
         trailing_split,
+        after_falls,
     }
 }
 
@@ -3248,6 +3273,7 @@ fn whole_row(row: &TableRowFlow, content_bottom: i32) -> RowPlacement {
             .map(|cell| CellCursor::at(cell, 0, 0))
             .collect(),
         trailing_split: false,
+        after_falls: false,
     }
 }
 
@@ -3533,6 +3559,7 @@ fn place_nested_rows(
             content_bottom,
             remaining,
             trailing_split,
+            after_falls: _,
         } = place_row_lines(
             tables,
             ti,
@@ -6190,6 +6217,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // fragments 580 + 5260). `None` on every fresh row
                 // and after the completion consumes it.
                 let mut resume_box: Option<i32> = None;
+                // L-ONECELL (R-32): the piece to come holds only what is
+                // left of the minimum height, not the after.
+                let mut bare_piece = false;
                 // C1 (G3, L4-081): the keep-move whole-move loop guard - the
                 // retract never fires TWICE for the same pending row. A second
                 // consecutive whole-move of the same row proves the retract
@@ -6845,7 +6875,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     } else {
                         table.rows[active].own_border_top_tw
                     };
-                    let declared_box = if resume.is_none() || header_copy {
+                    let mut declared_box = if resume.is_none() || header_copy {
                         declared_box_tw(&doc.tables, ti, active, left_tw, content_top, box_own_bt)
                     } else {
                         None
@@ -6967,6 +6997,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // 1) keeps the whole-move closed.
                             fit_bottom = fit_bottom
                                 .max(ext + doc.tables[ti].rows[active].border_bottom_tw + 1);
+                        }
+                    }
+                    if placement.after_falls
+                        && let Some(floor) = split_floor
+                    {
+                        let text =
+                            placement.content_bottom + table.rows[active].margin_bottom_tw - b;
+                        if b + floor <= row_fit_bottom {
+                            placement.trailing_split = false;
+                            declared_box = Some(floor.max(text));
+                        } else {
+                            bare_piece = true;
                         }
                     }
                     // L-VMERGE-PAGES (R-18): the text of a merged cell
@@ -7345,7 +7387,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         Some(left) => {
                                             resume_box = None;
                                             floor_extended = true;
-                                            natural.max(b + left)
+                                            if std::mem::take(&mut bare_piece) {
+                                                b + left
+                                            } else {
+                                                natural.max(b + left)
+                                            }
                                         }
                                         None => natural,
                                     }

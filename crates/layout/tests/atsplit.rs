@@ -643,4 +643,7 @@ fn a_minimum_height_lets_the_after_of_one_cell_fall() {
     let (kept, next) = one_cell(2, 400, atleast(1000));
     assert_eq!((kept, next[0].0, next[0].2, next[1].0), (2, 10, 0, 11));
     assert!(next[0].1 < 300, "{next:?}");
+    // A line alone stays on the page either way.
+    assert_eq!(one_cell(1, 900, atleast(700)).1[0].0, 11);
+    assert_eq!(one_cell(1, 900, atleast(100)).1[0].0, 10);
 }
