@@ -12117,7 +12117,8 @@ fn compose_cell_paragraph(
     // reference that resolves becomes its sequence-number chunk (the
     // body law of T21b, mirrored), and the placed lines record the
     // note flows they carry for the layout's note areas.
-    let segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
+    let mut segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
+    anchors_first(&mut segment_list);
     let cell_stops = (!ctx.rotated
         && matches!(walk.alignment, Alignment::Left | Alignment::Justify))
     .then(|| {

@@ -227,3 +227,7 @@ Evidenza: `sonda418.py` da 18 a 36 su 42, `sonda416.py` da 5 a 30 su 40. Test: `
 
 **Lacune:** le righe con tabulazioni del paragrafo d'ancora usano ancora tutta la larghezza; una riga divisa in due conta due
 volte per vedove e orfane.
+
+**Celle di tabella** (`sonda419.py`): anche lì l'oggetto in mezzo o in fondo alla frase non la spezza e non aggiunge righe.
+Lacuna: nelle celle il testo non gira ancora attorno all'oggetto (nessun documento del corpus ha testo e un oggetto da aggirare
+nella stessa cella).
