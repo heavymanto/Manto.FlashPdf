@@ -831,6 +831,9 @@ struct CellCursor {
     block: usize,
     line: usize,
     inner: Vec<CellCursor>,
+    /// The block already stands on the last page and only takes its room
+    /// again (L-AFTERROOM).
+    ghost: bool,
 }
 
 impl CellCursor {
@@ -840,6 +843,7 @@ impl CellCursor {
             block,
             line,
             inner: Vec::new(),
+            ghost: false,
         }
     }
 }
@@ -2679,12 +2683,14 @@ fn place_row_lines(
         // fresh row (empty cursor) and the slot pass walk every
         // cell from its first block.
         let mut inner: &[CellCursor] = &[];
+        let mut ghost = false;
         if !slot && !cursor.is_empty() {
             match cursor.iter().find(|c| c.cell == ci) {
                 Some(resumed) => {
                     cb = resumed.block;
                     cl = resumed.line;
                     inner = &resumed.inner;
+                    ghost = resumed.ghost;
                 }
                 None => {
                     ci += 1;
@@ -2831,6 +2837,11 @@ fn place_row_lines(
                         } else {
                             0
                         };
+                        if std::mem::take(&mut ghost) {
+                            prev = Some(CellAnchor::Line((pp, cl, baseline)));
+                            cl += 1;
+                            continue;
+                        }
                         let fit_bottom_line = baseline + descent_tw(&eff) + after;
                         if !slot
                             && !host_line
@@ -2895,7 +2906,35 @@ fn place_row_lines(
                                     return whole_row(row, content_top - row_bt(table, ri));
                                 }
                             }
-                            remaining.push(CellCursor::at(ci, cb, cl));
+                            // L-AFTERROOM (R-32, `sonda337.py`): without
+                            // a height of the row, a paragraph alone in
+                            // the piece whose after does not fit takes
+                            // its room again on the next page.
+                            let mut own = lines.iter().filter(|l| l.cell == ci);
+                            let alone = own.next().filter(|_| own.next().is_none());
+                            let above = alone.filter(|above| {
+                                let para = &cell.paragraphs[above.paragraph];
+                                let eff =
+                                    effective_metrics(&para.line_rule, &para.lines[above.line]);
+                                let exit = above.baseline_tw
+                                    + descent_tw(&eff)
+                                    + exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw)
+                                    + para.spacing_after_tw.max(0);
+                                cl == 0
+                                    && row.tr_height.is_none()
+                                    && para.lines.len() == 1
+                                    && !para.contextual_spacing
+                                    && matches!(cb.checked_sub(1).map(|b| block_list[b]),
+                                        Some(CellBlock::Paragraph(p)) if p == above.paragraph)
+                                    && exit > bottom
+                            });
+                            remaining.push(match above {
+                                Some(_) => CellCursor {
+                                    ghost: true,
+                                    ..CellCursor::at(ci, cb - 1, 0)
+                                },
+                                None => CellCursor::at(ci, cb, cl),
+                            });
                             break 'blocks;
                         }
                         // LARGE (law L-SPLIT-CONT): a line the
@@ -3010,6 +3049,7 @@ fn place_row_lines(
                             block: cb,
                             line: row,
                             inner,
+                            ghost: false,
                         });
                         break 'blocks;
                     }
