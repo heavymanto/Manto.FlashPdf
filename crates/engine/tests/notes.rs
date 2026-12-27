@@ -35,7 +35,7 @@
 //! D = 44, line step 220, first baseline 896, text bottom 16118, text
 //! left 720. A superscript at 11 pt renders at 6.4 pt raised 74 twips
 //! (the T12d grid). The separator band starts at 718, runs 2880 twips
-//! long, 10 thick, topping 104 twips above the first note line.
+//! long, 10 thick, topping 90 twips above the first note line.
 
 mod support;
 
@@ -276,11 +276,11 @@ fn footnote_renders_the_area_end_to_end() {
     assert_eq!(note_line.runs[2].size_pt, 11.0);
 
     // The separator band: 2 tw left of the column, 2880 long, 10
-    // thick, topping 104 tw above the first note line top.
+    // thick, topping 90 tw above the first note line top.
     let rule = separator(&pages[0]);
     assert_eq!(rule.x0_tw.get(), 718);
     assert_eq!(rule.x1_tw.get(), 3598);
-    assert_eq!(rule.top_tw.get(), 15794);
+    assert_eq!(rule.top_tw.get(), 15808);
     assert_eq!(rule.thickness_tw.get(), 10);
     assert_eq!(rule.color, None, "the Word default black");
 }
@@ -371,11 +371,11 @@ fn endnote_renders_in_flow_with_roman_auto_marks() {
         "ii Secondo"
     );
 
-    // The separator tops 104 tw above the first endnote line top.
+    // The separator tops 90 tw above the first endnote line top.
     let rule = separator(&pages[0]);
     assert_eq!(rule.x0_tw.get(), 718);
     assert_eq!(rule.x1_tw.get(), 3598);
-    assert_eq!(rule.top_tw.get(), 1496);
+    assert_eq!(rule.top_tw.get(), 1510);
     assert_eq!(rule.thickness_tw.get(), 10);
 }
 
