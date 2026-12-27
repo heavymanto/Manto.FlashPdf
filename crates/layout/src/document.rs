@@ -658,7 +658,8 @@ pub struct Document {
     pub empty_box_hosts: Vec<usize>,
     /// L-WORDBELOW (I-06 amendment, R-29): the lines that go below the
     /// object beside them, as (paragraph, line, twips), in order. A line
-    /// that opens a page does not drop.
+    /// that opens a page does not drop. [`SAME_LINE`] keeps the line on
+    /// the baseline of the one before it (L-BOTHSIDES, R-29).
     pub line_drops: Vec<(usize, usize, i32)>,
     /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
     /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
@@ -3970,6 +3971,7 @@ fn assign_anchored_images(
     pages: &mut [Page],
     doc: &Document,
     barrier_tops: &std::collections::HashMap<usize, i32>,
+    leads: &[i32],
 ) {
     // Build paragraph -> page index map
     let para_to_page = paragraph_start_pages(pages);
@@ -4004,7 +4006,8 @@ fn assign_anchored_images(
                     None
                 }
             });
-            let mut positioned = position_anchored_image(img, frame, doc, page);
+            let lead_tw = leads[img.paragraph_index];
+            let mut positioned = position_anchored_image(img, frame, doc, page, lead_tw);
             if let Some(y_tw) = barrier_y {
                 positioned.y_tw = y_tw;
             }
@@ -4086,6 +4089,10 @@ fn find_paragraph_box_top_on_page(
     frame.text_top_tw
 }
 
+/// The drop of a line that goes on beside the one before it, at the other
+/// side of an object (law L-BOTHSIDES, R-29).
+pub const SAME_LINE: i32 = i32::MIN;
+
 /// The page each body-space paragraph STARTS on (G3, law
 /// L-ANCHOR-TXBX): the FIRST page carrying one of its lines - an
 /// anchor run rides the paragraph's first portion (the L5-186 cover
@@ -4118,6 +4125,7 @@ fn assign_textboxes(
     pages: &mut [Page],
     doc: &Document,
     textbox_tops: &std::collections::HashMap<usize, i32>,
+    leads: &[i32],
 ) {
     // Build paragraph -> page index map (reuse the same logic as anchored images)
     let para_to_page = paragraph_start_pages(pages);
@@ -4176,7 +4184,13 @@ fn assign_textboxes(
                 tb.position.v_relative,
                 docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
             ) {
+                // L-ANCHORLEAD (R-45).
+                let lead_tw = match tb.position.v_relative {
+                    docx_model::TextboxRelative::Text => leads[tb.paragraph_index],
+                    _ => 0,
+                };
                 find_paragraph_box_top_on_page(&pages[page_idx], tb.paragraph_index, frame)
+                    - lead_tw
             } else {
                 find_paragraph_baseline_on_page(&pages[page_idx], doc, tb.paragraph_index, frame)
             };
@@ -4327,6 +4341,7 @@ fn position_anchored_image(
     frame: &SectionFrame,
     doc: &Document,
     page: &Page,
+    lead_tw: i32,
 ) -> AnchoredImage {
     // L-ANCH-V (N2-6, errata of the T22d reading): the vertical
     // origin of a PARAGRAPH-relative anchor is the anchor
@@ -4340,7 +4355,8 @@ fn position_anchored_image(
     // baseline origin (the column-relative vertical axis is not
     // measured otherwise).
     let origin_tw = if img.position.vertical.relative_from == docx_model::RelativeFrom::Paragraph {
-        find_paragraph_box_top_on_page(page, img.paragraph_index, frame)
+        // L-ANCHORLEAD (R-45): above its space before and its border.
+        find_paragraph_box_top_on_page(page, img.paragraph_index, frame) - lead_tw
     } else {
         find_paragraph_baseline_on_page(page, doc, img.paragraph_index, frame)
     };
@@ -4667,6 +4683,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     let mut active_barriers: Vec<(i32, i32)> = Vec::new();
     let mut barrier_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
     let mut textbox_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
+    // L-ANCHORLEAD (R-45): what stands between the origin of the objects
+    // of a paragraph and its first line, by paragraph.
+    let mut leads = vec![0; doc.paragraphs.len()];
 
     let mut bi = 0usize;
     // The line a re-entered paragraph block resumes from (the
@@ -5000,6 +5019,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // after a table block). N2-1 stage C: the
                     // topAndBottom barrier may move it below the
                     // region.
+                    let mut opening_before = 0;
                     let mut baseline = match last {
                         None => {
                             // N2-4 (law L-WT2): a mid-page continuous
@@ -5040,7 +5060,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // compat flag the entry renders the
                                 // 100 tw flag constant instead
                                 // (`compat.txt`, +5.0 measured).
-                                baseline += match para.before_autospacing {
+                                opening_before = match para.before_autospacing {
                                     _ if section_page_top => section_before,
                                     Some(true) => {
                                         if doc.spacing_sum {
@@ -5051,7 +5071,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     }
                                     _ => para.spacing_before_tw,
                                 };
+                                baseline += opening_before;
                             }
+                            opening_before += kept_before;
                             baseline
                         }
                         Some(LastUnit::Para {
@@ -5220,11 +5242,28 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         .line_drops
                         .binary_search_by_key(&(pi, li), |&(para, line, _)| (para, line))
                     {
-                        baseline += doc.line_drops[at].2;
+                        baseline = match (doc.line_drops[at].2, &last) {
+                            (SAME_LINE, Some(LastUnit::Para { baseline_tw, .. })) => *baseline_tw,
+                            (SAME_LINE, _) => baseline,
+                            (drop_tw, _) => baseline + drop_tw,
+                        };
                     }
                     // L-KEEPPICTURE: the seat an anchor sent to the next
                     // page could not take.
                     let mut refused_seat_tw: Option<i32> = None;
+                    if li == 0 {
+                        let above = bi.checked_sub(1).map(|above| blocks[above]);
+                        let joined = matches!(above, Some(FlowBlock::Paragraph(above))
+                            if (para.sides.between && doc.paragraphs[above].sides.between)
+                                || (last.is_some() && shares_box(doc, above, pi)));
+                        let border = border_tw(para.border_top.as_ref());
+                        leads[pi] = if joined { 0 } else { border }
+                            + match last {
+                                Some(LastUnit::Para { .. }) => kept_before_tw(doc, last, para),
+                                Some(LastUnit::Cell { .. }) => para.spacing_before_tw.max(0),
+                                None => opening_before,
+                            };
+                    }
                     let para_top = baseline - ascent_tw(&eff);
                     let anchored: &[Barrier] = match barriers.get(&pi) {
                         Some(list) if li == 0 => list,
@@ -5243,7 +5282,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let by_paragraph = barrier.v_origin == BarrierOrigin::Paragraph;
                         let object = barrier.image_index.or(barrier.textbox_index).is_some();
                         let mut region_base = match barrier.v_origin {
-                            BarrierOrigin::Paragraph => para_top + barrier.offset_tw,
+                            BarrierOrigin::Paragraph => para_top - leads[pi] + barrier.offset_tw,
                             BarrierOrigin::Margin => frame.text_top_tw + barrier.offset_tw,
                             BarrierOrigin::Page => barrier.offset_tw,
                         };
@@ -5366,6 +5405,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         active_barriers.push((region_top, region_bottom));
                     }
                     active_barriers.sort_unstable();
+                    let own_region = anchored
+                        .iter()
+                        .any(|barrier| barrier.v_origin == BarrierOrigin::Paragraph);
                     let mut jumps = 0;
                     active_barriers.retain(|&(region_top, region_bottom)| {
                         let top = baseline - ascent_tw(&eff);
@@ -5382,6 +5424,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     para.spacing_before_tw
                                         - doc.paragraphs[*paragraph].spacing_after_tw.max(0)
                                 }
+                                // L-ANCHORLEAD: the host keeps its own.
+                                _ if li == 0 && own_region => leads[pi],
                                 _ => 0,
                             };
                             baseline = region_bottom + before_tw.max(0) + ascent_tw(&eff);
@@ -8369,9 +8413,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         }
     }
     // T22d: assign anchored images to their pages
-    assign_anchored_images(&mut pages, doc, &barrier_tops);
+    assign_anchored_images(&mut pages, doc, &barrier_tops, &leads);
     // T22e: assign VML textboxes to their pages
-    assign_textboxes(&mut pages, doc, &textbox_tops);
+    assign_textboxes(&mut pages, doc, &textbox_tops, &leads);
     // L-DIAG-210 (iii): the out-of-flow frame paragraphs sit at their
     // absolute frame position.
     assign_frame_paragraphs(&mut pages, doc);

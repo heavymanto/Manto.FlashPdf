@@ -33,7 +33,8 @@ mod table;
 
 pub use document::{
     AnchoredImage, BoxSides, Document, FramePosition, Freeform, HfVariantClamps, LineFlow,
-    LineNoteRef, NoteFlow, Notes, ParagraphFlow, SectionFrame, Textbox, VmlLineBarrier, paginate,
+    LineNoteRef, NoteFlow, Notes, ParagraphFlow, SAME_LINE, SectionFrame, Textbox, VmlLineBarrier,
+    paginate,
 };
 pub use error::LayoutError;
 pub use page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};

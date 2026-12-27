@@ -29,7 +29,7 @@ Per un riquadro di testo DrawingML (`wps`) ancorato con `wp:wrapSquare`:
 
 **Lacune dichiarate:** oltre i 200 twip una parola più larga dello spazio viene spezzata, in LibreOffice scende sotto;
 un ospite con testo il cui riquadro non entra nella pagina in LibreOffice passa alla pagina seguente, da noi no; con posto
-su entrambi i lati LibreOffice riempie prima il sinistro e poi il destro della stessa riga, noi solo il più largo
+su entrambi i lati LibreOffice riempie prima il sinistro e poi il destro della stessa riga (dal giro 41 anche noi, L-BOTHSIDES)
 (`sonda193.py`, casi «pieno»).
 
 ## L-BESIDEINDENT — i rientri accanto a un ostacolo (26 dicembre 2026, LibreOffice 26.2.7.3)
@@ -200,3 +200,34 @@ Una linea dritta con un'ombra esterna (`a:outerShdw`) la disegna come **una sola
 **Lacune dichiarate**: colore preso dal tema (`a:schemeClr`: LibreOffice disegna l'ombra, qui manca); con `blurRad="0"` LibreOffice usa un tracciato e non un'immagine; con sfocature di circa 1 pt è più fitto (10 pixel per punto); ombre di rettangoli e altre forme (misurate in `sonda377.py`, nessun caso nel corpus).
 
 Evidenza: `sonda377.py`; `s378` (varianti di L5-201). Test: `line_shadow.rs`. Caso reale: L5-201 (da D ad A).
+
+## L-BOTHSIDES: il testo sui due lati
+
+Misura del 27 dicembre 2026, LibreOffice 26.2.7.3. Quando l'oggetto comincia a destra del rientro del paragrafo e finisce prima
+del suo margine destro, ogni riga riempie **prima il lato sinistro, poi il destro**, sulla stessa linea di base:
+
+- il lato sinistro va dal rientro (quello di prima riga sulla prima) al bordo dell'oggetto meno la distanza, il destro dal
+  bordo più la distanza al margine del paragrafo; a destra il rientro **non** si aggiunge;
+- ciascun pezzo si allinea o si giustifica nel proprio spazio;
+- non c'è una larghezza minima: un lato resta vuoto solo se la parola successiva non ci entra;
+- la riga è alta quanto il più alto dei due pezzi;
+- un oggetto tutto a sinistra del rientro non sposta nulla.
+
+Evidenza: `sonda417.py`, da 6 a 28 su 33. Test: `wrap_beside.rs`, `img_wrap_axes.rs` (il valore precedente, solo a destra, era
+calcolato con la regola del lato più largo).
+
+## L-ANCHORFIRST: il punto della frase non conta
+
+Un oggetto ancorato in mezzo o in fondo a una frase si comporta come se fosse in testa al paragrafo: la frase non si spezza e
+il testo gli scorre attorno dalla prima riga. Prima il testo dopo l'ancora andava a capo. Non si passa oltre un'interruzione di
+pagina o di colonna. Un paragrafo con tabulazioni non chiude più la fascia: i paragrafi seguenti restano accanto all'oggetto.
+
+Evidenza: `sonda418.py` da 18 a 36 su 42, `sonda416.py` da 5 a 30 su 40. Test: `anchor_lead.rs`. Caso reale: L5-206 pagina 1
+(l'indirizzo della licenza copriva il logo).
+
+**Lacune:** le righe con tabulazioni del paragrafo d'ancora usano ancora tutta la larghezza; una riga divisa in due conta due
+volte per vedove e orfane.
+
+**Celle di tabella** (`sonda419.py`): anche lì l'oggetto in mezzo o in fondo alla frase non la spezza e non aggiunge righe.
+Lacuna: nelle celle il testo non gira ancora attorno all'oggetto (nessun documento del corpus ha testo e un oggetto da aggirare
+nella stessa cella).

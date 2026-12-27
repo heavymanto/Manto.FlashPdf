@@ -43,3 +43,19 @@ Documento: L6-233, da 34 a 35 pagine come il riferimento. Test: `engine/tests/im
 - Paragrafo ancora di cinque righe di cui una sola va alla pagina dopo (`lungo28`): noi ne portiamo due.
 - Caselle senza posto valido: restano dove sono dichiarate.
 - L-KEEPPICTURE è misurata solo con P subito prima dell'ancora e il titolo subito prima di P.
+
+## L-ANCHORLEAD: l'oggetto parte sopra lo spazio prima
+
+Misura del 27 dicembre 2026, LibreOffice 26.2.7.3. L'origine verticale di una figura o di una casella ancorata al proprio
+paragrafo è il fondo del paragrafo precedente **più il suo `after`** (la cima dell'area in testa al documento, il fondo della
+tabella dopo una tabella). Il `before` del paragrafo d'ancora e il suo bordo superiore, con la distanza, stanno **sotto**
+quell'origine: spostano il testo, non l'oggetto. In testa a pagina `before` è già soppresso e non cambia nulla.
+
+- Vale con ogni compatibilità (15, 14, assente, `doNotUseHTMLParagraphAutoSpacing`) e per ogni scorrimento del testo.
+- Con lo scorrimento sopra e sotto il testo riparte dal fondo dell'oggetto più quello stesso spazio.
+- Corregge la lettura precedente («la cima della prima riga»), presa su casi senza `before`.
+
+Evidenza: `sonda414.py` 84/84, `sonda415.py` 80/84. Test: `anchor_lead.rs`. Casi reali: L5-188, L5-189, L5-190, L5-229.
+
+**Lacune:** dopo una tabella il testo del paragrafo d'ancora di una casella non scorre attorno ad essa (i 4 casi mancanti);
+senza `settings.xml` LibreOffice somma `after` e `before`, noi prendiamo il maggiore; le forme VML disegnate non sono misurate.
