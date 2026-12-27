@@ -174,8 +174,7 @@ riga, anche se il suo spazio dopo non entra, in alcuni casi che dipendono dall'*
 - le due celle finiscono entrambe il loro testo sulla stessa riga e lo spazio dopo non entra in nessuna delle due: restano entrambe;
 - è l'ultima riga della cella e l'altra cella, che continua, si ferma alla stessa altezza: resta.
 
-Non basta che l'altra cella arrivi più in basso. In L4-101, pagina 3, la riga resta quando la quarta cella ha almeno dieci
-paragrafi e passa quando ne ha nove (`sonda352.py`): lì la riga di tabella è già al secondo pezzo. Serve una regola unica prima di scrivere codice.
+Il caso di L4-101, pagina 3, è spiegato da L-CLEANCUT (in fondo).
 
 ## L-ONECELL — la riga di una sola cella (27 dicembre 2026, LibreOffice 26.2.7.3)
 
@@ -192,3 +191,24 @@ Evidenza: `sonda385.py` (da 68 a 98 su 123), `sonda387.py` (soglie a passo di me
 di 100 e 200 twip e due o tre righe, tranne un passo). Documento: L4-163 pagina 1. Test: `layout/tests/atsplit.rs`.
 Lacune: con uno spazio dopo di 400 twip LibreOffice a volte sposta la riga intera; il pezzo vuoto dopo una riga di testo sola è
 più basso di circa 7 pt.
+
+## L-CLEANCUT — una cella più a destra che si ferma fra due paragrafi (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Eccezione a L-SPLITLAST. L'ultima riga di un paragrafo, il cui spazio dopo non entra nella pagina, **resta** se l'ultima cella
+della riga che continua sulla pagina seguente:
+
+- sta più a destra;
+- si ferma esattamente fra due paragrafi, con almeno una riga di testo già sulla pagina;
+- non arriva più in basso della riga in questione.
+
+Una cella pulita più a sinistra, una cella finita o una ferma a metà paragrafo non cambiano nulla. In una tabella flottante il
+paragrafo che, lasciando l'ultima riga, se ne andrebbe intero (due o tre righe, controllo delle vedove) passa comunque.
+
+Evidenza: `sonda388.py` (da 248 a 323 su 390), `sonda389.py` (126 su 144, tre celle e tabelle flottanti), nessuna sonda precedente
+peggiorata. Documento: L4-101, pagine 3-9. Test: `layout/tests/atsplit.rs`.
+Lacune: se la cella pulita arriva più in basso le misure discordano (con paragrafi di quattro righe a volte resta) e si tiene la
+regola generale; le tre righe del paragrafo flottante non sono misurate.
+
+**Non imitato:** in L4-101, pagina 10, LibreOffice sposta intera una riga che divide se la tabella flottante ha meno righe **dopo**
+(`sonda390.py`, `sonda391.py`: divisa con al massimo tre righe seguenti, intera con quattro o più). Il risultato dipende
+dai suoi passaggi ripetuti e non dalla pagina: nessuna regola locale lo descrive.
