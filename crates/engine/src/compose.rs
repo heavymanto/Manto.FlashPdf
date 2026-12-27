@@ -4521,7 +4521,11 @@ pub(crate) fn compose_document(
                         let source_index = all_textbox_lines.len();
                         all_textbox_lines.push(textbox_composed_lines);
                         let mut position = textbox.position.clone();
-                        position.height_tw = position.height_tw.max(needed_tw);
+                        if needed_tw > position.height_tw
+                            || (needed_tw > 0 && holds_only_text(textbox))
+                        {
+                            position.height_tw = needed_tw;
+                        }
                         all_textboxes.push(layout::Textbox {
                             image_index: None,
                             position,
@@ -18749,6 +18753,22 @@ fn corner_radius(position: &docx_model::TextboxPosition) -> f64 {
 
 fn corner_radius_tw(position: &docx_model::TextboxPosition) -> i32 {
     corner_radius(position).round() as i32
+}
+
+/// Whether every run of a box is text the box measures: a picture or a
+/// nested shape it skips would make the box too short (L-BOXGROW).
+fn holds_only_text(textbox: &docx_model::Textbox) -> bool {
+    textbox.blocks.iter().all(|block| match block {
+        docx_model::Block::Paragraph(para) => para.runs.iter().all(|run| {
+            !run.content.iter().any(|content| {
+                matches!(
+                    content,
+                    RunContent::Image(_) | RunContent::Textbox(_) | RunContent::Math(_)
+                )
+            })
+        }),
+        _ => false,
+    })
 }
 
 /// The lines of a box, and the height they need when the box fits its
