@@ -1655,7 +1655,7 @@ pub fn assemble_document(
             }
             // Stable by baseline: the body lines precede the cell
             // lines of the same baseline (the body walked first).
-            lines.sort_by_key(|line| line.baseline_tw.get());
+            sort_lines(&mut lines);
             let to_render_rule = |rule: &layout::PageRule| RenderRule {
                 x0_tw: mantoconvert_units::Twips::new(rule.x0_tw),
                 x1_tw: mantoconvert_units::Twips::new(rule.x1_tw),
@@ -9828,6 +9828,30 @@ fn grow_regions(tables: &[ComposedTable], rows: &mut [ComposedTableRow]) {
             }
         }
     }
+}
+
+/// Orders the lines of a page by baseline. The pieces of a rotated line
+/// follow its first one, the lowest on the page, as they are read.
+fn sort_lines(lines: &mut Vec<RenderLine>) {
+    let mut keyed: Vec<(i32, RenderLine)> = Vec::with_capacity(lines.len());
+    let x_of = |line: &RenderLine| line.runs.first().map(|run| run.x_tw);
+    for line in lines.drain(..) {
+        let own = line.baseline_tw.get();
+        let key = match keyed.last() {
+            Some((key, before))
+                if line.rotated
+                    && before.rotated
+                    && x_of(before) == x_of(&line)
+                    && own < before.baseline_tw.get() =>
+            {
+                *key
+            }
+            _ => own,
+        };
+        keyed.push((key, line));
+    }
+    keyed.sort_by_key(|(key, _)| *key);
+    lines.extend(keyed.into_iter().map(|(_, line)| line));
 }
 
 /// The lines on the page of the model row `row`, also when they stand

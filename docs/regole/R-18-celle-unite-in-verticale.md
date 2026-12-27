@@ -64,6 +64,10 @@ l'ultima riga (caso `j`); celle unite che contengono tabelle e celle ruotate res
 Casi reali: L5-214 da C a B, L5-219 con tutte le parole. **Residui**: immagini e formule restano diritte; nelle
 intestazioni il testo resta orizzontale (dichiarato in `FallbackDecision`); `tbRl` non è trattato.
 
+**Cella ruotata divisa fra due pagine: misurata, non fatta** (`sonda453.py`, 54 casi, solo L5-219). LibreOffice spezza il testo sull'altezza
+delle righe della prima pagina; se lì non entra nella larghezza della cella, lo porta tutto sulla seconda e lo spezza di nuovo. Noi lo spezziamo
+sull'altezza dell'intera unione e lo lasciamo sulla prima. I pezzi di una riga ruotata sono scritti nel PDF nell'ordine di lettura.
+
 ## 2-quater. L-VALIGN-EACHPIECE — `vAlign` nelle righe divise fra due pagine
 
 Quando una riga passa di pagina, **ogni pezzo è una scatola a sé**: le linee che una cella ha su quella pagina si allineano
