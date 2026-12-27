@@ -3352,6 +3352,7 @@ pub struct ComposedCellParagraph {
 /// the flow blocks the paginator reads (T17d) and render through
 /// the assembly (T17e). Engine-internal since T13 (I-08 Q5): the
 /// entry points are `Engine::convert`/`Engine::compose`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn compose_document(
     document: &Document,
     styles: &Styles,
