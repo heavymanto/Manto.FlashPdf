@@ -299,6 +299,41 @@ fn float_exit_tw(doc: &Document, host_of: &[Option<usize>], last: &LastUnit) -> 
     )
 }
 
+/// The departing unit as a table pushed below the float sees it: the rules
+/// and the lead of the exit do not merge with the table's own (L-FLOATTBL).
+/// The spacing after stays with the boundary between the two.
+fn lowered_to_exit(doc: &Document, host_of: &[Option<usize>], dep: LastUnit) -> LastUnit {
+    let mut dep = dep;
+    let exit_tw = float_exit_tw(doc, host_of, &dep).map(|tw| tw - trailing_after_tw(doc, &dep));
+    let drop_tw = exit_tw
+        .zip(content_bottom_tw(&Some(dep), doc))
+        .map_or(0, |(exit_tw, bottom_tw)| exit_tw - bottom_tw);
+    if let LastUnit::Cell { baseline_tw, .. } = &mut dep {
+        *baseline_tw += drop_tw;
+    }
+    dep
+}
+
+/// The height of a whole table laid without a page bottom, its rules
+/// included (L-FLOATTBL).
+fn table_height_tw(doc: &Document, ti: usize) -> i32 {
+    let table = &doc.tables[ti];
+    let mut bottom_tw = 0;
+    for (ri, row) in table.rows.iter().enumerate() {
+        let rule_tw = if ri == 0 {
+            table.entry_bt_tw
+        } else {
+            row.cells_top_tw
+        };
+        let content_top = bottom_tw + rule_tw + row.margin_top_tw;
+        let placed = place_row_lines(&doc.tables, ti, ri, 0, content_top, i32::MAX, true, &[]);
+        let declared_tw = row.tr_height.map_or(0, |height| height.val.get());
+        bottom_tw = (placed.content_bottom + row.margin_bottom_tw)
+            .max(bottom_tw.saturating_add(declared_tw));
+    }
+    bottom_tw + table.rows.last().map_or(0, |row| row.border_bottom_tw)
+}
+
 /// The note-aggregation state of the walk (T31l, law L-NOTECONT;
 /// ratifica differita): the DEFERRED flows of the page under
 /// construction (they do not fit the aggregated stack and continue
@@ -4846,6 +4881,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     match (above, float_exit_tw(doc, &host_of, &dep)) {
                         (Some(top_tw), Some(bottom_tw)) => {
                             float_barrier = Some((top_tw, bottom_tw, pages.len(), column.current));
+                            // A table after the paragraph may still meet it.
+                            float_dep = Some(dep);
                         }
                         _ => {
                             last = Some(dep);
@@ -6326,13 +6363,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     && own_left < float_right + gap
                     && own_left + width > float_left
                     // L-FLOATGAP: as for a paragraph, the spacing counts.
-                    && content_bottom_tw(&Some(dep), doc) > natural_top_tw(&last, doc, 0)
+                    && let natural_tw = natural_top_tw(&last, doc, 0)
+                    && content_bottom_tw(&Some(dep), doc) > natural_tw
+                    // It keeps its place when all of it fits above the float.
+                    && !float_top_tw.zip(natural_tw).is_some_and(|(top_tw, natural_tw)| {
+                        natural_tw + table_height_tw(doc, ti) <= top_tw
+                    })
                 {
                     let column_right = frame.column_left_tw(column.current) + frame.column_width_tw;
                     if float_right + width <= column_right {
                         slide_tw = float_right + gap - own_left;
                     } else {
-                        last = Some(dep);
+                        last = Some(lowered_to_exit(doc, &host_of, dep));
                         float_dep = None;
                         float_sides_tw = None;
                     }

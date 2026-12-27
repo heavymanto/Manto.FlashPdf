@@ -53,11 +53,15 @@ Conta solo se le due tabelle si incontrano, in altezza e in larghezza.
 - Se finisce entro il bordo sinistro della flottante, o comincia dopo il suo bordo destro più `rightFromText`, resta al suo posto.
 - Altrimenti va a destra della flottante, a `rightFromText` dal bordo, se **bordo destro + larghezza** sta nella colonna
   (la distanza non entra nel conto).
-- Altrimenti va sotto.
+- Altrimenti va sotto, al punto di L-FLOATEXIT: bordo inferiore e avanzo d'interlinea della flottante si sommano al bordo della
+  tabella, non si fondono come fra due tabelle attaccate.
+- Se però **tutta** la tabella, bordi compresi, entra sopra la flottante, resta sopra; il testo dopo incontra ancora la flottante.
+- I paragrafi in mezzo fra le due non cambiano nulla.
 - Se la flottante è centrata (`tblpXSpec="center"`) la tabella resta sempre al suo posto, anche sovrapposta.
 
 Evidenza: `sonda372.py` (82 su 84; in modalità 14, 46 su 48), `sonda371.py` (da 17 a 62 su 81). Test: `float_beside.rs`.
 Prima la tabella non si spostava mai di lato (L-TFFLOW-TBL).
+Per gli ultimi punti, misurati dopo: `sonda440.py` (33 su 33), `sonda441.py` (31 su 33). Documenti: L2-025 e L4-120 da B ad A.
 
 ## 6. L-FLOATEXIT — dove riparte il testo sotto la tabella (27 dicembre 2026, LibreOffice 26.2.7.3)
 
