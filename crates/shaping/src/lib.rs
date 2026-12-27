@@ -33,7 +33,9 @@ mod types;
 
 pub use hyphen::{HyphenLanguage, HyphenMark, Hyphenation};
 pub use lines::is_justified_east_asian;
-pub use metrics::{auto_box_tw, boundary_advance_tw, grid_line_advance_tw, line_advance_tw};
+pub use metrics::{
+    auto_box_tw, boundary_advance_tw, cell_tail_lead_tw, grid_line_advance_tw, line_advance_tw,
+};
 pub use shape::{Shaper, glyph_scale, text_scale};
 pub use types::{
     BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_COMPRESSION, K_JUSTIFY_ELLIPSIS_CLIFF,

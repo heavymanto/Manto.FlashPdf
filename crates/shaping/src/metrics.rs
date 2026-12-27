@@ -124,6 +124,12 @@ pub fn grid_line_advance_tw(prev: &LineMetrics, next: &LineMetrics, pitch: i32) 
     cells.max(1) * pitch
 }
 
+/// The space a cell keeps below its last line under `auto line`, over the
+/// single spacing.
+pub fn cell_tail_lead_tw(line: i32, style_single_tw: i32) -> i32 {
+    (f64::from(line - 240) / 240.0 * f64::from(style_single_tw)).trunc() as i32
+}
+
 /// The vertical step between the LAST line of one paragraph and
 /// the FIRST line of the next (I-05 amendment of 11 Nov 2026, R-04
 /// section 4.1 errata): the font-metric part only - the paragraph
