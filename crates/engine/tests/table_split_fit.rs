@@ -605,3 +605,46 @@ fn an_empty_paragraph_does_not_stay_alone_at_the_top_of_a_cell() {
     assert!(!first("empty-head-low", 400, 330));
     assert!(first("empty-head-tall", 400, 600));
 }
+
+#[test]
+fn a_merged_text_goes_on_beside_the_after_left_behind() {
+    // L-MERGEDSLOT (R-32, `sonda333.py`): the after that does not fit
+    // opens the next page even when a merged cell goes on beside it, and
+    // the merged text resumes there, not one row below.
+    let row = |left: &str, right: &str| {
+        let width = r#"<w:tcW w:w="4500" w:type="dxa"/>"#;
+        format!(
+            r#"<w:tr><w:tc><w:tcPr>{width}</w:tcPr>{left}</w:tc><w:tc><w:tcPr>{width}{right}</w:tc></w:tr>"#
+        )
+    };
+    let text = |after: i32, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:spacing w:after="{after}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let merged = "<w:p><w:r><w:t>uno</w:t><w:br/><w:t>due</w:t><w:br/><w:t>tre</w:t></w:r></w:p>";
+    let model = two_line_row(0);
+    let start = model.find("<w:tr>").expect("the row");
+    let end = model.find("</w:tr>").expect("its end") + "</w:tr>".len();
+    let body = [
+        fillers(63),
+        model[..start].to_string(),
+        row(
+            &text(400, "solo"),
+            &format!(r#"<w:vMerge w:val="restart"/></w:tcPr>{merged}"#),
+        ),
+        row(&text(0, "sotto"), "<w:vMerge/></w:tcPr><w:p/>"),
+        model[end..].to_string(),
+    ]
+    .concat();
+    // 538 twips are left: the piece ends with the line of the row's own
+    // text, and the merged text is cut there (`sonda339.py`).
+    let composed = compose_table(&TempDir::new("merged-slot"), &body);
+    let first = baselines(&composed, 0);
+    assert!(
+        first.contains(&15756) && !first.contains(&15976),
+        "{first:?}"
+    );
+    let next = baselines(&composed, 1);
+    assert_eq!(next[..3], [896, 1116, 720 + 220 + 400 + 176]);
+}
