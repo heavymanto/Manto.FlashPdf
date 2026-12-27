@@ -84,3 +84,14 @@ fn its_paragraph_has_the_text_size() {
     assert_eq!(step(&compose(&small(RULE))), step(&plain));
     assert!(step(&compose(&small(""))) < step(&plain));
 }
+
+#[test]
+fn behind_a_text_it_takes_a_line_of_its_own() {
+    let run = r#"<w:r><w:t>cc</w:t></w:r>"#;
+    let after = compose(&format!("<w:p>{run}<w:r>{RULE}</w:r></w:p>"));
+    let two = compose(&format!("<w:p>{run}</w:p><w:p/>"));
+    assert_eq!(step(&after), step(&two));
+    let top = |composed: &Composed| composed.document.pages[0].textboxes[0].y_tw.get();
+    let alone = compose(&format!("<w:p>{run}</w:p><w:p><w:r>{RULE}</w:r></w:p>"));
+    assert_eq!(top(&after), top(&alone));
+}
