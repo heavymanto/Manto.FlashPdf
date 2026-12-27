@@ -23,8 +23,27 @@ Test: `number_stops.rs`, `numbering_tab.rs`. Casi reali: L3-071 (da B ad A), L5-
 ## 2. L-COLWRAP — ogni colonna va a capo alla sua larghezza
 
 Con `w:equalWidth="0"` il testo va a capo alla larghezza della colonna in cui si trova, contata sulle
-interruzioni di colonna esplicite. Limite: il testo che trabocca da solo nella colonna dopo usa ancora la
-larghezza di quella di partenza.
+interruzioni di colonna esplicite. Per il testo che trabocca da solo nella colonna dopo vale L-COLFLOW.
+
+### L-COLFIT — le colonne riempiono la pagina (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Le larghezze dichiarate sono proporzioni. Ogni colonna conta con **metà degli spazi** che ha accanto (lo spazio dopo l'ultima
+non conta): questa misura diventa ⌊⌊misura·65535/somma⌋·area/65535⌋, con area = pagina meno margini. Gli spazi restano quelli
+dichiarati. Vale anche quando la somma torna: l'inizio di una colonna può arretrare di 1 twip.
+Evidenza: `sonda374.py`, 30 forme, entro 1–2 twip.
+
+### L-COLFLOW — il testo che trabocca (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Ogni riga va a capo alla larghezza della colonna in cui si trova; la coda di un paragrafo a cavallo si ricompone alla larghezza
+nuova. Il controllo di vedove e orfane guarda la coda **ricomposta**: se resta di una riga, il paragrafo le cede un'altra riga
+della colonna di partenza; se lì ne resterebbe una sola, passa tutto nella colonna nuova.
+
+Il motore lo impara dalle pagine: ricompone il documento finché le colonne sono stabili (al massimo 24 volte, solo se le
+colonne hanno larghezze diverse) e, quando un paragrafo torna in un posto già avuto, lo fissa con questa regola (`columns.rs`).
+Evidenza: `sonda375.py` (80 su 80), `sonda373.py` (da 0 a 45 su 48). Caso reale: L5-187 (da C a B).
+
+**Lacune:** paragrafi con tabulazioni, immagini o testo accanto a un oggetto che continuano nella colonna nuova; tabelle in
+colonne diverse.
 
 Test: `column_wrap.rs`. Casi reali: L5-227 (da D a C), L5-187.
 

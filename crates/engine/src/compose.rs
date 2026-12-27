@@ -3364,6 +3364,9 @@ pub(crate) fn compose_document(
     // L-BANDPAGE: the paragraphs that reach a later page than the object the
     // walk would run them beside, with their first line there.
     parted: &std::collections::BTreeMap<usize, usize>,
+    // L-COLFLOW: the columns the paragraphs stand in; without an entry the
+    // explicit column breaks tell.
+    column_runs: &crate::columns::ColumnRuns,
 ) -> Result<WalkOutput, EngineError> {
     let mut beside: Vec<(usize, usize)> = Vec::new();
     let mut sections: Vec<SectionFrame> = document
@@ -3379,6 +3382,12 @@ pub(crate) fn compose_document(
                 ColumnLayout::Multiple { count, space_tw } => (count, space_tw.get()),
             };
             let filo = page.width.get() - page.margins.left.get() - page.margins.right.get();
+            let widths: Vec<i32> = section.column_widths.iter().map(|w| w.get()).collect();
+            let column_gaps_tw: Vec<i32> = section.column_spaces.iter().map(|s| s.get()).collect();
+            // L-COLFIT (R-24): the columns fill the text area.
+            let gaps: Vec<i32> = (0..widths.len())
+                .map(|j| column_gaps_tw.get(j).copied().unwrap_or(column_gap_tw))
+                .collect();
             SectionFrame {
                 text_top_tw: page.margins.top.get(),
                 text_bottom_tw: page.height.get() - page.margins.bottom.get(),
@@ -3390,8 +3399,8 @@ pub(crate) fn compose_document(
                 },
                 column_count,
                 column_gap_tw,
-                column_widths_tw: section.column_widths.iter().map(|w| w.get()).collect(),
-                column_gaps_tw: section.column_spaces.iter().map(|s| s.get()).collect(),
+                column_widths_tw: crate::columns::fitted_widths(&widths, &gaps, filo),
+                column_gaps_tw,
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
@@ -3892,13 +3901,25 @@ pub(crate) fn compose_document(
             }
             let (leading, breaks) = column_breaks(paragraph);
             let own_widths = &sections[section_index].column_widths_tw;
+            let own_runs = column_runs
+                .get(&paragraphs.len())
+                .filter(|_| !own_widths.is_empty());
             let (wrap_tw, wrap_pt) = if own_widths.is_empty() {
                 wrap_widths[section_index]
             } else {
-                let width = own_widths[(column + leading) % own_widths.len()];
+                let own = own_runs.map_or(column + leading, |runs| runs[0].1 as usize);
+                let width = own_widths[own % own_widths.len()];
                 (width, f64::from(width) / 20.0)
             };
             column += breaks;
+            // The lines behind the first column, each with how much wider
+            // its own column is.
+            let turns: Vec<(usize, i32)> = own_runs.map_or_else(Vec::new, |runs| {
+                let turned = runs[1..].iter();
+                turned
+                    .map(|(line, own)| (*line, own_widths[*own as usize] - wrap_tw))
+                    .collect()
+            });
             let thread = thread(&resolved, wrap_tw, wrap_pt);
             // T18a (I-08 amendment, ratifica differita): the
             // first-line box applies unless the numbering is
@@ -5360,7 +5381,16 @@ pub(crate) fn compose_document(
                             &mut drops,
                         )?
                     } else {
-                        compose_segment(&walk, &mirrored, number, first_box, &mut table, seg_final)?
+                        compose_turning_segment(
+                            &walk,
+                            &mirrored,
+                            number,
+                            first_box,
+                            &mut table,
+                            seg_final,
+                            &turns,
+                            placed_lines.len(),
+                        )?
                     }
                 };
                 if segment.closes_page
@@ -17725,6 +17755,31 @@ fn compose_segment(
     table: &mut FontTable,
     final_flow: bool,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    compose_turning_segment(walk, chunks, number, first_box, table, final_flow, &[], 0)
+}
+
+/// `compose_segment` for a paragraph that goes on in columns of another
+/// width (law L-COLFLOW, R-24): `turns` gives the line each of them opens
+/// with and how much wider it is, `opened` the lines above the segment.
+#[allow(clippy::too_many_arguments)]
+fn compose_turning_segment(
+    walk: &Walk<'_>,
+    chunks: &[Chunk<'_>],
+    number: usize,
+    first_box: Option<&FirstLineBox>,
+    table: &mut FontTable,
+    final_flow: bool,
+    turns: &[(usize, i32)],
+    opened: usize,
+) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    let turned_box = |wider_tw: i32| {
+        let width_tw = (walk.box_width_tw + wider_tw).max(1);
+        FirstLineBox {
+            left_tw: walk.box_left_tw,
+            width_tw,
+            width_pt: f64::from(width_tw) / 20.0,
+        }
+    };
     let tail_glue = walk.tail_glue(final_flow);
     let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let shaped = if shape_runs.is_empty() {
@@ -17741,23 +17796,40 @@ fn compose_segment(
             // first-line box; the lines after an embedded page
             // break (R-12 D8) or a hard line break (T18b) resume
             // the thread.
-            let broken = if number == 0
+            let mut broken = if number == 0
                 && let Some(first) = first_box
             {
                 break_cell_or_body(shaped, walk, first.width_pt, walk.width_pt, tail_glue)
             } else {
                 break_cell_or_body(shaped, walk, walk.width_pt, walk.width_pt, tail_glue)
             };
+            let mut boxes: Vec<(usize, FirstLineBox)> = Vec::new();
+            for &(line, wider_tw) in turns {
+                let at = line.saturating_sub(opened);
+                let Some(start) = broken.get(at).map(|line| line.glyph_start) else {
+                    break;
+                };
+                let turned = turned_box(wider_tw);
+                broken.truncate(at);
+                broken.extend(shaped.break_lines_from_tail_glue(
+                    start,
+                    turned.width_pt,
+                    walk.compression(),
+                    tail_glue,
+                ));
+                boxes.push((at, turned));
+            }
             if broken.is_empty() {
                 pairs.push(walk.pilcrow(table)?);
             } else {
                 for (index, line) in broken.iter().enumerate() {
                     // The first-line box belongs to the paragraph's
                     // first line only.
+                    let turned = boxes.iter().rfind(|(at, _)| *at <= index);
                     let first = if number == 0 && index == 0 {
                         first_box
                     } else {
-                        None
+                        turned.map(|(_, turned)| turned)
                     };
                     pairs.push(walk.line(shaped, line, &line_runs, &checkboxes, first, table)?);
                 }
