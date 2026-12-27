@@ -112,6 +112,8 @@ fn glyph(id: u16, units: i32) -> LineGlyph {
         stretchable: false,
         advance_units: units,
         x_offset_pt: 0.0,
+        gap_tw: 0,
+        east_asian: false,
     }
 }
 
@@ -141,6 +143,8 @@ fn mark(id: u16, x_offset_pt: f64) -> LineGlyph {
         stretchable: false,
         advance_units: 0,
         x_offset_pt,
+        gap_tw: 0,
+        east_asian: false,
     }
 }
 
@@ -528,6 +532,8 @@ fn the_numbering_marker_keeps_natural_advances() {
                 // declared exemption): no units.
                 advance_units: 0,
                 x_offset_pt: 0.0,
+                gap_tw: 0,
+                east_asian: false,
             },
             LineGlyph {
                 id: 8,
@@ -536,6 +542,8 @@ fn the_numbering_marker_keeps_natural_advances() {
                 stretchable: false,
                 advance_units: 0,
                 x_offset_pt: 0.0,
+                gap_tw: 0,
+                east_asian: false,
             },
         ],
         actual: Vec::new(),
@@ -674,4 +682,57 @@ fn widths_floor_from_the_font_units() {
         "the law places the glyph at D = 509, got {}",
         runs[0].glyphs[0].advance_pt
     );
+}
+
+/// An East Asian glyph of one em on `run_index`: 220 tw at 11 pt.
+fn ideograph(run_index: usize) -> LineGlyph {
+    LineGlyph {
+        east_asian: true,
+        ..glyph_in_run(9, 1000, run_index)
+    }
+}
+
+/// The left edge of every placed glyph, in twips from the first one.
+fn origins(glyphs: Vec<LineGlyph>, runs: Vec<LineRun>, width_tw: i32) -> Vec<i32> {
+    let line = line(Alignment::Justify, false, glyphs, runs, 0.0);
+    let placed = place_line(&line, BOX_LEFT, width_tw);
+    let mut out = Vec::new();
+    for run in &placed {
+        let mut pen = f64::from(run.x_tw.get());
+        for glyph in &run.glyphs {
+            out.push(pen.round() as i32);
+            pen += glyph.advance_pt * 20.0;
+        }
+    }
+    out.iter().map(|x| x - out[0]).collect()
+}
+
+#[test]
+fn a_justified_line_widens_after_every_ideograph() {
+    // L-EASTJUSTIFY (R-03, `sonda361.py`): 44 tw over four places.
+    let glyphs = (0..5).map(|_| ideograph(0)).collect();
+    let x = origins(glyphs, vec![run(0)], 1144);
+    for (index, x) in x.iter().enumerate() {
+        // The advances are thousandths of an em: a twip of rounding.
+        assert!((x - 231 * index as i32).abs() <= 1, "{index}: {x}");
+    }
+}
+
+#[test]
+fn each_run_takes_the_whole_twips_of_its_places() {
+    // `sonda363.py`: three ideographs, two letters, two ideographs. Five
+    // places share 9 tw: the first run gets 5 of them, one on each glyph
+    // and the rest at its end; the last letter gets one.
+    let glyphs = vec![
+        ideograph(0),
+        ideograph(0),
+        ideograph(0),
+        glyph_in_run(1, 500, 1),
+        glyph_in_run(1, 500, 1),
+        ideograph(0),
+        ideograph(0),
+    ];
+    let x = origins(glyphs, vec![run(0), run(1)], 1328);
+    assert_eq!(x[3], 665);
+    assert_eq!(x[5], 665 + 220 + 1);
 }

@@ -63,6 +63,8 @@ fn glyph(id: u16, units: i32) -> LineGlyph {
         stretchable: false,
         advance_units: units,
         x_offset_pt: 0.0,
+        gap_tw: 0,
+        east_asian: false,
     }
 }
 
