@@ -666,7 +666,7 @@ fn a_line_fills_both_sides_of_an_object() {
     let at = |twips: i32| format!("<wp:posOffset>{}</wp:posOffset>", twips * 635);
     let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
     let dists = r#"distT="0" distB="0" distL="114300" distR="114300""#;
-    let body = wrap_paragraph_at(square, &at(3000), dists, &words(60));
+    let body = wrap_paragraph_at(square, &at(3000), dists, &words(200));
     let composed = compose(&dir, &body);
     let lines = &composed.document.pages[0].lines;
     let spot = |index: usize| {
@@ -685,10 +685,10 @@ fn a_line_fills_both_sides_of_an_object() {
     let last = lines.last().expect("the text has lines");
     assert_eq!(last.runs[0].x_tw.get(), left_tw, "full below the object");
     let glyphs: usize = lines.iter().map(|line| line.runs[0].glyphs.len()).sum();
-    assert!(glyphs >= 60 * 6);
+    assert!(glyphs >= 200 * 6);
 
     // The step of the page is the one of a line beside nothing.
-    let plain = compose(&dir, &text_paragraph(&words(60)));
+    let plain = compose(&dir, &text_paragraph(&words(200)));
     let plain = &plain.document.pages[0].lines;
     let step = |a: &[pdf_out::RenderLine], i: usize, j: usize| {
         a[j].baseline_tw.get() - a[i].baseline_tw.get()

@@ -250,10 +250,10 @@ fn a_page_anchored_square_wrap_maps_the_page_origin() {
     // The L5-210 shape: H=page 2857500 EMU (4500 tw from the page
     // left edge -> img [4500, 6500]), V=page 1270000 EMU (2000 tw
     // from the page top -> flow top 2000 - 720 = 1280, region
-    // [1280, 3280]). The right room wins -> narrow [6680, 11186] =
-    // width 4506 -> 6 words (41 glyphs), pen 6682. Lines 1-5 full
-    // (bottoms <= 1232 < 1280), 6-13 narrow, 14 (top 3289) full
-    // again. The image renders at the ABSOLUTE page coordinates
+    // [1280, 3280]). Lines 1-5 full (bottoms <= 1232 < 1280), 6-13
+    // beside, 14 (top 3289) full again. L-BOTHSIDES (R-29,
+    // `sonda417.py`): a line beside fills the left room [720, 4320] with
+    // 5 words, then the right one [6680, 11186] with 6 (41 glyphs). The image renders at the ABSOLUTE page coordinates
     // (4500, 2000) - not text_left/text_top + offset.
     let dir = TempDir::new("imgwrap-page");
     let body = anchor_paragraph(
@@ -261,7 +261,7 @@ fn a_page_anchored_square_wrap_maps_the_page_origin() {
         r#"relativeFrom="page"><wp:posOffset>1270000</wp:posOffset>"#,
         r#"<wp:wrapSquare wrapText="bothSides"/>"#,
         DISTS_SIDES_9PT,
-        &words(150),
+        &words(180),
     ) + &text_paragraph(&words(60));
     let composed = compose(&dir, &body);
 
@@ -286,7 +286,7 @@ fn a_page_anchored_square_wrap_maps_the_page_origin() {
     );
 
     let runs = first_runs(&composed);
-    assert!(runs.len() > 14, "the long text wraps: {:?}", runs.len());
+    assert!(runs.len() > 21, "the long text wraps: {:?}", runs.len());
     assert_eq!(
         runs[0],
         (722, 97),
@@ -294,17 +294,17 @@ fn a_page_anchored_square_wrap_maps_the_page_origin() {
     );
     assert_eq!(runs[4], (722, 97), "the fifth line is still full");
     assert_eq!(
-        runs[5],
-        (6682, 41),
-        "the sixth line (top 1265, bottom 1485 > 1280) narrows to 6 words"
+        (runs[5], runs[6]),
+        ((722, 34), (6682, 41)),
+        "the sixth line (top 1265, bottom 1485 > 1280) fills both sides"
     );
     assert_eq!(
-        runs[12],
-        (6682, 41),
+        (runs[19], runs[20]),
+        ((722, 34), (6682, 41)),
         "the thirteenth line (top 3036 < 3280) is still narrow"
     );
     assert_eq!(
-        runs[13],
+        runs[21],
         (722, 97),
         "the fourteenth line (top 3289 >= 3280) returns to the filo"
     );

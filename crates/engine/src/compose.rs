@@ -17316,6 +17316,12 @@ fn wrap_region_of(
     };
     Some(WrapBands {
         side,
+        zone: Some(Zone {
+            left_tw: img_x0,
+            right_tw: img_x1,
+            dist_left_tw: dist_l,
+            dist_right_tw: dist_r,
+        }),
         region_top_tw: v_off - dist_t,
         region_bottom_tw: v_off + img_height_tw + dist_b,
         tight_frontier,
@@ -17474,6 +17480,7 @@ impl FloatLanes {
     fn region(&self, top_tw: i32, height_tw: i32) -> WrapBands {
         WrapBands {
             side: Side::lane(self.right.0, self.right.1),
+            zone: None,
             region_top_tw: top_tw,
             region_bottom_tw: top_tw + height_tw,
             tight_frontier: None,
@@ -17614,6 +17621,16 @@ impl BandThread {
     }
 }
 
+/// The width an object with text at both sides takes, in twips from the
+/// column's left edge, with its distances from the text (law L-BOTHSIDES).
+#[derive(Debug, Clone, Copy)]
+struct Zone {
+    left_tw: i32,
+    right_tw: i32,
+    dist_left_tw: i32,
+    dist_right_tw: i32,
+}
+
 /// The room at one side of an obstacle, in twips from the column's left
 /// edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -17691,6 +17708,8 @@ pub(crate) fn parted_from_anchor(
 struct WrapBands {
     /// The room beside the region.
     side: Side,
+    /// The object of an anchor, `None` for a floating table.
+    zone: Option<Zone>,
     /// The region in flow twips: a line whose box intersects it
     /// breaks against the narrowed thread (L-W4).
     region_top_tw: i32,
@@ -17873,6 +17892,28 @@ impl WrapBands {
         top < self.region_bottom_tw && bottom > self.region_top_tw
     }
 
+    /// Where the left side of the object ends and the right one starts for
+    /// a line of a paragraph with the given edges, when it has both (law
+    /// L-BOTHSIDES, R-29).
+    fn both_sides(
+        &self,
+        baseline: i32,
+        eff: &LineMetrics,
+        edges_tw: (i32, i32),
+    ) -> Option<(i32, i32)> {
+        let zone = self.zone?;
+        let (mut left_tw, mut right_tw) = (zone.dist_left_tw, zone.dist_right_tw);
+        if let Some(frontier) = &self.tight_frontier {
+            // L-W-TSTRAD: the distances shrink below the image.
+            let past_tw = baseline - ascent_tw(eff) - frontier.img_bottom_tw;
+            let left = 1.0 - (f64::from(past_tw) / f64::from(frontier.dist_b_tw)).clamp(0.0, 1.0);
+            left_tw = (f64::from(left_tw) * left).round() as i32;
+            right_tw = (f64::from(right_tw) * left).round() as i32;
+        }
+        let (from_tw, to_tw) = (zone.left_tw - left_tw, zone.right_tw + right_tw);
+        (from_tw > edges_tw.0 && to_tw < edges_tw.1).then_some((from_tw, to_tw))
+    }
+
     /// The thread a line landing at `baseline` with `eff` breaks
     /// against (L-W4): the binary narrowed band, plus the N2-6
     /// L-W-TSTRAD interpolation - a TIGHT wrap relaxes the edge
@@ -18032,6 +18073,91 @@ fn compose_segment_bands(
         let first = (number == 0 && pairs.is_empty())
             .then_some(first_box)
             .flatten();
+        // L-BOTHSIDES (R-29): the line fills the left side of the object,
+        // then the right one, each in its own box.
+        if matches!(band, BandThread::Beside(_)) {
+            let full = shaped.break_lines_from_tail_glue(
+                cursor,
+                walk.width_pt,
+                walk.compression(),
+                tail_glue,
+            );
+            let Some(line) = full.first() else {
+                break;
+            };
+            let eff = band_effective(&bands.curr_rule, &line.metrics);
+            let landing = bands.landing(&eff);
+            let edges_tw = (walk.box_left_tw, walk.box_left_tw + walk.box_width_tw);
+            let sides = bands.both_sides(landing, &eff, edges_tw);
+            if bands.thread_of(landing, &eff) != BandThread::Full
+                && let Some((from_tw, to_tw)) = sides
+            {
+                guard = 0;
+                let (left_tw, right_tw) = first.map_or(edges_tw, |first| {
+                    (first.left_tw, first.left_tw + first.width_tw)
+                });
+                let mut next = Some(cursor);
+                let mut line_pairs = Vec::new();
+                for (start_tw, end_tw) in [
+                    (left_tw, from_tw.min(right_tw)),
+                    (to_tw.max(left_tw), right_tw),
+                ] {
+                    let Some(start) = next.filter(|_| end_tw > start_tw) else {
+                        continue;
+                    };
+                    let width_tw = end_tw - start_tw;
+                    let side_box = FirstLineBox {
+                        left_tw: start_tw,
+                        width_tw,
+                        width_pt: f64::from(width_tw) / 20.0,
+                    };
+                    let broken = shaped.break_lines_from_tail_glue(
+                        start,
+                        side_box.width_pt,
+                        walk.compression(),
+                        tail_glue,
+                    );
+                    match broken.first() {
+                        // No word fits this side.
+                        Some(line) if line.break_kind == shaping::BreakKind::EmergencyCut => {}
+                        Some(line) => {
+                            line_pairs.push(walk.line(
+                                &shaped,
+                                line,
+                                &line_runs,
+                                &checkboxes,
+                                Some(&side_box),
+                                table,
+                            )?);
+                            next = broken.get(1).map(|line| line.glyph_start);
+                        }
+                        None => next = None,
+                    }
+                }
+                let sizes = line_pairs.iter().map(|(flow, _)| flow.metrics);
+                if let Some(metrics) = sizes.reduce(merge_metrics) {
+                    for (index, (mut flow, placed)) in line_pairs.into_iter().enumerate() {
+                        flow.metrics = metrics;
+                        if index > 0 {
+                            drops.push((pairs.len(), layout::SAME_LINE));
+                            bands.closes_in = bands.closes_in.map(|left| left.saturating_sub(1));
+                        }
+                        pairs.push((flow, placed));
+                    }
+                    bands.land(band_effective(&bands.curr_rule, &metrics));
+                } else {
+                    // L-WORDBELOW (R-29).
+                    let below = bands.below.unwrap_or(Below::Bottom);
+                    drops.push((pairs.len(), bands.drop_below(below, &eff)));
+                    band = BandThread::Full;
+                }
+                match next {
+                    Some(start) => cursor = start,
+                    None => break,
+                }
+                continue;
+            }
+        }
         let rest_bounds = band.bounds(walk.box_left_tw, walk.box_left_tw + walk.box_width_tw);
         let first_bounds =
             first.map(|first| band.bounds(first.left_tw, first.left_tw + first.width_tw));
@@ -18059,7 +18185,13 @@ fn compose_segment_bands(
         for line in &broken {
             let eff = band_effective(&bands.curr_rule, &line.metrics);
             let landing = bands.landing(&eff);
-            let line_band = bands.thread_of(landing, &eff);
+            let line_band = match bands.zone {
+                // The object stands left of the whole paragraph.
+                Some(zone) if zone.right_tw + zone.dist_right_tw <= walk.box_left_tw => {
+                    BandThread::Full
+                }
+                _ => bands.thread_of(landing, &eff),
+            };
             if line_band != band {
                 switched = Some((line.glyph_start, line_band));
                 break;

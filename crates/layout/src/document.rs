@@ -658,7 +658,8 @@ pub struct Document {
     pub empty_box_hosts: Vec<usize>,
     /// L-WORDBELOW (I-06 amendment, R-29): the lines that go below the
     /// object beside them, as (paragraph, line, twips), in order. A line
-    /// that opens a page does not drop.
+    /// that opens a page does not drop. [`SAME_LINE`] keeps the line on
+    /// the baseline of the one before it (L-BOTHSIDES, R-29).
     pub line_drops: Vec<(usize, usize, i32)>,
     /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
     /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
@@ -4088,6 +4089,10 @@ fn find_paragraph_box_top_on_page(
     frame.text_top_tw
 }
 
+/// The drop of a line that goes on beside the one before it, at the other
+/// side of an object (law L-BOTHSIDES, R-29).
+pub const SAME_LINE: i32 = i32::MIN;
+
 /// The page each body-space paragraph STARTS on (G3, law
 /// L-ANCHOR-TXBX): the FIRST page carrying one of its lines - an
 /// anchor run rides the paragraph's first portion (the L5-186 cover
@@ -5237,7 +5242,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         .line_drops
                         .binary_search_by_key(&(pi, li), |&(para, line, _)| (para, line))
                     {
-                        baseline += doc.line_drops[at].2;
+                        baseline = match (doc.line_drops[at].2, &last) {
+                            (SAME_LINE, Some(LastUnit::Para { baseline_tw, .. })) => *baseline_tw,
+                            (SAME_LINE, _) => baseline,
+                            (drop_tw, _) => baseline + drop_tw,
+                        };
                     }
                     // L-KEEPPICTURE: the seat an anchor sent to the next
                     // page could not take.
