@@ -153,10 +153,12 @@ fn line_texts(composed: &engine::Composed, page: usize) -> Vec<(String, i32)> {
 /// (G3 L-TBLROW-STACK: the row-height seat reads the same
 /// document-default single the table exit reads, on every row -
 /// the pre-law seat carried the cell extra `trunc(1.0 * 220)` =
-/// 220), so the doubled pitch between two single-line rows is
-/// 220 (natural) + 253 (lead) = 473 tw.
+/// 220). ERRATA (L-CELLTAIL, R-02): LibreOffice keeps 252 there, one
+/// twip less, between the rows and at the exit alike (`sonda409.py`,
+/// twenty rows), so the doubled pitch between two single-line rows is
+/// 220 (natural) + 252 (lead) = 472 tw.
 const NATURAL_TW: i32 = 220;
-const LEAD_TW: i32 = 253;
+const LEAD_TW: i32 = 252;
 
 fn row_baseline(lines: &[(String, i32)], marker: &str) -> i32 {
     lines
@@ -171,7 +173,7 @@ fn single_line_rows_carry_the_rule_extra_in_their_pitch() {
     // L2-045: rows of single-line `auto 480` cell paragraphs.
     // The pitch between consecutive rows is the natural step PLUS
     // the departing paragraph's trailing lead (G3 L-TBLROW-STACK:
-    // the S formula on every row - 220 + 253 = 473 at this
+    // the S formula on every row - 220 + 252 = 472 at this
     // fixture's discriminating default; the pre-law full-extra
     // reading pinned 440, the L4-121 +0.55 pt per row).
     let composed = compose_body("c3c-clextra-pitch", &table(480, 4));
@@ -205,7 +207,7 @@ fn the_exit_below_the_table_drops_the_rule_lead() {
     // ERRATA (G3, law L-EXIT-bis, `TMP\g3\exitbis\verbale-passo0.md`
     // - re-pin of this suite's exit pin): the paragraph AFTER the
     // table anchors BELOW the departing row's TRAILING LEAD -
-    // trunc((480-240)/240 * S_default) = 253 tw at this fixture's
+    // (480-240)/240 * S_default = 252 tw (L-CELLTAIL) at this fixture's
     // 11 pt document default - not at the bare natural boundary.
     // The L2-060 regression falsified the zero-lead exit (the
     // faithful replica: LO 31.05 pt vs our 29.15 pt at `auto 276`);
@@ -226,10 +228,10 @@ fn the_exit_below_the_table_drops_the_rule_lead() {
         .1;
     assert_eq!(
         coda - last,
-        NATURAL_TW + 253,
+        NATURAL_TW + LEAD_TW,
         "the table exit anchors below the last row's trailing lead \
           (L-EXIT-bis): got {} tw, expected {} tw",
         coda - last,
-        NATURAL_TW + 253
+        NATURAL_TW + LEAD_TW
     );
 }
