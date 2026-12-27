@@ -4579,6 +4579,10 @@ pub(crate) fn compose_document(
                         }
                         if position.horizontal_rule {
                             position.width_tw = walk.box_width_tw;
+                            // Behind a text it opens a line of its own.
+                            let mark = walk.pilcrow_metrics(&mut table)?;
+                            let rule = line_rule(resolved.line_spacing);
+                            position.top_tw += rule_line_top_tw(&flow_lines, &mark, &rule);
                         }
                         all_textboxes.push(layout::Textbox {
                             image_index: None,
@@ -4691,7 +4695,7 @@ pub(crate) fn compose_document(
                         // segment the pilcrow keeps the paragraph in
                         // the layout (the reserved space).
                         let only_segment = segment_list.len() == 1;
-                        if only_segment {
+                        if only_segment || textbox.position.horizontal_rule {
                             let (flow, placed) = walk.pilcrow(&mut table)?;
                             if let Some(bands) = wrap_bands.as_mut() {
                                 bands.land(band_effective(&bands.curr_rule, &flow.metrics));
@@ -17718,6 +17722,25 @@ fn trailing_extra_tw(rule: LineRule, metrics: &LineMetrics) -> i32 {
         LineRule::Exact { twips } if metrics.single_tw > 0 => twips - natural_tw,
         _ => 0,
     }
+}
+
+/// Where a line of `next` metrics starts below the ones a paragraph has
+/// already, from the top of the paragraph (law L-HRULE, R-17).
+fn rule_line_top_tw(lines: &[LineFlow], next: &LineMetrics, rule: &LineRule) -> i32 {
+    let mut boxes = lines.iter().map(|line| band_effective(rule, &line.metrics));
+    let Some(mut above) = boxes.next() else {
+        return 0;
+    };
+    let mut baseline = ascent_part_tw(&above);
+    for metrics in boxes.chain([band_effective(rule, next)]) {
+        baseline += shaping::line_advance_tw(&above, &metrics, rule);
+        above = metrics;
+    }
+    baseline - ascent_part_tw(&above)
+}
+
+fn ascent_part_tw(metrics: &LineMetrics) -> i32 {
+    (metrics.ascent_pt * 20.0).round() as i32
 }
 
 /// The effective metrics twin of the paginator's law for the wrap
