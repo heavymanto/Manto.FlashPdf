@@ -2665,7 +2665,10 @@ fn place_row_lines(
     let fills_page = row.tr_height.is_some_and(|height| {
         height.rule == HeightRule::AtLeast && content_top.saturating_add(height.val.get()) > bottom
     });
-    if cursor.is_empty() && !page_empty && empty_cell_overflows(row, content_top, bottom) {
+    if cursor.is_empty()
+        && !page_empty
+        && empty_cell_overflows(row, content_top, bottom, fills_page)
+    {
         return whole_row(row, content_bottom);
     }
     while ci < row.cells.len() {
@@ -3180,10 +3183,18 @@ fn two_line_split(fitting: usize, count: usize) -> usize {
 
 /// L-EMPTYSPLIT (R-32, `sonda298.py`): a row moves whole while the first
 /// mark of a cell without text, with its own spacing, does not fit.
-fn empty_cell_overflows(row: &TableRowFlow, content_top: i32, bottom: i32) -> bool {
-    row.has_empty_cell
+/// L-EMPTYHEAD (`sonda337.py`): so does the mark that opens a cell with
+/// text, unless the minimum height of the row runs over the page.
+fn empty_cell_overflows(
+    row: &TableRowFlow,
+    content_top: i32,
+    bottom: i32,
+    fills_page: bool,
+) -> bool {
+    let opens_blank = !fills_page && row.cells.iter().any(|cell| cell.opens_blank);
+    (row.has_empty_cell || opens_blank)
         && row.cells.iter().any(|cell| {
-            let blank = cell.blank && !cell.vmerge_host;
+            let blank = (cell.blank || (cell.opens_blank && !fills_page)) && !cell.vmerge_host;
             let Some(para) = cell.paragraphs.first().filter(|_| blank) else {
                 return false;
             };

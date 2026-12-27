@@ -157,6 +157,7 @@ fn nested_cell(count: usize) -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 
@@ -211,6 +212,7 @@ fn host_cell(count: usize) -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 
@@ -224,6 +226,7 @@ fn host_cell_table_only() -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 
@@ -583,6 +586,7 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     };
     let middle = TableFlow {
         floating_y_tw: None,
@@ -700,6 +704,7 @@ fn validation_rejects_incoherent_nested_blocks() {
                     vmerge_host: false,
                     vmerge_rows: 0,
                     blank: false,
+                    opens_blank: false,
                 },
             ])]),
             nested_table(vec![nested_row(1)]),

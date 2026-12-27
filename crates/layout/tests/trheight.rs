@@ -118,6 +118,7 @@ fn row(lines: usize, tr_height: Option<TrHeight>) -> TableRowFlow {
             vmerge_host: false,
             vmerge_rows: 0,
             blank: false,
+            opens_blank: false,
         }],
         tr_height,
         tbl_header: false,

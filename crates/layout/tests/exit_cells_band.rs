@@ -131,6 +131,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 

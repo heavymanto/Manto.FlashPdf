@@ -83,6 +83,7 @@ fn anchored_row(tr_val: i32, footprint: Option<i32>) -> TableRowFlow {
             vmerge_host: false,
             vmerge_rows: 0,
             blank: false,
+            opens_blank: false,
         }],
         tr_height: Some(TrHeight {
             val: Twips::new(tr_val),

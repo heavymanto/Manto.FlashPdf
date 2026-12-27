@@ -291,6 +291,7 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
                 vmerge_host: false,
                 vmerge_rows: 0,
                 blank: false,
+                opens_blank: false,
             }],
             tr_height: None,
             tbl_header: false,

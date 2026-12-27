@@ -125,6 +125,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 
@@ -137,6 +138,7 @@ fn valign_cell(lines: usize, v_align: VAlign) -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 
@@ -362,6 +364,7 @@ fn the_cell_hosting_a_table_does_not_center() {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     };
     let nested = TableFlow {
         floating_y_tw: None,

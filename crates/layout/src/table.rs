@@ -301,6 +301,9 @@ pub struct TableCellFlow {
     pub vmerge_rows: usize,
     /// Whether the cell holds paragraph marks only (L-EMPTYSPLIT, R-32).
     pub blank: bool,
+    /// Whether an empty paragraph opens the cell and others follow it
+    /// (L-EMPTYHEAD, R-32).
+    pub opens_blank: bool,
 }
 
 /// One block of a cell's content (I-06 amendment, T22b): a
