@@ -2651,9 +2651,10 @@ fn open_shape_frame(
     let mut fill: Option<Color> = None;
     let mut stroke: Option<Color> = None;
     let mut stroke_width_tw = 0;
-    if let Some(c) = scanner
-        .attribute(element, "fillcolor")?
-        .and_then(|ref f| parse_vml_color(f))
+    if vml_on_off(scanner.attribute(element, "filled")?.as_deref(), true)
+        && let Some(c) = scanner
+            .attribute(element, "fillcolor")?
+            .and_then(|ref f| parse_vml_paint_color(f))
     {
         fill = Some(c);
     }
@@ -4718,6 +4719,7 @@ fn parse_alternate_content(
                                     || !c.paragraphs.is_empty()
                                     || !c.blocks.is_empty()
                             });
+                            let before = run.content.len();
                             parse_pict(
                                 scanner,
                                 context,
@@ -4728,6 +4730,24 @@ fn parse_alternate_content(
                                 dead_frame,
                             )?;
                             found_pict = true;
+                            // Second errata: a twin without ink of its
+                            // own leaves the outline to the Choice.
+                            if let Some(wps) = &choice
+                                && !dead_frame
+                                && run.content.len() == before
+                                && wps.stroke.is_some()
+                                && wps.stroke_width_tw > 0
+                            {
+                                run.content.push(RunContent::Textbox(Textbox {
+                                    paragraphs: Vec::new(),
+                                    blocks: Vec::new(),
+                                    position: wps.position.clone(),
+                                    fill: None,
+                                    stroke: wps.stroke,
+                                    stroke_width_tw: wps.stroke_width_tw,
+                                    prst_geom: wps.prst_geom.clone(),
+                                }));
+                            }
                         }
                     }
                     name => {

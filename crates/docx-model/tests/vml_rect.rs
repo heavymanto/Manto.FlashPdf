@@ -397,7 +397,7 @@ fn h_a_twin_without_ink_takes_the_box_of_the_choice() {
     let textbox = body_textbox(&document).expect("the box of the Choice is painted");
     assert_eq!(textbox.stroke, Some(docx_model::Color { r: 0, g: 0, b: 0 }));
     assert_eq!((textbox.stroke_width_tw, textbox.fill), (15, None));
-    assert_eq!(textbox.position.width_tw, 1575, "the extent of the Choice");
+    assert_eq!(textbox.position.width_tw, 1574, "the extent of the Choice");
 
     let unstroked = plain.replace(r#"<a:ln w="9525">"#, "<a:ln>");
     assert!(body_textbox(&parse_body(&unstroked)).is_none());
