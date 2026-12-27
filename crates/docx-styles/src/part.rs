@@ -401,6 +401,10 @@ fn parse_ppr(
                             };
                         scanner.skip_content(empty)?;
                     }
+                    "w:suppressAutoHyphens" => {
+                        paragraph.suppress_auto_hyphens = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:contextualSpacing" => {
                         paragraph.contextual_spacing = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
@@ -1444,6 +1448,7 @@ fn parse_rpr(
                         scanner.skip_content(empty)?;
                     }
                     "w:lang" => {
+                        run.language = attribute(scanner, &element, "w:val")?;
                         drop_one(&mut declaration.dropped, Property::Language);
                         scanner.skip_content(empty)?;
                     }

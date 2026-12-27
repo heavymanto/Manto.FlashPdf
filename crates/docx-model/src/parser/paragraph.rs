@@ -402,6 +402,10 @@ fn parse_ppr(
                         };
                         scanner.skip_content(empty)?;
                     }
+                    "w:suppressAutoHyphens" => {
+                        props.props.suppress_auto_hyphens = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:contextualSpacing" => {
                         props.props.contextual_spacing = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;

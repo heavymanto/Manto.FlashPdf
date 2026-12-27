@@ -25,11 +25,13 @@
 //! knows nothing about OOXML, pages (T11) or PDF emission (T12).
 
 mod font_box;
+mod hyphen;
 mod lines;
 mod metrics;
 mod shape;
 mod types;
 
+pub use hyphen::{HyphenLanguage, HyphenMark, Hyphenation};
 pub use lines::is_justified_east_asian;
 pub use metrics::{auto_box_tw, boundary_advance_tw, grid_line_advance_tw, line_advance_tw};
 pub use shape::{Shaper, glyph_scale, text_scale};

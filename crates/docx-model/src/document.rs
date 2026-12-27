@@ -85,6 +85,9 @@ pub struct Document {
     /// LibreOffice's metric fallback (1.25 cm = 709 tw, the c9 probe
     /// evidence); the parser sets it after reading the settings part.
     pub default_tab_stop: Option<u32>,
+    /// What `word/settings.xml` asks of the division of words; `None`
+    /// without `w:autoHyphenation` (law L-HYPHENATE, R-47).
+    pub auto_hyphenation: Option<AutoHyphenation>,
     /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
     /// (G3, law L-SPACINGSUM): with the flag, the paragraph
     /// boundary step sums `after_A + before_B` instead of the max
@@ -141,6 +144,7 @@ impl Document {
             even_and_odd_headers: false,
             compatibility_mode: None,
             default_tab_stop: None,
+            auto_hyphenation: None,
             do_not_use_html_paragraph_auto_spacing: false,
             web_view: false,
             split_page_break: false,
@@ -566,4 +570,15 @@ pub struct DocProperties {
     /// `dc:creator`.
     pub author: Option<String>,
     pub subject: Option<String>,
+}
+
+/// The automatic division of words (law L-HYPHENATE).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoHyphenation {
+    /// `w:hyphenationZone`, twips; 360 when the document names none.
+    pub zone_tw: u32,
+    /// `w:consecutiveHyphenLimit`; 0 for no limit.
+    pub consecutive_limit: u32,
+    /// `w:doNotHyphenateCaps`.
+    pub keep_capitals: bool,
 }

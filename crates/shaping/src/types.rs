@@ -20,6 +20,8 @@
 
 use fonts::FontFace;
 
+use crate::hyphen::{self, Division, Divisions, HyphenMark, Hyphenation};
+
 /// The hyphen-division threshold factor of R-03 (D5): `c = k x body`
 /// with `k` the center of the measured bracket [1.83; 1.87] em.
 /// Changing it is a calibration event (ADR), not a refactor.
@@ -170,6 +172,8 @@ pub struct ShapedText {
     /// The glyphs that open a new stretch of equal formatting, in order
     /// (law L-PORTIONFIT); empty when the caller did not tell.
     pub(crate) portions: Vec<usize>,
+    /// Where the words may be divided (law L-HYPHENATE, R-47).
+    pub(crate) divisions: Option<Divisions>,
 }
 
 impl ShapedText {
@@ -200,6 +204,60 @@ impl ShapedText {
             })
             .map(|(index, _)| index)
             .collect();
+        self
+    }
+
+    /// Divides the English words that do not fit (I-05 amendment, law
+    /// L-HYPHENATE, R-47). `marks` follows the runs given to the shaper;
+    /// `None` keeps the words of a run whole.
+    pub fn with_hyphenation(mut self, rule: Hyphenation, marks: &[Option<HyphenMark>]) -> Self {
+        if !self.byte_monotonic {
+            return self;
+        }
+        let mark_of = |glyph: usize| {
+            let source = self.runs[self.glyphs[glyph].run].source;
+            marks.get(source).copied().flatten()
+        };
+        let glyph_at = |byte: usize| {
+            let found = self.glyphs.partition_point(|glyph| glyph.byte_start < byte);
+            (self.glyphs.get(found)?.byte_start == byte).then_some(found)
+        };
+        let mut opened = Vec::new();
+        let mut places = Vec::new();
+        for (at, word) in hyphen::words(&self.text) {
+            let Some(first) = glyph_at(at) else {
+                continue;
+            };
+            opened.push(first);
+            let Some(language) = mark_of(first).map(|mark| mark.language) else {
+                continue;
+            };
+            let space = self.text[..at].rfind(' ').map_or(0, |space| space + 1);
+            let stretch = self.text[space..].split(' ').next().unwrap_or("");
+            let capitals = !word.chars().any(char::is_lowercase);
+            if capitals && !rule.capitals || hyphen::is_address(stretch) {
+                continue;
+            }
+            for offset in language.divisions(word) {
+                if let Some(glyph) = glyph_at(at + offset)
+                    && glyph > first
+                    && let Some(mark) = mark_of(glyph - 1)
+                {
+                    places.push(Division {
+                        glyph,
+                        stretch: glyph_at(space).unwrap_or(first),
+                        word: first,
+                        mark,
+                    });
+                }
+            }
+        }
+        self.divisions =
+            (!opened.is_empty() && marks.iter().any(Option::is_some)).then_some(Divisions {
+                rule,
+                words: opened,
+                places,
+            });
         self
     }
 
@@ -382,6 +440,10 @@ pub struct Line {
     /// Vertical metrics of the line (R-02 par. 4.2/4.4: max per metric
     /// over the runs present).
     pub metrics: LineMetrics,
+    /// The hyphen that closes a line ending inside a word, already in the
+    /// widths; it takes the run of the last glyph (I-05 amendment, law
+    /// L-HYPHENATE).
+    pub hyphen: Option<HyphenMark>,
 }
 
 /// The paragraph-end NBSP glue treatment (L-NBSPGLUE, G3 batch 12
@@ -416,6 +478,8 @@ pub enum BreakKind {
     HyphenDivision,
     /// Emergency cut at the last glyph that fits (R-03 par. 4.4).
     EmergencyCut,
+    /// Inside a word, where its language allows (law L-HYPHENATE).
+    WordDivision,
     /// The last line of the paragraph.
     ParagraphEnd,
     /// The last line of the paragraph that only fits through the

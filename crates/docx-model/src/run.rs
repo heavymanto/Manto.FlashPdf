@@ -164,6 +164,8 @@ pub struct RunProps {
     /// `eastAsia` the whitespace resolves through the eastAsia slot
     /// (the `lo-ctl3` case 08).
     pub font_hint: Option<FontHint>,
+    /// The `w:lang/@w:val` of the run (law L-HYPHENATE, R-47).
+    pub language: Option<String>,
 }
 
 impl RunProps {
@@ -200,6 +202,7 @@ impl RunProps {
             font_family_east_asia: self.font_family_east_asia.or(other.font_family_east_asia),
             font_theme_east_asia: self.font_theme_east_asia.or(other.font_theme_east_asia),
             font_hint: self.font_hint.or(other.font_hint),
+            language: self.language.or(other.language),
         }
     }
 }

@@ -137,7 +137,6 @@ const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     // `w:pBdr` left this list in T11a (I-02 amendment, 11 Nov
     // 2026): its bottom side is parsed; the other sides are
     // counted under qualified names inside the subtree parser.
-    "w:suppressAutoHyphens",
     "w:kinsoku",
     "w:wordWrap",
     "w:overflowPunct",
@@ -318,6 +317,7 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     document.balance_space_width = settings::balance_space_width(package);
     // DOCX-NEW causa 13 (law L-NUMTAB): the default tab grid step.
     document.default_tab_stop = settings::default_tab_stop(package);
+    document.auto_hyphenation = settings::auto_hyphenation(package);
     // DOCX-NEW causa 19 (L-PALETTE): the tracked-change author
     // registry, body first then the parts' new authors.
     document.revision_authors = context.revision_authors;
