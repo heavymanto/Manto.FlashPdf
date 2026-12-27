@@ -73,4 +73,6 @@ In una sezione a **una colonna**:
 Evidenza: `sonda341.py` (192 casi su 192), `sonda344.py` (192 su 192), `sonda345.py` (29 su 31). Documento: L4-094.
 Test: `layout/tests/notes.rs`, `engine/tests/note_continuation.rs` (chiedeva la terza nota intera a pagina 2: LibreOffice non lo fa).
 **Lacune:** sezioni a più colonne (restano le regole misurate su 07725); note richiamate dalle celle di tabella, che non si dividono;
-un resto di nota più alto della pagina dopo; un documento in cui una tabella passa alla pagina dopo pur entrando (L4-094, pagina 14).
+un resto di nota più alto della pagina dopo. In L4-094 (pagina 14) una tabella passa alla pagina dopo pur entrando: LibreOffice la
+sposta per un richiamo che la segue e che alla fine sta a pagina 15 (`sonda349.py`: senza quel richiamo la tabella resta). Dipende
+dall'ordine in cui impagina, non da una misura: non riprodotto.
