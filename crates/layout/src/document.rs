@@ -5181,6 +5181,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         active_barriers.push((region_top, region_bottom));
                     }
                     active_barriers.sort_unstable();
+                    let mut jumps = 0;
                     active_barriers.retain(|&(region_top, region_bottom)| {
                         let top = baseline - ascent_tw(&eff);
                         let bottom = baseline + descent_tw(&eff);
@@ -5200,8 +5201,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             };
                             baseline = region_bottom + before_tw.max(0) + ascent_tw(&eff);
                             // A line inside a paragraph takes no leading
-                            // there (`sonda207.py`).
-                            below_float = li == 0;
+                            // there (`sonda207.py`), nor does a line
+                            // pushed twice (L-TWOREGIONS).
+                            jumps += 1;
+                            below_float = li == 0 && jumps == 1;
                             // L-BOXHOST: the mark needs no room.
                             if region_bottom <= area_bottom && doc.empty_box_hosts.contains(&pi) {
                                 let lowest = area_bottom - descent_tw(&eff);
