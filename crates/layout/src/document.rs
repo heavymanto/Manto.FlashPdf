@@ -238,6 +238,102 @@ fn content_bottom_tw(last: &Option<LastUnit>, doc: &Document) -> Option<i32> {
     }
 }
 
+/// The spacing after of a cell's last line, below its table (law
+/// L-TBLEXIT). An exact row (L-EXACT-AFTER) and an at-least row taller
+/// than its content (L-ATLEAST-AFTER) already hold it.
+fn trailing_after_tw(doc: &Document, last: &LastUnit) -> i32 {
+    let LastUnit::Cell {
+        table,
+        row,
+        cell,
+        paragraph,
+        line,
+        slack_tw,
+        ..
+    } = *last
+    else {
+        return 0;
+    };
+    let row = &doc.tables[table].rows[row];
+    let para = &row.cells[cell].paragraphs[paragraph];
+    let held = row.tr_height.is_some_and(|height| {
+        height.rule == HeightRule::Exact || (height.rule == HeightRule::AtLeast && slack_tw > 0)
+    });
+    if line + 1 == para.lines.len() && !held {
+        para.spacing_after_tw.max(0)
+    } else {
+        0
+    }
+}
+
+/// Where the text pushed below a floating table starts (law L-FLOATEXIT,
+/// R-21): the content bottom plus the rules, the spacing after and the
+/// proportional lead below the last cell, as behind a table in the flow.
+fn float_exit_tw(doc: &Document, host_of: &[Option<usize>], last: &LastUnit) -> Option<i32> {
+    let bottom_tw = content_bottom_tw(&Some(*last), doc)?;
+    let LastUnit::Cell {
+        table,
+        row,
+        cell,
+        paragraph,
+        line,
+        ..
+    } = *last
+    else {
+        return Some(bottom_tw);
+    };
+    let para = &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
+    let lead_tw = match para.line_rule {
+        shaping::LineRule::Auto { line: rule } if rule > 240 => exit_lead_tw(
+            &para.line_rule,
+            &effective_metrics(&para.line_rule, &para.lines[line]),
+            para.lead_single_tw,
+        ),
+        _ => 0,
+    };
+    Some(
+        bottom_tw
+            + exit_border_pile_tw(doc, host_of, table, row)
+            + trailing_after_tw(doc, last)
+            + lead_tw,
+    )
+}
+
+/// The departing unit as a table pushed below the float sees it: the rules
+/// and the lead of the exit do not merge with the table's own (L-FLOATTBL).
+/// The spacing after stays with the boundary between the two.
+fn lowered_to_exit(doc: &Document, host_of: &[Option<usize>], dep: LastUnit) -> LastUnit {
+    let mut dep = dep;
+    let exit_tw = float_exit_tw(doc, host_of, &dep).map(|tw| tw - trailing_after_tw(doc, &dep));
+    let drop_tw = exit_tw
+        .zip(content_bottom_tw(&Some(dep), doc))
+        .map_or(0, |(exit_tw, bottom_tw)| exit_tw - bottom_tw);
+    if let LastUnit::Cell { baseline_tw, .. } = &mut dep {
+        *baseline_tw += drop_tw;
+    }
+    dep
+}
+
+/// The height of a whole table laid without a page bottom, its rules
+/// included (L-FLOATTBL).
+fn table_height_tw(doc: &Document, ti: usize) -> i32 {
+    let table = &doc.tables[ti];
+    let mut bottom_tw = 0;
+    for (ri, row) in table.rows.iter().enumerate() {
+        let rule_tw = if ri == 0 {
+            table.entry_bt_tw
+        } else {
+            row.cells_top_tw
+        };
+        let content_top = bottom_tw + rule_tw + row.margin_top_tw;
+        let placed = place_row_lines(&doc.tables, ti, ri, 0, content_top, i32::MAX, true, &[]);
+        let declared_tw = row.tr_height.map_or(0, |height| height.val.get());
+        bottom_tw = (placed.content_bottom + row.margin_bottom_tw)
+            .max(bottom_tw.saturating_add(declared_tw));
+    }
+    bottom_tw + table.rows.last().map_or(0, |row| row.border_bottom_tw)
+}
+
 /// The note-aggregation state of the walk (T31l, law L-NOTECONT;
 /// ratifica differita): the DEFERRED flows of the page under
 /// construction (they do not fit the aggregated stack and continue
@@ -1080,8 +1176,19 @@ pub struct BoxSides {
     /// `w:between` is declared (law L-PBDRBETWEEN, R-26): the paragraph
     /// keeps the room of its bottom border inside the box.
     pub between: bool,
+    /// A style or the defaults declare it: it only counts for the
+    /// paragraph above.
+    pub between_inherited: bool,
     /// The fill behind the box.
     pub fill: Option<Color>,
+}
+
+impl BoxSides {
+    /// L-PBDRBETWEEN (R-26): the paragraph parts its box from the next one,
+    /// which stays open only when it declares `w:between` itself.
+    fn parts_below(&self) -> bool {
+        self.between || self.between_inherited
+    }
 }
 
 /// Whether two paragraphs stand in one border box (law L-PBDRBOX,
@@ -1108,7 +1215,7 @@ fn shares_box(doc: &Document, prev: usize, next: usize) -> bool {
     let borders = sides(a);
     if borders.iter().all(Option::is_none)
         || borders != sides(b)
-        || a.sides.between != b.sides.between
+        || a.sides.parts_below() != b.sides.between
         || a.section != b.section
         || a.out_of_flow
         || b.out_of_flow
@@ -1486,7 +1593,7 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             // (R-04 D1 without the flag; the L4-160 pitch probes:
             // after=284 + before=120 = 404 tw with it, 284 without).
             + boundary_gap_tw(doc, terms)
-            + if prev_para.sides.between && next_para.sides.between {
+            + if prev_para.sides.parts_below() && next_para.sides.between {
                 between_room_tw(prev_para)
             } else if shares_box(doc, prev.0, next.0) {
                 0
@@ -4771,9 +4878,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             line_top_tw + ascent_tw(&eff) + descent_tw(&eff) <= *top_tw
                         })
                     });
-                    match (above, content_bottom_tw(&Some(dep), doc)) {
+                    match (above, float_exit_tw(doc, &host_of, &dep)) {
                         (Some(top_tw), Some(bottom_tw)) => {
                             float_barrier = Some((top_tw, bottom_tw, pages.len(), column.current));
+                            // A table after the paragraph may still meet it.
+                            float_dep = Some(dep);
                         }
                         _ => {
                             last = Some(dep);
@@ -5041,7 +5150,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // (L-PBDRBETWEEN).
                             let above = bi.checked_sub(1).map(|above| blocks[above]);
                             let open = matches!(above, Some(FlowBlock::Paragraph(above))
-                                if para.sides.between && doc.paragraphs[above].sides.between);
+                                if para.sides.between && doc.paragraphs[above].sides.parts_below());
                             if li == 0 && !open {
                                 baseline += border_tw(para.border_top.as_ref());
                             }
@@ -5128,39 +5237,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
                             let dep_line = &cell_para.lines[prev_line];
                             let dep_eff = effective_metrics(&cell_para.line_rule, dep_line);
-                            // LARGE (law L-TBLEXIT, measured on the
-                            // minimal package): the departing cell's
-                            // LAST line carries its paragraph's
-                            // `w:spacing w:after` BELOW the table -
-                            // the exit reserves it (the inner
-                            // boundaries absorb it equivalently,
-                            // T31i-c1; the corpus cells carry
-                            // after=0 by style, byte-immune).
-                            // T31i-c-2 (law L-EXACT-AFTER, L4-082): in an
-                            // exact row the declared box already reserves
-                            // the whole row, so the trailing after does not
-                            // extend the exit (the row height keeps it).
-                            let row_exact = doc.tables[table].rows[row]
-                                .tr_height
-                                .is_some_and(|tr| tr.rule == HeightRule::Exact);
-                            // T31i-c-3 (law L-ATLEAST-AFTER, L4-107): an
-                            // atLeast row whose declared H dominates the
-                            // content already holds the trailing after
-                            // inside its box (the box is max(content, H)
-                            // and the after is part of that content) - the
-                            // exit must not add it again.
-                            let row_atleast_dominated = doc.tables[table].rows[row]
-                                .tr_height
-                                .is_some_and(|tr| tr.rule == HeightRule::AtLeast)
-                                && slack_tw > 0;
-                            let trailing_after = if prev_line + 1 == cell_para.lines.len()
-                                && !row_exact
-                                && !row_atleast_dominated
-                            {
-                                cell_para.spacing_after_tw.max(0)
-                            } else {
-                                0
-                            };
+                            // L-TBLEXIT: the last line's spacing after stays
+                            // below the table.
+                            let trailing_after =
+                                last.map_or(0, |last| trailing_after_tw(doc, &last));
                             // G3 (law L-EXIT-bis, errata of
                             // L-CELL-EXIT-LEAD's exit reading, the
                             // L2-060 regression): the exit keeps
@@ -5254,7 +5334,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     if li == 0 {
                         let above = bi.checked_sub(1).map(|above| blocks[above]);
                         let joined = matches!(above, Some(FlowBlock::Paragraph(above))
-                            if (para.sides.between && doc.paragraphs[above].sides.between)
+                            if (para.sides.between && doc.paragraphs[above].sides.parts_below())
                                 || (last.is_some() && shares_box(doc, above, pi)));
                         let border = border_tw(para.border_top.as_ref());
                         leads[pi] = if joined { 0 } else { border }
@@ -6283,13 +6363,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     && own_left < float_right + gap
                     && own_left + width > float_left
                     // L-FLOATGAP: as for a paragraph, the spacing counts.
-                    && content_bottom_tw(&Some(dep), doc) > natural_top_tw(&last, doc, 0)
+                    && let natural_tw = natural_top_tw(&last, doc, 0)
+                    && content_bottom_tw(&Some(dep), doc) > natural_tw
+                    // It keeps its place when all of it fits above the float.
+                    && !float_top_tw.zip(natural_tw).is_some_and(|(top_tw, natural_tw)| {
+                        natural_tw + table_height_tw(doc, ti) <= top_tw
+                    })
                 {
                     let column_right = frame.column_left_tw(column.current) + frame.column_width_tw;
                     if float_right + width <= column_right {
                         slide_tw = float_right + gap - own_left;
                     } else {
-                        last = Some(dep);
+                        last = Some(lowered_to_exit(doc, &host_of, dep));
                         float_dep = None;
                         float_sides_tw = None;
                     }
@@ -8079,6 +8164,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             .is_some_and(|f| f.y_page && !f.x_page)
                             && pages.len() == pages_before;
                         if !page_anchored_no_spill {
+                            // L-FLOATEXIT: `w:bottomFromText` lowers it all.
+                            if let Some(float) = top_float
+                                && let Some(LastUnit::Cell { baseline_tw, .. }) = &mut last
+                            {
+                                *baseline_tw += float.bottom_gap_tw;
+                            }
                             float_dep = last;
                             float_dep_page = pages.len();
                         }

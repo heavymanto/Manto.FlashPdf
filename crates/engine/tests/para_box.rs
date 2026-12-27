@@ -37,6 +37,8 @@ fn compose(pprs: &[&str]) -> pdf_out::RenderDocument {
             r#"<w:style w:type="paragraph" w:styleId="Grey"><w:name w:val="Grey"/>"#,
             r#"<w:pPr><w:pBdr><w:left w:val="single" w:sz="12" w:space="4"/></w:pBdr>"#,
             r#"<w:shd w:val="clear" w:color="auto" w:fill="E0E0E0"/></w:pPr></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Open"><w:name w:val="Open"/>"#,
+            r#"<w:pPr><w:pBdr><w:between w:val="nil"/></w:pBdr></w:pPr></w:style>"#,
             r#"</w:styles>"#
         ),
         support::W_NS
@@ -224,6 +226,31 @@ fn a_between_on_one_side_only_parts_the_boxes() {
     let page = &compose(&[&with, &boxed()]).pages[0];
     let tops = [1, 2].map(|index| page.lines[index].baseline_tw.get());
     assert_eq!(tops[1] - tops[0], 220 + 2 * 110);
+}
+
+#[test]
+fn an_inherited_between_keeps_every_box_apart() {
+    // L-PBDRBETWEEN, L4-106 (`sonda435.py`): each box has its own top and
+    // bottom rule, 5.5 pt each, unless the lower paragraph declares the
+    // element itself.
+    let open = format!(r#"<w:pStyle w:val="Open"/>{}"#, boxed());
+    let step = |pprs: &[&str]| {
+        let page = &compose(pprs).pages[0];
+        let tops: Vec<_> = page
+            .lines
+            .iter()
+            .map(|line| line.baseline_tw.get())
+            .collect();
+        (tops[2] - tops[1], page.rules.len())
+    };
+    assert_eq!(step(&[&open, &open]), (220 + 2 * 110, 8));
+    let own = boxed().replace("</w:pBdr>", r#"<w:between w:val="nil"/></w:pBdr>"#);
+    let own = format!(r#"<w:pStyle w:val="Open"/>{own}"#);
+    assert_eq!(step(&[&open, &own]).0, 220 + 80);
+    assert_eq!(step(&[&own, &open]).0, 220 + 2 * 110);
+    // `sonda436.py`: only the upper paragraph's inherited one counts.
+    assert_eq!(step(&[&open, &boxed()]).0, 220 + 2 * 110);
+    assert_eq!(step(&[&boxed(), &open]).0, 220);
 }
 
 #[test]

@@ -163,6 +163,9 @@ pub struct ParagraphProps {
     /// The paragraph itself declares `w:pBdr/w:between`, whatever its value
     /// (law L-PBDRBETWEEN, R-26, I-02 amendment). The rule is not drawn.
     pub border_between: bool,
+    /// A style or the document defaults declare `w:between` (law
+    /// L-PBDRBETWEEN, R-26, I-02 amendment).
+    pub border_between_inherited: bool,
     /// The direct `w:ind` in characters (law L-INDCHARS, R-05, I-02
     /// amendment).
     pub indent_chars: IndentChars,

@@ -145,6 +145,9 @@ pub struct TopFloat {
     /// The room a table behind it keeps on its right (`w:rightFromText`,
     /// law L-FLOATTBL). `None`: such a table ignores the float.
     pub table_gap_tw: Option<i32>,
+    /// The room the text keeps below it (`w:bottomFromText`, law
+    /// L-FLOATEXIT).
+    pub bottom_gap_tw: i32,
 }
 
 /// The host geometry of a nested table (I-06 amendment, T22b, laws

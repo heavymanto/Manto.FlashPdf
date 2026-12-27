@@ -2825,6 +2825,7 @@ fn box_sides(resolved: &ParagraphProps, level_hanging_tw: i32) -> layout::BoxSid
         left: drawn_rule(&resolved.border_left.as_deref().cloned()),
         right: drawn_rule(&resolved.border_right.as_deref().cloned()),
         between: resolved.border_between,
+        between_inherited: resolved.border_between_inherited,
         fill,
     }
 }
@@ -3892,6 +3893,7 @@ pub(crate) fn compose_document(
                                 page_height_tw: document.sections[section_index].page.height.get(),
                                 table_gap_tw: (!props.tblp_x_spec_center)
                                     .then(|| props.right_from_text.map_or(0, |gap| gap.get())),
+                                bottom_gap_tw: bottom_gap_tw(props),
                             });
                             // C3c (law L-TFPUSH): the first content
                             // paragraph after this float anchors
@@ -3900,8 +3902,12 @@ pub(crate) fn compose_document(
                             float_blocks =
                                 !has_side_room(&tables[index], props, wrap_widths[section_index].0);
                             if let Some(lanes) = lanes {
-                                let height_tw =
-                                    tables[index].rows.iter().map(declared_row_height).sum();
+                                let height_tw = tables[index]
+                                    .rows
+                                    .iter()
+                                    .map(declared_row_height)
+                                    .sum::<i32>()
+                                    + bottom_gap_tw(props);
                                 wrap_bands = Some(lanes.region(props.tblp_y.get(), height_tw));
                                 float_lanes = Some(lanes);
                             }
@@ -17516,6 +17522,11 @@ fn declared_row_height(row: &ComposedTableRow) -> i32 {
         }
         None => row.height_tw,
     }
+}
+
+/// The clearance below a floating table (law L-FLOATEXIT).
+fn bottom_gap_tw(props: &docx_model::FloatingTableProps) -> i32 {
+    props.bottom_from_text.map_or(0, |gap| gap.get().max(0))
 }
 
 /// Whether a line fits on either side of a floating table (law

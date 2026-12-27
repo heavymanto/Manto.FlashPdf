@@ -433,6 +433,7 @@ fn parse_tblppr(
                     .unwrap_or_default(),
                 left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
                 right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+                bottom_from_text: scanner.attribute_twips(element, "w:bottomFromText")?,
                 horz_anchor_absent: false,
             });
         } else if !context.is_part()
@@ -450,6 +451,7 @@ fn parse_tblppr(
                     .unwrap_or_default(),
                 left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
                 right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+                bottom_from_text: scanner.attribute_twips(element, "w:bottomFromText")?,
                 horz_anchor_absent: true,
             });
         } else if body_top && vert == Some(VertAnchor::Text) {
@@ -465,6 +467,7 @@ fn parse_tblppr(
                     .unwrap_or_default(),
                 left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
                 right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+                bottom_from_text: scanner.attribute_twips(element, "w:bottomFromText")?,
                 horz_anchor_absent: true,
             });
         }
@@ -490,6 +493,7 @@ fn parse_tblppr(
             .unwrap_or_default(),
         left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
         right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+        bottom_from_text: scanner.attribute_twips(element, "w:bottomFromText")?,
         horz_anchor_absent: false,
     });
     Ok(())

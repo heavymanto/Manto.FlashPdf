@@ -60,5 +60,18 @@ Evidenza: `sonda168.py`, `sonda168b.py`. Documenti: L4-089, L4-090 (da C a B). T
 
 **Scelta diversa dal riferimento, voluta:** accanto a un vicino senza bordi LibreOffice non disegna le linee alta e
 bassa del riquadro; il documento le dichiara e da noi si vedono.
-**Lacune:** un `w:between` vero (`single`…) non si disegna e il suo spazio non si conta; quello scritto in uno
-stile non è letto.
+**Estensione (27 dicembre 2026), `w:between` ereditato** da uno stile o dai valori predefiniti (tipico dei documenti
+esportati da Google Docs). Conta così, per ogni coppia di vicini:
+
+| Chi sta sopra | Chi sta sotto | Riquadri |
+|---|---|---|
+| non lo ha | non lo scrive (anche se lo eredita) | uno solo (L-PBDRBOX) |
+| non lo ha | lo scrive | separati |
+| lo scrive o lo eredita | lo scrive | aperti: solo la `w:space` del bordo inferiore di chi sta sopra |
+| lo scrive o lo eredita | non lo scrive (anche se lo eredita) | separati, ciascuno con i propri bordi |
+
+Uno stile più vicino al paragrafo, con un suo `w:pBdr` senza `w:between`, non cancella quello ereditato. Evidenza:
+`sonda435.py`, `sonda436.py`. Documento: L4-106.
+
+**Lacune:** un `w:between` vero (`single`…) scritto dal paragrafo non si disegna e il suo spazio (`w:space` più
+spessore) non si conta: nel corpus non c'è. Nelle celle di tabella non è stato misurato. Prima riga della tabella: se un terzo paragrafo lo scrive subito sotto chi lo eredita, LibreOffice separa anche i primi due; noi no.

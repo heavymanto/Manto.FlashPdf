@@ -211,6 +211,7 @@ fn float(y_tw: i32, page_h: i32) -> TopFloat {
         page_height_tw: page_h,
         width_tw: None,
         table_gap_tw: Some(180),
+        bottom_gap_tw: 0,
     }
 }
 
