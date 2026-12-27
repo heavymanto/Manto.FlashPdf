@@ -233,6 +233,40 @@ fn column_breaks(paragraph: &Paragraph) -> (usize, usize) {
     (leading, contents.filter(is_break).count())
 }
 
+/// The label that opens the first line of a list paragraph.
+struct NumberLabel {
+    /// Its start, from the left indent.
+    offset_tw: i32,
+    advance_tw: i32,
+    /// The separator of `w:suff space`.
+    space_tw: i32,
+    suffix: NumberSuffix,
+    empty: bool,
+}
+
+impl NumberLabel {
+    /// Where the text after the label starts (laws L-NUMTAB, L-NUMSTOP
+    /// and L-EMPTYLABEL).
+    fn text_start_tw(
+        &self,
+        resolved: &ParagraphProps,
+        left: i32,
+        level_stop: Option<i32>,
+        grid_tw: i32,
+    ) -> i32 {
+        let end = left + self.offset_tw + self.advance_tw;
+        match self.suffix {
+            NumberSuffix::Space => end + self.space_tw,
+            NumberSuffix::Nothing => end,
+            NumberSuffix::Tab => {
+                // The tab of an empty label never stays where it is.
+                let from = end + i32::from(self.empty);
+                number_tab_stop_tw(resolved, from, left, level_stop, grid_tw)
+            }
+        }
+    }
+}
+
 /// Where the tab behind a list number lands (law L-NUMSTOP): the first
 /// stop at or past the end of the number, among `left` - a stop of the
 /// hanging geometry only, a `w:firstLine` has none - the level's own
@@ -2718,17 +2752,19 @@ fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
     }
 }
 
-/// G3 (law L-FILETTO-RSIDE): the constant of the mode-15 wrap-room
-/// floor, `max(cm_l + cm_r, f_l/2 + 5)` - the `+ 5` measured at two
-/// left filetti (herm10: sz-4 floors at 10, sz-16 at 25).
-const FILETTO_RSIDE_FLOOR_TW: i32 = 5;
-
 /// Half the left border of the table's first cell (law L-HALFPEN, R-39):
 /// what LibreOffice moves a table by.
 fn half_first_border_tw(table: &Table, table_left: &Option<docx_model::Border>) -> i32 {
     let first = table.rows.first().and_then(|row| row.cells.first());
     let own = first.and_then(|cell| cell.borders.left.as_ref());
     side_pitch_tw(&own.or(table_left.as_ref()).cloned()) / 2
+}
+
+/// Half the right border of the same cell (law L-CELLROOM, R-39).
+fn half_first_right_border_tw(table: &Table, table_right: &Option<docx_model::Border>) -> i32 {
+    let first = table.rows.first().and_then(|row| row.cells.first());
+    let own = first.and_then(|cell| cell.borders.right.as_ref());
+    side_pitch_tw(&own.or(table_right.as_ref()).cloned()) / 2
 }
 
 /// The left margin of the table's first cell.
@@ -4009,27 +4045,21 @@ pub(crate) fn compose_document(
             // end (golden L3-112). A missing declaration reads
             // LibreOffice's metric fallback 1.25 cm = 709 tw (the c9
             // probe evidence).
-            if let Some(marker) = &marker {
+            let label = walk.number_label(
+                marker.as_ref(),
+                numbering_suffix,
+                resolved.numbering,
+                &mut table,
+            )?;
+            if let Some(label) = label {
                 let left = thread.left_tw;
-                marker_x_tw = left + marker.x_offset_tw;
-                let advance: i32 = marker
-                    .glyphs
-                    .iter()
-                    .map(|glyph| round_twips(glyph.advance_pt))
-                    .sum();
-                let marker_end = marker_x_tw + advance;
+                marker_x_tw = left + label.offset_tw;
                 // C1 (G3, L6-241): a declared zero tab stop is
                 // degenerate - it reads as absent (the 709 tw
                 // LibreOffice fallback). The division below must
                 // never see a zero step.
                 let dts = document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
-                let pen = match numbering_suffix {
-                    NumberSuffix::Space => marker_end + marker.space_tw,
-                    NumberSuffix::Nothing => marker_end,
-                    NumberSuffix::Tab => {
-                        number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
-                    }
-                };
+                let pen = label.text_start_tw(&resolved, left, numbering_tab_stop, dts);
                 // The pen never leaves the thread box (declared edge, zero
                 // measured instances).
                 let pen = pen.min(left + thread.width_tw);
@@ -10028,6 +10058,7 @@ fn compose_table<'w>(
     // L-HALFPEN (R-39): the whole table - text, fills and strokes - moves
     // by half its first left border.
     let half_tw = half_first_border_tw(table, &resolution.borders.left);
+    let half_right_tw = half_first_right_border_tw(table, &resolution.borders.right);
     let aligned = matches!(
         table.props.alignment,
         Some(docx_model::TableAlignment::Center) | Some(docx_model::TableAlignment::Right)
@@ -10260,7 +10291,10 @@ fn compose_table<'w>(
                 right: cell.cell_margins.right.unwrap_or(margins.right),
             };
             let left_pad_tw = cell_margins.left.get().max(half_tw);
-            let margins_tw = cell_margins.left.get() + cell_margins.right.get();
+            // L-CELLROOM (R-39): what the margins and the first cell's
+            // borders take from the width of the text.
+            let inset_tw = (cell_margins.left.get() + cell_margins.right.get().max(half_right_tw))
+                .max(half_tw + half_right_tw);
             let start_tw: i32 = grid[..start].iter().map(|tw| tw.get()).sum();
             let width_tw: i32 = grid[start..end].iter().map(|tw| tw.get()).sum();
             // G3 (law L-SHD-SET): the conditional fill this cell
@@ -10384,19 +10418,7 @@ fn compose_table<'w>(
                     // L-HALFPEN (R-39): the text stands at the cell margin
                     // from the border, or past half a thicker first one.
                     left_pad_tw,
-                    // G3 (law L-FILETTO-RSIDE, herm10/herm11): from
-                    // mode 15 the wrap room of an in-flow cell is
-                    // `grid - ind - max(cm_l + cm_r, f_l/2 + 5)`; the
-                    // left pad moves the pen without narrowing it.
-                    if legacy_cellmar
-                        || floating.is_some()
-                        || (table.props.floating.is_some() && host.is_none())
-                    {
-                        margins_tw - left_pad_tw
-                    } else {
-                        margins_tw.max(side_border_tw(&borders.left) / 2 + FILETTO_RSIDE_FLOOR_TW)
-                            - left_pad_tw
-                    },
+                    inset_tw - left_pad_tw,
                     left_offset_tw,
                     page_right_rel,
                 )?;
@@ -11482,23 +11504,15 @@ fn number_start(
             ..mark
         });
     }
-    if let Some(marker) = &marker {
+    let label = walk.number_label(marker.as_ref(), numbering_suffix, resolved.numbering, table)?;
+    if let Some(label) = label {
         let left = thread.left_tw;
-        marker_x_tw = left + marker.x_offset_tw;
-        let advance: i32 = marker
-            .glyphs
-            .iter()
-            .map(|glyph| round_twips(glyph.advance_pt))
-            .sum();
-        let marker_end = marker_x_tw + advance;
+        marker_x_tw = left + label.offset_tw;
         let dts = numbering.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
-        let pen = match numbering_suffix {
-            _ if is_mark => marker_end.max(left),
-            NumberSuffix::Space => marker_end + marker.space_tw,
-            NumberSuffix::Nothing => marker_end,
-            NumberSuffix::Tab => {
-                number_tab_stop_tw(resolved, marker_end, left, numbering_tab_stop, dts)
-            }
+        let pen = if is_mark {
+            (marker_x_tw + label.advance_tw).max(left)
+        } else {
+            label.text_start_tw(resolved, left, numbering_tab_stop, dts)
         };
         // The pen never leaves the thread box (declared edge, zero
         // measured instances).
@@ -11770,27 +11784,21 @@ fn compose_cell_paragraph(
     // against. The pen arithmetic stays in the thread-relative
     // coordinates of the body law (the wrap origin 0 = the cell's
     // content box), the synthetic box re-anchors absolutely.
-    if let Some(marker) = &marker {
+    let label = walk.number_label(
+        marker.as_ref(),
+        numbering_suffix,
+        resolved.numbering,
+        &mut *fonts,
+    )?;
+    if let Some(label) = label {
         let left = thread.left_tw;
-        marker_x_tw = box_left_tw + left + marker.x_offset_tw;
-        let advance: i32 = marker
-            .glyphs
-            .iter()
-            .map(|glyph| round_twips(glyph.advance_pt))
-            .sum();
-        let marker_end = left + marker.x_offset_tw + advance;
+        marker_x_tw = box_left_tw + left + label.offset_tw;
         let dts = ctx
             .numbering
             .default_tab_stop
             .filter(|v| *v > 0)
             .unwrap_or(709) as i32;
-        let pen = match numbering_suffix {
-            NumberSuffix::Space => marker_end + marker.space_tw,
-            NumberSuffix::Nothing => marker_end,
-            NumberSuffix::Tab => {
-                number_tab_stop_tw(&resolved, marker_end, left, numbering_tab_stop, dts)
-            }
-        };
+        let pen = label.text_start_tw(&resolved, left, numbering_tab_stop, dts);
         // The pen never leaves the thread box (declared edge, zero
         // measured instances).
         let pen = pen.min(left + thread.width_tw);
@@ -14119,6 +14127,96 @@ impl Walk<'_> {
         Ok(line.map(|line| line.metrics))
     }
 
+    /// Where the label of a list level starts, from the left indent.
+    fn label_offset_tw(&self, level: &docx_styles::NumberingLevel) -> i32 {
+        let indent = self.styles.resolve_paragraph(self.paragraph).indent;
+        let indent = indent.unwrap_or_default();
+        match (indent.first_line, indent.hanging) {
+            (Some(first_line), _) => first_line.get(),
+            (None, hanging) => -hanging.unwrap_or(level.hanging_tw).get(),
+        }
+    }
+
+    /// One space of a face, in whole twips.
+    fn space_width_tw(&self, face: FontFace, size_pt: f64) -> Result<i32, EngineError> {
+        let space = self.shaper.shape(&[ShapeRun {
+            text: " ".to_string(),
+            face,
+            size_pt,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+            compression_space_pt: None,
+        }])?;
+        let line = space.break_lines(f64::INFINITY).into_iter().next();
+        Ok(line.map_or(0, |line| round_twips(line.width_pt)))
+    }
+
+    /// The label that opens the first line of a list paragraph: the
+    /// marker, or the empty label of a level without text (law
+    /// L-EMPTYLABEL, R-05 par. 4.9).
+    fn number_label(
+        &self,
+        marker: Option<&MarkerRun>,
+        suffix: NumberSuffix,
+        numbering: Option<docx_model::NumberingRef>,
+        table: &mut FontTable,
+    ) -> Result<Option<NumberLabel>, EngineError> {
+        if let Some(marker) = marker {
+            let advances = marker
+                .glyphs
+                .iter()
+                .map(|glyph| round_twips(glyph.advance_pt));
+            return Ok(Some(NumberLabel {
+                offset_tw: marker.x_offset_tw,
+                advance_tw: advances.sum(),
+                space_tw: marker.space_tw,
+                suffix,
+                empty: false,
+            }));
+        }
+        let level = numbering
+            .filter(|numbering| numbering.num_id != 0)
+            .and_then(|numbering| {
+                let instance = self.styles.numbering_instance(numbering.num_id)?;
+                instance.levels.get(&numbering.level)
+            });
+        let Some(level) = level.filter(|level| label_is_empty(level)) else {
+            return Ok(None);
+        };
+        // A bullet without text has no separator.
+        let suffix = match level.num_fmt {
+            NumberingFormat::Bullet => NumberSuffix::Nothing,
+            _ => level.suffix,
+        };
+        let space_tw = if suffix == NumberSuffix::Space {
+            let mark = self.paragraph.mark.clone().unwrap_or_default();
+            let props = self.styles.resolve_run(self.paragraph, &mark);
+            let family = level.marker_font.clone();
+            let family = family.unwrap_or_else(|| ldef_family(&props, self.styles));
+            let size_pt = level
+                .marker_size
+                .map_or_else(|| ldef_size(&props, self.styles), |size| size.to_points());
+            let bold = level.marker_bold.or(props.bold).unwrap_or(false);
+            let italic = level.marker_italic.or(props.italic).unwrap_or(false);
+            let (face, _) = table.select(self.store, &family, bold, italic)?;
+            self.space_width_tw(face, size_pt)?
+        } else {
+            0
+        };
+        Ok(Some(NumberLabel {
+            offset_tw: self.label_offset_tw(level),
+            advance_tw: 0,
+            space_tw,
+            suffix,
+            empty: true,
+        }))
+    }
+
     /// The numbering marker of this paragraph's first line (T16c):
     /// the level text expanded with the counters, shaped with the
     /// default run's face (the pilcrow pattern - the corpus levels
@@ -14332,34 +14430,11 @@ impl Walk<'_> {
         // level hanging owns the pen only when neither the paragraph
         // nor the style that carries the list (L-LISTIND, R-05 par.
         // 4.7) declares one: the resolver answers for both.
-        let indent = self.styles.resolve_paragraph(self.paragraph).indent;
-        let indent = indent.unwrap_or_default();
-        let x_offset_tw = match (indent.first_line, indent.hanging) {
-            (Some(first_line), _) => first_line.get(),
-            (None, hanging) => -hanging.unwrap_or(level.hanging_tw).get(),
-        };
+        let x_offset_tw = self.label_offset_tw(level);
         // Law L-NUMTAB, `w:suff space` (golden L5-60): the separator
         // is one space of the marker's own face and size.
         let space_tw = if level.suffix == NumberSuffix::Space {
-            let space = self.shaper.shape(&[ShapeRun {
-                text: " ".to_string(),
-                face,
-                size_pt,
-                kern: false,
-                tracking_pt: 0.0,
-                scale_percent: 100,
-                advance_tw: None,
-                raise_tw: 0,
-                box_size_pt: None,
-                space_advance_em: None,
-                compression_space_pt: None,
-            }])?;
-            space
-                .break_lines(f64::INFINITY)
-                .into_iter()
-                .next()
-                .map(|line| round_twips(line.width_pt))
-                .unwrap_or(0)
+            self.space_width_tw(face, size_pt)?
         } else {
             0
         };
@@ -14409,6 +14484,14 @@ fn strip_placeholders(text: &str) -> String {
         index += 1;
     }
     out
+}
+
+/// Whether a list level writes nothing before its text.
+fn label_is_empty(level: &docx_styles::NumberingLevel) -> bool {
+    match level.num_fmt {
+        NumberingFormat::Literal => strip_placeholders(&level.lvl_text).is_empty(),
+        _ => level.lvl_text.is_empty(),
+    }
 }
 
 /// Expands a level text (T16c): every `%N` becomes the counter of
@@ -17463,7 +17546,16 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
         ambient_ascent_pt: 0.0,
         descent_pt,
         single_tw,
-        blank_single_tw: 0,
+        blank_single_tw: a.blank_single_tw.max(b.blank_single_tw),
+    }
+}
+
+/// Whether the line still holds the paragraph mark alone, whatever its
+/// tabs count in the lead (L-TABLEAD).
+fn is_mark(mark: LineMetrics, line: LineMetrics) -> bool {
+    mark == LineMetrics {
+        blank_single_tw: mark.blank_single_tw,
+        ..line
     }
 }
 
@@ -17473,8 +17565,9 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
 /// already grew keeps the mark (the T30e signature shape).
 fn merge_ink(mark: &mut Option<LineMetrics>, line: LineMetrics, ink: LineMetrics) -> LineMetrics {
     match mark.take() {
-        Some(mark) if mark == line => LineMetrics {
+        Some(mark) if is_mark(mark, line) => LineMetrics {
             ambient_ascent_pt: 0.0,
+            blank_single_tw: line.blank_single_tw.max(ink.blank_single_tw),
             ..ink
         },
         _ => merge_metrics(line, ink),
@@ -17729,6 +17822,10 @@ fn tab_segment(
         // glyph and its pitch (probe-tabs p2 - a Cambria bold tab
         // run draws Cambria bold dots).
         let (face, tab_line_run) = walk.tab_run(tab_chunk.run, table)?;
+        // L-TABLEAD (R-02): the face of the tab never raises the line,
+        // but it counts in the lead a proportional rule adds below it.
+        let tab_single_tw = walk.pilcrow_metrics_of(tab_chunk.run, table)?.single_tw;
+        line_metrics.blank_single_tw = line_metrics.blank_single_tw.max(tab_single_tw);
         // G3 (law L-SDT-ROOM): a BLOCKED tab chunk counts its own
         // R-02 metrics in the combined line's box (probe 1 S4: a
         // tabs-only sz-44 run between sdt boxes raises the line
@@ -17855,7 +17952,7 @@ fn tab_segment(
             let own = walk.pilcrow_metrics_of(tab_chunk.run, table)?;
             if blank && reach_tw >= cur_flow.box_width_tw && !(last && reach_tw > area_tw) {
                 cur_flow.metrics = match mark {
-                    Some(mark) if mark == line_metrics => tab_row.unwrap_or(own),
+                    Some(mark) if is_mark(mark, line_metrics) => tab_row.unwrap_or(own),
                     _ => line_metrics,
                 };
                 if !metrics_flushed {
@@ -18295,7 +18392,6 @@ fn tab_segment(
                                 x_offset_pt: 0.0,
                             });
                         }
-                        line_metrics = merge_ink(&mut mark, line_metrics, dot_line.metrics);
                     }
                     // The post, right-aligned with its right edge at
                     // the stop.

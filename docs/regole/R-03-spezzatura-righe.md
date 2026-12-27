@@ -409,6 +409,9 @@ parola. Valgono due limiti:
 Il secondo limite vale solo se l'ultima parola sta nello **stesso tratto** (L-PORTIONFIT) della parola che la precede. Se tra la fine
 della parola precedente e la fine dell'ultima si apre un tratto nuovo (colore, font, segnalibro, spazio a sé), resta solo il quarto.
 
+Se la riga più corta ha **una sola parola** non ha spazi da allargare, e gli spazi della riga più lunga non si stringono affatto
+(`sonda322.py`, nel corpo e in cella).
+
 Errata della soglia precedente, «metà dello stiro»: era il valore della stessa legge sulle parole lunghe; con parole corte
 LibreOffice arriva a 0,60.
 

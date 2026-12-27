@@ -20,8 +20,8 @@
 //! abstractNum - format, marker text, geometry and start - plus the
 //! per-level `startOverride` table (the restart instances of the
 //! Word vocabulary). The laws measured on the golden master live in
-//! `TMP\t16\passo0\word-level-report.txt`; the T12f probe D pinned
-//! the 360/360 default of a level without `w:ind`.
+//! `TMP\t16\passo0\word-level-report.txt`; the T12f probes read
+//! a zero indent where a level declares none (L-EMPTYLABEL).
 //!
 //! The index feeds two consumers: the dangling test of the indent
 //! suppression (R-05 par. 4.6 errata, T12f - a numId absent here
@@ -37,11 +37,9 @@ use quick_xml::events::Event;
 use crate::error::StylesError;
 use crate::xml::{Scanner, attribute, attribute_twips, attribute_u32};
 
-/// The list default geometry (T12f probe D): a level without
-/// `w:ind` - and a level the abstract does not define - carries
-/// left=360, hanging=360.
+/// The left of a level the abstract does not define (T12f probe D). A
+/// level that is there and declares no indent has none.
 pub(crate) const DEFAULT_LEFT_TW: i32 = 360;
-pub(crate) const DEFAULT_HANGING_TW: i32 = 360;
 
 /// The format of one numbering level (T16b): only what the marker
 /// rendering of the measured vocabulary needs. `Decimal` counts,
@@ -167,7 +165,7 @@ fn roman(value: u32, upper: bool) -> Option<String> {
 
 /// One level of an abstractNum (T16b): the marker text, the format,
 /// the geometry and the start value, all defaulted - a level read
-/// without `w:ind` carries the 360/360 default, `w:start` defaults
+/// without `w:ind` has no indent, `w:start` defaults
 /// to 1 and an absent `w:numFmt` classifies as `Other("none")`.
 /// T28i (laws B2/B3): the level's `w:rPr` carries the marker's
 /// font family and size when it declares them.
@@ -506,8 +504,9 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
     let mut level = NumberingLevel {
         num_fmt: NumberingFormat::Other("none".to_string()),
         lvl_text: String::new(),
-        left_tw: Twips::new(DEFAULT_LEFT_TW),
-        hanging_tw: Twips::new(DEFAULT_HANGING_TW),
+        // L-EMPTYLABEL (R-05 par. 4.9): what the level leaves out is zero.
+        left_tw: Twips::new(0),
+        hanging_tw: Twips::new(0),
         first_line_tw: None,
         tab_stop_tw: None,
         suffix: NumberSuffix::Tab,
@@ -697,8 +696,8 @@ fn parse_level_rpr(
 /// The `w:ind` inside the level `w:pPr`: left, hanging and
 /// firstLine. DOCX-NEW causa 13 (law L-FIRSTLINE-NUM, probe
 /// `probe_c13b_left_absent.py`): a `w:ind` ELEMENT present reads its
-/// unspecified `w:left` as ZERO - the 360 default belongs to a level
-/// without `w:ind` at all (the T12f probe D case); a `w:firstLine`
+/// unspecified `w:left` as zero, like a level
+/// without `w:ind` at all; a `w:firstLine`
 /// without `w:hanging` is the firstLine geometry (the marker at
 /// `left + firstLine`, the golden L2-16 override).
 fn parse_level_ind(

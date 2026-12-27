@@ -245,6 +245,22 @@ fn a_mid_paragraph_squeeze_is_weighed_space_by_space() {
 }
 
 #[test]
+fn a_line_whose_alternative_is_one_word_keeps_its_space() {
+    // L-SPACEWEIGH (`sonda322.py`): one word alone has no space to stretch,
+    // and the line of two never squeezes; three words do.
+    let kept = |text: &str, over_pt: f64| {
+        let shaped = shape_one(&tnr_face(), text);
+        let line = &shaped.break_lines(f64::INFINITY)[0];
+        let rest = shape_one(&tnr_face(), " ABCDEFGHIJ").break_lines(f64::INFINITY)[0].width_pt;
+        let width_pt = line.width_pt - rest - over_pt;
+        let lines = shaped.break_lines_justify_with(width_pt, width_pt, K_JUSTIFY_COMPRESSION);
+        lines[0].text.trim_end().split(' ').count()
+    };
+    assert_eq!(kept("AB AB ABCDEFGHIJ", 0.2), 1);
+    assert_eq!(kept("AB AB AB ABCDEFGHIJ", 0.2), 3);
+}
+
+#[test]
 fn a_last_word_in_its_own_portion_is_not_weighed() {
     // L-SPACEWEIGH (`sonda311.py`, `sonda312.py`): the last word is 15 pt
     // with its space, 10 over the thread. Only the quarter of the spaces

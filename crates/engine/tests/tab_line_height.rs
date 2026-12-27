@@ -25,8 +25,13 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 /// The distance between the lines around one paragraph with a 44 pt
 /// mark, which is that paragraph's height.
 fn height(stops: &str, runs: &str) -> i32 {
+    height_of("", stops, runs)
+}
+
+/// The same with an interline of its own.
+fn height_of(spacing: &str, stops: &str, runs: &str) -> i32 {
     let dir = TempDir::new("tab-mark");
-    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe().with_glyph('.', 250)));
     let styles = format!(
         concat!(
             r#"<w:styles xmlns:w="{}"><w:docDefaults><w:rPrDefault><w:rPr>"#,
@@ -37,7 +42,7 @@ fn height(stops: &str, runs: &str) -> i32 {
     );
     let around = "<w:p><w:r><w:t>body</w:t></w:r></w:p>";
     let middle = format!(
-        r#"<w:p><w:pPr><w:tabs>{stops}</w:tabs><w:rPr><w:sz w:val="88"/></w:rPr></w:pPr>{runs}</w:p>"#
+        r#"<w:p><w:pPr><w:tabs>{stops}</w:tabs>{spacing}<w:rPr><w:sz w:val="88"/></w:rPr></w:pPr>{runs}</w:p>"#
     );
     let mut spec = DocxSpec::a4(&[]).with_styles(&styles);
     spec.extra_body = format!("{around}{middle}{around}");
@@ -75,4 +80,34 @@ fn the_text_after_a_leading_tab_gives_the_height() {
 fn a_line_of_tabs_keeps_the_mark_height() {
     assert_eq!(height("", TAB), 880);
     assert_eq!(height(STOPS[1], TAB), 880);
+}
+
+const BIG_TAB: &str = r#"<w:r><w:rPr><w:sz w:val="44"/></w:rPr><w:tab/></w:r>"#;
+
+#[test]
+fn a_tab_counts_in_the_lead_after_the_last_line() {
+    // L-TABLEAD (`sonda313.py`, `sonda314.py`): the lead of a line and a
+    // half is half of the tallest face, the 22 pt tab of 440 tw.
+    let half = r#"<w:spacing w:line="360" w:lineRule="auto"/>"#;
+    for stops in STOPS {
+        for runs in [
+            format!("{BIG_TAB}{TEXT}"),
+            format!("{TEXT}{BIG_TAB}{TEXT}"),
+            format!("{TEXT}{BIG_TAB}"),
+        ] {
+            // Declared gap: under centre stops alone the closing tab is a
+            // closing blank.
+            if stops.contains("center") && runs.ends_with(BIG_TAB) {
+                continue;
+            }
+            assert_eq!(height_of(half, stops, &runs), 220 + 220, "{stops} {runs}");
+            assert_eq!(height(stops, &runs), 220, "{stops} {runs}");
+        }
+    }
+}
+
+#[test]
+fn the_leader_of_a_tall_tab_leaves_the_line_alone() {
+    let stop = r#"<w:tab w:val="right" w:leader="dot" w:pos="5000"/>"#;
+    assert_eq!(height(stop, &format!("{TEXT}{BIG_TAB}{TEXT}")), 220);
 }

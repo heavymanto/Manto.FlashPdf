@@ -970,7 +970,8 @@ impl ShapedText {
             // weighed `stretched / natural - 1`, solved for the squeeze.
             let weighed = K_JUSTIFY_SPACE_WEIGHT * stretch.max(0.0);
             let alternative = self.space_advance_sum(start, prev_carrier);
-            budget = if alternative + weighed > 0.0 {
+            // One word alone has no space to stretch, and nothing squeezes.
+            budget = if alternative > 0.0 {
                 budget.min(spaces * weighed / (alternative + weighed))
             } else {
                 0.0

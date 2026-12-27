@@ -61,6 +61,11 @@
 //! - at sz-4 the release is the carriers' `cm_r - 5`: the chain form
 //!   `max(2*cm, 10) - (cm + 5)` = `cm - 5`.
 //!
+//! **L-CELLROOM (R-39, `sonda320.py` to `sonda325.py`)** replaces the
+//! room: `max(cm_l + max(cm_r, h_r), h_l + h_r)`, `h_l` and `h_r` half
+//! the borders of the table's FIRST cell, in every mode. The `5` above was
+//! the half of a sz-4 right border.
+//!
 //! The herm8 emergency-bracket matrix agrees with the room law on
 //! every point up to sz-16; the fat-filetto rows (sz 200/400) cut at
 //! the painted ink instead - a declared lacuna (zero real-document
@@ -342,9 +347,15 @@ fn mode15_releases_the_right_inset_past_the_filetto() {
     // the border box. Room 4520 against the plain-cm 4505; the word
     // 4512 fits only under the floor (herm10/herm11 measured 4520
     // exactly, twice).
+    // The right border of that probe is the sz-4 one.
+    let thick_left = tblpr_borders(Some(0), 16).replacen(
+        r#"<w:right w:val="single" w:sz="16""#,
+        r#"<w:right w:val="single" w:sz="4""#,
+        1,
+    );
     let floor = compose(
         "rside-floor",
-        &table(&tblpr_borders(Some(0), 16), &cell(4512, false, None)),
+        &table(&thick_left, &cell(4512, false, None)),
         Some(15),
     );
     assert_eq!(
@@ -355,9 +366,8 @@ fn mode15_releases_the_right_inset_past_the_filetto() {
 }
 
 #[test]
-fn mode14_keeps_the_plain_cellmar_right_limit() {
-    // The mode gate: legacy mode keeps `cm` on the right (the
-    // unified law). The chain room is 4648 - 0 - 103 - 108 = 4437;
+fn mode14_reads_the_same_room() {
+    // L-CELLROOM (R-39): the margins rule here, in every mode. The chain room is 4648 - 0 - 103 - 108 = 4437;
     // the word 4439 breaks in BOTH the old and the new law.
     let chain = compose(
         "rside-chain-m14",
@@ -367,10 +377,10 @@ fn mode14_keeps_the_plain_cellmar_right_limit() {
     assert_eq!(
         cell_lines(&chain),
         2,
-        "mode <= 14: no release, the right pad stays the plain cellMar"
+        "mode <= 14: the margins are wider than the borders"
     );
-    // And the floor does not exist there: cm 0 keeps the full box
-    // (room 4545).
+    // With cm 0 the two half borders rule: room 4648 - 10 - 103 = 4535
+    // (`sonda321.py`, errata: the floor was read as a mode 15 law).
     let cm0 = compose(
         "rside-cm0-m14",
         &table(&tblpr(Some(0)), &cell(4543, false, None)),
@@ -378,8 +388,8 @@ fn mode14_keeps_the_plain_cellmar_right_limit() {
     );
     assert_eq!(
         cell_lines(&cm0),
-        1,
-        "mode <= 14, cm 0: the room is the plain box"
+        2,
+        "mode <= 14, cm 0: the half borders narrow the room"
     );
 }
 
@@ -457,4 +467,72 @@ fn l2_047_header_cell_keeps_the_knife_edge_word() {
         (room_left + BIAS..=room_left + BIAS + 1).contains(&cell_x(&composed)),
         "the centered word sits at the released room's left edge"
     );
+}
+
+/// The widest word on one line in the second cell of the second row, whose
+/// box is 3000 tw wide; `first` are the left and right borders of the first
+/// cell, `own` those of the measured one.
+fn second_room(margins: (i32, i32), first: (u32, u32), own: (u32, u32)) -> i32 {
+    let side = |name: &str, sz: u32| match sz {
+        0 => format!(r#"<w:{name} w:val="nil"/>"#),
+        _ => format!(r#"<w:{name} w:val="single" w:sz="{sz}" w:space="0" w:color="auto"/>"#),
+    };
+    let cell = |(left, right): (u32, u32), text: &str| {
+        format!(
+            concat!(
+                r#"<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:tcBorders>{}{}</w:tcBorders>"#,
+                r#"</w:tcPr><w:p><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>{}</w:t></w:r></w:p></w:tc>"#,
+            ),
+            side("left", left),
+            side("right", right),
+            text
+        )
+    };
+    let fits = |word_tw: i32| {
+        let word = "a".repeat(word_tw as usize);
+        let body = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblLayout w:type="fixed"/>"#,
+                r#"<w:tblCellMar><w:left w:w="{}" w:type="dxa"/><w:right w:w="{}" w:type="dxa"/>"#,
+                r#"</w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/>"#,
+                r#"</w:tblGrid><w:tr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+            ),
+            margins.0,
+            margins.1,
+            cell(first, ""),
+            cell((0, 0), ""),
+            cell((0, 0), ""),
+            cell(own, &word),
+        );
+        let composed = compose("cell-room", &body, Some(15));
+        composed.tables[0].rows[1].cells[1].paragraphs[0]
+            .lines
+            .len()
+            == 1
+    };
+    let (mut low, mut high) = (2000, 3001);
+    while high - low > 1 {
+        let middle = (low + high) / 2;
+        if fits(middle) {
+            low = middle
+        } else {
+            high = middle
+        }
+    }
+    low
+}
+
+#[test]
+fn the_borders_of_the_first_cell_narrow_every_cell() {
+    // L-CELLROOM: sz 36 is 90 tw, its half 45.
+    assert_eq!(second_room((0, 0), (0, 0), (0, 0)), 3000);
+    assert_eq!(second_room((0, 0), (36, 0), (0, 0)), 2955);
+    assert_eq!(second_room((0, 0), (0, 36), (0, 0)), 2955);
+    assert_eq!(second_room((0, 0), (36, 36), (0, 0)), 2910);
+    assert_eq!(second_room((0, 0), (0, 0), (36, 36)), 3000);
+    // The right half competes with the right margin, the left one only
+    // with both.
+    assert_eq!(second_room((100, 0), (36, 36), (0, 0)), 2855);
+    assert_eq!(second_room((0, 100), (36, 36), (0, 0)), 2900);
+    assert_eq!(second_room((60, 20), (36, 36), (0, 0)), 2895);
 }
