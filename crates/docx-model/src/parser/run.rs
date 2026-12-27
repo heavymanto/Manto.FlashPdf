@@ -2631,6 +2631,8 @@ fn open_shape_frame(
             if let Some(style) = &style {
                 parse_vml_style(style, &mut position);
             }
+            position.horizontal_rule = position.width_tw == 0
+                && vml_on_off(scanner.attribute(element, "o:hr")?.as_deref(), false);
         }
         Some(VmlFrame::Group(group)) => {
             if let Some(style) = &style {

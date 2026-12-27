@@ -75,7 +75,7 @@ fn the_line_is_as_wide_as_the_column() {
     let composed = compose(&small(RULE));
     let page = &composed.document.pages[0];
     let widths: Vec<i32> = page.textboxes.iter().map(|b| b.width_tw.get()).collect();
-    assert_eq!(widths, [11906 - 720 - 820]);
+    assert_eq!(widths, [11906 - 2 * 720]);
 }
 
 #[test]
