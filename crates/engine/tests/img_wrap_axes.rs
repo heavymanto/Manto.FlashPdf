@@ -393,3 +393,59 @@ fn a_page_anchored_wrap_none_never_wraps() {
     assert_eq!(runs[0], (722, 97), "no line narrows without a wrap");
     assert!(runs.iter().all(|&(x, _)| x == 722));
 }
+
+/// `n` one-line paragraphs, then a top-and-bottom picture (2000 tw
+/// high) anchored `offset_emu` below its paragraph, then one line.
+fn late_top_and_bottom(name: &str, n: usize, offset_emu: i32) -> Composed {
+    let dir = TempDir::new(name);
+    let body = (0..n).map(|_| text_paragraph("aaaaaa")).collect::<String>()
+        + &anchor_paragraph(
+            r#"relativeFrom="column"><wp:posOffset>0</wp:posOffset>"#,
+            &format!(r#"relativeFrom="paragraph"><wp:posOffset>{offset_emu}</wp:posOffset>"#),
+            r#"<wp:wrapTopAndBottom/>"#,
+            DISTS_SIDES_9PT,
+            "aaaaaa",
+        )
+        + &text_paragraph("aaaaaa");
+    compose(&dir, &body)
+}
+
+/// L-ANCHORNEXT (R-45, `sonda326.py`): a top-and-bottom picture that
+/// does not fit below its anchor takes the whole paragraph to the
+/// next page, whatever its offset; the text before it stays.
+#[test]
+fn a_top_and_bottom_picture_that_does_not_fit_moves_with_its_paragraph() {
+    for (name, offset_emu, top_tw) in [
+        ("anchornext-zero", 0, 720),
+        ("anchornext-below", 254_000, 1120),
+        // On the new page the picture never climbs above the text area.
+        ("anchornext-above", -254_000, 720),
+    ] {
+        let composed = late_top_and_bottom(name, 54, offset_emu);
+        let pages = &composed.document.pages;
+        assert_eq!(pages.len(), 2, "{name}");
+        assert_eq!(pages[0].lines.len(), 54, "{name}: the text before stays");
+        assert!(pages[0].anchored_images.is_empty(), "{name}");
+        assert_eq!(pages[1].lines.len(), 2, "{name}");
+        assert_eq!(
+            pages[1].anchored_images[0].y_tw,
+            Twips::new(top_tw),
+            "{name}"
+        );
+        let first = pages[1].lines[0].baseline_tw.get();
+        if offset_emu > 0 {
+            assert!(first < top_tw, "{name}: the line fits above the picture");
+        } else {
+            // L-FLOATLEAD: 33 tw of proportional spacing.
+            assert_eq!(first, 2720 + 176 + 33, "{name}: the line starts below it");
+        }
+    }
+}
+
+/// The same picture with room below its anchor stays where it is.
+#[test]
+fn a_top_and_bottom_picture_that_fits_keeps_its_page() {
+    let composed = late_top_and_bottom("anchornext-fits", 40, 254_000);
+    assert_eq!(composed.document.pages.len(), 1);
+    assert_eq!(composed.document.pages[0].anchored_images.len(), 1);
+}
