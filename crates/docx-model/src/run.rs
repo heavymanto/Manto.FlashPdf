@@ -565,6 +565,9 @@ pub struct TextboxPosition {
     /// ±90°/270° (the L5-211 carrier: rot 16200000, the content
     /// composes non-rotated).
     pub rotation_60000: i64,
+    /// Whether the shape is the horizontal line of Word (`o:hr`) with no
+    /// width of its own: it fills the column (law L-HRULE, R-17).
+    pub horizontal_rule: bool,
 }
 
 /// Relative origin for textbox positioning.

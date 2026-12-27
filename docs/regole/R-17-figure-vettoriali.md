@@ -101,3 +101,15 @@ senza gemello DrawingML lo spessore del bordo (`strokeweight`) si somma al margi
 con `mso-fit-shape-to-text:t` il contorno cresce fino a contenere il testo, il margine e il bordo.
 
 Evidenza: L5-204 (da C ad A). Test: `engine/tests/anchored_box.rs`.
+
+## L-HRULE — la riga orizzontale di Word (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Un `v:rect` in linea con `o:hr` e larghezza zero è la riga orizzontale di Word:
+
+- è larga quanto la colonna del paragrafo e si disegna in cima alla sua riga, con l'altezza e il colore dichiarati;
+- la sua riga di testo ha il **corpo del testo del paragrafo**, non quello del run né quello del segno di paragrafo;
+- dietro un testo va a capo da sola, e il paragrafo conta quindi una riga in più.
+
+Evidenza: `sonda386.py` (da 4 a 23 casi su 29). Documento: L4-163, dieci righe. Test: `engine/tests/horizontal_rule.rs`.
+Lacune: altezza maggiore della riga di testo; interlinea sotto 1; larghezza dichiarata; testo dopo la riga (non misurato);
+intestazioni e piè di pagina, dove resta larga zero.

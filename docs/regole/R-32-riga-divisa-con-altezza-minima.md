@@ -50,8 +50,7 @@ Estesa e precisata qui sotto (seconda errata).
 Evidenza: `sonda173.py`, 45 casi su 46 (nell'altro il pezzo è 0,6 pt più basso).
 Riferimenti 26.2.7.3: L6-237 pagina 19 (da C ad A), L4-114 pagina 1, L5-192.
 
-**Lacuna:** in L4-163 (riga di **una sola cella**, tre righe di testo) la 26.2.7.3 lascia il testo e la 26.8.3.1 lo sposta.
-Le righe di una sola cella restano quindi come prima. Che la differenza dipenda dal numero di celle è un'ipotesi: c'è un solo caso.
+La riga di **una sola cella** segue L-ONECELL (in fondo).
 
 ## L-FLOATMIN — nelle tabelle flottanti (26 dicembre 2026, LibreOffice 26.2.7.3)
 
@@ -177,3 +176,19 @@ riga, anche se il suo spazio dopo non entra, in alcuni casi che dipendono dall'*
 
 Non basta che l'altra cella arrivi più in basso. In L4-101, pagina 3, la riga resta quando la quarta cella ha almeno dieci
 paragrafi e passa quando ne ha nove (`sonda352.py`): lì la riga di tabella è già al secondo pezzo. Serve una regola unica prima di scrivere codice.
+
+## L-ONECELL — la riga di una sola cella (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Il testo della riga entra nella pagina, lo spazio dopo dell'ultimo paragrafo no:
+
+- **con un'altezza minima** più bassa del fondo della penultima riga di testo, o senza: l'ultima riga passa alla pagina
+  seguente con il suo spazio dopo, come nelle righe a più celle (L-SPLITLAST);
+- **con un'altezza minima** che supera quel punto: il testo resta e lo spazio dopo si perde. Sulla pagina seguente va solo
+  ciò che manca all'altezza minima; se non manca nulla, comincia subito la riga dopo;
+- una riga di testo sola resta sempre; il suo spazio dopo si perde solo se l'altezza minima, maggiore del testo, sta nella pagina;
+- `w:cantSplit` porta via tutto, come prima. Tabelle flottanti e annidate restano com'erano.
+
+Evidenza: `sonda385.py` (da 68 a 98 su 123), `sonda387.py` (soglie a passo di mezzo punto: giusti tutti i casi con spazio dopo
+di 100 e 200 twip e due o tre righe, tranne un passo). Documento: L4-163 pagina 1. Test: `layout/tests/atsplit.rs`.
+Lacune: con uno spazio dopo di 400 twip LibreOffice a volte sposta la riga intera; il pezzo vuoto dopo una riga di testo sola è
+più basso di circa 7 pt.

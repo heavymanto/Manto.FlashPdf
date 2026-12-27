@@ -4577,6 +4577,13 @@ pub(crate) fn compose_document(
                         {
                             position.height_tw = needed_tw;
                         }
+                        if position.horizontal_rule {
+                            position.width_tw = walk.box_width_tw;
+                            // Behind a text it opens a line of its own.
+                            let mark = walk.pilcrow_metrics(&mut table)?;
+                            let rule = line_rule(resolved.line_spacing);
+                            position.top_tw += rule_line_top_tw(&flow_lines, &mark, &rule);
+                        }
                         all_textboxes.push(layout::Textbox {
                             image_index: None,
                             position,
@@ -4688,7 +4695,7 @@ pub(crate) fn compose_document(
                         // segment the pilcrow keeps the paragraph in
                         // the layout (the reserved space).
                         let only_segment = segment_list.len() == 1;
-                        if only_segment {
+                        if only_segment || textbox.position.horizontal_rule {
                             let (flow, placed) = walk.pilcrow(&mut table)?;
                             if let Some(bands) = wrap_bands.as_mut() {
                                 bands.land(band_effective(&bands.curr_rule, &flow.metrics));
@@ -12248,13 +12255,17 @@ fn compose_cell_paragraph(
                     let aligned =
                         textbox.position.h_align.is_some() || textbox.position.v_align.is_some();
                     if rect && !aligned {
+                        let mut position = textbox.position.clone();
+                        if position.horizontal_rule {
+                            position.width_tw = ctx.seat.content_width_tw;
+                        }
                         ctx.shapes.push(CellAnchorShape {
                             row: ctx.seat.row,
                             cell: ctx.seat.cell,
                             paragraph: paragraph_index,
                             column_left_rel_tw: ctx.seat.column_left_rel_tw,
                             content_width_tw: ctx.seat.content_width_tw,
-                            position: textbox.position.clone(),
+                            position,
                             fill: textbox.fill,
                             stroke: textbox.stroke,
                             stroke_width_tw: textbox.stroke_width_tw,
@@ -14210,8 +14221,14 @@ impl Walk<'_> {
     /// run formatting), else `Run::default()` - resolved through
     /// the style cascade and shaped on a probe glyph.
     fn pilcrow_metrics(&self, table: &mut FontTable) -> Result<LineMetrics, EngineError> {
-        let probe = self.paragraph.mark.clone().unwrap_or_default();
-        self.pilcrow_metrics_of(&probe, table)
+        // L-HRULE (R-17): the horizontal line of Word stands on a line of
+        // the text size of the paragraph, not of its mark.
+        let mut contents = self.paragraph.runs.iter().flat_map(|run| &run.content);
+        let ruled = contents.any(|content| {
+            matches!(content, RunContent::Textbox(shape) if shape.position.horizontal_rule)
+        });
+        let probe = self.paragraph.mark.clone().filter(|_| !ruled);
+        self.pilcrow_metrics_of(&probe.unwrap_or_default(), table)
     }
 
     /// L-SSIM-002: the pilcrow line of an empty unit a hard line break
@@ -17705,6 +17722,25 @@ fn trailing_extra_tw(rule: LineRule, metrics: &LineMetrics) -> i32 {
         LineRule::Exact { twips } if metrics.single_tw > 0 => twips - natural_tw,
         _ => 0,
     }
+}
+
+/// Where a line of `next` metrics starts below the ones a paragraph has
+/// already, from the top of the paragraph (law L-HRULE, R-17).
+fn rule_line_top_tw(lines: &[LineFlow], next: &LineMetrics, rule: &LineRule) -> i32 {
+    let mut boxes = lines.iter().map(|line| band_effective(rule, &line.metrics));
+    let Some(mut above) = boxes.next() else {
+        return 0;
+    };
+    let mut baseline = ascent_part_tw(&above);
+    for metrics in boxes.chain([band_effective(rule, next)]) {
+        baseline += shaping::line_advance_tw(&above, &metrics, rule);
+        above = metrics;
+    }
+    baseline - ascent_part_tw(&above)
+}
+
+fn ascent_part_tw(metrics: &LineMetrics) -> i32 {
+    (metrics.ascent_pt * 20.0).round() as i32
 }
 
 /// The effective metrics twin of the paginator's law for the wrap

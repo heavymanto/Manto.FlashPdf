@@ -604,3 +604,46 @@ fn a_floating_table_leaves_no_line_alone() {
     off.paragraphs[0].widow_control = false;
     assert_eq!(floating(vec![off, cell(1, 0)]), Some(vec![2, 1]));
 }
+
+/// Page 1 keeps the first count of lines of a last row of one cell; the
+/// rows of page 2 as (row, height, lines). A row of 300 follows.
+fn one_cell(
+    lines: usize,
+    after: i32,
+    height: Option<TrHeight>,
+) -> (usize, Vec<(usize, i32, usize)>) {
+    let mut last = row(1, height);
+    last.cells = vec![cell(lines, after)];
+    let rows = (0..10).map(|_| row(1, None)).chain([last, row(1, None)]);
+    let pages = run(&doc(vec![table(rows.collect())]));
+    let next = pages[1].tables[0].rows.iter();
+    (
+        pages[0].tables[0].rows[10].lines.len(),
+        next.map(|r| (r.row, r.height_tw, r.lines.len())).collect(),
+    )
+}
+
+#[test]
+fn a_row_of_one_cell_reads_its_after_too() {
+    // L-SPLITLAST (R-32, `sonda387.py`): line 1 ends at 4710, the page at
+    // 4990; without a minimum height the last line goes with its after.
+    let (kept, next) = one_cell(2, 400, None);
+    assert_eq!((kept, next[0].0, next[0].2), (1, 10, 1));
+    // A minimum the first line reaches alone changes nothing.
+    assert_eq!(one_cell(2, 400, atleast(200)).0, 1);
+}
+
+#[test]
+fn a_minimum_height_lets_the_after_of_one_cell_fall() {
+    // L-ONECELL (R-32, `sonda387.py`, the real L4-163): the minimum runs
+    // past the first line, so the text stays and the after is lost.
+    let (kept, next) = one_cell(2, 400, atleast(500));
+    assert_eq!((kept, next[0].0), (2, 11), "no empty piece");
+    // What the page does not hold of the minimum goes on, and only that.
+    let (kept, next) = one_cell(2, 400, atleast(1000));
+    assert_eq!((kept, next[0].0, next[0].2, next[1].0), (2, 10, 0, 11));
+    assert!(next[0].1 < 300, "{next:?}");
+    // A line alone stays on the page either way.
+    assert_eq!(one_cell(1, 900, atleast(700)).1[0].0, 11);
+    assert_eq!(one_cell(1, 900, atleast(100)).1[0].0, 10);
+}
