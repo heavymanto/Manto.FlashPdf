@@ -378,6 +378,11 @@ fn a_shape_that_fits_its_text_grows_to_it() {
             r#"distT="0" distB="0" distL="0" distR="0""#,
             "aaaaaa",
         )
+        .replace(
+            "<wps:wsp>",
+            r#"<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>"#,
+        )
+        .replace("</wps:wsp>", "</wps:wsp></a:graphicData></a:graphic>")
         .replace(r#"cy="1270000""#, r#"cy="635""#)
         .replace(
             "</wps:txbx>",
