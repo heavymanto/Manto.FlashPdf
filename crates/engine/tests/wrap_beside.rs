@@ -521,3 +521,87 @@ fn the_text_below_a_figure_keeps_its_space_before() {
     assert_eq!(top(120), plain, "the space after covers it");
     assert_eq!(top(360), plain + 240);
 }
+
+/// The baselines (from the top of the text) and the pen of the lines of
+/// "aaa" and a word too long for the 1100 tw at the right of a figure
+/// 2000 tw high.
+fn long_word_beside(name: &str, wrap: &str, spacing: &str) -> Vec<(i32, i32)> {
+    let dir = TempDir::new(name);
+    let host = left_wrap_paragraph(wrap, "aaa bbbbbbbbbbbbbbbbbbbbbbbb cc")
+        .replace(r#"cx="1270000""#, r#"cx="5833110""#)
+        .replacen(r#"w:line="276" w:lineRule="auto""#, spacing, 1);
+    compose(&dir, &host).document.pages[0]
+        .lines
+        .iter()
+        .map(|line| (line.baseline_tw.get() - 720, line.runs[0].x_tw.get()))
+        .collect()
+}
+
+#[test]
+fn a_word_too_long_beside_a_square_figure_goes_to_its_bottom() {
+    // L-WORDBELOW (R-29, `sonda342.py`): the word is never cut; its line
+    // lands on the bottom of the region with the full thread.
+    let square = r#"<wp:wrapSquare wrapText="bothSides"/>"#;
+    let auto = long_word_beside(
+        "wrapbeside-word-sq",
+        square,
+        r#"w:line="276" w:lineRule="auto""#,
+    );
+    assert_eq!(auto.len(), 2, "{auto:?}");
+    assert!(auto[0].1 > 9366 && auto[0].0 < 400, "{auto:?}");
+    assert_eq!(auto[1], (2000 + 176, 722));
+    // The ink lands there under `atLeast` too, without its 180 tw above.
+    let at_least = long_word_beside(
+        "wrapbeside-word-al",
+        square,
+        r#"w:line="400" w:lineRule="atLeast""#,
+    );
+    assert_eq!(at_least[1], (2000 + 176, 722));
+}
+
+#[test]
+fn a_word_too_long_beside_a_tight_figure_steps_below_it() {
+    // L-WORDBELOW: below a tight region the line lands by steps of its own
+    // 220 tw from its natural place, 253 tw under the first line.
+    let lines = long_word_beside(
+        "wrapbeside-word-tight",
+        POLY,
+        r#"w:line="276" w:lineRule="auto""#,
+    );
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[1], (253 + 8 * 220 + 176, 722));
+}
+
+#[test]
+fn the_text_goes_beside_the_figure_after_an_inline_picture() {
+    // L-WRAPIMAGELINE (R-29, L2-038, `sonda340.py`): the picture in line
+    // above the region does not close it for the text that follows.
+    let dir = TempDir::new("wrapbeside-inline");
+    let inline = concat!(
+        r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+        r#"<wp:extent cx="317500" cy="317500"/><wp:docPr id="9" name="Img 9"/>"#,
+        r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+        r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="9" name="p.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+        r#"<pic:blipFill><a:blip r:embed="rIdMedia1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+        r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="317500" cy="317500"/></a:xfrm>"#,
+        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>"#,
+        r#"</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#,
+    );
+    let host = left_wrap_paragraph(r#"<wp:wrapSquare wrapText="bothSides"/>"#, "")
+        .replacen(
+            r#"relativeFrom="paragraph"><wp:posOffset>0<"#,
+            r#"relativeFrom="paragraph"><wp:posOffset>762000<"#,
+            1,
+        )
+        .replacen("</w:p>", inline, 1);
+    let composed = compose(&dir, &(host + &text_paragraph(&words(160))));
+    let lines = &composed.document.pages[0].lines;
+    let beside: Vec<bool> = lines
+        .iter()
+        .filter(|line| !line.runs.is_empty())
+        .map(|line| line.runs[0].x_tw.get() > 2720)
+        .collect();
+    assert!(!beside[0], "the first line stays above the figure");
+    assert!(beside.iter().filter(|&&side| side).count() >= 6);
+    assert!(!beside[beside.len() - 1], "the last lines stay below it");
+}
