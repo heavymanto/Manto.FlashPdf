@@ -5023,6 +5023,22 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             BarrierOrigin::Margin => frame.text_top_tw + barrier.offset_tw,
                             BarrierOrigin::Page => barrier.offset_tw,
                         };
+                        // L-ANCHORNEXT (R-45): a picture placed by its
+                        // paragraph. On a fresh page it never climbs
+                        // above the text area; elsewhere, without room
+                        // below, it takes the paragraph to the next page.
+                        let paragraph_picture = barrier.image_index.is_some()
+                            && barrier.v_origin == BarrierOrigin::Paragraph;
+                        let region_base = if paragraph_picture && last.is_none() {
+                            region_base.max(area_top)
+                        } else {
+                            region_base
+                        };
+                        let may_move = paragraph_picture
+                            && last.is_some()
+                            && current.len() > column.start
+                            && barrier.height_tw <= area_bottom - area_top;
+                        let mut moves = may_move && region_base + barrier.height_tw > area_bottom;
                         let region_top = region_base - barrier.dist_t_tw;
                         let region_bottom = region_base + barrier.height_tw + barrier.dist_b_tw;
                         // The retro-push: the trailing placed lines
@@ -5030,7 +5046,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // re-place below its bottom, in order, with
                         // their own rhythm.
                         let mut popped: Vec<PageLine> = Vec::new();
-                        while let Some(Placed::Line(tail)) = current.last() {
+                        while !moves && let Some(Placed::Line(tail)) = current.last() {
                             let l_top = tail.box_tw.y0_tw;
                             // L-BOXPREV (R-29): an empty paragraph reaches
                             // the region with its whole space after.
@@ -5051,6 +5067,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             }
                         }
                         if !popped.is_empty() {
+                            let kept = popped.clone();
                             let mut prev: Option<((usize, usize), i32)> = None;
                             for mut line in popped {
                                 let line_para = &doc.paragraphs[line.paragraph];
@@ -5082,6 +5099,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 baseline = tail.baseline_tw
                                     + step_between(doc, (tail.paragraph, tail.line), (pi, 0));
                             }
+                            // L-ANCHORNEXT: the pushed lines leave the
+                            // anchor no room - they stay, it moves.
+                            if may_move && baseline + descent_tw(&eff) > area_bottom {
+                                moves = true;
+                                current.truncate(current.len() - kept.len());
+                                current.extend(kept.into_iter().map(Placed::Line));
+                            }
                         }
                         // The natural-top map feeds the image/shape
                         // re-anchoring - a PARAGRAPH-origin barrier
@@ -5090,13 +5114,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // never move it.
                         if barrier.v_origin == BarrierOrigin::Paragraph {
                             if let Some(image_index) = barrier.image_index {
-                                barrier_tops.insert(image_index, para_top);
+                                barrier_tops.insert(image_index, region_base - barrier.offset_tw);
                             }
                             if let Some(textbox_index) = barrier.textbox_index {
                                 textbox_tops.insert(textbox_index, para_top);
                             }
                         }
-                        active_barrier = Some((region_top, region_bottom));
+                        if moves {
+                            active_barrier = None;
+                            baseline = area_bottom + 1 + ascent_tw(&eff);
+                        } else {
+                            active_barrier = Some((region_top, region_bottom));
+                        }
                     }
                     if let Some((region_top, region_bottom)) = active_barrier {
                         let top = baseline - ascent_tw(&eff);
