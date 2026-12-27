@@ -14,6 +14,9 @@ ha il corpo del **segno di paragrafo**; quella che contiene solo l'interruzione 
 corpo dichiari il run di `w:clear="all"`. Con un'interruzione semplice conta invece il corpo del suo run, anche accanto a
 una tabella flottante.
 
+Vale per ogni tabella flottante ancorata al testo, anche con `w:horzAnchor` (`sonda364.py`, 27 dic 2026), e per quelle divise fra due
+pagine (R-21, L-FLOATCONT).
+
 **Lacune dichiarate** (misurate, non implementate):
 
 - `clear="left"` vale solo se il testo sta alla destra della tabella e a sinistra non c'è spazio;

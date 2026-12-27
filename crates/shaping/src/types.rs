@@ -223,6 +223,7 @@ impl ShapedText {
             advance_units: glyph.advance_units,
             x_offset_pt: glyph.x_offset_pt,
             y_offset_pt: glyph.y_offset_pt,
+            script_gap_pt: glyph.script_gap_pt,
             cluster: self
                 .text
                 .get(glyph.byte_start..glyph.byte_end)
@@ -271,6 +272,9 @@ pub struct GlyphData<'a> {
     pub y_offset_pt: f64,
     /// The slice of paragraph text the glyph covers.
     pub cluster: &'a str,
+    /// The automatic space after the glyph, in pt, already in
+    /// `advance_pt` (I-05 amendment, law L-SCRIPTGAP, R-03).
+    pub script_gap_pt: f64,
 }
 
 /// Per-run geometry and R-02 metrics (internal).
@@ -345,6 +349,8 @@ pub(crate) struct Glyph {
     pub(crate) byte_start: usize,
     /// One past the last byte (start of the next glyph's cluster).
     pub(crate) byte_end: usize,
+    /// The automatic space after the glyph (law L-SCRIPTGAP).
+    pub(crate) script_gap_pt: f64,
 }
 
 /// A line produced by `ShapedText::break_lines` (I-05).

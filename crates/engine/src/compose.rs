@@ -2922,6 +2922,9 @@ pub struct InlineTextbox {
 /// layout input). Renamed from the T12 `Composed` when that name
 /// became the public compose result (I-08 amendment).
 pub(crate) struct WalkOutput {
+    /// The paragraphs composed beside an object of an earlier one, as
+    /// (anchor, paragraph).
+    pub(crate) beside: Vec<(usize, usize)>,
     pub(crate) layout: LayoutDocument,
     /// Per paragraph, its lines in the same order as
     /// `ParagraphFlow::lines` - the placement key of I-06.
@@ -3358,7 +3361,11 @@ pub(crate) fn compose_document(
     // L-BRCLEAR: the paragraphs a clearing break opened, as (section,
     // block) indices.
     cleared: &std::collections::BTreeSet<(usize, usize)>,
+    // L-BANDPAGE: the paragraphs that reach a later page than the object the
+    // walk would run them beside, with their first line there.
+    parted: &std::collections::BTreeMap<usize, usize>,
 ) -> Result<WalkOutput, EngineError> {
+    let mut beside: Vec<(usize, usize)> = Vec::new();
     let mut sections: Vec<SectionFrame> = document
         .sections
         .iter()
@@ -3865,11 +3872,19 @@ pub(crate) fn compose_document(
             // N2-1 stage B: the wrap cursor loads the paragraph's
             // resolved rhythm (the boundary terms of the R-04
             // errata).
+            let parted_line = parted.get(&paragraphs.len()).copied();
+            if parted_line == Some(0) {
+                wrap_bands = None;
+            }
             if let Some(bands) = wrap_bands.as_mut() {
+                if let Some(anchor) = bands.anchor.filter(|_| bands.is_open()) {
+                    beside.push((anchor, paragraphs.len()));
+                }
+                bands.closes_in = parted_line;
                 bands.begin_paragraph(
                     resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
-                    resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
-                    border_bottom_tw(drawn_rule(&resolved.border_bottom).as_ref()),
+                    &paragraph.style_id,
+                    resolved.contextual_spacing.unwrap_or(false),
                     line_rule(resolved.line_spacing),
                 );
             }
@@ -4589,7 +4604,11 @@ pub(crate) fn compose_document(
                                                 docx_model::AnchorWrap::TopAndBottom;
                                         }
                                     }
-                                    Some(region) => wrap_bands = Some(region),
+                                    Some(mut region) => {
+                                        region.closes_in = parted_line
+                                            .map(|line| line.saturating_sub(flow_lines.len()));
+                                        wrap_bands = Some(region);
+                                    }
                                     None => {
                                         // An axis outside the measured
                                         // law: the honest reason stays.
@@ -4698,7 +4717,12 @@ pub(crate) fn compose_document(
                                                 position.wrap =
                                                     docx_model::AnchorWrap::TopAndBottom;
                                             }
-                                            Some(region) => wrap_bands = Some(region),
+                                            Some(mut region) => {
+                                                region.closes_in = parted_line.map(|line| {
+                                                    line.saturating_sub(flow_lines.len())
+                                                });
+                                                wrap_bands = Some(region);
+                                            }
                                             None => {
                                                 // An axis outside the
                                                 // measured law: the
@@ -5421,6 +5445,18 @@ pub(crate) fn compose_document(
                 wrap_bands = None;
                 float_lanes = None;
             }
+            if let Some(bands) = wrap_bands.as_mut() {
+                if float_lanes.is_none() && bands.anchor.is_none() {
+                    bands.anchor = Some(paragraphs.len());
+                    beside.push((paragraphs.len(), paragraphs.len()));
+                }
+                bands.end_paragraph(
+                    resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
+                    border_bottom_tw(drawn_rule(&resolved.border_bottom).as_ref()),
+                    &paragraph.style_id,
+                    resolved.contextual_spacing.unwrap_or(false),
+                );
+            }
 
             let style_key = match &paragraph.style_id {
                 None => None,
@@ -5443,6 +5479,7 @@ pub(crate) fn compose_document(
             // ones take it too.
             if pending_float_push
                 && (float_blocks
+                    || cleared.contains(&(section_index, block_index))
                     || placed_lines.iter().any(|line| {
                         !line.runs.is_empty() || !line.images.is_empty() || !line.math.is_empty()
                     }))
@@ -5917,6 +5954,7 @@ pub(crate) fn compose_document(
     };
     let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
     Ok(WalkOutput {
+        beside,
         layout: snap_to_grid(LayoutDocument {
             sections,
             // T21b: the note vocabulary - the flows whose paragraphs
@@ -16904,6 +16942,9 @@ fn wrap_region_of(
         prev_after_tw: 0,
         prev_border_tw: 0,
         curr_before_tw: 0,
+        prev_style: None,
+        anchor: None,
+        closes_in: None,
         curr_rule: rule,
         below: Some(if tight { Below::Steps } else { Below::Bottom }),
         drop_tw: 0,
@@ -16973,6 +17014,12 @@ pub(crate) fn is_column_float(table: &Table) -> bool {
         .floating
         .as_ref()
         .is_some_and(|props| props.horz_anchor == docx_model::HorzAnchor::AnchorText)
+}
+
+/// Whether the table floats at its place in the text.
+pub(crate) fn is_text_float(table: &Table) -> bool {
+    (table.props.floating.as_ref())
+        .is_some_and(|props| props.vert_anchor == docx_model::VertAnchor::Text)
 }
 
 /// The room beside a floating table of the body (law L-FLOATBESIDE), as
@@ -17045,6 +17092,9 @@ impl FloatLanes {
             prev_after_tw: 0,
             prev_border_tw: 0,
             curr_before_tw: 0,
+            prev_style: None,
+            anchor: None,
+            closes_in: None,
             curr_rule: LineRule::Auto { line: 240 },
             below: None,
             drop_tw: 0,
@@ -17212,6 +17262,31 @@ impl Side {
     }
 }
 
+/// The paragraphs that reach a later page than the object they were
+/// composed beside, given as (anchor, paragraph), with their first line
+/// there (law L-BANDPAGE, R-29).
+pub(crate) fn parted_from_anchor(
+    beside: &[(usize, usize)],
+    pages: &[Page],
+) -> std::collections::BTreeMap<usize, usize> {
+    let mut parted = std::collections::BTreeMap::new();
+    for &(anchor, paragraph) in beside {
+        let holds = |page: &Page| page.lines.iter().any(|line| line.paragraph == anchor);
+        let Some(page) = pages.iter().position(holds) else {
+            continue;
+        };
+        let later = pages[page + 1..].iter().flat_map(|page| &page.lines);
+        let first = later
+            .filter(|line| line.paragraph == paragraph)
+            .map(|line| line.line)
+            .min();
+        if let Some(line) = first {
+            parted.insert(paragraph, line);
+        }
+    }
+    parted
+}
+
 /// The beside-wrap band state (N2-1 stage B, laws L-W2/L-W4/L-W6,
 /// `TMP\docx-new2\verbale-n2-1.md`): one active region, its
 /// narrowed thread and the flow cursor. Flow coordinates are twips
@@ -17246,6 +17321,15 @@ struct WrapBands {
     prev_after_tw: i32,
     prev_border_tw: i32,
     curr_before_tw: i32,
+    /// The paragraph of the object, once it is composed; `None` behind a
+    /// floating table.
+    anchor: Option<usize>,
+    /// How many lines are left before the page of the object ends, when
+    /// the paragraph passes it (law L-BANDPAGE).
+    closes_in: Option<usize>,
+    /// The style of the departing paragraph and whether it asks for
+    /// `w:contextualSpacing`.
+    prev_style: Option<(Option<String>, bool)>,
     /// The current paragraph's line rule.
     curr_rule: LineRule,
     /// How a line goes below the region when its word does not fit beside
@@ -17266,14 +17350,47 @@ enum Below {
 }
 
 impl WrapBands {
-    /// Loads a paragraph's resolved props: the current values move
-    /// to the departing side, the boundary terms are ready.
-    fn begin_paragraph(&mut self, before_tw: i32, after_tw: i32, border_tw: i32, rule: LineRule) {
-        self.prev_after_tw = after_tw;
-        self.prev_border_tw = border_tw;
-        self.curr_before_tw = before_tw;
+    /// Loads what the arriving paragraph brings to the boundary: between
+    /// two paragraphs of one style `w:contextualSpacing` leaves out the
+    /// spacing, as on the page (R-04).
+    fn begin_paragraph(
+        &mut self,
+        before_tw: i32,
+        style: &Option<String>,
+        contextual: bool,
+        rule: LineRule,
+    ) {
+        let departing = self.prev_style.take().filter(|(prev, _)| prev == style);
+        let same_style = departing.is_some();
+        if departing.is_some_and(|(_, contextual)| contextual) {
+            self.prev_after_tw = 0;
+        }
+        self.curr_before_tw = if same_style && contextual {
+            0
+        } else {
+            before_tw
+        };
         self.curr_rule = rule;
         self.new_paragraph = true;
+    }
+
+    /// Whether the last line ends above the bottom of the region.
+    fn is_open(&self) -> bool {
+        self.baseline
+            .is_none_or(|baseline| baseline < self.region_bottom_tw)
+    }
+
+    /// Keeps what the departing paragraph leaves to the next boundary.
+    fn end_paragraph(
+        &mut self,
+        after_tw: i32,
+        border_tw: i32,
+        style: &Option<String>,
+        contextual: bool,
+    ) {
+        self.prev_after_tw = after_tw;
+        self.prev_border_tw = border_tw;
+        self.prev_style = Some((style.clone(), contextual));
     }
 
     /// The baseline a line with the given effective metrics lands
@@ -17336,6 +17453,12 @@ impl WrapBands {
         self.last = Some((baseline, eff, self.curr_rule));
         self.new_paragraph = false;
         self.drop_tw = 0;
+        if let Some(left) = self.closes_in.as_mut() {
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                (self.region_top_tw, self.region_bottom_tw) = (i32::MIN, i32::MIN);
+            }
+        }
     }
 
     /// The cursor below an image line that stays clear of the region
@@ -18524,6 +18647,8 @@ fn tab_segment(
                                 stretchable: false,
                                 advance_units: dot_data.advance_units,
                                 x_offset_pt: 0.0,
+                                gap_tw: 0,
+                                east_asian: false,
                             });
                         }
                     }
@@ -18787,6 +18912,16 @@ fn collect_glyphs(
             stretchable: is_space_cluster(data.cluster),
             advance_units: data.advance_units,
             x_offset_pt: data.x_offset_pt,
+            gap_tw: if index + 1 < broken.glyph_end {
+                round_twips(data.script_gap_pt)
+            } else {
+                0
+            },
+            east_asian: data
+                .cluster
+                .chars()
+                .next()
+                .is_some_and(shaping::is_justified_east_asian),
         });
         // L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
         // spaces-only run draws no ink. Its glyph keeps its line slot

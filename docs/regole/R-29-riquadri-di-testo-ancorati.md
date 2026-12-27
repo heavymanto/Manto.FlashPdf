@@ -173,3 +173,17 @@ erano 0). Documento: L2-038. Test: `engine/tests/wrap_beside.rs`, `docx-model/te
 **Lacune:** una riga con interlinea «almeno» che tocca il bordo alto della zona solo con lo spazio aggiunto sopra il testo (`sonda343.py`, 2 casi);
 testo su **entrambi** i lati dell'immagine quando a sinistra restano pochi punti (i 6 casi mancanti); un'immagine in linea che tocca
 la zona la chiude; `wrapThrough` senza poligono; i riquadri di testo e le celle.
+
+## L-BANDGAP, L-BANDPAGE — quali righe stanno accanto a un oggetto (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+**L-BANDGAP.** Una riga sta accanto all'oggetto secondo la sua posizione vera sulla pagina, quindi con gli spazi fra paragrafi di R-04:
+lo spazio dopo è quello del paragrafo che **finisce**, e fra due paragrafi dello stesso stile `w:contextualSpacing` lo toglie.
+Prima si contava lo spazio del paragrafo che comincia, e `contextualSpacing` era ignorato.
+
+**L-BANDPAGE.** L'oggetto agisce solo sulla propria pagina. Le righe che cadono nella pagina seguente sono piene, anche quelle di un
+paragrafo cominciato accanto all'oggetto. Il salto pagina si conosce solo dopo l'impaginazione: quando serve, e solo allora, la
+composizione si ripete una volta.
+
+Evidenza: `sonda365.py` (15 su 15), `sonda368.py` (spazi 32 su 32, pagine 18 su 20). Documento: L5-179 da B ad A.
+Test: `wrap_beside.rs`.
+**Lacuna:** quando accanto all'oggetto entra una sola riga del paragrafo, LibreOffice la lascia in fondo alla pagina; noi ne vogliamo due.

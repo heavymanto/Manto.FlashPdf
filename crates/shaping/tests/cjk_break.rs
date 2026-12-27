@@ -127,3 +127,27 @@ fn a_line_breaks_outside_the_curly_quotes() {
     // Latin words keep theirs.
     assert_eq!(lines("aa bb”cc", 32.0), ["aa", "bb”cc"]);
 }
+
+#[test]
+fn an_ideograph_keeps_a_fifth_of_an_em_from_a_letter() {
+    // L-SCRIPTGAP (R-03, `sonda359.py`, `sonda360.py`): 2 pt on each side of
+    // the word at 10 pt. The one after the word leaves with the line.
+    assert_eq!(lines("上下IAA不与", 37.0), ["上下IAA", "不与"]);
+    assert_eq!(lines("上下IAA不与", 36.9), ["上下", "IAA不", "与"]);
+    assert_eq!(lines("上下IAA不与", 49.0), ["上下IAA不", "与"]);
+    assert_eq!(lines("上下IAA不与", 48.9), ["上下IAA", "不与"]);
+    // Digits and the prolonged sound mark too.
+    assert_eq!(lines("ー12", 22.0), ["ー12"]);
+    assert_eq!(lines("ー12", 21.9), ["ー", "12"]);
+}
+
+#[test]
+fn marks_and_spaces_take_no_automatic_space() {
+    for text in ["上，IAA", "上(IA)", "上 IAA", "上（IAA", "上ＡＢ"] {
+        let natural: f64 = text
+            .chars()
+            .map(|character| if character.is_ascii() { 5.0 } else { 10.0 })
+            .sum();
+        assert_eq!(lines(text, natural), [text], "{text}");
+    }
+}

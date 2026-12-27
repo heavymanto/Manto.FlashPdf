@@ -30,6 +30,7 @@ mod metrics;
 mod shape;
 mod types;
 
+pub use lines::is_justified_east_asian;
 pub use metrics::{auto_box_tw, boundary_advance_tw, grid_line_advance_tw, line_advance_tw};
 pub use shape::{Shaper, glyph_scale, text_scale};
 pub use types::{

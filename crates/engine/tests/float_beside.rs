@@ -257,3 +257,38 @@ fn a_clearing_break_leaves_the_mark_below_the_table() {
         after_empty_lines(String::new(), &clear(""))
     );
 }
+
+/// `float` with `w:horzAnchor="margin"`.
+fn margin_float(width: i32, x: i32, rows: usize) -> String {
+    float(width, x, rows).replace(
+        r#"w:vertAnchor="text""#,
+        r#"w:vertAnchor="text" w:horzAnchor="margin""#,
+    )
+}
+
+#[test]
+fn a_clearing_break_works_behind_a_table_of_the_margin() {
+    // L-BRCLEAR (`sonda364.py`): the line of the break stands beside the
+    // table, the empty one after it below.
+    let rest = growing(CLEAR) + &par("", WORD);
+    assert_eq!(last(margin_float(8421, 0, 6), &rest), (2, 8));
+}
+
+#[test]
+fn behind_a_split_table_the_text_starts_at_the_page_top() {
+    // L-FLOATCONT (R-21, `sonda357.py`, `sonda364.py`): 36 rows stay on
+    // page 1 under the first line, 4 go to page 2 with the text beside.
+    let row_of_word = |width: i32, between: &str| {
+        let body =
+            par("", "<w:t>top</w:t>") + &margin_float(width, 0, 40) + between + &par("", WORD);
+        let composed = compose(&body);
+        assert_eq!(composed.document.pages.len(), 2);
+        let lines = &composed.document.pages[1].lines;
+        let word = lines.iter().rfind(|line| !line.runs.is_empty());
+        (word.expect("the text line").baseline_tw.get() - 1000) / 400
+    };
+    let rest = par("", "") + &growing(CLEAR);
+    assert_eq!(row_of_word(8421, &rest), 5);
+    // Without room beside the rest of the table all of it goes below.
+    assert_eq!(row_of_word(9800, &rest), 7);
+}

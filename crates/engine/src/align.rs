@@ -152,6 +152,12 @@ pub struct LineGlyph {
     /// GPOS placement x offset in pt (T22g): nonzero only on
     /// zero-advance combining marks.
     pub x_offset_pt: f64,
+    /// The automatic space after the glyph, in twips (I-08 amendment, law
+    /// L-SCRIPTGAP, R-03). Zero at the end of a line.
+    pub gap_tw: i32,
+    /// Whether the glyph is Chinese, Japanese or Korean text, which a
+    /// justified line widens (law L-EASTJUSTIFY, R-03).
+    pub east_asian: bool,
 }
 
 /// The numbering marker of a paragraph's first line (T16c): the
@@ -582,11 +588,12 @@ fn law_advance(size_pt: f64, w_pm: i64, t_layout: i64) -> i64 {
 /// both signs. Every consumer of `tracking_tw` in this file reads
 /// the pen through this guard.
 fn glyph_tracking(glyph: &LineGlyph, tracking_tw: i32) -> i32 {
-    if glyph.stretchable && tracking_tw < 0 {
+    let tracking_tw = if glyph.stretchable && tracking_tw < 0 {
         0
     } else {
         tracking_tw
-    }
+    };
+    tracking_tw + glyph.gap_tw
 }
 
 /// The whole twips `natural_tw` of a run take under its text scale; its
@@ -696,7 +703,19 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
             m += 1;
         }
     }
-    if gaps.is_empty() {
+    // L-EASTJUSTIFY (R-03, `sonda361.py`): every East Asian glyph takes a
+    // share too, and so does the glyph before one, a space between them
+    // aside. The space keeps its own.
+    let mut shares: Vec<usize> = Vec::new();
+    if !line.compressed {
+        shares.extend((0..content.saturating_sub(1)).filter(|&i| {
+            let next = glyphs[i + 1..content].iter().find(|g| !g.stretchable);
+            !glyphs[i].stretchable
+                && !is_mark(&glyphs[i + 1])
+                && (glyphs[i].east_asian || next.is_some_and(|next| next.east_asian))
+        }));
+    }
+    if gaps.is_empty() && shares.is_empty() {
         return stretch;
     }
 
@@ -718,7 +737,7 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         .filter_map(|(sums, run)| sums.map(|sums| (sums, run)))
         .map(|((num, den, tracked), run)| scaled_tw(num.div_euclid(den), run) + tracked)
         .sum();
-    let ng = gaps.len() as i64;
+    let ng = (gaps.len() + shares.len()) as i64;
     // L-COMPR-LAST + MODE-15: the compressed line's e goes NEGATIVE -
     // the squeeze to the need (the floor budget already gated the
     // break, so the arithmetic cannot cross it); every other
@@ -779,6 +798,26 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         };
         stretch[li] = e_l as i32;
         stretch[si] = (e - e_l) as i32;
+    }
+    if !shares.is_empty() {
+        // Each stretch of one run takes the whole twips of its shares; what
+        // they leave over the glyphs stands at its end.
+        let slack = (i64::from(box_width_tw) + 1 - n_total).max(0);
+        let mut slots = vec![0i64; content];
+        for &i in shares.iter().chain(gaps.iter().map(|(_, si)| si)) {
+            slots[i] += 1;
+        }
+        for &i in &shares {
+            stretch[i] += e as i32;
+        }
+        let mut taken = 0i64;
+        for i in 0..content - 1 {
+            taken += slots[i];
+            if glyphs[i].run != glyphs[i + 1].run {
+                stretch[i] += (taken * slack / ng - taken * e) as i32;
+                taken = 0;
+            }
+        }
     }
     // The last glyph is never stretched.
     let last = stretch.len() - 1;

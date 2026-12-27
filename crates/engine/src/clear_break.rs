@@ -32,7 +32,7 @@ pub(crate) fn split_document(model: &mut Document, styles: &Styles) -> BTreeSet<
         let mut index = 0;
         while index < section.body.len() {
             match &mut section.body[index] {
-                Block::Table(table) => behind_float = crate::compose::is_column_float(table),
+                Block::Table(table) => behind_float = crate::compose::is_text_float(table),
                 Block::Paragraph(paragraph) if behind_float => {
                     if let Some(rest) = split(paragraph, styles) {
                         section.body.insert(index + 1, Block::Paragraph(rest));
