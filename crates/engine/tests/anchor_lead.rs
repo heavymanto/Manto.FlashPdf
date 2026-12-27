@@ -195,3 +195,36 @@ fn an_object_behind_the_text_of_a_cell_adds_no_line() {
         assert_eq!(below(&format!("{run}{object}{run}")), below(run));
     }
 }
+
+#[test]
+fn a_line_of_a_box_sits_by_its_own_line_rule() {
+    // L-BOXLINE (R-29, `sonda422.py`, `sonda423.py`): 220 twips of line,
+    // 176 above the baseline.
+    let bases = |rules: &[(&str, i32)]| {
+        let paras: String = rules
+            .iter()
+            .map(|(rule, line)| {
+                format!(
+                    r#"<w:p><w:pPr><w:spacing w:line="{line}" w:lineRule="{rule}"/></w:pPr><w:r><w:t>B</w:t></w:r></w:p>"#
+                )
+            })
+            .collect();
+        let start = BOX.find("<w:txbxContent>").expect("the content") + "<w:txbxContent>".len();
+        let end = BOX.find("</w:txbxContent>").expect("the content ends");
+        let object = format!("{}{paras}{}", &BOX[..start], &BOX[end..]);
+        let composed = compose(&format!("<w:p>{object}<w:r><w:t>A</w:t></w:r></w:p>"));
+        let area = &composed.document.pages[0].textboxes[0];
+        let lines = area.lines.iter().map(|line| &line.runs[0]);
+        lines
+            .map(|run| run.baseline_offset_tw.get())
+            .collect::<Vec<_>>()
+    };
+    let plain = bases(&[("auto", 240), ("auto", 240)]);
+    let top = plain[0] - 176;
+    assert_eq!(bases(&[("exact", 300)]), [top + 240]);
+    assert_eq!(bases(&[("exact", 200)]), [top + 160]);
+    assert_eq!(bases(&[("atLeast", 300)]), [top + 80 + 176]);
+    assert_eq!(bases(&[("atLeast", 200)]), [top + 176]);
+    let mixed = bases(&[("exact", 300), ("auto", 240), ("exact", 200)]);
+    assert_eq!(mixed, [top + 240, top + 300 + 176, top + 300 + 220 + 160]);
+}
