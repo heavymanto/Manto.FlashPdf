@@ -273,4 +273,5 @@ uguali dall'87 al 100%, una pagina invece di due). **Lacuna:** le righe dei para
 Prima la riga stava dove la metteva il carattere, con scarti fino a 10 punti; i passi fra le righe erano già giusti.
 
 Evidenza: `sonda422.py` 39 su 39, `sonda423.py` 30 su 30 (regole diverse fra i paragrafi; prima 2), `sonda424.py` 26 su 26
-(testo al centro e in basso; prima 12). Test: `anchor_lead.rs`. Caso reale: L5-210, L5-227, L5-170.
+(testo al centro e in basso; prima 12), `sonda426.py` 5 su 5 (i casi di `txbx_after.rs` in una casella VML:
+lì la prima riga era attesa senza lo spazio in più, un valore calcolato e non misurato, ora corretto). Test: `anchor_lead.rs`. Caso reale: L5-210, L5-227, L5-170.
