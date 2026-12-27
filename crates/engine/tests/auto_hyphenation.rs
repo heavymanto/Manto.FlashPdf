@@ -153,3 +153,40 @@ fn capital_words_divide_unless_the_document_refuses() {
     let refused = format!("{ON}<w:doNotHyphenateCaps/>");
     assert_eq!(lines(&refused, 14, &body)[0], "THE");
 }
+
+#[test]
+fn an_address_stays_whole() {
+    let address = "the www.recommendations.org";
+    assert_eq!(lines(ON, 24, &para("", "", address))[0], "the");
+    let mail = "the recommendations@example.org";
+    assert_eq!(lines(ON, 24, &para("", "", mail))[0], "the");
+}
+
+#[test]
+fn a_paragraph_that_asks_for_it_knows_no_zone_and_no_limit() {
+    let settings = concat!(
+        r#"<w:autoHyphenation/><w:hyphenationZone w:val="2000"/>"#,
+        r#"<w:consecutiveHyphenLimit w:val="1"/>"#
+    );
+    let asked = para(r#"<w:suppressAutoHyphens w:val="0"/>"#, "", TEXT);
+    assert_eq!(lines(settings, 14, &asked)[0], "the recommend-");
+    assert_eq!(lines(settings, 14, &para("", "", TEXT))[0], "the");
+}
+
+#[test]
+fn only_the_word_that_overflows_is_divided() {
+    // The first word fits: nothing of the second one does.
+    let body = para("", "", "the recommendations:communications");
+    assert_eq!(
+        lines(ON, 21, &body),
+        ["the", "recommendations:com-", "munications"]
+    );
+}
+
+#[test]
+fn points_digits_and_underscores_stay_in_the_word() {
+    let body = para("", "", "the recommendations_communications");
+    assert_eq!(lines(ON, 22, &body)[0], "the recommendations_-");
+    let accent = para("", "", "the recommendations\u{e9}");
+    assert_eq!(lines(ON, 14, &accent)[0], "the recommend-");
+}
