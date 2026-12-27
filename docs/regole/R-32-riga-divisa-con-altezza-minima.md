@@ -212,3 +212,30 @@ regola generale; le tre righe del paragrafo flottante non sono misurate.
 **Non imitato:** in L4-101, pagina 10, LibreOffice sposta intera una riga che divide se la tabella flottante ha meno righe **dopo**
 (`sonda390.py`, `sonda391.py`: divisa con al massimo tre righe seguenti, intera con quattro o più). Il risultato dipende
 dai suoi passaggi ripetuti e non dalla pagina: nessuna regola locale lo descrive.
+
+## L-CUTBORDER — i bordi di una tabella divisa fra due pagine (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Al taglio ogni riga disegna i propri bordi, come sempre. Dove la riga non ne ha:
+
+1. **La prima parte si chiude col bordo superiore** della tabella: ogni cella dell'ultima riga della pagina prende il bordo
+   alto della cella di riga 0 che copre la sua prima colonna. Non succede se il taglio cade dentro la riga 0.
+2. **L'ultima parte si apre col bordo inferiore**: ogni cella prende il bordo basso della cella dell'ultima riga della tabella.
+   Con un'intestazione ripetuta non succede, perché la pagina si apre con l'intestazione.
+3. Le parti in mezzo restano aperte.
+
+Il tratto è centrato sul taglio, con spessore, colore e stile del bordo copiato, e **non occupa spazio**: il testo resta dov'è.
+Se la pagina si apre con l'ultima riga della tabella, il tratto sta tutto sotto il taglio.
+
+Celle unite in verticale:
+
+- quella che tocca il taglio dall'alto non si chiude; se arriva fino all'ultima riga della tabella si chiude col proprio
+  bordo basso, disegnato sotto il taglio;
+- quando una cella unita attraversa il taglio fra due righe, sotto si riapre **solo lei**, centrata sul taglio; se la riga è
+  tagliata a metà si riaprono tutte.
+
+Evidenza: `sonda397.py` … `sonda400.py`, 54 casi su 59. Documenti: L2-042, L2-045, L2-049, L4-148. Test:
+`engine/tests/cut_border.rs`.
+
+**Lacune:** in quattro casi LibreOffice non disegna il bordo basso di una cella unita che viene dalla pagina prima; noi lo
+disegniamo. Un `nil` dichiarato dalle celle contro `w:insideH` della tabella fa ancora posto a un bordo che non c'è. Tabelle
+annidate non misurate.

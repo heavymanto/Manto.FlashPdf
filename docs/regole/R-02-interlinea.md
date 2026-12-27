@@ -355,3 +355,21 @@ prese separatamente. Errata del par. 4.2: prima si prendeva la più alta delle a
 Il numero di un elenco e il testo della sua riga seguono la stessa legge.
 Evidenza: `sonda287.py` (396 righe su 396) e `sonda288.py` (660 su 660). Documenti: L5-223 (da B ad A), L1-009, L5-218.
 Test: `shaping/tests/line_metrics.rs`.
+
+## L-CELLTAIL — lo spazio sotto l'ultima riga di una cella (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Con `w:lineRule="auto"` e `w:line` sopra 240, l'ultima riga di una cella lascia sotto di sé uno spazio che dipende solo da
+`w:line` e dalla dimensione del carattere nello **stile** del paragrafo, non dal tipo di carattere né dal testo:
+
+1. `w:line` e 240 passano ai centesimi di millimetro interi (240 → 423); la percentuale è il loro rapporto, arrotondato
+   all'intero: 259 → 108 %, 260 → 109 %.
+2. Lo spazio è `dimensione × 1,15 × (percentuale − 100) / 100`, troncato al twip.
+3. Se quel prodotto è già un numero intero di twip, a volte ne manca uno. Il prodotto è allora `23 × k`: portato `k` fra 16 e
+   31 moltiplicandolo o dividendolo per due, il twip manca quando `k` va da 21 a 28.
+
+Esempi con lo stile a 12 punti: 1,5 righe → 137 twip, 2 righe → 275, 2,5 righe → 414.
+
+Le righe interne alla cella e il corpo del documento seguono la legge del par. 4.4. Evidenza: `sonda394.py` … `sonda396.py`,
+5182 valori su 5182. Documenti: L2-042, L2-045, L4-124. Test: `shaping/tests/cell_tail.rs`.
+
+**Lacune:** lo spazio sotto un'immagine in riga usa ancora il prodotto semplice; i valori di `k` sopra 40 non sono misurati.

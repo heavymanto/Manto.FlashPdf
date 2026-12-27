@@ -2451,6 +2451,89 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         }
     };
 
+    // L-CUTBORDER (R-32): the first part of a cut table closes with the TOP
+    // border of the table where its last row has none, the last part opens
+    // with the BOTTOM one; every cell reads the outer cell over its first
+    // column. The pen straddles the edge and takes no room.
+    let last_row = composed.rows.len() - 1;
+    let reopened = fragment.rows.iter().any(|row| row.continuation)
+        || fragment.rows.windows(2).any(|w| w[1].row > w[0].row + 1);
+    let goes_on = last.split || last.row < last_row;
+    let merged = |row: usize, start: usize| {
+        coverage
+            .get(row)
+            .is_some_and(|cells| cells.iter().any(|&(s, _, on)| s == start && on))
+    };
+    let push_cut = |horizontals: &mut Vec<RenderTableStroke>, closing: bool| {
+        let (row, outer, y) = if closing {
+            (last.row, 0, e_last)
+        } else {
+            (first.row, last_row, b_first)
+        };
+        let side = |cell: &ComposedTableCell, top: bool| {
+            ColumnBorder::of(if top {
+                &cell.borders.top
+            } else {
+                &cell.borders.bottom
+            })
+        };
+        let over = |outer: usize, start: usize| {
+            let cells = band_cells(outer).into_iter();
+            cells
+                .filter(|(s, e, _)| *s <= start && start < *e)
+                .map(|(_, _, cell)| cell)
+                .next()
+        };
+        let edges = band_edges(row);
+        let cells = band_cells(row);
+        // A vertical merge at the cut: above it ends with its own last cell or
+        // stays open, below it is the only one to open again. A row cut in
+        // two opens whole.
+        let mut seen = std::collections::BTreeSet::new();
+        let cut_row = first.lines.iter().any(|line| {
+            seen.insert(line.cell)
+                && line.host_row.is_none()
+                && (line.paragraph, line.line) != (0, 0)
+        });
+        let crossed = !closing && !cut_row && cells.iter().any(|&(start, _, _)| merged(row, start));
+        let mut runs: Vec<(usize, usize, ColumnBorder, bool)> = Vec::new();
+        for (start, end, cell) in cells {
+            if side(cell, !closing).thickness_tw > 0 {
+                continue;
+            }
+            let (pen, inside) = if closing && (merged(row, start) || merged(row + 1, start)) {
+                if !(row + 1..=last_row).all(|below| merged(below, start)) {
+                    continue;
+                }
+                (over(last_row, start).map(|cell| side(cell, false)), true)
+            } else {
+                let joined = crossed && merged(row, start);
+                if crossed && !joined && row != last_row {
+                    continue;
+                }
+                let pen = over(outer, start).map(|cell| side(cell, closing));
+                (pen, !closing && row == last_row && !joined)
+            };
+            let Some(pen) = pen.filter(|pen| pen.thickness_tw > 0) else {
+                continue;
+            };
+            match runs.last_mut() {
+                Some(run) if run.1 == start && (run.2, run.3) == (pen, inside) => run.1 = end,
+                _ => runs.push((start, end, pen, inside)),
+            }
+        }
+        for (start, end, pen, inside) in runs {
+            let mut columns = vec![ColumnBorder::NONE; n];
+            columns[start..end].fill(pen);
+            let room = pen.thickness_tw * if pen.double { 3 } else { 1 };
+            let top = if inside { y } else { y - room / 2 };
+            push_runs(horizontals, &columns, &edges, top, true);
+        }
+    };
+    if reopened && !goes_on && first.row != 0 {
+        push_cut(&mut horizontals, false);
+    }
+
     // The top exterior (also at a re-opening): the first fragment
     // row's resolved tops, per column run.
     if let Some(first_row) = fragment.rows.first() {
@@ -2472,7 +2555,15 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     // The interior boundaries.
     for pair in fragment.rows.windows(2) {
         let columns = boundary_columns(pair[0].row, pair[1].row);
-        let edges = band_edges(pair[1].row);
+        let mut edges = band_edges(pair[1].row);
+        // L-SHORTROW: over columns the row leaves out the row above decides.
+        let above = band_edges(pair[0].row);
+        let cells = &composed.rows[pair[1].row].cells;
+        for (cell, edge) in [(cells.first(), 0), (cells.last(), n)] {
+            if cell.is_some_and(|cell| cell.absent) {
+                edges[edge] = above[edge];
+            }
+        }
         push_runs(&mut horizontals, &columns, &edges, pair[1].top_tw, false);
     }
     // The fragment end: closing, cut and bottom are one law - the
@@ -2492,6 +2583,10 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             vec![ColumnBorder::NONE; n]
         };
         push_runs(&mut horizontals, &columns, &edges, e_last, true);
+    }
+
+    if goes_on && !reopened && first.row == 0 && last.row != 0 {
+        push_cut(&mut horizontals, true);
     }
 
     // The verticals: the outer edges per band (the row's
@@ -2534,14 +2629,21 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         *sy1 = y1;
                     }
                     (Some((sy0, sy1, st, sc)), _) => {
+                        // A stroke that stops dips below the top border of
+                        // the band, as the interior ones do.
+                        let dip = if thickness == 0 {
+                            composed.rows[model_row].border_top_tw
+                        } else {
+                            0
+                        };
                         verticals.push(RenderTableVertical {
                             x_tw: Twips::new(x_edges[edge_index]),
                             y0_tw: Twips::new(*sy0),
-                            y1_tw: Twips::new(*sy1),
+                            y1_tw: Twips::new(*sy1 + dip),
                             thickness_tw: Twips::new(*st),
                             color: *sc,
                         });
-                        pending = Some((y0, y1, thickness, color));
+                        pending = (thickness > 0).then_some((y0, y1, thickness, color));
                     }
                     (None, t) if t > 0 => pending = Some((y0, y1, thickness, color)),
                     (None, _) => {}
@@ -3264,6 +3366,8 @@ pub struct ComposedTableCell {
     pub span: u32,
     /// Vertical merge state (`w:vMerge`).
     pub v_merge: VMerge,
+    /// L-SHORTROW (R-19): the columns the row leaves out, not a cell.
+    pub absent: bool,
     /// Cell background (`w:shd`, law L6): the fill renders at T17e.
     pub shd: Option<Color>,
     /// The cell's borders resolved against the table sides for its
@@ -10398,15 +10502,18 @@ fn compose_table<'w>(
         for (ci, cell) in row.cells.iter().enumerate() {
             let start = column.min(table.grid.len());
             let end = (start + cell.grid_span.max(1) as usize).min(table.grid.len());
-            let col_first = start == 0;
-            let col_last = end >= table.grid.len();
+            // L-SHORTROW: beside a column the row leaves out a cell is an
+            // outer one.
+            let col_first = start == 0 || ci.checked_sub(1).is_some_and(|i| row.cells[i].absent);
+            let col_last =
+                end >= table.grid.len() || row.cells.get(ci + 1).is_some_and(|c| c.absent);
             // T28k law L1: the cell sides resolve against the
             // table sides their position faces - a declared side
             // carries verbatim (`nil` included), an absent side
             // inherits. C5c-bis: the inner horizontal sides read
             // the BOUNDARY filetti (the departing condition's
             // bottom owning its boundary, `nil` suppressing).
-            let borders = ResolvedCellBorders {
+            let mut borders = ResolvedCellBorders {
                 top: cell.borders.top.clone().or_else(|| boundaries[ri].clone()),
                 bottom: cell
                     .borders
@@ -10428,6 +10535,9 @@ fn compose_table<'w>(
                     }
                 }),
             };
+            if cell.absent {
+                borders = ResolvedCellBorders::default();
+            }
             // T28k law L5: the cell's effective margins - the
             // declared sides replace the table values.
             let cell_margins = docx_styles::CellMargins {
@@ -10452,7 +10562,7 @@ fn compose_table<'w>(
             } else {
                 cell_band_shd(ri, row_last, start, col_first, col_last)
             };
-            let composed = if cell.v_merge == VMerge::Continue {
+            let composed = if cell.absent || cell.v_merge == VMerge::Continue {
                 // Law L5: the continued region belongs to its
                 // restart row - no text, no height contribution.
                 // The resolved borders stay (T28k law L8: continue
@@ -10460,6 +10570,7 @@ fn compose_table<'w>(
                 ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
+                    absent: cell.absent,
                     // G3 (law L-SOLIDSHD): the solid band wins over the fill
                     // and the conditional band (the w:fill never
                     // participates under solid).
@@ -10571,6 +10682,7 @@ fn compose_table<'w>(
                 let composed = ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
+                    absent: cell.absent,
                     // G3 (law L-SOLIDSHD): the solid band wins over the fill
                     // and the conditional band (the w:fill never
                     // participates under solid).
@@ -13010,9 +13122,7 @@ fn box_boundary_step_tw(prev: &BoxBoundary, arriving: &LineMetrics) -> i32 {
 /// reading (declared lacuna, see the verbale).
 fn exit_lead_tw(rule: &LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
     match *rule {
-        LineRule::Auto { line } if line > 240 => {
-            (((line - 240) as f64 / 240.0) * exit_single_tw as f64).trunc() as i32
-        }
+        LineRule::Auto { line } if line > 240 => shaping::cell_tail_lead_tw(line, exit_single_tw),
         _ => departing_extra_tw(rule, single_tw),
     }
 }

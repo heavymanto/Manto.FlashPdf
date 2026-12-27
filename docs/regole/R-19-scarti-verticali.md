@@ -79,3 +79,29 @@ dichiarato dalla prima cella non conta mai; quello delle celle intermedie conta 
 
 Misure: sonda120 (108 tabelle), sonda121 (108 tabelle, unioni di 2, 3 e 4 righe). Test: `double_border.rs`.
 Caso reale: L2-057.
+
+## 10. L-SHORTROW — righe che coprono meno colonne della griglia (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Una riga può coprire meno colonne di `w:tblGrid`. Ci sono due casi, con esiti diversi.
+
+1. **Riga corta dichiarata** (`w:gridBefore`, `w:gridAfter`). Le colonne mancanti restano vuote:
+   - con `gridBefore` le celle stanno nelle loro colonne, non in quelle a sinistra;
+   - la cella accanto al vuoto è una cella esterna: senza un bordo proprio prende il bordo sinistro o destro della
+     tabella, non quello interno;
+   - sopra e sotto il vuoto resta il bordo della riga che lì una cella ce l'ha; il bordo alto o basso della tabella
+     manca, se la riga corta è la prima o l'ultima;
+   - il bordo verticale della tabella si interrompe accanto alla riga corta.
+2. **Riga corta senza dirlo.** L'ultima cella si allarga fino all'ultima colonna, bordi compresi.
+
+La larghezza del vuoto è quella della griglia; `w:wBefore` e `w:wAfter` non sono usati (nelle sonde coincidono sempre con
+la griglia: un valore diverso non è misurato).
+
+Prima `gridBefore` e `gridAfter` non erano letti: le celle finivano a sinistra e una riga corta in cima o in fondo perdeva
+tutto il suo bordo esterno.
+
+Evidenza: `sonda403.py` 32/32, `sonda404.py` 14/18, `sonda405.py` (17 casi: fili orizzontali, colonne e testo coincidono; i
+verticali che cambiano spessore finiscono mezzo punto prima, sotto un altro filo). Documenti: L2-020, L2-022, L4-105, L4-162,
+L4-163. Test: `engine/tests/short_row.rs`.
+
+**Lacune:** se è la prima riga ad avere `gridBefore`, LibreOffice sposta la tabella a destra di mezzo bordo sinistro e noi no.
+In una colonna larga 6 twip LibreOffice non manda a capo il testo e noi sì.

@@ -69,6 +69,7 @@ fn parse_table_inner(
     empty: bool,
 ) -> Result<Table, ModelError> {
     let mut table = Table::default();
+    let mut short = Vec::new();
     // The fixed-layout flag: the census has `tblLayout=fixed` on
     // all 98 tables; without it the layout is content-driven (the
     // ECMA default) and outside the subset.
@@ -88,8 +89,9 @@ fn parse_table_inner(
                             parse_tblgrid(scanner, context, element_empty, &mut table)?;
                         }
                         "w:tr" => {
-                            let row = parse_tr(scanner, context, element_empty)?;
+                            let (row, left_out) = parse_tr(scanner, context, element_empty)?;
                             table.rows.push(row);
+                            short.push(left_out);
                         }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
@@ -109,6 +111,10 @@ fn parse_table_inner(
         }
     }
 
+    for (row, left_out) in table.rows.iter_mut().zip(short) {
+        fill_short_row(row, left_out, table.grid.len());
+    }
+
     // The vocabulary gate: without a declared grid there is no
     // geometry (law L1: the column boundaries are the grid cumsum).
     // DOCX-NEW causa 11 (law L-AUTOFIT-GRID): a non-fixed layout no
@@ -121,6 +127,59 @@ fn parse_table_inner(
         context.note_unsupported(Feature::Table);
     }
     Ok(table)
+}
+
+/// L-SHORTROW (R-19): a row covers the whole grid. The columns it declares
+/// as left out become absent cells; a row that is short without saying so
+/// widens its last cell.
+fn fill_short_row(row: &mut TableRow, left_out: LeftOut, columns: usize) {
+    let covered = row.cells.iter().fold(0usize, |sum, cell| {
+        sum.saturating_add(cell.grid_span.max(1) as usize)
+    });
+    let room = columns.saturating_sub(covered);
+    let before = (left_out.before as usize).min(room);
+    let after = room - before;
+    let absent = |span: usize| TableCell {
+        grid_span: span as u32,
+        shd_declared: true,
+        absent: true,
+        ..empty_cell()
+    };
+    if after > 0 {
+        if left_out.after > 0 {
+            row.cells.push(absent(after));
+        } else if let Some(last) = row.cells.last_mut() {
+            last.grid_span = last.grid_span.max(1) + after as u32;
+        }
+    }
+    if before > 0 && !row.cells.is_empty() {
+        row.cells.insert(0, absent(before));
+    }
+}
+
+/// The grid columns a row declares as left out at its two ends.
+#[derive(Default)]
+struct LeftOut {
+    before: u32,
+    after: u32,
+}
+
+/// A cell that declares nothing.
+fn empty_cell() -> TableCell {
+    TableCell {
+        grid_span: 1,
+        v_merge: VMerge::None,
+        shd: None,
+        solid_shd: None,
+        shd_declared: false,
+        width: TableWidth::Auto,
+        borders: CellBorderDecls::default(),
+        cell_margins: CellMarginDecls::default(),
+        v_align: VAlign::Top,
+        text_direction: None,
+        absent: false,
+        content: Vec::new(),
+    }
 }
 
 /// The `w:tblPr` children: style reference, width, layout flag
@@ -660,8 +719,9 @@ fn parse_tr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
-) -> Result<TableRow, ModelError> {
+) -> Result<(TableRow, LeftOut), ModelError> {
     let mut row = TableRow::default();
+    let mut left_out = LeftOut::default();
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -673,7 +733,7 @@ fn parse_tr(
                         row.cells.push(cell);
                     }
                     "w:trPr" => {
-                        parse_trpr(scanner, context, element_empty, &mut row)?;
+                        parse_trpr(scanner, context, element_empty, &mut row, &mut left_out)?;
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
@@ -690,7 +750,7 @@ fn parse_tr(
             }
         }
     }
-    Ok(row)
+    Ok((row, left_out))
 }
 
 /// One `w:trPr` (T28c): the measured children fill the row, every
@@ -702,6 +762,7 @@ fn parse_trpr(
     context: &mut ParseContext,
     empty: bool,
     row: &mut TableRow,
+    left_out: &mut LeftOut,
 ) -> Result<(), ModelError> {
     if !empty {
         loop {
@@ -752,6 +813,19 @@ fn parse_trpr(
                             row.tbl_header = on_off(scanner, &child)?;
                             scanner.skip_content(element_empty)?;
                         }
+                        // L-SHORTROW (R-19): the columns left out; their
+                        // width is the one of the grid.
+                        name @ ("w:gridBefore" | "w:gridAfter") => {
+                            let count = scanner.attribute(&child, "w:val")?;
+                            let count = count.and_then(|n| n.parse().ok()).unwrap_or(0);
+                            if name == "w:gridBefore" {
+                                left_out.before = count;
+                            } else {
+                                left_out.after = count;
+                            }
+                            scanner.skip_content(element_empty)?;
+                        }
+                        "w:wBefore" | "w:wAfter" => scanner.skip_content(element_empty)?,
                         // L-ATSPLIT (G3, verbale section A, probe
                         // m4cantsp): the atomicity co-requirement -
                         // a carrying row moves whole to the next
@@ -798,19 +872,7 @@ fn parse_tc(
     context: &mut ParseContext,
     empty: bool,
 ) -> Result<TableCell, ModelError> {
-    let mut cell = TableCell {
-        grid_span: 1,
-        v_merge: VMerge::None,
-        shd: None,
-        solid_shd: None,
-        shd_declared: false,
-        width: TableWidth::Auto,
-        borders: CellBorderDecls::default(),
-        cell_margins: CellMarginDecls::default(),
-        v_align: VAlign::Top,
-        text_direction: None,
-        content: Vec::new(),
-    };
+    let mut cell = empty_cell();
     if !empty {
         loop {
             let event = scanner.next()?;

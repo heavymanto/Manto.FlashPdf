@@ -45,6 +45,15 @@ Sonda `s118`.
 Con `lineRule="auto"` e `line > 240`, la prima riga sotto una tabella **flottante** aggiunge
 `(line − 240) / 240` della propria altezza. Dopo una tabella nel flusso questo non accade.
 
+Vale anche se la tabella flottante è **divisa** fra due pagine e il testo continua sotto l'ultima parte, paragrafo vuoto
+compreso (27 dicembre 2026, LibreOffice 26.2.7.3). In quel caso si perde anche lo spazio `before` del paragrafo; sotto una
+tabella intera lo spazio resta.
+
+Con `lineRule="atLeast"` la prima riga sotto una tabella flottante, divisa o no, ignora l'altezza minima. Le righe dopo la
+rispettano.
+
+Evidenza: `sonda406.py`, `sonda407.py`, `sonda408.py`. Caso reale: L4-162. Test: `engine/tests/float_lead.rs`.
+
 ## 3. L-TBLADJ-SLACK — una tabella dietro l'altra
 
 - Una tabella che segue direttamente un'altra parte dal fondo del **riquadro** dell'ultima riga, come
@@ -58,4 +67,3 @@ Test: `float_barrier.rs` (anche L-FLOATWIDE), `adjacent_tables.rs`. Casi reali: 
 
 - Tabelle ancorate alla **pagina** (`vertAnchor="page"`): la regola «resta sopra se entra» non vale; il testo va
   sempre sotto (caso reale L4-142).
-- `lineRule="atLeast"`: sotto una tabella flottante LibreOffice ignora il minimo sulla prima riga.
