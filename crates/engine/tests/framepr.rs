@@ -24,8 +24,9 @@
 //! - the width, height and anchors may come from the paragraph
 //!   style when the direct declaration omits them (the Briefdatum
 //!   shape: the direct frame carries x/y/wrap only);
-//! - a frame anchored to the MARGIN stays in flow (the golden
-//!   sweep `sw_y4261_margin`).
+//! - a frame anchored to the MARGIN leaves the flow as well
+//!   (L-FRAMEBOX, R-29, `sonda421.py` case `vecchia`; the older
+//!   reading of the sweep `sw_y4261_margin` had it in the flow).
 //!
 //! The probe values: page x = 1359 tw (68,0 pt); the page-anchored
 //! frame's baseline lands at 568,5 pt in the golden.
@@ -140,28 +141,74 @@ fn a_page_anchored_frame_leaves_the_flow_and_sits_at_its_position() {
 }
 
 #[test]
-fn a_margin_anchored_frame_stays_in_flow() {
-    // sw_y4261_margin: the frame anchored to the margin keeps its
-    // place in the flow, so "Dear" follows it.
+fn a_margin_anchored_frame_leaves_the_flow() {
+    // L-FRAMEBOX (R-29, `sonda421.py` case `vecchia`).
     let frame = r#"<w:framePr w:w="4082" w:h="578" w:hRule="exact" w:wrap="notBeside" w:vAnchor="margin" w:hAnchor="margin" w:x="1359" w:y="4261"/>"#;
-    let body = format!(
-        "{}{}",
-        para_styled("", frame, "FRAMEDATE"),
-        para_styled("", "", "Dear")
-    );
+    let body = para_styled("", frame, "FRAMEDATE") + &para_styled("", "", "Dear");
     let dir = TempDir::new("framepr-margin");
     let composed = fixture(&dir, &body);
-    let lines = &composed.document.pages[0].lines;
-    let frame_bl = lines
-        .first()
-        .map(|line| line.baseline_tw.get())
-        .expect("the frame text is composed");
-    let dear_bl = lines
-        .get(1)
-        .map(|line| line.baseline_tw.get())
-        .expect("Dear is composed");
-    assert!(
-        dear_bl > frame_bl,
-        "a margin-anchored frame stays in flow: Dear {dear_bl} must follow the frame {frame_bl}"
-    );
+    let frame_bl = baseline_at_x(&composed, 720 + 1359 + 2).expect("the frame is composed");
+    let dear_bl = baseline_at_x(&composed, 722).expect("Dear is composed");
+    assert!(dear_bl < 1_500, "Dear stays at the top: {dear_bl}");
+    assert!((frame_bl - 720 - 4_470).abs() < 60, "{frame_bl}");
+}
+
+/// The baseline and the pen of every line, top to bottom.
+fn spots(name: &str, body: &str) -> Vec<(i32, i32)> {
+    let composed = fixture(&TempDir::new(name), body);
+    let lines = composed.document.pages[0].lines.iter();
+    let mut spots: Vec<_> = lines
+        .filter(|line| !line.runs.is_empty())
+        .map(|line| (line.baseline_tw.get(), line.runs[0].x_tw.get()))
+        .collect();
+    spots.sort_unstable();
+    spots
+}
+
+const AT: &str = r#"w:hAnchor="page" w:vAnchor="page" w:x="1500""#;
+
+#[test]
+fn the_paragraphs_of_one_frame_stand_below_each_other() {
+    // L-FRAMEBOX (R-29, `sonda420.py`): equal frames in a row are one box.
+    let frame = format!(r#"<w:framePr w:w="4000" w:wrap="notBeside" {AT} w:y="4000"/>"#);
+    let part = |text: &str| para_styled("", &frame, text);
+    let body = part("A") + &part("B") + &part("C") + &para_styled("", "", "Dear");
+    let spots = spots("framepr-group", &body);
+    assert_eq!(spots.len(), 4, "{spots:?}");
+    assert_eq!(spots[0].1, 722);
+    assert!(spots[1..].iter().all(|spot| spot.1 == 1502), "{spots:?}");
+    assert!(spots[1].0 > 4000 && spots[1].0 < spots[2].0 && spots[2].0 < spots[3].0);
+}
+
+#[test]
+fn the_text_keeps_clear_of_a_frame_by_its_wrap() {
+    // L-FRAMEBOX (R-29, `sonda420.py`): the frame stands on the first
+    // line of the text, 1000 twips high.
+    let words = vec!["AAAA"; 60].join(" ");
+    let first = |wrap: &str, more: &str| {
+        let frame = format!(
+            r#"<w:framePr w:w="4000" w:h="1000" w:hRule="exact" {wrap} {AT} w:y="720" {more}/>"#
+        );
+        let body = para_styled("", &frame, "B") + &para_styled("", "", &words);
+        let spots = spots("framepr-wrap", &body);
+        *spots.iter().find(|spot| spot.1 != 1502).expect("the text")
+    };
+    let (free, left) = first(r#"w:wrap="none""#, "");
+    assert_eq!(left, 722, "the text runs through the frame");
+    for wrap in [r#"w:wrap="notBeside""#, r#"w:wrap="tight""#, ""] {
+        assert_eq!(first(wrap, ""), (free + 1000, 722), "{wrap}");
+        let spaced = first(wrap, r#"w:hSpace="100" w:vSpace="140""#);
+        assert_eq!(spaced, (free + 1140, 722), "{wrap}");
+    }
+    let (beside, _) = first(r#"w:wrap="around""#, "");
+    assert_eq!(beside, free, "the text stands beside the frame");
+}
+
+#[test]
+fn a_drop_cap_stays_in_the_flow() {
+    // Declared lacuna of L-FRAMEBOX (R-29).
+    let frame = r#"<w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>"#;
+    let body = para_styled("", frame, "A") + &para_styled("", "", "Dear");
+    let spots = spots("framepr-drop", &body);
+    assert!(spots[0].0 < spots[1].0, "{spots:?}");
 }
