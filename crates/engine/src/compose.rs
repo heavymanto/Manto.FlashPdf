@@ -13010,9 +13010,7 @@ fn box_boundary_step_tw(prev: &BoxBoundary, arriving: &LineMetrics) -> i32 {
 /// reading (declared lacuna, see the verbale).
 fn exit_lead_tw(rule: &LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
     match *rule {
-        LineRule::Auto { line } if line > 240 => {
-            (((line - 240) as f64 / 240.0) * exit_single_tw as f64).trunc() as i32
-        }
+        LineRule::Auto { line } if line > 240 => shaping::cell_tail_lead_tw(line, exit_single_tw),
         _ => departing_extra_tw(rule, single_tw),
     }
 }

@@ -124,10 +124,31 @@ pub fn grid_line_advance_tw(prev: &LineMetrics, next: &LineMetrics, pitch: i32) 
     cells.max(1) * pitch
 }
 
-/// The space a cell keeps below its last line under `auto line`, over the
-/// single spacing.
+/// The space a cell keeps below its last line under `auto line`, above the
+/// single spacing (L-CELLTAIL, R-02): the size of the style times 1.15, times
+/// a whole percentage taken from hundredths of a millimetre, cut to the twip.
+/// A height that no size gives keeps the plain product.
 pub fn cell_tail_lead_tw(line: i32, style_single_tw: i32) -> i32 {
-    (f64::from(line - 240) / 240.0 * f64::from(style_single_tw)).trunc() as i32
+    let (line, single) = (i64::from(line), i64::from(style_single_tw));
+    // The size, in half points, behind `2355 / 2048` em.
+    let size = (2 * single + 11) / 23;
+    if line <= 240 || (2355 * 10 * size + 1024) / 2048 != single {
+        return ((line - 240) as f64 / 240.0 * single as f64).trunc() as i32;
+    }
+    let mm100 = (line * 127 + 36) / 72;
+    let percent = (mm100 * 200 + 423) / 846 - 100;
+    let product = size * percent;
+    // Where the product is a whole number of twips the reference loses one
+    // for some values, the same ones at every power of two.
+    let mut step = product / 200;
+    while step >= 32 {
+        step /= 2;
+    }
+    while (1..16).contains(&step) {
+        step *= 2;
+    }
+    let lost = product % 200 == 0 && (21..=28).contains(&step);
+    (product * 23 / 200 - i64::from(lost)) as i32
 }
 
 /// The vertical step between the LAST line of one paragraph and

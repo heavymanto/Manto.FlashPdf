@@ -1278,7 +1278,7 @@ fn departing_extra(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
 fn exit_lead_tw(rule: &shaping::LineRule, metrics: &LineMetrics, exit_single_tw: i32) -> i32 {
     match *rule {
         shaping::LineRule::Auto { line } if line > 240 => {
-            (((line - 240) as f64 / 240.0) * exit_single_tw as f64).trunc() as i32
+            shaping::cell_tail_lead_tw(line, exit_single_tw)
         }
         _ => departing_extra(rule, metrics),
     }
