@@ -642,7 +642,7 @@ fn contextual_spacing_counts_beside_a_picture() {
     let gap = |text: String| {
         text.replace(
             r#"w:after="0" w:line="276" w:lineRule="auto"/>"#,
-            concat!(r#"w:after="600" w:line="276" w:lineRule="auto"/><w:contextualSpacing/>"#),
+            r#"w:after="600" w:line="276" w:lineRule="auto"/><w:contextualSpacing/>"#,
         )
     };
     let before = gap(one_word_anchor() + &text_paragraph("a").repeat(4));
