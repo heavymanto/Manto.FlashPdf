@@ -5504,13 +5504,12 @@ pub(crate) fn compose_document(
                             // merged line mid-paragraph: it
                             // justifies).
                             placed_lines[index].last_line = add.last_line;
-                            // L-IMGSTRUT (R-43): with text on the line the
-                            // style gives no height of its own.
-                            if from_image && let Some(height_tw) = flow_lines[index].image_height_tw
-                            {
+                            // L-IMGSTRUT, L-IMGNEXT (R-43): with text on
+                            // the line neither the style nor the rule
+                            // leaves room below the image.
+                            if from_image && flow_lines[index].image_height_tw.is_some() {
                                 let metrics = &mut flow_lines[index].metrics;
-                                metrics.descent_pt -=
-                                    image_strut_pt(height_tw, walk.style_single_tw(&mut table)?);
+                                metrics.descent_pt = 0.0;
                                 metrics.single_tw = 0;
                             }
                             if let Some((ascent_pt, descent_pt)) = math_seats.join_text(
@@ -5833,6 +5832,14 @@ pub(crate) fn compose_document(
                 }
             };
             let mut para_flow = para_flow;
+            if placed_lines.iter().any(carries_inline_image) {
+                settle_image_lines(
+                    &mut para_flow.lines,
+                    &placed_lines,
+                    resolved.line_spacing,
+                    walk.style_single_tw(&mut table)?,
+                );
+            }
             let html_space_tw = HtmlSpace::of(document).tw;
             list_auto = Some(settle_list_autospacing(
                 &mut para_flow,
@@ -17126,6 +17133,58 @@ fn anchor_position_of_textbox(
 /// a line at least as tall as the paragraph style's.
 fn image_strut_pt(height_tw: i32, strut_tw: i32) -> f64 {
     f64::from((strut_tw - height_tw).max(0)) / 20.0
+}
+
+/// The line holds an image that stands in the text.
+fn carries_inline_image(line: &ComposedLine) -> bool {
+    !line.images.is_empty()
+}
+
+/// Settle the lines of one paragraph that hold inline images, once all of
+/// them are known (law L-IMGNEXT, R-43): a multiple stands above every line but
+/// the first, the least height reads the whole line with its images, and
+/// below the single the line shrinks as a whole when it opens the paragraph,
+/// by the share of the style's line after that.
+fn settle_image_lines(
+    lines: &mut [LineFlow],
+    placed: &[ComposedLine],
+    spacing: Option<LineSpacing>,
+    strut_tw: i32,
+) {
+    let holds_text = |line: &ComposedLine| line.glyphs.iter().any(|glyph| !glyph.stretchable);
+    let count = lines.len().min(placed.len());
+    for index in 0..count {
+        if !carries_inline_image(&placed[index]) {
+            continue;
+        }
+        let bare = lines[index].image_height_tw.is_some() && !holds_text(&placed[index]);
+        let metrics = &mut lines[index].metrics;
+        let box_tw = round_twips(metrics.ascent_pt + metrics.descent_pt);
+        match spacing {
+            Some(LineSpacing::Multiple(ratio)) if ratio > 1.0 => {
+                if bare && count > 1 {
+                    let excess_pt = f64::from(ratio - 1.0) * f64::from(strut_tw) / 20.0;
+                    metrics.descent_pt = (metrics.descent_pt - excess_pt).max(0.0);
+                    metrics.single_tw = if index == 0 { 0 } else { strut_tw };
+                }
+            }
+            Some(LineSpacing::Multiple(ratio)) if ratio > 0.0 && ratio < 1.0 => {
+                let ratio = f64::from(ratio);
+                let strut = f64::from(strut_tw);
+                let image_tw = f64::from(lines[index].image_height_tw.unwrap_or(box_tw));
+                let single = if bare && image_tw < strut {
+                    image_tw.max(ratio * strut)
+                } else if index == 0 {
+                    f64::from(box_tw)
+                } else {
+                    (f64::from(box_tw) - (1.0 - ratio) * strut) / ratio
+                };
+                lines[index].metrics.single_tw = single.round() as i32;
+            }
+            Some(LineSpacing::AtLeast(_)) => metrics.single_tw = box_tw,
+            _ => {}
+        }
+    }
 }
 
 /// Give every image of a line of images its place in the row (law

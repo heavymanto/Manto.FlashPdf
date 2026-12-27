@@ -27,3 +27,22 @@ un'estrapolazione: in sonda123 l'eccesso segue lo stile (27 twip a 276 con uno s
 - In una **cella**, il testo dopo un'immagine da noi va a capo; in LibreOffice sta sulla stessa riga.
 - Con interlinea sotto il singolo e immagine più bassa della riga, LibreOffice stringe anche il minimo (da 281 a 70 twip
   al 50%), con una curva non lineare.
+
+## L-IMGNEXT: l'interlinea fra una figura in riga e le righe del suo paragrafo
+
+27 dicembre 2026, LibreOffice 26.2.7.3. Vale nel corpo, quando figure in riga (`wp:inline`) e testo stanno nello stesso paragrafo:
+
+- **multipla sopra 1**: lo spazio in più sta sopra ogni riga tranne la prima, figura o testo che sia. Sotto una figura seguita da
+  un'altra riga non si aggiunge niente; prima lo contavamo due volte (mezza riga o una riga di troppo sotto la figura);
+- **figura e testo sulla stessa riga**: sotto resta solo la discesa del testo;
+- **minima** N: conta l'altezza della riga intera, figura compresa. Una riga più alta di N non riceve altro;
+- **sotto 1** (rapporto r): la prima riga del paragrafo è alta `r × altezza`, figura compresa; le successive
+  `altezza − (1 − r) × riga singola dello stile`. Prima una riga con figura e testo ignorava la figura (fino a 74 punti);
+- **sotto 1 con una figura bassa**: il minimo della riga è `r² × riga singola` (chiude la curva non lineare annotata sopra).
+
+Resta com'era la figura sola nel suo paragrafo, che lascia lo spazio in più sotto di sé.
+
+Evidenza: `sonda425.py` da 40 a 69 su 70, `sonda427.py` da 32 a 55 su 56, `sonda428.py` da 30 a 55 su 56 (i tre casi rimasti,
+tutti sotto 1, distano al massimo 0,35 punti). Test: `imgline.rs`. Caso reale: L4-148, pagine 11-15.
+
+**Lacuna:** celle, caselle di testo, intestazioni e piè di pagina non sono stati misurati e restano com'erano.
