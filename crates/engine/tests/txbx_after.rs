@@ -121,10 +121,11 @@ fn style_after_threads_the_box_boundary() {
         para(r#"<w:pStyle w:val="BodySig"/>"#, "Three"),
     ]);
     let got = baselines("txbxafter-style", &body, &styles(&body_sig_style()));
-    // First line: one effective ascent below the top inset (176).
+    // First line: the ascent (176) under the 60 tw the floor adds over
+    // the 220 single (L-BOXLINE, `sonda426`).
     assert_eq!(
         got,
-        vec![176, 626, 1076],
+        vec![236, 686, 1136],
         "the pitch is line 280 + after 170"
     );
 }
@@ -171,7 +172,7 @@ fn same_style_contextual_spacing_suppresses_the_boundary_after() {
     // 2->3: different styles -> the departing after lives (450).
     assert_eq!(
         got,
-        vec![176, 456, 906],
+        vec![236, 516, 906],
         "the same-style contextual boundary drops the after, the foreign one keeps it"
     );
 }
@@ -199,7 +200,7 @@ fn docdefaults_after_applies_between_plain_paragraphs() {
     let got = baselines("txbxafter-docdefaults", &body, &styles_xml);
     assert_eq!(
         got,
-        vec![176, 626, 1076],
+        vec![236, 686, 1136],
         "the docDefaults after applies at a plain same-style boundary"
     );
 }
@@ -215,7 +216,7 @@ fn no_after_keeps_the_line_step() {
         para(r#"<w:pStyle w:val="BodySig"/>"#, "Three"),
     ]);
     let got = baselines("txbxafter-control", &body, &styles(style));
-    assert_eq!(got, vec![176, 456, 736], "no after, the bare 280 line step");
+    assert_eq!(got, vec![236, 516, 796], "no after, the bare 280 line step");
 }
 
 /// The atLeast floor never shrinks the step below the single: a
@@ -252,7 +253,7 @@ fn the_arriving_before_wins_the_max() {
     // 1->2: 280 + max(100, 400) = 680; 2->3: 280 + max(0, 0) = 280.
     assert_eq!(
         got,
-        vec![176, 856, 1136],
+        vec![236, 916, 1196],
         "max(after, before) at the boundary"
     );
 }
