@@ -13131,6 +13131,18 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
     }
 }
 
+/// How far below the seat of its font a line of a box stands under its
+/// line rule, and what it takes below the baseline (law L-BOXLINE, R-29).
+/// The steps between the lines are the ones of the fonts.
+fn box_line_seat(rule: &LineRule, metrics: &LineMetrics) -> (i32, i32) {
+    if let LineRule::AtLeast { twips } = *rule {
+        let extra_tw = twips - ascent_tw(metrics) - descent_tw(metrics);
+        return (extra_tw.max(0), descent_tw(metrics));
+    }
+    let own = band_effective(rule, metrics);
+    (ascent_tw(&own) - ascent_tw(metrics), descent_tw(&own))
+}
+
 /// L-TXBX-PARAFTER (G3 lotto 33, the measured L5-199 golden p13):
 /// the inter-block line step of a textbox paragraph - the departing
 /// paragraph's own rule read on the MARK probe's single. `atLeast`
@@ -20390,8 +20402,9 @@ fn compose_textbox_paragraph(
             // The box-relative baseline rides the T12d run-offset
             // channel, ADDITIVE - a vert-align run keeps its own
             // offset (the table-branch law).
+            let (shift_tw, below_tw) = box_line_seat(&rule, &flow.metrics);
             for run in &mut placed.runs {
-                run.baseline_offset_tw += *current_baseline_tw;
+                run.baseline_offset_tw += *current_baseline_tw + shift_tw;
             }
             // The line's box is its own thread box (the first
             // line's firstLine/hanging box included) - the table's
@@ -20403,7 +20416,7 @@ fn compose_textbox_paragraph(
                 top_tw: *current_baseline_tw - ascent_tw(&flow.metrics),
             });
             landed += 1;
-            *flow_bottom_tw = *current_baseline_tw + descent_tw(&flow.metrics);
+            *flow_bottom_tw = *current_baseline_tw + shift_tw + below_tw;
             prev_metrics = Some(flow.metrics);
         }
     }

@@ -260,3 +260,17 @@ dice una prima impaginazione, dopo la quale il testo si ricompone una volta.
 
 Evidenza: `sonda420.py` da 67 a 73 su 82, `sonda421.py` da 4 a 12 su 22. Test: `img_wrap_axes.rs`. Caso reale: L5-210 (righe
 uguali dall'87 al 100%, una pagina invece di due). **Lacuna:** le righe dei paragrafi **precedenti** l'ancora non si stringono.
+
+## L-BOXLINE: l'interlinea di ogni riga nella casella
+
+27 dicembre 2026, LibreOffice 26.2.7.3. Dentro una casella ogni riga sta nella propria fascia come nel corpo, anche la prima:
+
+- **esatta** N: linea di base a 0,8 N dalla cima della fascia, qualunque sia il carattere;
+- **minima** N: lo spazio in più sta tutto sopra la riga;
+- **multipla sotto 1**: la fascia si accorcia da sopra; da 1 in su nulla cambia;
+- il testo centrato o in basso conta l'altezza delle fasce, non quella dei caratteri.
+
+Prima la riga stava dove la metteva il carattere, con scarti fino a 10 punti; i passi fra le righe erano già giusti.
+
+Evidenza: `sonda422.py` 39 su 39, `sonda423.py` 30 su 30 (regole diverse fra i paragrafi; prima 2), `sonda424.py` 26 su 26
+(testo al centro e in basso; prima 12). Test: `anchor_lead.rs`. Caso reale: L5-210, L5-227, L5-170.
