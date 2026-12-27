@@ -13096,6 +13096,7 @@ impl Walk<'_> {
         if props.caps.unwrap_or(false) || resolved.suppress_auto_hyphens.unwrap_or(false) {
             return Ok(None);
         }
+        let asked = resolved.suppress_auto_hyphens == Some(false);
         let shaped = self.shaper.shape(&[ShapeRun {
             text: "-".to_string(),
             ..run.clone()
@@ -13106,8 +13107,13 @@ impl Walk<'_> {
         let hyphen = shaped.glyph(0);
         Ok(Some((
             shaping::Hyphenation {
-                zone_pt: f64::from(rule.zone_tw) / 20.0,
-                limit: (rule.consecutive_limit > 0).then_some(rule.consecutive_limit),
+                // A paragraph that asks for its divisions knows neither
+                // the zone nor the limit of the document.
+                zone_pt: match asked {
+                    true => 0.0,
+                    false => f64::from(rule.zone_tw) / 20.0,
+                },
+                limit: (rule.consecutive_limit > 0 && !asked).then_some(rule.consecutive_limit),
                 capitals: !rule.keep_capitals,
             },
             shaping::HyphenMark {

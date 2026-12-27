@@ -27,7 +27,7 @@ const LEFT_LETTERS: usize = 2;
 const RIGHT_LETTERS: usize = 3;
 
 /// The longest word looked up; a longer run of letters is no word.
-const LONGEST_WORD: usize = 64;
+const LONGEST_WORD: usize = 128;
 
 /// The languages with patterns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,29 +60,42 @@ impl HyphenLanguage {
         }
     }
 
-    /// The places a word of ASCII letters may be divided at, as the number
-    /// of letters before each, in order.
+    /// The places a word may be divided at, as byte offsets in order.
+    /// Whatever is no letter counts as an end of word for the patterns.
     pub fn divisions(self, word: &str) -> Vec<usize> {
-        let fits = LEFT_LETTERS + RIGHT_LETTERS..=LONGEST_WORD;
-        if !fits.contains(&word.len()) || !word.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        let starts: Vec<usize> = word.char_indices().map(|(at, _)| at).collect();
+        let count = starts.len();
+        if !(LEFT_LETTERS + RIGHT_LETTERS..=LONGEST_WORD).contains(&count) {
             return Vec::new();
         }
-        let word = word.to_ascii_lowercase();
-        let patterns = self.patterns();
-        let allowed = LEFT_LETTERS..=word.len() - RIGHT_LETTERS;
-        if let Some(places) = patterns.exceptions.get(word.as_str()) {
-            return places
-                .iter()
-                .copied()
-                .filter(|place| allowed.contains(place))
-                .collect();
+        // What closes the word behind its last letter does not count.
+        let letters = word.trim_end_matches(|character: char| !character.is_alphabetic());
+        let letters = letters.chars().count();
+        if letters < LEFT_LETTERS + RIGHT_LETTERS {
+            return Vec::new();
         }
-        let framed = format!(".{word}.");
-        let mut votes = vec![0_u8; framed.len() + 1];
-        for start in 0..framed.len() {
-            let last = framed.len().min(start + patterns.longest);
+        let allowed = LEFT_LETTERS..=letters - RIGHT_LETTERS;
+        let patterns = self.patterns();
+        if let Some(places) = patterns.exceptions.get(&word.to_ascii_lowercase()) {
+            let kept = places.iter().filter(|place| allowed.contains(place));
+            return kept.copied().collect();
+        }
+        let mut framed = String::from(".");
+        // The byte every character of the frame starts at, and the end.
+        let mut bounds = vec![0];
+        for character in word.chars().chain(['.']) {
+            bounds.push(framed.len());
+            framed.push(match character.is_alphabetic() {
+                true => character.to_ascii_lowercase(),
+                false => '.',
+            });
+        }
+        bounds.push(framed.len());
+        let mut votes = vec![0_u8; bounds.len()];
+        for start in 0..bounds.len() - 1 {
+            let last = (bounds.len() - 1).min(start + patterns.longest);
             for end in start + 1..=last {
-                if let Some(found) = patterns.votes.get(&framed[start..end]) {
+                if let Some(found) = patterns.votes.get(&framed[bounds[start]..bounds[end]]) {
                     for (vote, &given) in votes[start..].iter_mut().zip(found) {
                         *vote = (*vote).max(given);
                     }
@@ -90,8 +103,50 @@ impl HyphenLanguage {
             }
         }
         // The frame's dot shifts every place by one.
-        allowed.filter(|place| votes[place + 1] % 2 == 1).collect()
+        allowed
+            .filter(|place| votes[place + 1] % 2 == 1)
+            .map(|place| starts[place])
+            .collect()
     }
+}
+
+/// The words of a text, with the byte each starts at: letters, digits and
+/// underscores, and the points and apostrophes between two of them.
+pub(crate) fn words(text: &str) -> Vec<(usize, &str)> {
+    let inner = |character: char| character.is_alphanumeric() || character == '_';
+    let mut found = Vec::new();
+    let mut open: Option<usize> = None;
+    let mut before = false;
+    let mut characters = text.char_indices().peekable();
+    while let Some((at, character)) = characters.next() {
+        let joins = matches!(character, '.' | '\'' | '\u{2019}')
+            && before
+            && characters.peek().is_some_and(|&(_, next)| inner(next));
+        before = inner(character);
+        if before || joins {
+            open.get_or_insert(at);
+        } else if let Some(start) = open.take() {
+            found.push((start, &text[start..at]));
+        }
+    }
+    if let Some(start) = open {
+        found.push((start, &text[start..]));
+    }
+    found
+}
+
+/// Whether the text between two spaces is an address of the web or of the
+/// mail, which stays whole.
+pub(crate) fn is_address(text: &str) -> bool {
+    let text = text.trim_start_matches(|character: char| !character.is_alphanumeric());
+    let named = |(name, host): (&str, &str)| {
+        name.ends_with(char::is_alphanumeric) && host.starts_with(char::is_alphanumeric)
+    };
+    text.contains("://")
+        || text
+            .get(..4)
+            .is_some_and(|head| head.eq_ignore_ascii_case("www."))
+        || text.split_once('@').is_some_and(named)
 }
 
 /// The patterns of one language.
@@ -184,6 +239,8 @@ pub(crate) struct Division {
     /// The glyph that opens the next line.
     pub(crate) glyph: usize,
     /// The glyph that opens the text between two spaces around it.
+    pub(crate) stretch: usize,
+    /// The glyph that opens its word.
     pub(crate) word: usize,
     pub(crate) mark: HyphenMark,
 }
@@ -192,6 +249,8 @@ pub(crate) struct Division {
 #[derive(Debug, Clone)]
 pub(crate) struct Divisions {
     pub(crate) rule: Hyphenation,
+    /// The glyphs that open the words, divided or not, in order.
+    pub(crate) words: Vec<usize>,
     /// In the order of the text.
     pub(crate) places: Vec<Division>,
 }

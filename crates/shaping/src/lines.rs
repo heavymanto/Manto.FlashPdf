@@ -20,7 +20,7 @@
 //! (ADR-0006), filtered down to what the golden does: only after a
 //! space or a hyphen, never after NBSP, dot or slash.
 
-use crate::hyphen::HyphenMark;
+use crate::hyphen::{HyphenMark, is_address};
 use unicode_linebreak::linebreaks;
 
 use crate::types::{
@@ -567,7 +567,14 @@ impl ShapedText {
                             && opportunity.pos == word_start
                             && !opportunity.glued
                     });
-                    if word_start > span_byte
+                    // Where words are divided the gate only holds for
+                    // an address (L-HYPHENATE).
+                    let gated = self.divisions.is_none() || {
+                        let word = self.text[word_start..].split(' ').next();
+                        word.is_some_and(is_address)
+                    };
+                    if gated
+                        && word_start > span_byte
                         && movable
                         && self.text[word_start..opportunity.pos].chars().count()
                             < K_PUNCT_PREFIX_CHARS
@@ -694,15 +701,25 @@ impl ShapedText {
                 return None;
             }
         }
+        // The last word opened where the line overflows is the only one
+        // that may be divided.
+        let mut over = from.max(start);
+        while over + 1 < self.glyphs.len() && self.width_between(start, over + 1) <= width_pt {
+            over += 1;
+        }
+        let opened = divisions.words.partition_point(|&word| word <= over);
+        let word = *divisions.words.get(opened.checked_sub(1)?)?;
         let behind = divisions
             .places
             .partition_point(|place| place.glyph <= from.max(start));
         divisions.places[behind..]
             .iter()
-            .take_while(|place| {
-                self.width_between(start, place.glyph) + place.mark.advance_pt <= width_pt
-                    && (place.word <= start
-                        || width_pt - self.width_between(start, place.word) > rule.zone_pt)
+            .take_while(|place| place.word <= word)
+            .filter(|place| {
+                place.word == word
+                    && self.width_between(start, place.glyph) + place.mark.advance_pt <= width_pt
+                    && (place.stretch <= start
+                        || width_pt - self.width_between(start, place.stretch) > rule.zone_pt)
             })
             .last()
             .map(|place| (place.glyph, place.mark))

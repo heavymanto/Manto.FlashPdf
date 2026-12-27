@@ -20,7 +20,7 @@
 
 use fonts::FontFace;
 
-use crate::hyphen::{Division, Divisions, HyphenMark, Hyphenation};
+use crate::hyphen::{self, Division, Divisions, HyphenMark, Hyphenation};
 
 /// The hyphen-division threshold factor of R-03 (D5): `c = k x body`
 /// with `k` the center of the measured bracket [1.83; 1.87] em.
@@ -222,35 +222,42 @@ impl ShapedText {
             let found = self.glyphs.partition_point(|glyph| glyph.byte_start < byte);
             (self.glyphs.get(found)?.byte_start == byte).then_some(found)
         };
+        let mut opened = Vec::new();
         let mut places = Vec::new();
-        let mut group = 0;
-        for word in self.text.split(|c: char| !c.is_alphabetic()) {
-            let at = word.as_ptr() as usize - self.text.as_ptr() as usize;
-            if word.is_empty() || !rule.capitals && !word.bytes().any(|b| b.is_ascii_lowercase()) {
-                continue;
-            }
-            if let Some(space) = self.text[..at].rfind(' ') {
-                group = space + 1;
-            }
-            let Some((first, language)) =
-                glyph_at(at).and_then(|glyph| Some((glyph, mark_of(glyph)?.language)))
-            else {
+        for (at, word) in hyphen::words(&self.text) {
+            let Some(first) = glyph_at(at) else {
                 continue;
             };
-            for letters in language.divisions(word) {
-                if let Some(glyph) = glyph_at(at + letters)
+            opened.push(first);
+            let Some(language) = mark_of(first).map(|mark| mark.language) else {
+                continue;
+            };
+            let space = self.text[..at].rfind(' ').map_or(0, |space| space + 1);
+            let stretch = self.text[space..].split(' ').next().unwrap_or("");
+            let capitals = !word.chars().any(char::is_lowercase);
+            if capitals && !rule.capitals || hyphen::is_address(stretch) {
+                continue;
+            }
+            for offset in language.divisions(word) {
+                if let Some(glyph) = glyph_at(at + offset)
                     && glyph > first
                     && let Some(mark) = mark_of(glyph - 1)
                 {
                     places.push(Division {
                         glyph,
-                        word: glyph_at(group).unwrap_or(first),
+                        stretch: glyph_at(space).unwrap_or(first),
+                        word: first,
                         mark,
                     });
                 }
             }
         }
-        self.divisions = (!places.is_empty()).then_some(Divisions { rule, places });
+        self.divisions =
+            (!opened.is_empty() && marks.iter().any(Option::is_some)).then_some(Divisions {
+                rule,
+                words: opened,
+                places,
+            });
         self
     }
 
