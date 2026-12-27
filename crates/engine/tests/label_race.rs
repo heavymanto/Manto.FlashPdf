@@ -483,3 +483,49 @@ fn place_line_keeps_the_empty_set_compatibility() {
     assert_runs(&a, expected);
     assert_runs(&b, expected);
 }
+
+/// One naked glyph, the group `members` and one more naked glyph.
+fn placed_group(members: Vec<LineGlyph>, extra: &[usize]) -> Vec<PlacedRun> {
+    let end = 1 + members.len();
+    let mut glyphs = vec![glyph(40, 107)];
+    glyphs.extend(members);
+    glyphs.push(glyph(40, 107));
+    let actual = vec![LineActualSpan {
+        start: 1,
+        end,
+        text: "\u{930}\u{94D}\u{92F}\u{93E}".to_string(),
+    }];
+    place_line_reanchors(
+        &line_with(glyphs, actual, Vec::new(), 10.0),
+        BOX_LEFT,
+        BOX_WIDTH,
+        extra,
+    )
+}
+
+#[test]
+fn a_cluster_of_three_glyphs_stays_in_one_run() {
+    // L-GROUPANCHOR (R-46, L5-213): base, vowel sign and mark of one
+    // cluster. The run opens at the base, not at the glyph before the
+    // mark, so the whole cluster keeps its text.
+    let placed = placed_group(vec![glyph(50, 107), glyph(51, 107), mark(52, 0.05)], &[]);
+    let ids: Vec<Vec<u16>> = placed
+        .iter()
+        .map(|run| run.glyphs.iter().map(|g| g.id).collect())
+        .collect();
+    assert_eq!(ids, [vec![40], vec![50, 51, 52], vec![40]]);
+    assert_eq!(placed[1].x_tw, Twips::new(1465));
+    assert_eq!(placed[1].spans.len(), 1);
+    assert_eq!((placed[1].spans[0].start, placed[1].spans[0].end), (0, 3));
+}
+
+#[test]
+fn a_cluster_without_marks_is_anchored_too() {
+    // Two spacing glyphs, the first one also a mismatching use.
+    for extra in [&[][..], &[1][..]] {
+        let placed = placed_group(vec![glyph(50, 107), glyph(51, 107)], extra);
+        let counts: Vec<usize> = placed.iter().map(|run| run.glyphs.len()).collect();
+        assert_eq!(counts, [1, 2, 1]);
+        assert_eq!(placed[1].spans.len(), 1);
+    }
+}
