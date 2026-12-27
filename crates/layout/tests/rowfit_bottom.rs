@@ -131,6 +131,7 @@ fn row() -> TableRowFlow {
             vmerge_host: false,
             vmerge_rows: 0,
             blank: false,
+            opens_blank: false,
         }],
         tr_height: None,
         tbl_header: false,

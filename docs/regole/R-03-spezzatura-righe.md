@@ -420,3 +420,11 @@ Evidenza: `sonda309.py` e `sonda310.py` (Times New Roman, Arial e Calibri, corpi
 sono righe che sforano di meno di un twip. Documenti: L6-235 da C a B, L4-139 da B ad A, L3-061.
 Test: `shaping/tests/mode15_compression.rs`.
 **Lacuna:** se il tratto si apre **dentro** l'ultima parola LibreOffice si ferma un poco prima del quarto (`sonda312.py`, casi H).
+
+## L-SQUEEZEALL — la compressione vale anche fuori dal corpo (27 dicembre 2026, LibreOffice 26.2.7.3)
+
+Dalla modalità di compatibilità 15 le righe giustificate di note a piè di pagina, intestazioni, piè di pagina e caselle di
+testo stringono gli spazi per tenere una parola con le stesse soglie del corpo (L-SPACEWEIGH). Prima lo facevamo solo nel corpo.
+
+Evidenza: `sonda331.py` (corpo e intestazione 60 su 60; nelle note coincidono tutte le righe), `sonda332.py` (caselle, 60 su 60).
+Test: `squeeze_everywhere.rs`. Documenti: L4-108, L5-170.

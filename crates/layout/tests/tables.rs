@@ -178,6 +178,7 @@ fn cell(lines: Vec<LineFlow>) -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 
@@ -190,6 +191,7 @@ fn continue_cell() -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 
@@ -457,6 +459,7 @@ fn exact_rule_in_a_cell_uses_the_t12a_box() {
             vmerge_host: false,
             vmerge_rows: 0,
             blank: false,
+            opens_blank: false,
         }]),
         text_row(1),
     ];
@@ -710,6 +713,7 @@ fn validation_rejects_incoherent_tables() {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }]);
     let error = err(&doc(
         Vec::new(),

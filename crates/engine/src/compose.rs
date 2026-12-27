@@ -6987,7 +6987,8 @@ fn compose_note_flow(
             box_left_tw: thread.left_tw,
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
-            justify_compression: false,
+            // L-SQUEEZEALL (R-03): the budget of the body.
+            justify_compression: italic_room && resolved.alignment == Some(Alignment::Justify),
             cond_run: Default::default(),
             dark_cell: false,
             in_cell: false,
@@ -8276,7 +8277,9 @@ fn compose_hf_lines(
             box_left_tw: thread.left_tw,
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
-            justify_compression: false,
+            // L-SQUEEZEALL (R-03): the budget of the body.
+            justify_compression: document.compatibility_mode.is_some_and(|mode| mode >= 15)
+                && resolved.alignment == Some(Alignment::Justify),
             cond_run: Default::default(),
             dark_cell: false,
             in_cell: false,
@@ -11061,6 +11064,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                                 .is_some_and(|below| row_continues(&row.cells, ci, below)),
                         vmerge_rows: covered_rows(&composed.rows, ri, ci),
                         blank: is_blank(cell),
+                        opens_blank: opens_blank(cell),
                     })
                     .collect(),
             })
@@ -19124,7 +19128,8 @@ fn compose_textbox_paragraph(
         box_left_tw: thread.left_tw,
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
-        justify_compression: false,
+        // L-SQUEEZEALL (R-03): the budget of the body.
+        justify_compression: italic_room && resolved.alignment == Some(Alignment::Justify),
         cond_run: Default::default(),
         dark_cell: dark_box,
         in_cell: false,
@@ -19523,6 +19528,20 @@ fn is_blank(cell: &ComposedTableCell) -> bool {
     let mut paragraphs = cell.paragraphs.iter();
     !cell.paragraphs.is_empty()
         && paragraphs.all(|p| p.lines.iter().all(|line| line.glyphs.is_empty()))
+}
+
+/// Whether an empty paragraph opens a cell with more text below it
+/// (L-EMPTYHEAD, R-32). A cell that holds a table is not measured.
+fn opens_blank(cell: &ComposedTableCell) -> bool {
+    let table = |block: &CellBlock| matches!(block, CellBlock::Table(_));
+    !is_blank(cell)
+        && !cell.blocks.iter().any(table)
+        && cell.paragraphs.first().is_some_and(|p| {
+            p.lines.iter().all(|line| line.glyphs.is_empty())
+                && p.flow_lines
+                    .iter()
+                    .all(|line| line.image_height_tw.is_none())
+        })
 }
 
 #[cfg(test)]

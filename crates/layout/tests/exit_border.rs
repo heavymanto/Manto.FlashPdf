@@ -111,6 +111,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     }
 }
 
@@ -278,6 +279,7 @@ fn nested_host_doc() -> Document {
                 vmerge_host: false,
                 vmerge_rows: 0,
                 blank: false,
+                opens_blank: false,
             }],
             tr_height: None,
             tbl_header: false,
@@ -309,6 +311,7 @@ fn nested_host_doc() -> Document {
         vmerge_host: false,
         vmerge_rows: 0,
         blank: false,
+        opens_blank: false,
     };
     let host = TableFlow {
         floating_y_tw: None,

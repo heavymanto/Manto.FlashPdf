@@ -831,6 +831,9 @@ struct CellCursor {
     block: usize,
     line: usize,
     inner: Vec<CellCursor>,
+    /// The block already stands on the last page and only takes its room
+    /// again (L-AFTERROOM).
+    ghost: bool,
 }
 
 impl CellCursor {
@@ -840,6 +843,7 @@ impl CellCursor {
             block,
             line,
             inner: Vec::new(),
+            ghost: false,
         }
     }
 }
@@ -2665,7 +2669,10 @@ fn place_row_lines(
     let fills_page = row.tr_height.is_some_and(|height| {
         height.rule == HeightRule::AtLeast && content_top.saturating_add(height.val.get()) > bottom
     });
-    if cursor.is_empty() && !page_empty && empty_cell_overflows(row, content_top, bottom) {
+    if cursor.is_empty()
+        && !page_empty
+        && empty_cell_overflows(row, content_top, bottom, fills_page)
+    {
         return whole_row(row, content_bottom);
     }
     while ci < row.cells.len() {
@@ -2676,12 +2683,14 @@ fn place_row_lines(
         // fresh row (empty cursor) and the slot pass walk every
         // cell from its first block.
         let mut inner: &[CellCursor] = &[];
+        let mut ghost = false;
         if !slot && !cursor.is_empty() {
             match cursor.iter().find(|c| c.cell == ci) {
                 Some(resumed) => {
                     cb = resumed.block;
                     cl = resumed.line;
                     inner = &resumed.inner;
+                    ghost = resumed.ghost;
                 }
                 None => {
                     ci += 1;
@@ -2828,6 +2837,11 @@ fn place_row_lines(
                         } else {
                             0
                         };
+                        if std::mem::take(&mut ghost) {
+                            prev = Some(CellAnchor::Line((pp, cl, baseline)));
+                            cl += 1;
+                            continue;
+                        }
                         let fit_bottom_line = baseline + descent_tw(&eff) + after;
                         if !slot
                             && !host_line
@@ -2892,7 +2906,35 @@ fn place_row_lines(
                                     return whole_row(row, content_top - row_bt(table, ri));
                                 }
                             }
-                            remaining.push(CellCursor::at(ci, cb, cl));
+                            // L-AFTERROOM (R-32, `sonda337.py`): without
+                            // a height of the row, a paragraph alone in
+                            // the piece whose after does not fit takes
+                            // its room again on the next page.
+                            let mut own = lines.iter().filter(|l| l.cell == ci);
+                            let alone = own.next().filter(|_| own.next().is_none());
+                            let above = alone.filter(|above| {
+                                let para = &cell.paragraphs[above.paragraph];
+                                let eff =
+                                    effective_metrics(&para.line_rule, &para.lines[above.line]);
+                                let exit = above.baseline_tw
+                                    + descent_tw(&eff)
+                                    + exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw)
+                                    + para.spacing_after_tw.max(0);
+                                cl == 0
+                                    && row.tr_height.is_none()
+                                    && para.lines.len() == 1
+                                    && !para.contextual_spacing
+                                    && matches!(cb.checked_sub(1).map(|b| block_list[b]),
+                                        Some(CellBlock::Paragraph(p)) if p == above.paragraph)
+                                    && exit > bottom
+                            });
+                            remaining.push(match above {
+                                Some(_) => CellCursor {
+                                    ghost: true,
+                                    ..CellCursor::at(ci, cb - 1, 0)
+                                },
+                                None => CellCursor::at(ci, cb, cl),
+                            });
                             break 'blocks;
                         }
                         // LARGE (law L-SPLIT-CONT): a line the
@@ -3007,6 +3049,7 @@ fn place_row_lines(
                             block: cb,
                             line: row,
                             inner,
+                            ghost: false,
                         });
                         break 'blocks;
                     }
@@ -3126,8 +3169,10 @@ fn place_row_lines(
         exits.any(|&(cell, exit)| exit > bottom && row.cells[cell].blank == blank)
     };
     let cut = !slot && !lines.is_empty() && !bypassed;
+    // The text of a merged cell runs beside the row and does not count.
+    let beside = |c: &CellCursor| flows_beside(&row.cells[c.cell]);
     let trailing_split = cut
-        && remaining.is_empty()
+        && remaining.iter().all(beside)
         && content_bottom > bottom
         && (over(false) || !over(true) || !nested.is_empty());
     // A cell with a single line keeps it and its after stays behind: the
@@ -3180,10 +3225,18 @@ fn two_line_split(fitting: usize, count: usize) -> usize {
 
 /// L-EMPTYSPLIT (R-32, `sonda298.py`): a row moves whole while the first
 /// mark of a cell without text, with its own spacing, does not fit.
-fn empty_cell_overflows(row: &TableRowFlow, content_top: i32, bottom: i32) -> bool {
-    row.has_empty_cell
+/// L-EMPTYHEAD (`sonda337.py`): so does the mark that opens a cell with
+/// text, unless the minimum height of the row runs over the page.
+fn empty_cell_overflows(
+    row: &TableRowFlow,
+    content_top: i32,
+    bottom: i32,
+    fills_page: bool,
+) -> bool {
+    let opens_blank = !fills_page && row.cells.iter().any(|cell| cell.opens_blank);
+    (row.has_empty_cell || opens_blank)
         && row.cells.iter().any(|cell| {
-            let blank = cell.blank && !cell.vmerge_host;
+            let blank = (cell.blank || (cell.opens_blank && !fills_page)) && !cell.vmerge_host;
             let Some(para) = cell.paragraphs.first().filter(|_| blank) else {
                 return false;
             };
@@ -6812,7 +6865,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // L-VMERGE-PAGES (R-18): the text of a merged cell
                     // never holds back its own row - what is left goes
                     // on beside the next ones.
-                    let walks = !header_copy && !slot_pass && table.nested.is_none();
+                    let walks = !header_copy && table.nested.is_none();
                     let mut opening: Vec<MergedText> = Vec::new();
                     if walks
                         && resume.is_none()

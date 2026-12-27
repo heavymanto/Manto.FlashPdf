@@ -133,6 +133,7 @@ fn row_va(bt: i32, ct: i32, tr_height: Option<i32>, v_align: VAlign) -> TableRow
             vmerge_host: false,
             vmerge_rows: 0,
             blank: false,
+            opens_blank: false,
         }],
         tr_height: tr_height.map(|val| TrHeight {
             val: Twips::new(val),
