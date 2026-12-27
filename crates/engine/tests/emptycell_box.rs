@@ -231,6 +231,8 @@ fn text_rows_keep_the_exit_lead_and_the_empty_degenerate() {
     // the exit's S lead; the pre-law interior rows carried the
     // full cell extra, 450). The empty-cell law never touches a
     // text line.
+    // REPIN 483 -> 482: the lead was computed, LibreOffice draws 252 of
+    // it at 11 pt (L-CELLTAIL, R-02, `sonda409.py`).
     let dir = TempDir::new("emptycell-box-text-pin");
     let composed = compose_body(
         &dir,
@@ -243,7 +245,7 @@ fn text_rows_keep_the_exit_lead_and_the_empty_degenerate() {
     let deltas = grid_deltas(&composed, 0);
     assert_eq!(
         deltas,
-        vec![483, 483, 483],
+        vec![482, 482, 482],
         "the text rows keep the exitbis trailing lead: got {:?}",
         deltas
     );
