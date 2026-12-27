@@ -3759,6 +3759,8 @@ pub(crate) fn compose_document(
                                 // L-ROWFIT-BOTTOM: the page height feeds
                                 // the translated-body clamp (layout law).
                                 page_height_tw: document.sections[section_index].page.height.get(),
+                                table_gap_tw: (!props.tblp_x_spec_center)
+                                    .then(|| props.right_from_text.map_or(0, |gap| gap.get())),
                             });
                             // C3c (law L-TFPUSH): the first content
                             // paragraph after this float anchors
@@ -17058,7 +17060,11 @@ impl FloatLanes {
     /// table is not of the measured shape.
     fn of(table: &Table, column_tw: i32, styles: &Styles, legacy_cellmar: bool) -> Option<Self> {
         let props = table.props.floating.as_ref()?;
-        if !is_column_float(table) {
+        let in_text = is_column_float(table)
+            || (is_text_float(table)
+                && props.horz_anchor == docx_model::HorzAnchor::Margin
+                && !props.horz_anchor_absent);
+        if !in_text {
             return None;
         }
         let shift_tw = if legacy_cellmar {
@@ -17067,7 +17073,11 @@ impl FloatLanes {
             0
         };
         let grid_tw: i32 = table.grid.iter().map(|column| column.get()).sum();
-        let table_left_tw = props.tblp_x.map_or(0, |x| x.get()) - shift_tw;
+        let table_left_tw = if props.tblp_x_spec_center {
+            (column_tw - grid_tw) / 2
+        } else {
+            props.tblp_x.map_or(0, |x| x.get()) - shift_tw
+        };
         let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
         let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
         let right_tw = table_left_tw + grid_tw + right_gap_tw;

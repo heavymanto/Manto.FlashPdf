@@ -573,6 +573,7 @@ fn a_floating_table_leaves_no_line_alone() {
         y_page: false,
         page_height_tw: 6000,
         width_tw: None,
+        table_gap_tw: Some(180),
     });
     let after_one = |lines: usize| {
         let mut cell = cell(1, 0);

@@ -304,8 +304,8 @@ fn the_text_runs_beside_a_table_of_the_margin() {
     assert_eq!(last(margin_float(4000, 0, 6), &par("", WORD)), (4182, 1));
     assert_eq!(last(margin_float(4000, 3000, 6), &par("", WORD)), (2, 1));
     assert_eq!(last(centred_float(4000, 6), &par("", WORD)), (2, 1));
-    // Centred, 773 twips are left on each side.
-    assert_eq!(last(centred_float(8000, 6), &par("", WORD)), (2, 7));
+    // Centred, 123 twips are left on each side.
+    assert_eq!(last(centred_float(9300, 6), &par("", WORD)), (2, 7));
 }
 
 /// Where a table of one word, `width` wide, lands after a float: the
@@ -327,10 +327,11 @@ fn table_after(float: String, width: i32) -> (i32, i32) {
 
 #[test]
 fn a_table_behind_a_float_goes_beside_it() {
-    // L-FLOATTBL (`sonda372.py`): right of the float when it fits there.
+    // L-FLOATTBL (`sonda372.py`): right of the float when it fits there,
+    // the gap aside.
     assert_eq!(table_after(margin_float(3000, 0, 4), 1000), (3180, 1));
-    assert_eq!(table_after(margin_float(3000, 0, 4), 6726), (3180, 1));
-    assert_eq!(table_after(margin_float(3000, 0, 4), 6800), (0, 5));
+    assert_eq!(table_after(margin_float(3000, 0, 4), 6906), (3180, 1));
+    assert_eq!(table_after(margin_float(3000, 0, 4), 6907), (0, 5));
     assert_eq!(table_after(float(3000, 0, 4), 1000), (3180, 1));
     // Left of it the table keeps its place, up to the border.
     assert_eq!(table_after(margin_float(3000, 1000, 4), 1000), (0, 1));
