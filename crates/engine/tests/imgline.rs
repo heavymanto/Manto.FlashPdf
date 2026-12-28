@@ -323,12 +323,13 @@ fn text_after_an_image_joins_its_line() {
 #[test]
 fn the_label_of_a_list_stands_on_the_image_line() {
     // L-IMGLABEL (R-30, probe 491): the label counts as text beside the
-    // image: 2640 + 44 + 200 + 176 = 3060, alone or before more text.
+    // image: 2640 + 44 + 200 + 176 = 3060, alone or before more text. Its
+    // pen is 2 twips inside the hanging edge, as in every list.
     let ppr = concat!(
         r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
         r#"<w:spacing w:after="200"/>"#
     );
-    for (trailing, pens) in [("", vec![720]), ("Grafted", vec![720, 4440])] {
+    for (trailing, pens) in [("", vec![722]), ("Grafted", vec![722, 4440])] {
         let dir = TempDir::new("imgline-label");
         let text = if trailing.is_empty() {
             String::new()
