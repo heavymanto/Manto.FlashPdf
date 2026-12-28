@@ -13679,7 +13679,18 @@ impl Walk<'_> {
             let mut pieces: VecDeque<(script::ScriptClass, SymbolPiece)> =
                 script::segments_after(&text, props.font_hint, last_class)
                     .into_iter()
-                    .map(|(class, text)| (class, SymbolPiece::Whole(text)))
+                    .flat_map(|(class, text)| {
+                        let balanced = table.balanced_spaces && class == script::ScriptClass::Latin;
+                        let parts = if balanced {
+                            balanced_parts(&text)
+                        } else {
+                            vec![(text, false)]
+                        };
+                        parts.into_iter().map(move |(text, wide)| match wide {
+                            true => (class, SymbolPiece::WideSpaces(text)),
+                            false => (class, SymbolPiece::Whole(text)),
+                        })
+                    })
                     .collect();
             last_class = pieces.back().map(|(class, _)| *class).or(last_class);
             while let Some((class, piece)) = pieces.pop_front() {
@@ -13734,6 +13745,7 @@ impl Walk<'_> {
                 // segment for the ladder.
                 let borrowed = matches!(piece, SymbolPiece::Borrowed(..));
                 let anchor = matches!(piece, SymbolPiece::Anchor);
+                let wide = matches!(piece, SymbolPiece::WideSpaces(_));
                 let text = match piece {
                     SymbolPiece::Whole(text) => {
                         let split = table.symbol_pieces(self.store, &face, &text, bold, italic)?;
@@ -13745,7 +13757,9 @@ impl Walk<'_> {
                         }
                         text
                     }
-                    SymbolPiece::Own(text) | SymbolPiece::Borrowed(text, _) => text,
+                    SymbolPiece::Own(text)
+                    | SymbolPiece::WideSpaces(text)
+                    | SymbolPiece::Borrowed(text, _) => text,
                     SymbolPiece::Anchor => "\u{a0}".to_string(),
                 };
                 // G3 L-SCRIPTSLOT: the coverage ladder of the CTL
@@ -13805,7 +13819,19 @@ impl Walk<'_> {
                             _ => segments.push((upper.to_string(), full)),
                         }
                     }
-                    for (segment, full) in segments {
+                    // Every stretch of one size balances its own spaces.
+                    let balanced = table.balanced_spaces && class == script::ScriptClass::Latin;
+                    let segments = segments.into_iter().flat_map(|(segment, full)| {
+                        let parts = if balanced {
+                            balanced_parts(&segment)
+                        } else {
+                            vec![(segment, false)]
+                        };
+                        parts
+                            .into_iter()
+                            .map(move |(part, wide)| (part, full, wide))
+                    });
+                    for (segment, full, wide) in segments {
                         let segment_size = if full { run_size_pt } else { run_size_pt * 0.8 };
                         // L-ZEROINK: a spaces-only SEGMENT (the small-caps
                         // transform keeps spaces at full size) stays zero
@@ -13832,7 +13858,7 @@ impl Walk<'_> {
                             advance_tw: None,
                             raise_tw,
                             box_size_pt: Some(if borrowed { 0.0 } else { run_size_pt }),
-                            space_advance_em: None,
+                            space_advance_em: wide.then_some(0.5 / scale),
                             compression_space_pt: None,
                         });
                         // L-SDT-ROOM: the small-caps transform keeps the
@@ -13879,11 +13905,17 @@ impl Walk<'_> {
                 // run with the eastAsia slot absent advances 0.5 em of
                 // the body (the bench lacks the golden's NSimSun).
                 // L-BALANCESPACE (R-10): any of them, with the switch.
-                let space_advance_em = (class == script::ScriptClass::EastAsia
-                    && (table.balanced_spaces
-                        || props.font_hint == Some(docx_model::FontHint::EastAsia)
-                            && props.font_family_east_asia.is_none()))
-                .then_some(0.5);
+                let space_advance_em = if wide {
+                    let scale = props.text_scale.unwrap_or(100);
+                    // The text scale leaves the half em alone.
+                    Some(0.5 / shaping::text_scale(&face, run_size_pt, scale))
+                } else {
+                    (class == script::ScriptClass::EastAsia
+                        && (table.balanced_spaces
+                            || props.font_hint == Some(docx_model::FontHint::EastAsia)
+                                && props.font_family_east_asia.is_none()))
+                    .then_some(0.5)
+                };
                 // L-JUSTLATIN (R-03): the justified compression reads the
                 // space of the Latin font, whatever font sets it.
                 let compression_space_pt = if self.justify_compression
@@ -15074,6 +15106,8 @@ enum SymbolPiece {
     Whole(String),
     /// Text the run's own font draws.
     Own(String),
+    /// Latin spaces half an em wide (L-BALANCESPACE, R-10).
+    WideSpaces(String),
     /// Symbols of this other family.
     Borrowed(String, &'static str),
     /// No ink and no width: the line box of the run's own font.
@@ -15924,6 +15958,23 @@ fn merge_equal_runs(chunks: &mut Vec<Chunk<'_>>) {
         }
         equal
     });
+}
+
+/// Splits the text of a run where the balanced width widens its spaces
+/// (L-BALANCESPACE, R-10): the ones that open or close it and the ones
+/// beside another space. The flag marks those.
+fn balanced_parts(text: &str) -> Vec<(String, bool)> {
+    let characters: Vec<char> = text.chars().collect();
+    let space = |at: usize| characters.get(at).is_none_or(|&c| c == ' ');
+    let mut parts: Vec<(String, bool)> = Vec::new();
+    for (at, &character) in characters.iter().enumerate() {
+        let wide = character == ' ' && (at == 0 || space(at - 1) || space(at + 1));
+        match parts.last_mut() {
+            Some((part, kind)) if *kind == wide => part.push(character),
+            _ => parts.push((character.to_string(), wide)),
+        }
+    }
+    parts
 }
 
 /// The tracking of a run of `size_pt` points: a negative one takes a sixth

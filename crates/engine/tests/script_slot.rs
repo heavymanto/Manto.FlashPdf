@@ -557,9 +557,9 @@ fn the_balanced_width_widens_the_latin_spaces_at_the_edge_of_a_run() {
     assert_eq!(widths(ON, &closing), [500.0, 250.0, 500.0, 500.0, 500.0]);
     // Two in a row, also inside a run.
     assert_eq!(widths(ON, &[("a  a", "")]), [500.0; 4]);
-    // The text scale leaves the half em alone.
+    // The text scale leaves the half em alone: 5.48 pt at 11 pt, measured.
     let scaled = widths(ON, &[("a", ""), (" a", r#"<w:w w:val="150"/>"#)]);
-    assert_eq!(scaled, [500.0, 500.0, 750.0]);
+    assert_eq!(scaled, [500.0, 498.0, 750.0]);
 }
 
 #[test]
