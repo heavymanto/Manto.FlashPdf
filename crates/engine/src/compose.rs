@@ -65,7 +65,8 @@ use crate::EngineError;
 use crate::FallbackReason;
 use crate::align::{
     CheckBoxMark, ComposedLine, LineActualSpan, LineAnchor, LineGlyph, LineImage, LineRun, LineUse,
-    MarkerRun, place_checkboxes, place_images, place_line_reanchors, place_math,
+    MarkerRun, PICTURE_BULLET_TW, PICTURE_ROOM_TW, place_checkboxes, place_images,
+    place_line_reanchors, place_math,
 };
 use crate::labels::LabelRace;
 use crate::math::{ComposedMath, MathSeats};
@@ -3663,6 +3664,15 @@ pub(crate) fn compose_document(
     // T19: the interned image XObjects - one per distinct media
     // part the walk places, first use wins.
     let mut images = ImageTable::new();
+    // L-PICBULLET (R-05): a picture that does not read leaves the sign.
+    for part in crate::picture_bullet::used(document, styles) {
+        if let Some(index) =
+            images.intern_part(package, &part, "numbering", &mut fallback_reasons)?
+        {
+            table.pictures.insert(part.clone(), index);
+            cell_fonts.pictures.insert(part, index);
+        }
+    }
     // T21b (law L6): the note numbers assigned by reference order,
     // before the body walk consumes them - the same walk order, so
     // the number a reference renders is the one its note heads with.
@@ -7194,6 +7204,7 @@ fn note_mark(
             marker_metrics: flow.metrics,
             x_offset_tw: 0,
             space_tw: 0,
+            picture: None,
         })
     }))
 }
@@ -9530,6 +9541,20 @@ impl ImageTable {
             };
             self.by_part.insert(part.to_string(), found);
             return Ok(found);
+        }
+        self.intern_part(package, part, location, fallback_reasons)
+    }
+
+    /// Interns a media part that is no chart.
+    fn intern_part(
+        &mut self,
+        package: &Package,
+        part: &str,
+        location: &str,
+        fallback_reasons: &mut Vec<FallbackReason>,
+    ) -> Result<Option<usize>, EngineError> {
+        if let Some(found) = self.by_part.get(part) {
+            return Ok(*found);
         }
         let found = match package.read_part(part) {
             // A relationship without a part: nothing to draw, the
@@ -14642,7 +14667,10 @@ impl Walk<'_> {
                 .map(|glyph| round_twips(glyph.advance_pt));
             return Ok(Some(NumberLabel {
                 offset_tw: marker.x_offset_tw,
-                advance_tw: advances.sum(),
+                advance_tw: advances.sum::<i32>()
+                    + marker
+                        .picture
+                        .map_or(0, |(_, width_tw)| width_tw + 2 * PICTURE_ROOM_TW),
                 space_tw: marker.space_tw,
                 suffix,
                 empty: false,
@@ -14686,6 +14714,69 @@ impl Walk<'_> {
         }))
     }
 
+    /// The marker of a level with a picture bullet (law L-PICBULLET, R-05):
+    /// neither the text of the level nor its size counts.
+    fn picture_marker(
+        &self,
+        level: &docx_styles::NumberingLevel,
+        picture: &docx_styles::PictureBullet,
+        image: usize,
+        table: &mut FontTable,
+    ) -> Result<MarkerRun, EngineError> {
+        let props = self.run_props(&self.paragraph.mark.clone().unwrap_or_default());
+        let size_pt = ldef_size(&props, self.styles);
+        let (face, font) = table.select(
+            self.store,
+            &ldef_family(&props, self.styles),
+            props.bold.unwrap_or(false),
+            props.italic.unwrap_or(false),
+        )?;
+        let space_tw = if level.suffix == NumberSuffix::Space {
+            self.space_width_tw(face, size_pt)?
+        } else {
+            0
+        };
+        let ratio = f64::from(picture.width.get()) / f64::from(picture.height.get());
+        // The height is 278 hundredths of a millimetre.
+        let width_tw = (278.0 * ratio * 1440.0 / 2540.0).round().min(31_680.0) as i32;
+        let room_tw = width_tw + 2 * PICTURE_ROOM_TW + space_tw;
+        let x_offset_tw = self.label_offset_tw(level)
+            - match level.number_side {
+                NumberSide::Start => 0,
+                NumberSide::Center => room_tw / 2,
+                NumberSide::End => room_tw,
+            };
+        let ascent_pt = f64::from(PICTURE_BULLET_TW + PICTURE_ROOM_TW) / 20.0;
+        Ok(MarkerRun {
+            run: LineRun {
+                font,
+                size_pt,
+                color: self.run_fill(&props),
+                underline: false,
+                highlight: None,
+                baseline_offset_tw: 0,
+                units_per_em: table.face_metrics(font).units_per_em,
+                tracking_tw: 0,
+                revision: None,
+                scale: 1.0,
+                zero_ink: false,
+                glyph_scale: 1.0,
+            },
+            glyphs: Vec::new(),
+            actual: Vec::new(),
+            marker_metrics: LineMetrics {
+                ascent_pt,
+                ambient_ascent_pt: ascent_pt,
+                descent_pt: 0.0,
+                single_tw: 0,
+                blank_single_tw: 0,
+            },
+            x_offset_tw,
+            space_tw,
+            picture: Some((image, width_tw)),
+        })
+    }
+
     /// The numbering marker of this paragraph's first line (T16c):
     /// the level text expanded with the counters, shaped with the
     /// default run's face (the pilcrow pattern - the corpus levels
@@ -14702,6 +14793,11 @@ impl Walk<'_> {
         table: &mut FontTable,
     ) -> Result<Option<MarkerRun>, EngineError> {
         let level = &instance.levels[&ilvl];
+        if let Some(picture) = &level.picture
+            && let Some(&index) = table.pictures.get(&picture.part)
+        {
+            return self.picture_marker(level, picture, index, table).map(Some);
+        }
         // DOCX-NEW causa 9 (law L-NONE-FMT): an explicit `none`
         // format renders the lvlText literal with the `%N`
         // placeholders dropped (probe G4: "%1." -> ".") - no counter
@@ -14924,6 +15020,7 @@ impl Walk<'_> {
             x_offset_tw,
             space_tw,
             marker_metrics,
+            picture: None,
         }))
     }
 }
@@ -15105,6 +15202,8 @@ pub(crate) struct FontTable {
     /// law: documents without the fallback characters stay
     /// byte-identical). `None` until the first zone resolves it.
     symbol_face: Option<(FontFace, bool)>,
+    /// The XObject of each picture bullet (L-PICBULLET, R-05).
+    pictures: HashMap<String, usize>,
     /// The parsed Lucida Sans Unicode face of the second math
     /// fallback (T31b), the twin law of `symbol_face`.
     lucida_face: Option<(FontFace, bool)>,
@@ -15125,6 +15224,7 @@ impl FontTable {
             balanced_spaces: false,
             hyphenation: None,
             symbol_face: None,
+            pictures: HashMap::new(),
             symbol_families: HashMap::new(),
             lucida_face: None,
         }

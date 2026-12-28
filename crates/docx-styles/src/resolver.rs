@@ -507,7 +507,13 @@ impl Styles {
         let numberings = match pkg.numbering_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
-                crate::numbering::parse_numberings(&xml, &part.name, &style_num_ids)?
+                let links = pkg.relationships(&part.name).unwrap_or(&[]);
+                let media = |id: &str| {
+                    let link = links.iter().find(|link| link.id == id);
+                    link.filter(|link| link.mode == ooxml_pkg::TargetMode::Internal)
+                        .map(|link| link.target.clone())
+                };
+                crate::numbering::parse_numberings(&xml, &part.name, &style_num_ids, &media)?
             }
             None => HashMap::new(),
         };
@@ -659,15 +665,16 @@ impl Styles {
             _ => Indent::default(),
         };
         // L-INDCHARS: zero characters without twips drop the level's slot,
-        // the first line only when no left is declared.
+        // the first line only when neither left nor right is declared, and
+        // the one of the style comes back.
         let zero = |chars: Option<i32>| chars == Some(0) && direct.left.is_none();
         let chars = own.indent_chars;
-        let flat = zero(chars.first_line) || zero(chars.hanging);
+        let flat = (zero(chars.first_line) || zero(chars.hanging)) && direct.right.is_none();
+        let chain = entry
+            .and_then(|entry| entry.para_merge.indent)
+            .unwrap_or_default();
         let level_left = if zero(chars.left) {
-            let chain = entry.and_then(|entry| entry.para_merge.indent);
-            chain
-                .and_then(|indent| indent.left)
-                .unwrap_or(Twips::new(0))
+            chain.left.unwrap_or(Twips::new(0))
         } else {
             crate::numbering::level_left_tw(instance, numbering.level)
         };
@@ -677,7 +684,11 @@ impl Styles {
             .find(|slots| *slots != (None, None))
             .unwrap_or_else(|| {
                 let first = crate::numbering::level_first_line_tw(instance, numbering.level);
-                (first.or(flat.then(|| Twips::new(0))), None)
+                match (first, chain.hanging) {
+                    (None, None) if flat => (chain.first_line.or(Some(Twips::new(0))), None),
+                    (None, hanging) if flat => (None, hanging),
+                    _ => (first, None),
+                }
             });
         props.indent = Some(Indent {
             left: direct
@@ -1146,6 +1157,15 @@ impl Styles {
     /// 0) - the T12f suppression applies and no marker renders.
     pub fn numbering_instance(&self, num_id: u32) -> Option<&NumberingInstance> {
         self.numberings.get(&num_id)
+    }
+
+    /// The media parts of the picture bullets, sorted (L-PICBULLET, R-05).
+    pub fn picture_bullets(&self) -> std::collections::BTreeSet<&str> {
+        self.numberings
+            .values()
+            .flat_map(|instance| instance.levels.values())
+            .filter_map(|level| Some(level.picture.as_ref()?.part.as_str()))
+            .collect()
     }
 
     /// G3 (law L-LISTSPACING, `TMP\g3\diag-c2\verbale.md` law 2):

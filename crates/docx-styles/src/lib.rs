@@ -45,6 +45,8 @@ mod theme;
 mod xml;
 
 pub use error::StylesError;
-pub use numbering::{NumberSide, NumberSuffix, NumberingFormat, NumberingInstance, NumberingLevel};
+pub use numbering::{
+    NumberSide, NumberSuffix, NumberingFormat, NumberingInstance, NumberingLevel, PictureBullet,
+};
 pub use report::{DroppedProperty, Property, StyleNote, StyleReport, StyleType, ThemeSlot};
 pub use resolver::{CellMargins, Styles, TableCondProps, TableConditional, TableResolution};

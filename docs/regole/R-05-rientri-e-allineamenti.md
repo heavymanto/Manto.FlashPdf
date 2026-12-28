@@ -229,7 +229,10 @@ L4-102, L5-231. Test: `engine/tests/empty_label.rs`, `docx-styles/tests/numberin
 - vincono sui valori in twip; zero li lascia valere;
 - con `hangingChars` il margine sinistro è `leftChars + hangingChars`: quello in twip non conta;
 - in un elenco, `leftChars="0"` senza `w:left` toglie il margine del livello (vale quello dello stile, o 0) e
-  `firstLineChars="0"` o `hangingChars="0"` toglie il rientro del livello. Se `w:left` c'è, non fanno nulla.
+  `firstLineChars="0"` o `hangingChars="0"` toglie il rientro del livello. Se `w:left` c'è, non fanno nulla;
+- **(28 dicembre 2026, `sonda493.py`, L2-17)** tolto il rientro di prima riga del livello torna quello dello stile
+  (`firstLine` o `hanging`), o 0 se lo stile non ne ha. Con `w:right` sul paragrafo, anche zero, la prima riga resta
+  quella del livello; `leftChars="0"` continua a valere.
 
 Evidenza: `sonda169.py`, `sonda169b.py`, `sonda169c.py`. Documenti: L4-089, L4-090, L6-235.
 Test: `docx-styles/tests/numbering_style_indent.rs`.
@@ -251,3 +254,17 @@ Evidenza: `sonda282.py`, `sonda283.py`. Documento: L4-105 (righe corrette da 67%
 tabulazione seguente, da noi il testo resta al rientro.
 
 Test: `engine/tests/numbering_tab.rs`.
+
+## L-PICBULLET — pallino d'elenco con un'immagine (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Un livello con `w:lvlPicBulletId` disegna l'immagine del `w:numPicBullet` al posto del testo del livello:
+
+- è alta **sempre 2,78 mm** (158 twip) e larga in proporzione alla misura dichiarata, che non conta per altro;
+- poggia sulla linea di base, con 10 twip di margine sopra, a sinistra e a destra: la larghezza con i margini vale come larghezza del
+  numero per L-NUMTAB e L-LVLJC;
+- il corpo del livello e quello del segno di paragrafo non entrano nell'altezza della riga.
+
+Un'immagine dichiarata ma non usata da nessun paragrafo resta fuori dal PDF. Un'immagine che non si legge lascia il testo del livello e dichiara il motivo. Vale nel corpo, nelle celle, nei riquadri e nelle note.
+Evidenza: `sonda492.py`, da 0 a 31 casi su 35. Documenti: L2-17, L4-95, L5-132, L5-144, L5-145. Test: `engine/tests/picture_bullet.rs`.
+Lacune: con `w:suff="space"` la riga di LibreOffice scende di altri 57 twip; senza `w:defaultTabStop` la griglia del riferimento è di
+720 twip, da noi di 709.

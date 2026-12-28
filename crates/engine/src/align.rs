@@ -195,7 +195,15 @@ pub struct MarkerRun {
     /// separator glues exactly one space past the marker's pen end
     /// (golden L5-60). Zero for the other separators.
     pub space_tw: i32,
+    /// The picture drawn in place of the glyphs, with its width (law
+    /// L-PICBULLET, R-05).
+    pub picture: Option<(usize, i32)>,
 }
+
+/// The height of a picture bullet and the room at each of its sides (law
+/// L-PICBULLET, R-05): 278 hundredths of a millimetre and 10 twips.
+pub(crate) const PICTURE_BULLET_TW: i32 = 158;
+pub(crate) const PICTURE_ROOM_TW: i32 = 10;
 
 /// One tab anchor (T18c): the x offset, in twips relative to the
 /// line box, where the glyph span starting at `glyph_index` sits -
@@ -1391,6 +1399,20 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
         _ => 0.0,
     };
     let mut pen_tw = 0;
+    let label = line.marker.as_ref().and_then(|label| {
+        let (image, width_tw) = label.picture?;
+        let x_tw = box_left_tw + round_twips(shift_pt) + label.x_offset_tw + PICTURE_ROOM_TW;
+        Some(RenderImage {
+            image,
+            x_tw: Twips::new(x_tw),
+            y_tw: Twips::new(0),
+            width_tw: Twips::new(width_tw),
+            height_tw: Twips::new(PICTURE_BULLET_TW),
+            floating: false,
+            behind_doc: false,
+            crop: None,
+        })
+    });
     line.images
         .iter()
         .map(|image| {
@@ -1426,5 +1448,6 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                 crop: image.crop,
             }
         })
+        .chain(label)
         .collect()
 }
