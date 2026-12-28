@@ -106,7 +106,7 @@ fn decimal_keeps_rendering_arabic_and_bullet_does_not_count() {
     // T16c/T28i keeps its name).
     assert_eq!(fmt("none").render_counter(7), None);
     assert_eq!(fmt("ordinal").render_counter(7), None);
-    assert_eq!(fmt("decimalZero").render_counter(7), None);
+    assert_eq!(fmt("cardinalText").render_counter(7), None);
     assert_eq!(fmt("custom").render_counter(7), None);
 }
 
@@ -120,5 +120,5 @@ fn is_counter_separates_the_counting_formats_from_the_rest() {
     assert!(!NumberingFormat::Bullet.is_counter());
     assert!(!fmt("none").is_counter());
     assert!(!fmt("ordinal").is_counter());
-    assert!(!fmt("decimalZero").is_counter());
+    assert!(!fmt("cardinalText").is_counter());
 }

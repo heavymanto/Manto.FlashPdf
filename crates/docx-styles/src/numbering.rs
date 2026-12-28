@@ -41,6 +41,12 @@ use crate::xml::{Scanner, attribute, attribute_twips, attribute_u32};
 /// level that is there and declares no indent has none.
 pub(crate) const DEFAULT_LEFT_TW: i32 = 360;
 
+/// The format of a level LibreOffice does not read (L-NUMFMT).
+const REJECTED: &str = "custom";
+
+/// The levels a list has in Word: the ones a rejected format leaves empty.
+const LEVELS: u32 = 9;
+
 /// The format of one numbering level (T16b): only what the marker
 /// rendering of the measured vocabulary needs. `Decimal` counts,
 /// `Bullet` is the honest unsupported marker (T16c), everything
@@ -52,9 +58,10 @@ pub enum NumberingFormat {
     /// DOCX-NEW causa 9 (law L-NONE-FMT): the explicit `w:numFmt`
     /// `none` renders the lvlText literal with the `%N` placeholders
     /// dropped - no counter (probe G4: "%1." -> "."). A level with
-    /// NO `w:numFmt` element keeps the honest `Other("none")`
-    /// default instead.
+    /// NO `w:numFmt` element counts in decimal (L-NUMFMT, R-05).
     Literal,
+    /// The raw `w:numFmt`; a `custom` format with leading zeros keeps its
+    /// first number ("001"), any other one stays "custom" (L-NUMFMT).
     Other(String),
 }
 
@@ -62,13 +69,41 @@ impl NumberingFormat {
     fn from_raw(value: &str) -> Self {
         match value {
             "decimal" => NumberingFormat::Decimal,
-            // DOCX-NEW causa 9 (law L-CUSTOM): LibreOffice renders a
-            // `custom` format exactly like decimal (probe G2: "1."
-            // "2." on a counting sequence) - the format counts.
-            "custom" => NumberingFormat::Decimal,
             "bullet" => NumberingFormat::Bullet,
             "none" => NumberingFormat::Literal,
             other => NumberingFormat::Other(other.to_string()),
+        }
+    }
+
+    /// A `custom` format (L-NUMFMT): the three patterns with leading zeros
+    /// LibreOffice reads.
+    fn from_custom(pattern: Option<&str>) -> Self {
+        let first = match pattern {
+            Some("001, 002, 003, ...") => "001",
+            Some("0001, 0002, 0003, ...") => "0001",
+            Some("00001, 00002, 00003, ...") => "00001",
+            _ => REJECTED,
+        };
+        NumberingFormat::Other(first.to_string())
+    }
+
+    /// The digits of a decimal format, one without leading zeros. The
+    /// formats after the zeros count in plain decimal in LibreOffice.
+    fn decimal_width(raw: &str) -> Option<usize> {
+        match raw {
+            "001" | "0001" | "00001" => Some(raw.len()),
+            "decimalZero" => Some(2),
+            "hex"
+            | "numberInDash"
+            | "decimalEnclosedParen"
+            | "decimalEnclosedFullstop"
+            | "decimalHalfWidth"
+            | "decimalFullWidth"
+            | "bahtText"
+            | "dollarText"
+            | "thaiNumbers"
+            | "hindiNumbers" => Some(1),
+            _ => None,
         }
     }
 
@@ -85,7 +120,7 @@ impl NumberingFormat {
                 matches!(
                     raw.as_str(),
                     "lowerLetter" | "upperLetter" | "lowerRoman" | "upperRoman"
-                )
+                ) || Self::decimal_width(raw).is_some()
             }
         }
     }
@@ -105,7 +140,10 @@ impl NumberingFormat {
                 "upperLetter" => true,
                 "lowerRoman" => return roman(value, false),
                 "upperRoman" => return roman(value, true),
-                _ => return None,
+                raw => {
+                    let width = Self::decimal_width(raw)?;
+                    return Some(format!("{value:0width$}"));
+                }
             },
         };
         Some(letters(value, upper))
@@ -166,7 +204,7 @@ fn roman(value: u32, upper: bool) -> Option<String> {
 /// One level of an abstractNum (T16b): the marker text, the format,
 /// the geometry and the start value, all defaulted - a level read
 /// without `w:ind` has no indent, `w:start` defaults
-/// to 1 and an absent `w:numFmt` classifies as `Other("none")`.
+/// to 1 and an absent `w:numFmt` counts in decimal.
 /// T28i (laws B2/B3): the level's `w:rPr` carries the marker's
 /// font family and size when it declares them.
 /// DOCX-NEW causa 13 (law L-FIRSTLINE-NUM): a `w:ind` carrying
@@ -483,6 +521,14 @@ pub(crate) fn parse_numberings(
         for (ilvl, level) in level_overrides {
             levels.insert(ilvl, level);
         }
+        // L-NUMFMT (R-05): from the first level with a format LibreOffice
+        // does not read down, the list has its default levels.
+        let rejected = |level: &NumberingLevel| matches!(&level.num_fmt, NumberingFormat::Other(raw) if raw == REJECTED);
+        let first = levels.iter().find(|(_, level)| rejected(level));
+        if let Some(first) = first.map(|(ilvl, _)| *ilvl) {
+            levels.retain(|ilvl, _| *ilvl < first);
+            levels.extend((first..LEVELS).map(|ilvl| (ilvl, default_level(ilvl))));
+        }
         numberings.insert(
             num_id,
             NumberingInstance {
@@ -585,11 +631,20 @@ fn style_twips(style: &str, property: &str) -> Option<Twips> {
         .then(|| Twips::new(length.round() as i32))
 }
 
-/// One `w:lvl` block: start, format, text and the `w:ind` geometry
-/// of the level.
-fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel, StylesError> {
-    let mut level = NumberingLevel {
-        num_fmt: NumberingFormat::Other("none".to_string()),
+/// The level LibreOffice draws when it drops the declared one (L-NUMFMT).
+fn default_level(ilvl: u32) -> NumberingLevel {
+    NumberingLevel {
+        lvl_text: format!("%{}.", ilvl + 1),
+        left_tw: Twips::new(720 + 360 * ilvl as i32),
+        hanging_tw: Twips::new(360),
+        ..empty_level()
+    }
+}
+
+/// A level that declares nothing.
+fn empty_level() -> NumberingLevel {
+    NumberingLevel {
+        num_fmt: NumberingFormat::Decimal,
         lvl_text: String::new(),
         // L-EMPTYLABEL (R-05 par. 4.9): what the level leaves out is zero.
         left_tw: Twips::new(0),
@@ -606,38 +661,25 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
         marker_italic: None,
         marker_color: None,
         picture: None,
-    };
+    }
+}
+
+/// One `w:lvl` block: start, format, text and the `w:ind` geometry
+/// of the level.
+fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel, StylesError> {
+    let mut level = empty_level();
     if empty {
         return Ok(level);
     }
-    let mut wrapped = false;
-    parse_level_fields(scanner, &mut level, false, &mut wrapped)?;
-    // DOCX-NEW causa 9: a numFmt that arrived inside an
-    // `mc:AlternateContent` wrapper (the Word custom-list shape,
-    // L2-14/L2-23) shifts the whole box right by the hanging - the
-    // marker renders at `left` and the text at `left + hanging`
-    // (probe `probe_c9c_altcontent.py`: wrapped 90.10/108.10 vs
-    // plain 72.10/90.10 at ind 360/360; the golden L2-14 "1. One"
-    // row sits at 88.95/106.95). An unwrapped `custom` format keeps
-    // the normal geometry (probe G2).
-    if wrapped {
-        level.left_tw = Twips::new(level.left_tw.get() + level.hanging_tw.get());
-    }
+    parse_level_fields(scanner, &mut level)?;
     Ok(level)
 }
 
-/// The children of one `w:lvl` (or of an `mc:Fallback` inside it):
-/// the level fields, until the enclosing element closes. DOCX-NEW
-/// causa 9: level properties may arrive wrapped in an
-/// `mc:AlternateContent` (L2-14/L2-23 wrap their `w:numFmt`) - the
-/// Fallback parses with this same law, the Choice skips (the
-/// L-HFTXBX pattern), and a numFmt seen inside the wrapper marks
-/// the level shifted (see [`parse_level`]).
+/// The children of one `w:lvl`, or of the branch of an `mc:AlternateContent`
+/// inside it: the level fields, until the enclosing element closes.
 fn parse_level_fields(
     scanner: &mut Scanner<'_>,
     level: &mut NumberingLevel,
-    in_wrapper: bool,
-    wrapped: &mut bool,
 ) -> Result<(), StylesError> {
     let depth = scanner.depth;
     loop {
@@ -657,11 +699,13 @@ fn parse_level_fields(
                 scanner.skip_content(self_empty)?;
             }
             "w:numFmt" => {
-                if in_wrapper {
-                    *wrapped = true;
-                }
                 if let Some(value) = attribute(scanner, element, "w:val")? {
-                    level.num_fmt = NumberingFormat::from_raw(&value);
+                    level.num_fmt = if value == "custom" {
+                        let pattern = attribute(scanner, element, "w:format")?;
+                        NumberingFormat::from_custom(pattern.as_deref())
+                    } else {
+                        NumberingFormat::from_raw(&value)
+                    };
                 }
                 scanner.skip_content(self_empty)?;
             }
@@ -697,11 +741,11 @@ fn parse_level_fields(
             "w:pPr" => parse_level_ind(scanner, self_empty, level)?,
             // T28i laws B2/B3: the marker's dedicated font and size.
             "w:rPr" => parse_level_rpr(scanner, self_empty, level)?,
-            // DOCX-NEW causa 9: the level-properties wrapper - the
-            // Fallback's children parse as level fields, everything
-            // else (the Choice) skips whole.
+            // DOCX-NEW causa 9: Word wraps its custom formats. The choice
+            // that asks for `w14` holds, else the fallback (L-NUMFMT).
             "mc:AlternateContent" => {
                 let wrapper_depth = scanner.depth;
+                let mut chosen = false;
                 loop {
                     let event = scanner.next()?;
                     let (inner_empty, element) = match &event {
@@ -711,8 +755,15 @@ fn parse_level_fields(
                         Event::Eof => return Err(scanner.xml_error()),
                         _ => continue,
                     };
-                    if element.name().as_ref() == "mc:Fallback" && !inner_empty {
-                        parse_level_fields(scanner, level, true, wrapped)?;
+                    let holds = match element.name().as_ref() {
+                        "mc:Choice" => {
+                            attribute(scanner, element, "Requires")?.as_deref() == Some("w14")
+                        }
+                        name => name == "mc:Fallback",
+                    };
+                    if holds && !chosen && !inner_empty {
+                        chosen = true;
+                        parse_level_fields(scanner, level)?;
                     } else {
                         scanner.skip_content(inner_empty)?;
                     }

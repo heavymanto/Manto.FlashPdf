@@ -96,7 +96,35 @@ fn numbering() -> String {
             r#"<w:lvlText w:val="%1."/><w:lvlJc w:val="left"/>"#,
             r#"<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>"#,
             r#"</w:lvl></w:abstractNum>"#,
+            r#"<w:abstractNum w:abstractNumId="38">"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+            r#"<w:lvlText w:val="%1."/>"#,
+            r#"<w:pPr><w:ind w:left="2000" w:hanging="2000"/></w:pPr></w:lvl>"#,
+            r#"<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+            r#"<w:lvlText w:val="%1.%2."/>"#,
+            r#"<w:pPr><w:ind w:left="2000" w:hanging="2000"/></w:pPr></w:lvl>"#,
+            r#"<w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+            r#"<w:lvlText w:val="%1.%2.%3."/>"#,
+            r#"<w:pPr><w:ind w:left="2000" w:hanging="2000"/></w:pPr></w:lvl>"#,
+            r#"</w:abstractNum>"#,
+            r#"<w:abstractNum w:abstractNumId="40">"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+            r#"<w:lvlText w:val="%1."/>"#,
+            r#"<w:pPr><w:ind w:left="2000" w:hanging="2000"/></w:pPr></w:lvl>"#,
+            r#"<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/>"#,
+            r#"<w:lvlText w:val="-"/>"#,
+            r#"<w:pPr><w:ind w:left="2000" w:hanging="2000"/></w:pPr></w:lvl>"#,
+            r#"<w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+            r#"<w:lvlText w:val="%1.%2.%3."/>"#,
+            r#"<w:pPr><w:ind w:left="2000" w:hanging="2000"/></w:pPr></w:lvl>"#,
+            r#"</w:abstractNum>"#,
             r#"<w:num w:numId="30"><w:abstractNumId w:val="30"/></w:num>"#,
+            r#"<w:num w:numId="38"><w:abstractNumId w:val="38"/></w:num>"#,
+            r#"<w:num w:numId="39"><w:abstractNumId w:val="38"/>"#,
+            r#"<w:lvlOverride w:ilvl="0"><w:startOverride w:val="4"/></w:lvlOverride>"#,
+            r#"<w:lvlOverride w:ilvl="1"><w:startOverride w:val="6"/></w:lvlOverride>"#,
+            r#"</w:num>"#,
+            r#"<w:num w:numId="40"><w:abstractNumId w:val="40"/></w:num>"#,
             r#"<w:num w:numId="31"><w:abstractNumId w:val="30"/>"#,
             r#"<w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride>"#,
             r#"</w:num>"#,
@@ -314,15 +342,10 @@ fn none_format_renders_the_literal_without_placeholders() {
 }
 
 #[test]
-fn wrapped_numfmt_shifts_the_box_right_by_the_hanging() {
-    // Law (probe `probe_c9c_altcontent.py` + the golden L2-14 "1.
-    // One" row): a numFmt wrapped in `mc:AlternateContent` (the
-    // Word custom-list shape) renders its Fallback format (decimal,
-    // counting) but shifts the whole box right by the hanging - the
-    // marker sits at `left` and the text at `left + hanging`. Here:
-    // margin 720, left 720 + hanging 360 -> the shifted level boxes
-    // at 1440+360: marker at 1442, text at 1802 (an unwrapped
-    // decimal level of the same ind boxes at 1082/1442).
+fn an_unknown_custom_format_takes_the_default_box() {
+    // L-NUMFMT (R-05, `sonda505.py`): the marker at 360 and the text at 720
+    // whatever the level declares. The probe behind the older reading, a
+    // box moved right by the hanging, had declared 360/360.
     let dir = TempDir::new("wrapped-numfmt");
     let body = numbered(37, "Alpha");
     let composed = compose(&dir, body);
@@ -333,7 +356,7 @@ fn wrapped_numfmt_shifts_the_box_right_by_the_hanging() {
     );
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 2);
-    assert_eq!(line.runs[0].x_tw.get(), 1442);
+    assert_eq!(line.runs[0].x_tw.get(), 1082);
     let face = marker_face();
     assert_eq!(
         line.runs[0]
@@ -343,5 +366,46 @@ fn wrapped_numfmt_shifts_the_box_right_by_the_hanging() {
             .collect::<Vec<_>>(),
         ids(&face, "1.")
     );
-    assert_eq!(line.runs[1].x_tw.get(), 1802);
+    assert_eq!(line.runs[1].x_tw.get(), 1442);
+}
+
+/// The markers of a list given as (numId, level), against `expected`.
+fn check_levels(paragraphs: &[(u32, u32)], expected: &[&str]) {
+    let dir = TempDir::new("skipped-levels");
+    let body = paragraphs
+        .iter()
+        .map(|(num_id, level)| {
+            numbered(*num_id, "a").replace(
+                r#"<w:ilvl w:val="0"/>"#,
+                &format!(r#"<w:ilvl w:val="{level}"/>"#),
+            )
+        })
+        .collect();
+    let composed = compose(&dir, body);
+    let face = marker_face();
+    let expected: Vec<Vec<u16>> = expected.iter().map(|text| ids(&face, text)).collect();
+    assert_eq!(marker_lines(&composed), expected, "{paragraphs:?}");
+}
+
+#[test]
+fn a_skipped_level_counts_as_used() {
+    // Law L-SKIPLVL (`sonda499.py`): the levels above the first paragraph
+    // take their start and go on from there.
+    check_levels(&[(38, 1), (38, 1), (38, 0)], &["1.1.", "1.2.", "2."]);
+    check_levels(&[(38, 2), (38, 1), (38, 0)], &["1.1.1.", "1.2.", "2."]);
+    check_levels(&[(38, 0), (38, 2), (38, 1)], &["1.", "1.1.1.", "1.2."]);
+}
+
+#[test]
+fn only_the_first_start_override_of_a_list_applies() {
+    // `sonda500.py`: one restart per numId, at the first overridden level.
+    check_levels(&[(39, 0), (39, 1), (39, 0)], &["4.", "4.1.", "5."]);
+    check_levels(&[(39, 1), (39, 0), (39, 1)], &["1.6.", "2.", "2.1."]);
+    check_levels(&[(39, 2), (39, 0)], &["1.1.1.", "4."]);
+}
+
+#[test]
+fn a_bullet_restarts_the_levels_below_and_leaves_no_number() {
+    let levels = [(40, 1), (40, 2), (40, 1), (40, 2), (40, 0)];
+    check_levels(&levels, &["-", "1..1.", "-", "1..1.", "2."]);
 }

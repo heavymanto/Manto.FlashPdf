@@ -3653,13 +3653,12 @@ pub(crate) fn compose_document(
     // (law L-SHAREDCOUNTER) - one table per ABSTRACT (shared by every
     // numId referencing it), one counter per level. A counter first
     // read at its start; a `w:startOverride` RESETS the shared
-    // counter at its numId's first use of the level (probe
-    // `probe_c9_lo.py` G1: 1,2,5,6,7,8); use-then-increment; a
+    // counter once, at its numId's first overridden level (probe
+    // `probe_c9_lo.py` G1: 1,2,5,6,7,8, R-05 L-SKIPLVL); use-then-increment; a
     // shallower paragraph resets the deeper levels.
     let mut numbering_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
-    // The startOverride resets already fired, by (numId, ilvl) - a
-    // reset fires once, at its numId's first use of the level.
-    let mut fired_resets: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    // The numIds whose startOverride already fired.
+    let mut fired_resets: std::collections::HashSet<u32> = std::collections::HashSet::new();
     let mut fallback_reasons: Vec<FallbackReason> = Vec::new();
     // T19: the interned image XObjects - one per distinct media
     // part the walk places, first use wins.
@@ -4130,39 +4129,21 @@ pub(crate) fn compose_document(
                     // one sequence; a startOverride resets the shared
                     // counter at its numId's first use of the level.
                     let counters = numbering_counters.entry(instance.abstract_id).or_default();
-                    if let Some(reset) = instance.start_overrides.get(&ilvl)
-                        && !fired_resets.contains(&(numbering.num_id, ilvl))
-                    {
-                        counters.insert(ilvl, *reset);
-                        fired_resets.insert((numbering.num_id, ilvl));
-                    }
-                    let value = match counters.get(&ilvl) {
-                        Some(value) => *value,
-                        None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
-                    };
+                    let value = next_number(
+                        counters,
+                        &mut fired_resets,
+                        instance,
+                        numbering.num_id,
+                        ilvl,
+                    );
                     marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
                     numbering_suffix = level.suffix;
                     level_hanging_tw = level.hanging_tw.get();
                     numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
-                    if counts || literal {
-                        // Use-then-increment: the marker just shaped
-                        // read `value`; the next paragraph of this level
-                        // sees `value + 1`. A shallower paragraph resets
-                        // the deeper levels (law L2). G3 (law
-                        // L-NONE-RESET): a `none` level participates
-                        // in the counter machinery EXACTLY like a
-                        // counting one - it advances its own counter
-                        // (unobservable through rendering: a `%N`
-                        // reference to a none level renders empty in
-                        // LibreOffice, probe nr1c) and resets the
-                        // deeper levels of the resolved abstract (the
-                        // L4-105 golden: the DefLevel2 letters restart
-                        // at (a) after every DefinedTerms term). The
-                        // BULLET keeps its non-counter semantics (the
-                        // `counts` flag alone never includes it).
-                        counters.insert(ilvl, value + 1);
-                        counters.retain(|&lvl, _| lvl <= ilvl);
-                    }
+                    // Use-then-increment, the levels below start again (law L2);
+                    // a `none` level and a bullet do the same (L-NONE-RESET,
+                    // L-SKIPLVL, R-05).
+                    advance_number(counters, ilvl, value);
                     if marker.is_none() && !level.lvl_text.is_empty() {
                         // The level text references a level the
                         // instance does not define: not representable,
@@ -8253,7 +8234,7 @@ fn compose_hf_lines(
                 // independent of the body's, declared unmeasured)
                 // and the honest reasons at the part name.
                 let mut part_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
-                let mut part_resets: std::collections::HashSet<(u32, u32)> =
+                let mut part_resets: std::collections::HashSet<u32> =
                     std::collections::HashSet::new();
                 let mut part_numbering = CellNumbering {
                     counters: &mut part_counters,
@@ -10060,7 +10041,7 @@ struct CellImages<'a> {
 /// law L-NUMTAB, shared verbatim with the body).
 struct CellNumbering<'a> {
     counters: &'a mut HashMap<u32, BTreeMap<u32, u32>>,
-    fired_resets: &'a mut std::collections::HashSet<(u32, u32)>,
+    fired_resets: &'a mut std::collections::HashSet<u32>,
     /// Owned: the nested tables push through the shared `&mut`
     /// context and the owning walk drains once per table.
     reasons: Vec<FallbackReason>,
@@ -11761,28 +11742,14 @@ fn number_start(
             // one sequence; a startOverride resets it at its numId's
             // first use of the level.
             let counters = numbering.counters.entry(instance.abstract_id).or_default();
-            if let Some(reset) = instance.start_overrides.get(&ilvl)
-                && !numbering.fired_resets.contains(&(num.num_id, ilvl))
-            {
-                counters.insert(ilvl, *reset);
-                numbering.fired_resets.insert((num.num_id, ilvl));
-            }
-            let value = match counters.get(&ilvl) {
-                Some(value) => *value,
-                None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
-            };
+            let value = next_number(counters, numbering.fired_resets, instance, num.num_id, ilvl);
             marker = walk.marker(instance, ilvl, value, counters, table)?;
             numbering_suffix = level.suffix;
             numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
-            if counts || literal {
-                // Use-then-increment, the shallower paragraph
-                // resets the deeper levels (law L2). G3 (law
-                // L-NONE-RESET): a `none` level participates like a
-                // counting one (advance + reset), the bullet does
-                // not - the body-walk law mirrored verbatim.
-                counters.insert(ilvl, value + 1);
-                counters.retain(|&lvl, _| lvl <= ilvl);
-            }
+            // Use-then-increment, the levels below start again (law L2);
+            // a `none` level and a bullet do the same (L-NONE-RESET,
+            // L-SKIPLVL, R-05).
+            advance_number(counters, ilvl, value);
             if marker.is_none() && !level.lvl_text.is_empty() {
                 // The level text references a level the instance
                 // does not define: honest. An EMPTY lvlText (law
@@ -12086,31 +12053,20 @@ fn compose_cell_paragraph(
                 .counters
                 .entry(instance.abstract_id)
                 .or_default();
-            if let Some(reset) = instance.start_overrides.get(&ilvl)
-                && !ctx
-                    .numbering
-                    .fired_resets
-                    .contains(&(numbering.num_id, ilvl))
-            {
-                counters.insert(ilvl, *reset);
-                ctx.numbering.fired_resets.insert((numbering.num_id, ilvl));
-            }
-            let value = match counters.get(&ilvl) {
-                Some(value) => *value,
-                None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
-            };
+            let value = next_number(
+                counters,
+                ctx.numbering.fired_resets,
+                instance,
+                numbering.num_id,
+                ilvl,
+            );
             marker = walk.marker(instance, ilvl, value, counters, &mut *fonts)?;
             numbering_suffix = level.suffix;
             numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
-            if counts || literal {
-                // Use-then-increment, the shallower paragraph
-                // resets the deeper levels (law L2). G3 (law
-                // L-NONE-RESET): a `none` level participates like a
-                // counting one (advance + reset), the bullet does
-                // not - the body-walk law mirrored verbatim.
-                counters.insert(ilvl, value + 1);
-                counters.retain(|&lvl, _| lvl <= ilvl);
-            }
+            // Use-then-increment, the levels below start again (law L2);
+            // a `none` level and a bullet do the same (L-NONE-RESET,
+            // L-SKIPLVL, R-05).
+            advance_number(counters, ilvl, value);
             if marker.is_none() && !level.lvl_text.is_empty() {
                 // The level text references a level the instance
                 // does not define: honest. An EMPTY lvlText (law
@@ -15100,6 +15056,37 @@ fn label_is_empty(level: &docx_styles::NumberingLevel) -> bool {
     }
 }
 
+/// The number a list paragraph takes at `ilvl` (R-05, L-SKIPLVL). The first
+/// paragraph of a `num_id` at a level it overrides restarts that level; the
+/// other overrides of the instance never apply. The levels above that no
+/// paragraph used yet count as used once, at their own start.
+fn next_number(
+    counters: &mut BTreeMap<u32, u32>,
+    fired_resets: &mut std::collections::HashSet<u32>,
+    instance: &NumberingInstance,
+    num_id: u32,
+    ilvl: u32,
+) -> u32 {
+    for (level, above) in instance.levels.range(..ilvl) {
+        counters
+            .entry(*level)
+            .or_insert(above.start.saturating_add(1));
+    }
+    if let Some(reset) = instance.start_overrides.get(&ilvl)
+        && fired_resets.insert(num_id)
+    {
+        counters.insert(ilvl, *reset);
+    }
+    let start = instance.levels.get(&ilvl).map_or(1, |level| level.start);
+    *counters.entry(ilvl).or_insert(start)
+}
+
+/// Moves the counter past the number just used and restarts the levels below.
+fn advance_number(counters: &mut BTreeMap<u32, u32>, ilvl: u32, value: u32) {
+    counters.insert(ilvl, value.saturating_add(1));
+    counters.retain(|&level, _| level <= ilvl);
+}
+
 /// Expands a level text (T16c): every `%N` becomes the counter of
 /// level N-1 - the own level reads the value in use, every other
 /// level its current counter or, when never touched, its start (the
@@ -15140,10 +15127,7 @@ fn expand_level_text(
                         Some(next) => next.saturating_sub(1),
                         None => {
                             let referenced = instance.levels.get(&level)?;
-                            *instance
-                                .start_overrides
-                                .get(&level)
-                                .unwrap_or(&referenced.start)
+                            referenced.start
                         }
                     }
                 };
@@ -15160,6 +15144,10 @@ fn expand_level_text(
                 // nothing: the marker walk reports its honest
                 // reason.
                 let rendered = match instance.levels.get(&level) {
+                    // A bullet leaves no text in the levels below it.
+                    Some(referenced) if matches!(referenced.num_fmt, NumberingFormat::Bullet) => {
+                        String::new()
+                    }
                     Some(referenced) => match referenced.num_fmt.render_counter(value) {
                         Some(text) => text,
                         None if referenced.num_fmt.is_counter() => return None,
@@ -20194,7 +20182,7 @@ fn compose_textbox(
     // default tab stop arrives from the document (the body's L-NUMTAB
     // law reads the same value).
     let mut box_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
-    let mut box_resets: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    let mut box_resets: std::collections::HashSet<u32> = std::collections::HashSet::new();
     let mut box_numbering = CellNumbering {
         counters: &mut box_counters,
         fired_resets: &mut box_resets,
