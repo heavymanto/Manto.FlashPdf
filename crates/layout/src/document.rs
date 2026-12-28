@@ -4591,7 +4591,130 @@ fn resolve_vertical(axis: &docx_model::AnchorAxis, baseline_tw: i32, frame: &Sec
 /// progress rule: the paginator never stalls).
 pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     validate(doc)?;
+    let mut balance = Balance::default();
+    for section in 0..doc.sections.len().saturating_sub(1) {
+        if doc.sections[section].column_count > 1
+            && doc.sections[section + 1].break_kind == docx_model::SectionBreakKind::Continuous
+        {
+            balance_columns(doc, section, &mut balance)?;
+        }
+    }
+    match flow(doc, &balance)? {
+        Flow::Pages(pages) => Ok(pages),
+        Flow::SectionEnd(_) => Ok(Vec::new()),
+    }
+}
 
+/// L-COLBALANCE (R-24): how deep the columns may reach on the page their
+/// section ends on, and the section whose end a trial run looks for.
+#[derive(Default)]
+struct Balance {
+    levels: Vec<Level>,
+    probe: Option<usize>,
+}
+
+#[derive(Clone, Copy)]
+struct Level {
+    section: usize,
+    page: usize,
+    bottom_tw: i32,
+}
+
+impl Balance {
+    fn probes(&self, section: usize) -> bool {
+        self.probe == Some(section)
+    }
+
+    /// `area_bottom`, or the level of the balanced columns above it.
+    fn bottom_tw(&self, section: usize, page: usize, area_bottom: i32) -> i32 {
+        self.levels
+            .iter()
+            .rev()
+            .find(|level| level.section == section && level.page == page)
+            .map_or(area_bottom, |level| level.bottom_tw.min(area_bottom))
+    }
+}
+
+/// Where the columns of a section end, in a trial run.
+struct SectionEnd {
+    page: usize,
+    top_tw: Option<i32>,
+    bottom_tw: Option<i32>,
+    has_notes: bool,
+}
+
+impl SectionEnd {
+    fn of(
+        pages: &[Page],
+        last: &Option<LastUnit>,
+        column: &ColumnCursor,
+        notes: &NoteState,
+        doc: &Document,
+    ) -> Self {
+        SectionEnd {
+            page: pages.len(),
+            top_tw: column.top_override,
+            bottom_tw: content_bottom_tw(last, doc).max(column.deepest),
+            has_notes: !notes.carry.is_empty()
+                || notes.joined.iter().any(|flows| !flows.is_empty()),
+        }
+    }
+}
+
+enum Flow {
+    Pages(Vec<Page>),
+    SectionEnd(SectionEnd),
+}
+
+/// L-COLBALANCE (R-24, `sonda485.py`, `sonda486.py`): the columns before a
+/// continuous section are as short as their content allows on the page
+/// where they end. Pages with footnotes keep the plain filling (gap).
+fn balance_columns(
+    doc: &Document,
+    section: usize,
+    balance: &mut Balance,
+) -> Result<(), LayoutError> {
+    balance.probe = Some(section);
+    let end = flow(doc, balance)?;
+    if let Flow::SectionEnd(SectionEnd {
+        page,
+        top_tw,
+        bottom_tw: Some(bottom_tw),
+        has_notes: false,
+    }) = end
+    {
+        let mut low = top_tw.unwrap_or(doc.sections[section].text_top_tw);
+        let mut high = bottom_tw;
+        while high - low > 1 {
+            let middle = low + (high - low) / 2;
+            balance.levels.push(Level {
+                section,
+                page,
+                bottom_tw: middle,
+            });
+            let trial = flow(doc, balance)?;
+            balance.levels.pop();
+            let fits = matches!(trial, Flow::SectionEnd(end)
+                if end.page == page && end.bottom_tw.is_some_and(|bottom| bottom <= middle));
+            if fits {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        if high < bottom_tw {
+            balance.levels.push(Level {
+                section,
+                page,
+                bottom_tw: high,
+            });
+        }
+    }
+    balance.probe = None;
+    Ok(())
+}
+
+fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
     // The block sequence: the document's own, or the pre-T17d
     // convention - the body paragraphs in vector order (T21b: the
     // note tail never enters the fallback).
@@ -4936,6 +5059,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // (nothing to continue: the fresh page top;
                         // the page style stays the previous one's -
                         // L-SECTFIRST, the sonda v2).
+                        if balance.probes(current_section) {
+                            return Ok(Flow::SectionEnd(SectionEnd::of(
+                                &pages, &last, &column, &notes, doc,
+                            )));
+                        }
                         let continuous_bottom = if doc.sections[para.section].break_kind
                             == docx_model::SectionBreakKind::Continuous
                             && !current.is_empty()
@@ -5133,6 +5261,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // selection T28d).
                     let (area_top, area_bottom) =
                         effective_area(frame, first_page_of_section, page_number(&pages));
+                    let area_bottom = balance.bottom_tw(para.section, pages.len(), area_bottom);
 
                     // Candidate baseline (R-12 D3 for a page top,
                     // R-02 within the paragraph, R-04 section 4.1
@@ -6293,6 +6422,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // next-page one breaks (L-SECTFIRST: only the
                     // explicit boundary hands the page style over,
                     // after the close).
+                    if balance.probes(current_section) {
+                        return Ok(Flow::SectionEnd(SectionEnd::of(
+                            &pages, &last, &column, &notes, doc,
+                        )));
+                    }
                     let continuous_bottom = if doc.sections[table.section].break_kind
                         == docx_model::SectionBreakKind::Continuous
                         && !current.is_empty()
@@ -6902,6 +7036,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     let (_, area_bottom) =
                         effective_area(frame, first_page_of_section, page_number(&pages));
+                    let area_bottom = balance.bottom_tw(table.section, pages.len(), area_bottom);
                     // T21b (lacuna 1): the notes the page's body
                     // lines bring pull the row fit bottom up to
                     // the note-area separator. T21b fix: incremental
@@ -8531,5 +8666,5 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // G3 (lotto 30, law L-VMFREEFORM): place the painted freeforms
     // on their anchor paragraphs' pages - the textbox twin law.
     assign_freeforms(&mut pages, doc);
-    Ok(pages)
+    Ok(Flow::Pages(pages))
 }
