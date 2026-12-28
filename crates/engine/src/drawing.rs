@@ -283,6 +283,8 @@ impl TextStyle {
 }
 
 pub(crate) type Span = (String, TextStyle);
+/// The two sides of a divided word.
+type Halves = (Vec<Span>, Vec<Span>);
 
 /// One paragraph: its alignment and its styled spans.
 #[derive(Debug, Clone)]
@@ -488,11 +490,7 @@ impl Ruler<'_> {
 
     /// Divides a word at the last place that leaves its head, with the
     /// hyphen, within `room`.
-    fn divide(
-        &mut self,
-        word: &[Span],
-        room: f64,
-    ) -> Result<Option<(Vec<Span>, Vec<Span>)>, EngineError> {
+    fn divide(&mut self, word: &[Span], room: f64) -> Result<Option<Halves>, EngineError> {
         let Some(language) = word.first().and_then(|(_, style)| style.language) else {
             return Ok(None);
         };
