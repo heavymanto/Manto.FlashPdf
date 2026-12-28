@@ -50,6 +50,7 @@ mod pgframe;
 pub mod script;
 mod shadow;
 mod tiff;
+mod wmf;
 mod xmltree;
 
 use std::collections::BTreeMap;

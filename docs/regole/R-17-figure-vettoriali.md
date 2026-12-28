@@ -23,7 +23,24 @@ Penne, pennelli, poligoni, percorsi, testo e bitmap del metafile si disegnano ne
 dell'immagine. Scarto misurato rispetto al riferimento: 0,5-1 pt.
 
 **Lacune dichiarate**: tratteggi, retini, ritagli non rettangolari (usano il loro rettangolo),
-EMF+ puro, testo per indice di glifo, WMF.
+EMF+ puro, testo per indice di glifo.
+
+## 2-bis. L-WMF — immagini WMF (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Un metafile Windows con l'intestazione posizionabile è una figura vettoriale: ogni record (specifica pubblica MS-WMF) si riscrive
+nel suo gemello EMF e segue L-EMF. Il riquadro e i punti per pollice vengono dall'intestazione, il modo è anisotropo.
+
+- Il testo è in codepage 1252. Un font con charset 2 legge invece i byte nell'area privata U+F000–F0FF; **Symbol e MT Extra lo
+  fanno qualunque charset dichiarino**.
+- **MT Extra** (MathType) di solito manca: ogni codice diventa il suo carattere Unicode (`&` è la dieresi, `l` è ℓ, `h` è ℏ, `L` sono
+  i puntini a mezza altezza…). Un codice senza corrispondente resta la casella vuota, come in LibreOffice.
+- Un testo di figura che il suo font non sa disegnare prende la prima famiglia della scala dei simboli (L-SYMFALL, R-38) che ha
+  tutti i suoi segni; il corpo e la linea di base restano quelli del font dichiarato.
+
+Evidenza: `sonda490.py` (223 codici per tre charset, forme riconosciute da `sonda490b.py`); formule di L6-81 e L5-143 entro 0,3 pt.
+Documento: L2-21 (da C ad A). Test: `engine/tests/image_wmf.rs`.
+**Differenza voluta**: LibreOffice disegna alcune formule MathType come immagine a 300 punti per pollice, noi restiamo vettoriali.
+**Lacune dichiarate**: metafile senza intestazione posizionabile, regioni, tavolozze, rapporti di giustificazione.
 
 ## 3. L-CHART — grafici DrawingML
 
