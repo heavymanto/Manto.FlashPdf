@@ -12270,6 +12270,10 @@ fn compose_cell_paragraph(
         )
     });
     let mut graft: Option<(usize, i32)> = None;
+    // L-IMGLINE, L-IMGROW (R-30): the line of images the next image or the
+    // next text joins, and the blanks between two images.
+    let mut img_graft: Option<(usize, i32)> = None;
+    let mut blank_tw = 0;
     let mut math_seats = MathSeats::default();
     let mut produced = false;
     // L-NOTETBL: the (line, flows) pairs of this paragraph's placed
@@ -12302,6 +12306,7 @@ fn compose_cell_paragraph(
         // below).
         if segment.after_line_break || segment.after_page_break {
             graft = None;
+            img_graft = None;
         }
         prev_image_produced = image_produced;
         image_produced = false;
@@ -12333,9 +12338,22 @@ fn compose_cell_paragraph(
             && (segment_list[number - 1].math.is_some()
                 || (segment_list[number - 1].image.is_some() && prev_image_produced))
         {
+            // L-IMGFLOW: before another image the blanks keep their width.
+            let next = segment_list.get(number + 1);
+            let next = next.and_then(|next| next.image.as_ref());
+            if img_graft.is_some()
+                && segment.is_space_only()
+                && !segment.chunks.is_empty()
+                && next.is_some_and(|image| !image.group_member)
+            {
+                let blanks = compose_segment(&walk, &segment.chunks, 1, None, fonts, false)?;
+                let widths = blanks.iter().map(|(_, line)| round_twips(line.width_pt));
+                blank_tw = widths.sum();
+            }
             continue;
         }
         if let Some(zone) = &segment.math {
+            img_graft = None;
             // The T27b/T29c composition, mirrored from the body walk.
             let first = if number == 0 {
                 first_box.as_ref()
@@ -12494,6 +12512,21 @@ fn compose_cell_paragraph(
                                 fonts,
                             )?;
                             image_produced = true;
+                            // L-IMGROW (R-30): the next image joins the
+                            // line while it fits.
+                            if let Some((line, box_width_tw)) = img_graft
+                                && line + 1 == flow_lines.len()
+                                && join_image_row(
+                                    &mut flow_lines[line],
+                                    &mut placed_lines[line],
+                                    &flow,
+                                    &placed,
+                                    box_width_tw,
+                                    std::mem::take(&mut blank_tw),
+                                )
+                            {
+                                continue;
+                            }
                             // L-IMGAFTER (R-30): an image that fits right
                             // of the text before it stays on that line.
                             if let Some((line, box_width_tw)) = graft.take()
@@ -12508,8 +12541,10 @@ fn compose_cell_paragraph(
                                     false,
                                 )
                             {
+                                img_graft = Some((line, box_width_tw));
                                 continue;
                             }
+                            img_graft = Some((flow_lines.len(), flow.box_width_tw));
                             flow_lines.push(flow);
                             placed_lines.push(placed);
                         }
@@ -12682,11 +12717,12 @@ fn compose_cell_paragraph(
         // a note chunk never grafts (the body's declared lacuna of
         // the graft path, mirrored - the reference line arithmetic
         // owns its line).
-        let can_graft = graft.is_some()
+        let can_graft = (graft.is_some() || img_graft.is_some())
             && !segment.chunks.is_empty()
             && segment.chunks.iter().all(|chunk| chunk.note.is_none());
         let pairs = if can_graft {
-            let (index, box_w) = graft.expect("checked above");
+            let from_image = graft.is_none();
+            let (index, box_w) = graft.or(img_graft).expect("checked above");
             let fill_pt = placed_lines[index].width_pt;
             let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
             let synthetic = FirstLineBox {
@@ -12725,6 +12761,20 @@ fn compose_cell_paragraph(
                     placed_lines[index].checkboxes.push(mark);
                 }
                 placed_lines[index].width_pt += add.width_pt;
+                if from_image {
+                    // L-IMGLINE: the text starts at the edge of the image.
+                    stand_in_row(&mut placed_lines[index]);
+                    placed_lines[index].anchors.push(LineAnchor {
+                        glyph_index: glyph_base,
+                        x_offset_tw: round_twips(fill_pt),
+                    });
+                    // L-IMGSTRUT (R-43): no room is left below the image.
+                    if flow_lines[index].image_height_tw.is_some() {
+                        let metrics = &mut flow_lines[index].metrics;
+                        metrics.descent_pt = 0.0;
+                        metrics.single_tw = 0;
+                    }
+                }
                 // The merged line's last-line state follows the
                 // post's first line (the T29c v2 law).
                 placed_lines[index].last_line = add.last_line;
@@ -12805,12 +12855,14 @@ fn compose_cell_paragraph(
             placed_lines.push(placed);
             produced = true;
         }
+        img_graft = None;
         // The body's graft-update law, mirrored: the last line of a
         // plain text segment can receive a following zone, unless it
         // closes the page or carries tab anchors (cells have no tab
         // path - the mirror law of T18c).
         graft = if let (Some(flow), Some(placed)) = (flow_lines.last(), placed_lines.last()) {
-            if flow.page_break_after || !placed.anchors.is_empty() {
+            let in_row = placed.images.iter().any(|image| image.in_row);
+            if flow.page_break_after || !placed.anchors.is_empty() && !in_row {
                 None
             } else {
                 Some((flow_lines.len() - 1, flow.box_width_tw))
@@ -12836,6 +12888,14 @@ fn compose_cell_paragraph(
     // carries the tab pen), mirrored from the body walk.
     // L-EMPTYCELL-BOX: captured before the merge moves the value -
     // a numbered paragraph is never mark-only (the marker is ink).
+    if placed_lines.iter().any(carries_inline_image) {
+        settle_image_lines(
+            &mut flow_lines,
+            &placed_lines,
+            resolved.line_spacing,
+            walk.style_single_tw(fonts)?,
+        );
+    }
     let has_marker = marker.is_some();
     if let Some(mut marker) = marker
         && let (Some(flow), Some(composed)) = (flow_lines.first_mut(), placed_lines.first_mut())

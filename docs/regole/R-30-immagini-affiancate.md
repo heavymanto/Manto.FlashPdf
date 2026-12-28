@@ -60,3 +60,12 @@ stessa riga (L-IMGLINE). Prima il numero di un paragrafo con la sola immagine an
 
 Evidenza: `sonda491.py`, da 35 a 79 casi su 90. Documento: L6-81. Test: `engine/tests/imgline.rs`.
 Lacune: immagine più bassa del testo in un run senza corpo proprio (la riga di LibreOffice scende di più); celle, testate e piè di pagina.
+
+## Nelle celle (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una cella immagini e testo dello stesso paragrafo stanno sulla stessa riga come nel corpo: le leggi L-IMGROW, L-IMGFLOW,
+L-IMGLINE, L-IMGAFTER e quelle dell'interlinea di R-43 valgono senza differenze. Prima il testo dopo un'immagine andava a capo e
+due immagini vicine finivano una sotto l'altra.
+Evidenza: `sonda498.py`, da 6 a 45 casi su 47. Documenti: L2-024, L4-086, L4-087. Test: `engine/tests/cell_images.rs`.
+**Lacune:** un'immagine più bassa del testo in un run senza corpo proprio, come nel corpo; una parola senza spazi dopo
+un'immagine, che LibreOffice spezza al bordo; caselle di testo, testate e piè di pagina non misurati.

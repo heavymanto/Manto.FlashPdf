@@ -24,7 +24,7 @@ un'estrapolazione: in sonda123 l'eccesso segue lo stile (27 twip a 276 con uno s
 ## Misurato ma non ancora fatto
 
 - Se dopo l'immagine ci sono solo spazi, conta anche il carattere degli spazi, sia per l'altezza minima sia per l'eccesso.
-- In una **cella**, il testo dopo un'immagine da noi va a capo; in LibreOffice sta sulla stessa riga.
+- ~~In una **cella**, il testo dopo un'immagine da noi va a capo~~: chiusa il 28 dicembre 2026 (R-30).
 - Con interlinea sotto il singolo e immagine più bassa della riga, LibreOffice stringe anche il minimo (da 281 a 70 twip
   al 50%), con una curva non lineare.
 
