@@ -204,3 +204,47 @@ fn a_line_that_starts_with_an_image_takes_whole_cells() {
         [24 + 800, 1248 + 222]
     );
 }
+
+#[test]
+fn a_least_height_of_zero_leaves_the_grid() {
+    // `sonda496.py`: natural lines, 220 tall with the baseline at 176.
+    let none = r#"w:line="0" w:lineRule="atLeast""#;
+    let text = paras(none);
+    assert_eq!(baselines("docgrid-zero", &text), [176, 396, 616]);
+    assert_eq!(
+        baselines("docgrid-zero-cell", &cell(&text)),
+        [176, 396, 616]
+    );
+    let image = picture(320, none, "") + &paras("");
+    assert_eq!(baselines("docgrid-zero-image", &image)[0], 320 + 222);
+    let one = paras(r#"w:line="1" w:lineRule="atLeast""#);
+    assert_eq!(baselines("docgrid-one", &one), [222, 534, 846]);
+}
+
+#[test]
+fn a_multiple_below_the_single_is_the_single_on_the_grid() {
+    // `sonda497.py`.
+    for line in [0, 1, 60, 200] {
+        let spacing = format!(r#"w:line="{line}" w:lineRule="auto""#);
+        assert_eq!(
+            baselines("docgrid-below", &paras(&spacing)),
+            [222, 534, 846],
+            "{line}"
+        );
+        let image = picture(800, &spacing, "") + &paras("");
+        assert_eq!(
+            baselines("docgrid-below-image", &image)[0],
+            936 + 222,
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_multiple_of_zero_is_the_single() {
+    // `sonda497.py`, without a grid: 0 and 1 give no percentage at all.
+    for line in [0, 1] {
+        let text = paras(&format!(r#"w:line="{line}" w:lineRule="auto""#));
+        assert_eq!(baselines_on(0, "nogrid-zero", &text), [176, 396, 616]);
+    }
+}
