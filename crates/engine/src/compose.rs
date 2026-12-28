@@ -3556,6 +3556,7 @@ pub(crate) fn compose_document(
             sections[index].text_bottom_tw = bottom;
         }
     }
+    let turning_blocks = turning_blocks(document, styles, &page_owners);
     // T22a: the wrap width of each section's body threads - the
     // per-column box for a multi-column section, the exact pre-T22a
     // arithmetic for a single column (byte-identity of the
@@ -3702,6 +3703,10 @@ pub(crate) fn compose_document(
         // L-COLWRAP: the column the explicit breaks lead to.
         let mut column = 0usize;
         for (block_index, block) in section.body.iter().enumerate() {
+            let before_turn = block_index < turning_blocks[section_index]
+                && section.columns == ColumnLayout::Single
+                && document.sections[section_index - 1].columns == ColumnLayout::Single;
+            let wrap_width = wrap_widths[section_index - usize::from(before_turn)];
             let Block::Paragraph(paragraph) = block else {
                 // N2-1 stage B: a table block closes the region
                 // (the flow cursor only walks paragraphs).
@@ -3718,12 +3723,7 @@ pub(crate) fn compose_document(
                 let mut table_composed = false;
                 float_lanes = None;
                 if let Block::Table(docx_table) = block {
-                    let lanes = FloatLanes::of(
-                        docx_table,
-                        wrap_widths[section_index].0,
-                        styles,
-                        legacy_cellmar,
-                    );
+                    let lanes = FloatLanes::of(docx_table, wrap_width.0, styles, legacy_cellmar);
                     // R-40: the page break around the opening cell.
                     let after_break = block_index > 0
                         && matches!(section.body[block_index - 1], Block::Paragraph(_));
@@ -3822,7 +3822,7 @@ pub(crate) fn compose_document(
                         // width) - a table in a multi-column section
                         // centers inside its own column (the
                         // 07533/31041 goldens: W = column, no move).
-                        Some(wrap_widths[section_index].0),
+                        Some(wrap_width.0),
                         None,
                         // L-NOTETBL: the body tables carry the note
                         // numbers - their cell references render.
@@ -3899,8 +3899,7 @@ pub(crate) fn compose_document(
                             // paragraph after this float anchors
                             // below its exit.
                             pending_float_push = true;
-                            float_blocks =
-                                !has_side_room(&tables[index], props, wrap_widths[section_index].0);
+                            float_blocks = !has_side_room(&tables[index], props, wrap_width.0);
                             if let Some(lanes) = lanes {
                                 let height_tw = tables[index]
                                     .rows
@@ -4033,7 +4032,7 @@ pub(crate) fn compose_document(
                 .get(&paragraphs.len())
                 .filter(|_| !own_widths.is_empty());
             let (wrap_tw, wrap_pt) = if own_widths.is_empty() {
-                wrap_widths[section_index]
+                wrap_width
             } else {
                 let own = own_runs.map_or(column + leading, |runs| runs[0].1 as usize);
                 let width = own_widths[own % own_widths.len()];
@@ -15675,6 +15674,52 @@ fn page_owners(document: &Document, styles: &Styles) -> Vec<usize> {
         owners.push(if keeps { owners[index - 1] } else { index });
     }
     owners
+}
+
+/// Gives every section the side margins of the page it stands on (law
+/// L-CONTPAGE, R-12, `sonda456.py`).
+pub(crate) fn keep_side_margins(document: &mut Document, styles: &Styles) {
+    for (index, owner) in page_owners(document, styles).into_iter().enumerate() {
+        let page = document.sections[owner].page.margins;
+        let margins = &mut document.sections[index].page.margins;
+        margins.left = page.left;
+        margins.right = page.right;
+    }
+}
+
+/// The first block of every section that stands on a page of its own: the
+/// ones before it wrap on the page of the section before (law L-CONTPAGE,
+/// `sonda457.py`).
+fn turning_blocks(document: &Document, styles: &Styles, owners: &[usize]) -> Vec<usize> {
+    let sections = document.sections.iter().enumerate();
+    sections
+        .map(|(index, section)| {
+            let continues = index > 0
+                && owners[index] == index
+                && section.break_kind == docx_model::SectionBreakKind::Continuous
+                && section.page.width == document.sections[index - 1].page.width
+                && section.page.height == document.sections[index - 1].page.height;
+            if !continues {
+                return 0;
+            }
+            let mut body = section.body.iter();
+            let at = body.position(|block| breaks_page(block, styles));
+            at.map_or(0, |at| {
+                at + usize::from(!opens_page(&section.body[at], styles))
+            })
+        })
+        .collect()
+}
+
+/// Whether a block that breaks the page does it before its text.
+fn opens_page(block: &Block, styles: &Styles) -> bool {
+    let Block::Paragraph(paragraph) = block else {
+        return false;
+    };
+    let page_break = RunContent::Break(docx_model::BreakKind::Page);
+    let mut content = paragraph.runs.iter().flat_map(|run| &run.content);
+    styles.resolve_paragraph(paragraph).page_break_before == Some(true)
+        || content.next() == Some(&page_break)
 }
 
 /// Whether a body paragraph opens or closes a page by itself.

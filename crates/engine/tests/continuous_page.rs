@@ -132,10 +132,12 @@ fn edges(first: i32, second: i32, refs: &str, turn: &str) -> Vec<(usize, i32, i3
         r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
         r#"<w:p/></w:hdr>"#
     );
-    let spec = DocxSpec::a4(&[])
-        .with_header(part)
+    let mut spec = DocxSpec::a4(&[])
         .with_extra_body(&body)
         .with_sectpr(&section(second, refs));
+    if !refs.is_empty() {
+        spec = spec.with_header(part);
+    }
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let composed = Engine::new(&EngineOptions {
         fonts: font_config(&dir),

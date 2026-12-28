@@ -123,6 +123,13 @@ un'interruzione di pagina esplicita (`w:br w:type="page"` o `w:pageBreakBefore`)
 quell'interruzione valgono i suoi margini e le sue distanze. Senza riferimenti propri
 l'interruzione non cambia nulla, e i riferimenti da soli nemmeno.
 
+**Margini laterali (28 dicembre 2026).** Vale lo stesso per il sinistro e il destro, quindi per la larghezza di righe, colonne e tabelle. Quando la
+sezione passa alla propria pagina con un'interruzione, i blocchi prima dell'interruzione vanno a capo con i margini della pagina vecchia, gli altri
+con quelli nuovi. Evidenza: `sonda456.py` e `sonda457.py`, 96 casi. L4-160: 100% di righe uguali.
+
+Lacune dichiarate: un paragrafo con l'interruzione **in mezzo** al testo va a capo tutto con i margini vecchi, anche dopo l'interruzione; una sezione
+a più colonne che cambia pagina usa da subito le proprie.
+
 Lacuna dichiarata: se il testo di una sezione che cambia pagina supera la pagina già
 prima dell'interruzione, le pagine intermedie usano da subito i margini nuovi. Caso
 non misurato.
