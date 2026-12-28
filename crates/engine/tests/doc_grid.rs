@@ -18,7 +18,7 @@
 mod support;
 
 use engine::{Engine, EngineOptions};
-use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, ttf};
 
 const RPR: &str = concat!(
     r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
@@ -68,6 +68,27 @@ fn cell(content: &str) -> String {
     )
 }
 
+/// A paragraph with an inline image of `height` twips, `text` behind it.
+fn picture(height: i32, spacing: &str, text: &str) -> String {
+    let text = match text {
+        "" => String::new(),
+        text => format!("<w:r>{RPR}<w:t>{text}</w:t></w:r>"),
+    };
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" {}/></w:pPr><w:r><w:drawing>"#,
+            r#"<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="635000" cy="{}"/>"#,
+            r#"<wp:docPr id="1" name="p"/><a:graphic><a:graphicData "#,
+            r#"uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>"#,
+            r#"<pic:blipFill><a:blip r:embed="rIdMedia1"/></pic:blipFill></pic:pic></a:graphicData>"#,
+            r#"</a:graphic></wp:inline></w:drawing></w:r>{}</w:p>"#
+        ),
+        spacing,
+        height * 635,
+        text
+    )
+}
+
 /// The first three baselines below the 1000 top margin, on a 312 grid.
 fn baselines(name: &str, body: &str) -> Vec<i32> {
     baselines_on(312, name, body)
@@ -89,6 +110,7 @@ fn baselines_on(pitch: i32, name: &str, body: &str) -> Vec<i32> {
     let spec = DocxSpec::a4(&[])
         .with_extra_body(body)
         .with_styles(&styles())
+        .with_media("word/media/image1.png", flat_png(4, 4, 2, 0x7B))
         .with_sectpr(&section);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
@@ -149,5 +171,36 @@ fn a_line_leaves_its_odd_twip_below() {
     assert_eq!(
         baselines_on(313, "docgrid-odd-rows", &rows),
         [222, 535, 848]
+    );
+}
+
+#[test]
+fn a_line_that_starts_with_an_image_takes_whole_cells() {
+    // `sonda494.py`: the image stays at the top, the room is left below.
+    let below = |height: i32, spacing: &str| {
+        let body = picture(height, spacing, "") + &paras("");
+        let expected = baselines("docgrid-image", &body)[0];
+        let in_cell = baselines("docgrid-image-cell", &cell(&body))[0];
+        assert_eq!(in_cell, expected, "cell {height} {spacing}");
+        expected - 222
+    };
+    assert_eq!(below(100, ""), 312);
+    assert_eq!(below(312, ""), 312);
+    assert_eq!(below(320, ""), 624);
+    assert_eq!(below(800, ""), 936);
+    assert_eq!(below(800, r#"w:line="300" w:lineRule="atLeast""#), 936);
+    assert_eq!(below(800, r#"w:line="1200" w:lineRule="atLeast""#), 1248);
+    // The share of the multiple is the one of the text line.
+    assert_eq!(below(800, r#"w:line="360" w:lineRule="auto""#), 936 + 110);
+
+    let beside = picture(800, "", "AB") + &paras("");
+    assert_eq!(
+        baselines("docgrid-image-text", &beside)[..2],
+        [800, 936 + 222]
+    );
+    let tall = picture(800, r#"w:line="1200" w:lineRule="atLeast""#, "AB") + &paras("");
+    assert_eq!(
+        baselines("docgrid-image-least", &tall)[..2],
+        [24 + 800, 1248 + 222]
     );
 }
