@@ -22,7 +22,8 @@
 //! three independent, measured gates:
 //!
 //! - LEGACY MODE: a document whose `compatibilityMode` is present and
-//!   < 15 turns the whole machine off - no break, no ghost, the tail
+//!   < 15 turns the machine off in its table cells (`sonda518.py`; the
+//!   body keeps the full law) - no break, no ghost, the tail
 //!   invisible (the mode-14 A/B on the L4-121 document: the same
 //!   paragraph in the same bare cell ghosts under mode 15 and renders
 //!   'The quick brown fox.' as ONE line under mode 14; mode 12
@@ -162,13 +163,23 @@ fn modern_left_document_applies_the_full_law() {
     assert_eq!(glyph_count(&lines[2]), 1, "the ghost space");
 }
 
-/// LEGACY MODE: compatibilityMode 14 turns the machine off - the
-/// paragraph stays ONE line (the mode-14 A/B; today the law fires
-/// and produces three lines).
+/// LEGACY MODE: compatibilityMode 14 turns the machine off in a table
+/// cell - the paragraph stays ONE line (the mode-14 A/B). In the body the
+/// law stays whole (`sonda517.py`, L3-35).
 #[test]
-fn legacy_mode_turns_the_machine_off() {
+fn legacy_mode_turns_the_machine_off_in_a_cell() {
     let dir = TempDir::new("nbspglue-gate-mode");
-    let composed = compose(&dir, &trigger_para(), Some(MODE_14), false, false);
+    let body = compose(&dir, &trigger_para(), Some(MODE_14), false, false);
+    assert_eq!(body.document.pages[0].lines.len(), 3, "break + ghost");
+    let cell = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc>"#,
+            r#"<w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl>"#
+        ),
+        trigger_para()
+    );
+    let composed = compose(&dir, &cell, Some(MODE_14), false, false);
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 1, "no break, no ghost - one line");
     // 17 letters/dot + 3 spaces + NBSP + SP, everything inline
