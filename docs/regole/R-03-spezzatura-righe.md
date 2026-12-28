@@ -491,3 +491,17 @@ Evidenza: `sonda432.py` da 156 a 177 su 225, `sonda433.py` da 44 a 98 su 120. Te
 **Lacune:** dopo punto e virgola isolati (`q .[`) LibreOffice va a capo e noi no; dopo la barra (`q /[`) il contrario; fra due
 simboli seguiti da un numero (`£€[12`) divide i due simboli. Con uno spazio subito dentro la parentesi e una parola lunga
 attaccata alla chiusura (`£[ ]mmmm`) LibreOffice divide e noi portiamo giù anche il simbolo; `£[ ].` è corretto.
+
+## L-NBSPGLUE, completamento (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Un testo che finisce con spazi non separabili seguiti da spazi normali chiude con una riga in più, di soli spazi:
+
+- anche quando non c'è nessuna parola: «NBSP spazio» fa due righe, «NBSP spazio NBSP spazio» tre; uno spazio all'inizio non ne apre una;
+- anche prima di un a capo (`w:br`), non solo a fine paragrafo;
+- la riga che chiude il paragrafo è alta quanto il segno di paragrafo, quella prima di un a capo quanto il proprio testo.
+
+Nei paragrafi giustificati la riga in più non c'è, come già scritto.
+Evidenza: `sonda506.py`, `sonda507.py` (88 casi su 90), `sonda508.py`. Documento: L3-35. Test: `shaping/tests/nbsp_glue.rs`,
+`engine/tests/nbsp_glue_gates.rs`.
+**Lacune:** l'altezza delle righe di sole tabulazioni con spazi, o prima di un a capo; in un paragrafo giustificato «parola spazio
+NBSP spazio» prima di un a capo occupa due righe, da noi una.

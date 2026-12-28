@@ -4478,15 +4478,6 @@ pub(crate) fn compose_document(
             let mut after_image_line = false;
             // L-IMGFLOW (R-30): the width of the blanks between two images.
             let mut blank_tw = 0;
-            // L-NBSPGLUE (re-diagnosis): whether the paragraph's flow
-            // truly ends on a plain text segment - the tail machine
-            // may fire only there (a math zone, an image or an empty
-            // trailing unit after the whitespace makes it
-            // mid-paragraph: the convergent ordinary law owns it, the
-            // L6-236 census artifact).
-            let glue_final = segment_list.last().is_some_and(|segment| {
-                !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
-            });
             // L-FLOATBESIDE and L-BESIDEPAGE: the table and the figure stay
             // on the page a break closes.
             if resolved.page_break_before == Some(true) {
@@ -4523,10 +4514,7 @@ pub(crate) fn compose_document(
                 }
             }
             for (number, segment) in segment_list.iter().enumerate() {
-                // L-NBSPGLUE: this segment is the paragraph's final
-                // flow content (the loop-level flag plus the
-                // position).
-                let seg_final = glue_final && number + 1 == segment_list.len();
+                let seg_final = ends_flow(&segment_list, number);
                 // T29c: a unit a hard break opened starts a fresh
                 // line - no inline graft may cross it.
                 if segment.after_line_break || segment.after_page_break {
@@ -5526,6 +5514,7 @@ pub(crate) fn compose_document(
                         })?
                     }
                 };
+                walk.settle_blank_tail(number + 1 == segment_list.len(), &mut pairs, &mut table)?;
                 // The lines with a tab keep the whole thread (declared
                 // lacuna, R-29); the text behind them finds the region.
                 if let Some(mut bands) = tab_bands.take() {
@@ -12184,16 +12173,8 @@ fn compose_cell_paragraph(
     // keeps the paragraph in the layout (the T22f pattern).
     let mut image_produced = false;
     let mut prev_image_produced;
-    // L-NBSPGLUE (re-diagnosis): the cell paragraph's flow ends on a
-    // plain text segment (the L6-236 shape - a zone after the tail -
-    // reads mid-paragraph here, the machine stays off).
-    let glue_final = segment_list.last().is_some_and(|segment| {
-        !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
-    });
     for (number, segment) in segment_list.iter().enumerate() {
-        // L-NBSPGLUE: this segment is the paragraph's final flow
-        // content.
-        let seg_final = glue_final && number + 1 == segment_list.len();
+        let seg_final = ends_flow(&segment_list, number);
         // L-BRCELL (G3, the diag-c6 verbale family F1): a unit a
         // hard break opened starts a fresh line - no inline graft
         // may cross it, the body's own T29c reset mirrored. Without
@@ -12721,11 +12702,16 @@ fn compose_cell_paragraph(
                 fonts,
                 seg_final,
             )?;
+            walk.settle_blank_tail(number + 1 == segment_list.len(), &mut pairs, fonts)?;
             if let Some(metrics) = walk.blank_break_metrics(segment, fonts)? {
                 for (flow, _) in &mut pairs {
                     flow.metrics = metrics;
                 }
-            } else if segment.is_space_only() && segment.image.is_none() && segment.math.is_none() {
+            } else if segment.is_space_only()
+                && segment.break_run.is_none()
+                && segment.image.is_none()
+                && segment.math.is_none()
+            {
                 let mark = walk.pilcrow_metrics(fonts)?;
                 for (flow, _) in &mut pairs {
                     flow.metrics = merge_metrics(flow.metrics, mark);
@@ -14525,6 +14511,25 @@ impl Walk<'_> {
         (segment.after_line_break && blank)
             .then(|| self.pilcrow_metrics(table))
             .transpose()
+    }
+
+    /// The blank line behind the last NBSP of a paragraph (L-NBSPGLUE) is as
+    /// tall as the paragraph mark (`sonda508.py`).
+    fn settle_blank_tail(
+        &self,
+        closes_paragraph: bool,
+        pairs: &mut [(LineFlow, ComposedLine)],
+        table: &mut FontTable,
+    ) -> Result<(), EngineError> {
+        if closes_paragraph
+            && pairs.len() > 1
+            && let Some((flow, line)) = pairs.last_mut()
+            && !line.glyphs.is_empty()
+            && line.glyphs.iter().all(|glyph| glyph.stretchable)
+        {
+            flow.metrics = self.pilcrow_metrics(table)?;
+        }
+        Ok(())
     }
 
     /// The run in its paragraph; in a cell, over the text of the table
@@ -17427,6 +17432,18 @@ fn settle_image_lines(
 
 /// The composed lines of one segment.
 type SegmentLines = Vec<(LineFlow, ComposedLine)>;
+
+/// Whether the text of a segment ends the paragraph or stands before a line
+/// break (L-NBSPGLUE): its blank tail keeps lines of its own there. An image
+/// or a formula after the text keeps the flow open.
+fn ends_flow(segments: &[Segment<'_>], number: usize) -> bool {
+    let segment = &segments[number];
+    let closed = match segments.get(number + 1) {
+        Some(next) => next.after_line_break,
+        None => true,
+    };
+    closed && !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
+}
 
 /// The lines of a text that continues `line`, whether the first one fits the
 /// `remaining_pt` of its room, and whether it does so through the budget of
@@ -20546,12 +20563,6 @@ fn compose_textbox_paragraph(
     // the before suppression.
     let before_ctx = resolved.contextual_spacing.unwrap_or(false);
     let mut prev_metrics: Option<LineMetrics> = None;
-    // L-NBSPGLUE (re-diagnosis): the box paragraph's flow ends on a
-    // plain text segment (an image or a zone after the tail keeps the
-    // machine off).
-    let glue_final = segment_list.last().is_some_and(|segment| {
-        !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
-    });
     // G3 (lotto 33, law L-TXBX-BOUNDARY): the exit metrics of a
     // paragraph that landed no line but advanced a hard break.
     let mut break_exit: Option<LineMetrics> = None;
@@ -20670,8 +20681,9 @@ fn compose_textbox_paragraph(
                 number,
                 first_box.as_ref(),
                 table,
-                glue_final && number + 1 == segment_list.len(),
+                ends_flow(&segment_list, number),
             )?;
+            walk.settle_blank_tail(number + 1 == segment_list.len(), &mut pairs, table)?;
             if let Some(metrics) = blank {
                 for (flow, _) in &mut pairs {
                     flow.metrics = metrics;
