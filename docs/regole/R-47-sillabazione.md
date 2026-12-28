@@ -23,6 +23,12 @@ entra, si va a capo come senza sillabazione.
 nessun limite. Un paragrafo che dichiara `w:suppressAutoHyphens w:val="0"`, da sé o dallo stile, non conosce né zona né
 limite. Un taglio sul confine fra due formattazioni chiede che lo spazio superi la zona anche in quel punto.
 
+**Il paragrafo che la chiede da solo (28 dicembre 2026).** `w:suppressAutoHyphens w:val="0"`, da sé o dallo stile, accende la sillabazione anche
+se il documento non ha `w:autoHyphenation` o lo spegne. In quel caso non contano nemmeno zona, limite e `w:doNotHyphenateCaps`. Vale nel corpo,
+nelle celle, nel piè di pagina e in ogni modalità. Evidenza: `sonda461.py`, 32 casi su 40; gli altri sono lingue diverse dall'inglese (lacuna qui
+sotto), due tagli in una cella larga poche lettere e un testo in `w:caps`, che LibreOffice divide una volta sola. Documento: L4-156, 100% di righe
+uguali.
+
 **Indirizzi.** Un testo con `://`, che comincia con `www.` o che è un indirizzo di posta resta intero.
 
 **Barra.** Dove si dividono le parole, la riga può finire dopo `/`, `?` o `!` senza la soglia di R-03; gli indirizzi la
