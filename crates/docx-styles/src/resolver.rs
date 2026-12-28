@@ -507,7 +507,13 @@ impl Styles {
         let numberings = match pkg.numbering_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
-                crate::numbering::parse_numberings(&xml, &part.name, &style_num_ids)?
+                let links = pkg.relationships(&part.name).unwrap_or(&[]);
+                let media = |id: &str| {
+                    let link = links.iter().find(|link| link.id == id);
+                    link.filter(|link| link.mode == ooxml_pkg::TargetMode::Internal)
+                        .map(|link| link.target.clone())
+                };
+                crate::numbering::parse_numberings(&xml, &part.name, &style_num_ids, &media)?
             }
             None => HashMap::new(),
         };
@@ -1146,6 +1152,15 @@ impl Styles {
     /// 0) - the T12f suppression applies and no marker renders.
     pub fn numbering_instance(&self, num_id: u32) -> Option<&NumberingInstance> {
         self.numberings.get(&num_id)
+    }
+
+    /// The media parts of the picture bullets, sorted (L-PICBULLET, R-05).
+    pub fn picture_bullets(&self) -> std::collections::BTreeSet<&str> {
+        self.numberings
+            .values()
+            .flat_map(|instance| instance.levels.values())
+            .filter_map(|level| Some(level.picture.as_ref()?.part.as_str()))
+            .collect()
     }
 
     /// G3 (law L-LISTSPACING, `TMP\g3\diag-c2\verbale.md` law 2):

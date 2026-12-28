@@ -220,6 +220,19 @@ pub struct NumberingLevel {
     /// The level `w:rPr` declares `w:vertAlign` (L-POSITION, I-03
     /// amendment): the marker ignores the lowering of the paragraph style.
     pub marker_on_baseline: bool,
+    /// The picture that takes the place of the text (`w:lvlPicBulletId`,
+    /// law L-PICBULLET, R-05).
+    pub picture: Option<PictureBullet>,
+}
+
+/// The picture of a `w:numPicBullet` (law L-PICBULLET, R-05).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PictureBullet {
+    /// The media part.
+    pub part: String,
+    /// The declared size: only its proportion counts.
+    pub width: Twips,
+    pub height: Twips,
 }
 
 /// The `w:suff` separator of a numbering level (DOCX-NEW causa 13,
@@ -347,7 +360,9 @@ pub(crate) fn parse_numberings(
     xml: &str,
     part: &str,
     style_num_ids: &HashMap<String, u32>,
+    media: &dyn Fn(&str) -> Option<String>,
 ) -> Result<HashMap<u32, NumberingInstance>, StylesError> {
+    let mut pictures: HashMap<String, PictureBullet> = HashMap::new();
     let mut scanner = Scanner::new(xml, part);
     let mut abstracts: HashMap<u32, BTreeMap<u32, NumberingLevel>> = HashMap::new();
     let mut links: HashMap<u32, String> = HashMap::new();
@@ -361,6 +376,15 @@ pub(crate) fn parse_numberings(
             _ => continue,
         };
         match element.name().as_ref() {
+            "w:numPicBullet" if !empty => {
+                let id = attribute(&scanner, element, "w:numPicBulletId")?;
+                if let (Some(id), Some(mut picture)) = (id, parse_picture_bullet(&mut scanner)?)
+                    && let Some(part) = media(&picture.part)
+                {
+                    picture.part = part;
+                    pictures.insert(id, picture);
+                }
+            }
             "w:abstractNum" => {
                 let id = attribute_u32(&scanner, element, "w:abstractNumId")?;
                 match id {
@@ -399,6 +423,15 @@ pub(crate) fn parse_numberings(
             // skip here (skipping would swallow the whole part).
             _ => {}
         }
+    }
+
+    let levels = abstracts.values_mut().flat_map(BTreeMap::values_mut);
+    let overrides = nums.iter_mut().flat_map(|num| num.3.values_mut());
+    for level in levels.chain(overrides) {
+        level.picture = level
+            .picture
+            .take()
+            .and_then(|picture| pictures.get(&picture.part).cloned());
     }
 
     // The numId -> abstractNum map the link resolution reads (the
@@ -498,6 +531,60 @@ fn parse_abstract_body(
     }
 }
 
+/// One `w:numPicBullet`: the VML shape with its size and the relationship
+/// of its picture.
+fn parse_picture_bullet(scanner: &mut Scanner<'_>) -> Result<Option<PictureBullet>, StylesError> {
+    let depth = scanner.depth;
+    let (mut size, mut relationship) = (None, None);
+    loop {
+        let event = scanner.next()?;
+        let element = match &event {
+            Event::Start(element) | Event::Empty(element) => element,
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => continue,
+        };
+        match element.name().as_ref() {
+            "v:shape" | "v:rect" => {
+                if let Some(style) = attribute(scanner, element, "style")? {
+                    size = Some((style_twips(&style, "width"), style_twips(&style, "height")));
+                }
+            }
+            "v:imagedata" => relationship = attribute(scanner, element, "r:id")?,
+            _ => {}
+        }
+    }
+    let (Some((Some(width), Some(height))), Some(part)) = (size, relationship) else {
+        return Ok(None);
+    };
+    Ok(Some(PictureBullet {
+        part,
+        width,
+        height,
+    }))
+}
+
+/// A positive length of a VML `style`.
+fn style_twips(style: &str, property: &str) -> Option<Twips> {
+    let value = style.split(';').find_map(|entry| {
+        let (name, value) = entry.split_once(':')?;
+        (name.trim() == property).then(|| value.trim())
+    })?;
+    let unit = value.find(|c: char| c.is_ascii_alphabetic());
+    let (number, unit) = value.split_at(unit.unwrap_or(value.len()));
+    let twips = match unit {
+        "in" => 1440.0,
+        "cm" => 1440.0 / 2.54,
+        "mm" => 144.0 / 2.54,
+        "px" => 15.0,
+        _ => 20.0,
+    };
+    let length = number.trim().parse::<f64>().ok()? * twips;
+    (1.0..1.0e6)
+        .contains(&length)
+        .then(|| Twips::new(length.round() as i32))
+}
+
 /// One `w:lvl` block: start, format, text and the `w:ind` geometry
 /// of the level.
 fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel, StylesError> {
@@ -518,6 +605,7 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
         marker_on_baseline: false,
         marker_italic: None,
         marker_color: None,
+        picture: None,
     };
     if empty {
         return Ok(level);
@@ -595,6 +683,15 @@ fn parse_level_fields(
                 if let Some(value) = attribute(scanner, element, "w:val")? {
                     level.number_side = NumberSide::from_raw(&value);
                 }
+                scanner.skip_content(self_empty)?;
+            }
+            // The part name waits for the relationships of the numbering.
+            "w:lvlPicBulletId" => {
+                level.picture = attribute(scanner, element, "w:val")?.map(|id| PictureBullet {
+                    part: id,
+                    width: Twips::new(0),
+                    height: Twips::new(0),
+                });
                 scanner.skip_content(self_empty)?;
             }
             "w:pPr" => parse_level_ind(scanner, self_empty, level)?,

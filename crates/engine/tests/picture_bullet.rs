@@ -53,6 +53,10 @@ fn compose(numbering: &str, body: &str, media: Vec<u8>) -> Composed {
     let mut spec = DocxSpec::a4(&["Body text"])
         .with_extra_body(body)
         .with_numbering(numbering)
+        .with_settings(&format!(
+            r#"<w:settings xmlns:w="{}"><w:defaultTabStop w:val="720"/></w:settings>"#,
+            support::W_NS
+        ))
         .with_media("word/media/bullet.png", media);
     spec.part_rels.push((
         "word/numbering.xml".to_string(),

@@ -512,6 +512,7 @@ fn the_numbering_marker_keeps_natural_advances() {
     // its natural advances, untouched by the law; the text follows
     // the biased origin.
     let marker = MarkerRun {
+        picture: None,
         run: run(0),
         // The placement law never reads the marker metrics (the
         // T28v field feeds the composition merge, not the pen).
