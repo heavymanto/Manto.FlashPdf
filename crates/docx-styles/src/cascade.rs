@@ -219,7 +219,10 @@ impl CascadeParagraph {
     pub(crate) fn finish(&self, direct: &ParagraphProps) -> ParagraphProps {
         ParagraphProps {
             alignment: direct.alignment.or(self.alignment),
-            line_spacing: direct.line_spacing.or(self.line_spacing),
+            line_spacing: direct
+                .line_spacing
+                .or(self.line_spacing)
+                .map(percent_or_single),
             spacing_before: direct.spacing_before.or(self.spacing_before),
             spacing_after: direct.spacing_after.or(self.spacing_after),
             // G3 (law L-IND-PERSIDE, verbale
@@ -577,6 +580,15 @@ impl CascadeTable {
                 mine.keep_next = theirs.keep_next;
             }
         }
+    }
+}
+
+/// A multiple of 0 or 1 parts of 240 rounds to no percentage: the line is
+/// single (`sonda497.py`, R-37).
+fn percent_or_single(spacing: LineSpacing) -> LineSpacing {
+    match spacing {
+        LineSpacing::Multiple(ratio) if (0.0..0.005).contains(&ratio) => LineSpacing::Multiple(1.0),
+        _ => spacing,
     }
 }
 

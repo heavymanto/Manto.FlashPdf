@@ -11919,14 +11919,14 @@ fn snap_to_grid(mut layout: LayoutDocument) -> LayoutDocument {
     let pitch_of = |section: usize| pitches.get(section).copied().flatten();
     for paragraph in &mut layout.paragraphs {
         if let Some(pitch) = pitch_of(paragraph.section) {
-            snap_lines(&mut paragraph.lines, paragraph.line_rule, pitch);
+            snap_lines(&mut paragraph.lines, &mut paragraph.line_rule, pitch);
         }
     }
     for table in &mut layout.tables {
         if let Some(pitch) = pitch_of(table.section) {
             for row in &mut table.rows {
                 for paragraph in row.cells.iter_mut().flat_map(|cell| &mut cell.paragraphs) {
-                    snap_lines(&mut paragraph.lines, paragraph.line_rule, pitch);
+                    snap_lines(&mut paragraph.lines, &mut paragraph.line_rule, pitch);
                 }
             }
         }
@@ -11935,16 +11935,27 @@ fn snap_to_grid(mut layout: LayoutDocument) -> LayoutDocument {
 }
 
 /// Each line grows to whole grid cells, its text in the middle.
-fn snap_lines(lines: &mut [LineFlow], rule: LineRule, pitch_tw: i32) {
+fn snap_lines(lines: &mut [LineFlow], line_rule: &mut LineRule, pitch_tw: i32) {
+    // On the grid less than the single is the single (`sonda497.py`).
+    let below_single = matches!(*line_rule, LineRule::Auto { line } if (0..240).contains(&line));
+    if below_single {
+        *line_rule = LineRule::Auto { line: 240 };
+    }
+    let rule = *line_rule;
     let floor_tw = match rule {
         LineRule::Auto { line } if line >= 240 => 0,
-        LineRule::AtLeast { twips } => twips,
+        // A minimum of zero leaves the grid (`sonda496.py`).
+        LineRule::AtLeast { twips } if twips > 0 => twips,
         _ => return,
     };
     for line in lines {
         let starts_with_image = line.image_height_tw.is_some();
         let metrics = &mut line.metrics;
         if starts_with_image {
+            if below_single {
+                // The height the rule would have scaled.
+                metrics.single_tw = 0;
+            }
             snap_image_line(metrics, rule, pitch_tw, floor_tw);
             continue;
         }
