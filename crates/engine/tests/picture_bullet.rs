@@ -143,3 +143,13 @@ fn an_unreadable_picture_keeps_the_sign() {
     let item = composed.document.pages[0].lines.last().expect("the item");
     assert_eq!(item.runs.len(), 2, "the sign and the text");
 }
+
+#[test]
+fn an_unused_picture_stays_out_of_the_document() {
+    let plain = "<w:p><w:r><w:t>Plain</w:t></w:r></w:p>";
+    for media in [flat_png(6, 3, 2, 0x7B), b"nothing".to_vec()] {
+        let composed = compose(&numbering(11, 11, "left"), plain, media);
+        assert!(composed.document.images.is_empty());
+        assert_eq!(composed.decision, FallbackDecision::Convert);
+    }
+}
