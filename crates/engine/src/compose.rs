@@ -14471,7 +14471,10 @@ impl Walk<'_> {
         let ruled = contents.any(|content| {
             matches!(content, RunContent::Textbox(shape) if shape.position.horizontal_rule)
         });
-        let probe = self.paragraph.mark.clone().filter(|_| !ruled);
+        // L-C2 (R-04): the mark of a heading a contents field names reads
+        // its style alone.
+        let plain = ruled || self.paragraph.after_toc_field;
+        let probe = self.paragraph.mark.clone().filter(|_| !plain);
         self.pilcrow_metrics_of(&probe.unwrap_or_default(), table)
     }
 

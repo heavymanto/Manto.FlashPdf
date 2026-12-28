@@ -297,6 +297,7 @@ impl Shaper {
                 // G3 (lotto 19, law L-NOBREAKHYPHEN): the element's
                 // own chunk rides its flag (a missing entry reads
                 // breakable, so every other caller is unchanged).
+                control: run.advance_tw.is_some_and(|advance| advance > 0),
                 no_break_hyphen: no_break_hyphen.get(run_index).copied().unwrap_or(false),
             });
 

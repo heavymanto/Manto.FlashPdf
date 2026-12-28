@@ -500,7 +500,8 @@ Un testo che finisce con spazi non separabili seguiti da spazi normali chiude co
 - anche prima di un a capo (`w:br`), non solo a fine paragrafo;
 - la riga che chiude il paragrafo è alta quanto il segno di paragrafo, quella prima di un a capo quanto il proprio testo.
 
-Nei paragrafi giustificati la riga in più non c'è, come già scritto.
+Nei paragrafi giustificati la riga in più non c'è, come già scritto. Una casella di spunta conta come testo, non come spazio (`sonda510.py`,
+documento L4-103).
 Evidenza: `sonda506.py`, `sonda507.py` (88 casi su 90), `sonda508.py`. Documento: L3-35. Test: `shaping/tests/nbsp_glue.rs`,
 `engine/tests/nbsp_glue_gates.rs`.
 **Lacune:** l'altezza delle righe di sole tabulazioni con spazi, o prima di un a capo; in un paragrafo giustificato «parola spazio

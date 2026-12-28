@@ -744,9 +744,10 @@ impl ShapedText {
     }
 
     /// Whether the glyph at `index` is tail whitespace of either
-    /// kind (L-NBSPGLUE): a plain space or an NBSP.
+    /// kind (L-NBSPGLUE): a plain space or an NBSP, not a check box.
     fn is_tail_whitespace(&self, index: usize) -> bool {
-        self.is_space_glyph(index) || self.is_nbsp_glyph(index)
+        !self.runs[self.glyphs[index].run].control
+            && (self.is_space_glyph(index) || self.is_nbsp_glyph(index))
     }
 
     /// The paragraph-end NBSP glue tail (L-NBSPGLUE): the trailing

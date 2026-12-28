@@ -416,6 +416,9 @@ pub(crate) struct RunInfo {
     /// whose owning glyph belongs to a flagged run (a flagged run is
     /// the element's own chunk, its text exactly "-").
     pub(crate) no_break_hyphen: bool,
+    /// A control of a fixed width (a check box): its placeholder is no
+    /// blank of the paragraph tail (L-NBSPGLUE).
+    pub(crate) control: bool,
 }
 
 /// One shaped glyph (internal): the byte range of the text it covers
