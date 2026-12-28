@@ -11919,14 +11919,14 @@ fn snap_to_grid(mut layout: LayoutDocument) -> LayoutDocument {
     let pitch_of = |section: usize| pitches.get(section).copied().flatten();
     for paragraph in &mut layout.paragraphs {
         if let Some(pitch) = pitch_of(paragraph.section) {
-            snap_lines(&mut paragraph.lines, paragraph.line_rule, pitch);
+            snap_lines(&mut paragraph.lines, &mut paragraph.line_rule, pitch);
         }
     }
     for table in &mut layout.tables {
         if let Some(pitch) = pitch_of(table.section) {
             for row in &mut table.rows {
                 for paragraph in row.cells.iter_mut().flat_map(|cell| &mut cell.paragraphs) {
-                    snap_lines(&mut paragraph.lines, paragraph.line_rule, pitch);
+                    snap_lines(&mut paragraph.lines, &mut paragraph.line_rule, pitch);
                 }
             }
         }
@@ -11935,17 +11935,30 @@ fn snap_to_grid(mut layout: LayoutDocument) -> LayoutDocument {
 }
 
 /// Each line grows to whole grid cells, its text in the middle.
-fn snap_lines(lines: &mut [LineFlow], rule: LineRule, pitch_tw: i32) {
+fn snap_lines(lines: &mut [LineFlow], line_rule: &mut LineRule, pitch_tw: i32) {
+    // On the grid less than the single is the single (`sonda497.py`).
+    let below_single = matches!(*line_rule, LineRule::Auto { line } if (0..240).contains(&line));
+    if below_single {
+        *line_rule = LineRule::Auto { line: 240 };
+    }
+    let rule = *line_rule;
     let floor_tw = match rule {
         LineRule::Auto { line } if line >= 240 => 0,
-        LineRule::AtLeast { twips } => twips,
+        // A minimum of zero leaves the grid (`sonda496.py`).
+        LineRule::AtLeast { twips } if twips > 0 => twips,
         _ => return,
     };
-    for line in lines
-        .iter_mut()
-        .filter(|line| line.image_height_tw.is_none())
-    {
+    for line in lines {
+        let starts_with_image = line.image_height_tw.is_some();
         let metrics = &mut line.metrics;
+        if starts_with_image {
+            if below_single {
+                // The height the rule would have scaled.
+                metrics.single_tw = 0;
+            }
+            snap_image_line(metrics, rule, pitch_tw, floor_tw);
+            continue;
+        }
         let natural_tw = round_twips(metrics.ascent_pt + metrics.descent_pt);
         let cells = natural_tw.saturating_add(pitch_tw - 1) / pitch_tw;
         let box_tw = cells.max(1).saturating_mul(pitch_tw).max(floor_tw);
@@ -11957,6 +11970,29 @@ fn snap_lines(lines: &mut [LineFlow], rule: LineRule, pitch_tw: i32) {
         metrics.ambient_ascent_pt += above_pt;
         metrics.descent_pt += f64::from(spare_tw - above_tw) / 20.0;
         metrics.single_tw = metrics.single_tw.max(floor_tw);
+    }
+}
+
+/// A line that starts with an image grows to whole grid cells with the
+/// image at the top (`sonda494.py`); only the room a minimum height leaves
+/// is halved.
+fn snap_image_line(metrics: &mut LineMetrics, rule: LineRule, pitch_tw: i32, floor_tw: i32) {
+    // Without text the share of the multiple is in the descent already.
+    let shared = metrics.single_tw == 0 && matches!(rule, LineRule::Auto { line } if line > 240);
+    let below_pt = if shared { 0.0 } else { metrics.descent_pt };
+    let own_tw = round_twips(metrics.ascent_pt + below_pt);
+    let natural_tw = own_tw.max(floor_tw).max(1);
+    let cells = natural_tw.saturating_add(pitch_tw - 1) / pitch_tw;
+    let box_tw = cells.saturating_mul(pitch_tw);
+    let above_tw = if floor_tw > own_tw {
+        (box_tw - floor_tw) / 2
+    } else {
+        0
+    };
+    metrics.ascent_pt += f64::from(above_tw) / 20.0;
+    metrics.descent_pt += f64::from(box_tw - own_tw - above_tw) / 20.0;
+    if floor_tw > 0 {
+        metrics.single_tw = box_tw;
     }
 }
 

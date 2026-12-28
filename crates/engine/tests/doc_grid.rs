@@ -18,7 +18,7 @@
 mod support;
 
 use engine::{Engine, EngineOptions};
-use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, ttf};
 
 const RPR: &str = concat!(
     r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
@@ -68,6 +68,27 @@ fn cell(content: &str) -> String {
     )
 }
 
+/// A paragraph with an inline image of `height` twips, `text` behind it.
+fn picture(height: i32, spacing: &str, text: &str) -> String {
+    let text = match text {
+        "" => String::new(),
+        text => format!("<w:r>{RPR}<w:t>{text}</w:t></w:r>"),
+    };
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" {}/></w:pPr><w:r><w:drawing>"#,
+            r#"<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="635000" cy="{}"/>"#,
+            r#"<wp:docPr id="1" name="p"/><a:graphic><a:graphicData "#,
+            r#"uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>"#,
+            r#"<pic:blipFill><a:blip r:embed="rIdMedia1"/></pic:blipFill></pic:pic></a:graphicData>"#,
+            r#"</a:graphic></wp:inline></w:drawing></w:r>{}</w:p>"#
+        ),
+        spacing,
+        height * 635,
+        text
+    )
+}
+
 /// The first three baselines below the 1000 top margin, on a 312 grid.
 fn baselines(name: &str, body: &str) -> Vec<i32> {
     baselines_on(312, name, body)
@@ -89,6 +110,7 @@ fn baselines_on(pitch: i32, name: &str, body: &str) -> Vec<i32> {
     let spec = DocxSpec::a4(&[])
         .with_extra_body(body)
         .with_styles(&styles())
+        .with_media("word/media/image1.png", flat_png(4, 4, 2, 0x7B))
         .with_sectpr(&section);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
@@ -150,4 +172,79 @@ fn a_line_leaves_its_odd_twip_below() {
         baselines_on(313, "docgrid-odd-rows", &rows),
         [222, 535, 848]
     );
+}
+
+#[test]
+fn a_line_that_starts_with_an_image_takes_whole_cells() {
+    // `sonda494.py`: the image stays at the top, the room is left below.
+    let below = |height: i32, spacing: &str| {
+        let body = picture(height, spacing, "") + &paras("");
+        let expected = baselines("docgrid-image", &body)[0];
+        let in_cell = baselines("docgrid-image-cell", &cell(&body))[0];
+        assert_eq!(in_cell, expected, "cell {height} {spacing}");
+        expected - 222
+    };
+    assert_eq!(below(100, ""), 312);
+    assert_eq!(below(312, ""), 312);
+    assert_eq!(below(320, ""), 624);
+    assert_eq!(below(800, ""), 936);
+    assert_eq!(below(800, r#"w:line="300" w:lineRule="atLeast""#), 936);
+    assert_eq!(below(800, r#"w:line="1200" w:lineRule="atLeast""#), 1248);
+    // The share of the multiple is the one of the text line.
+    assert_eq!(below(800, r#"w:line="360" w:lineRule="auto""#), 936 + 110);
+
+    let beside = picture(800, "", "AB") + &paras("");
+    assert_eq!(
+        baselines("docgrid-image-text", &beside)[..2],
+        [800, 936 + 222]
+    );
+    let tall = picture(800, r#"w:line="1200" w:lineRule="atLeast""#, "AB") + &paras("");
+    assert_eq!(
+        baselines("docgrid-image-least", &tall)[..2],
+        [24 + 800, 1248 + 222]
+    );
+}
+
+#[test]
+fn a_least_height_of_zero_leaves_the_grid() {
+    // `sonda496.py`: natural lines, 220 tall with the baseline at 176.
+    let none = r#"w:line="0" w:lineRule="atLeast""#;
+    let text = paras(none);
+    assert_eq!(baselines("docgrid-zero", &text), [176, 396, 616]);
+    assert_eq!(
+        baselines("docgrid-zero-cell", &cell(&text)),
+        [176, 396, 616]
+    );
+    let image = picture(320, none, "") + &paras("");
+    assert_eq!(baselines("docgrid-zero-image", &image)[0], 320 + 222);
+    let one = paras(r#"w:line="1" w:lineRule="atLeast""#);
+    assert_eq!(baselines("docgrid-one", &one), [222, 534, 846]);
+}
+
+#[test]
+fn a_multiple_below_the_single_is_the_single_on_the_grid() {
+    // `sonda497.py`.
+    for line in [0, 1, 60, 200] {
+        let spacing = format!(r#"w:line="{line}" w:lineRule="auto""#);
+        assert_eq!(
+            baselines("docgrid-below", &paras(&spacing)),
+            [222, 534, 846],
+            "{line}"
+        );
+        let image = picture(800, &spacing, "") + &paras("");
+        assert_eq!(
+            baselines("docgrid-below-image", &image)[0],
+            936 + 222,
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_multiple_of_zero_is_the_single() {
+    // `sonda497.py`, without a grid: 0 and 1 give no percentage at all.
+    for line in [0, 1] {
+        let text = paras(&format!(r#"w:line="{line}" w:lineRule="auto""#));
+        assert_eq!(baselines_on(0, "nogrid-zero", &text), [176, 396, 616]);
+    }
 }
