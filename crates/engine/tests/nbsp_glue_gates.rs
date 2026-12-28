@@ -203,3 +203,49 @@ fn math_zone_after_the_tail_disables_the_glue() {
     assert_eq!(glyph_count(&lines[0]), 8, "\"return\" + NBSP + SP inline");
     assert_eq!(lines[0].math.len(), 1, "the zone rides the line");
 }
+
+/// The step from the first line of `parts`, parted by line breaks, to the
+/// paragraph below.
+fn step_below(parts: &[&str], in_cell: bool) -> i32 {
+    let dir = TempDir::new("glue-before-break");
+    let text = |text: &str| format!(r#"<w:t xml:space="preserve">{text}</w:t>"#);
+    let runs: Vec<String> = parts.iter().map(|part| text(part)).collect();
+    let run = |content: &str| {
+        format!(
+            concat!(
+                r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+                r#"<w:sz w:val="22"/></w:rPr>{}</w:r></w:p>"#
+            ),
+            content
+        )
+    };
+    let mut body = run(&text("top")) + &run(&runs.join("<w:br/>")) + &run(&text("end"));
+    if in_cell {
+        body = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr>"#,
+                r#"<w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc>"#,
+                r#"<w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl>"#
+            ),
+            body
+        );
+    }
+    let composed = compose(&dir, &body, Some(MODE_15), false, false);
+    let lines = &composed.document.pages[0].lines;
+    let (first, last) = (&lines[0], &lines[lines.len() - 1]);
+    last.baseline_tw.get() - first.baseline_tw.get()
+}
+
+#[test]
+fn a_blank_tail_before_a_line_break_keeps_its_line() {
+    for in_cell in [false, true] {
+        let line = step_below(&["aa", "bb", "cc"], in_cell) - step_below(&["aa", "bb"], in_cell);
+        assert!(line > 0);
+        for tail in ["bb\u{a0} ", "\u{a0} "] {
+            let plain = step_below(&["aa", "bb", "cc"], in_cell);
+            assert_eq!(step_below(&["aa", tail, "cc"], in_cell), plain + line);
+            let plain = step_below(&["aa", "bb"], in_cell);
+            assert_eq!(step_below(&["aa", tail], in_cell), plain + line);
+        }
+    }
+}
