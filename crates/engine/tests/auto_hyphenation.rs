@@ -174,6 +174,22 @@ fn a_paragraph_that_asks_for_it_knows_no_zone_and_no_limit() {
 }
 
 #[test]
+fn a_paragraph_that_asks_for_it_needs_no_word_of_the_document() {
+    // `sonda461.py`; carrier L4-156.
+    let asks = r#"<w:suppressAutoHyphens w:val="0"/>"#;
+    let divided = ["the recommend-", "ations"];
+    let off = r#"<w:autoHyphenation w:val="0"/>"#;
+    let zone = r#"<w:hyphenationZone w:val="1500"/>"#;
+    for settings in ["", off, zone] {
+        assert_eq!(lines(settings, 14, &para(asks, "", TEXT)), divided);
+    }
+    // Nor does the refusal of the capitals count.
+    let refuses = "<w:doNotHyphenateCaps/>";
+    let capitals = para(asks, "", "the RECOMMENDATIONS");
+    assert_eq!(lines(refuses, 14, &capitals), ["the RECOMMEND-", "ATIONS"]);
+}
+
+#[test]
 fn only_the_word_that_overflows_is_divided() {
     // The first word fits: nothing of the second one does.
     let body = para("", "", "the recommendations:communications");
