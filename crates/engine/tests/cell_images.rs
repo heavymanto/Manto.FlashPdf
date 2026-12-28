@@ -611,3 +611,77 @@ fn a_margin_anchored_cell_image_clamps_to_the_cell_right_edge() {
     // margin 108 = 4567): 720 + 4567 - 3000 = 2287.
     assert_eq!(floating[0].x_tw, Twips::new(720 + 4567 - 3000));
 }
+
+/// An image paragraph of a cell: `i` a 1000 x 500 image, `s` a space, any
+/// other sign a word. Images as (x, baseline), words as (x, baseline).
+fn cell_row(ppr: &str, sequence: &str) -> [Vec<(i32, i32)>; 2] {
+    let dir = TempDir::new("cell-row");
+    let image = inline_drawing("rIdMedia1")
+        .replace("1905000", "635000")
+        .replace("952500", "317500");
+    let text = |text: &str| {
+        format!(
+            concat!(
+                r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/></w:rPr>"#,
+                r#"<w:t xml:space="preserve">{}</w:t></w:r>"#
+            ),
+            text
+        )
+    };
+    let runs: String = sequence
+        .chars()
+        .map(|sign| match sign {
+            'i' => image.clone(),
+            's' => text(" "),
+            _ => text("AB"),
+        })
+        .collect();
+    let body = table_with_cell(&format!("<w:p><w:pPr>{ppr}</w:pPr>{runs}</w:p>"));
+    let media = vec![("word/media/image1.png".to_string(), flat_png(6, 3, 2, 0x7B))];
+    let composed = fixture(&dir, media, &body);
+    let lines = composed.document.pages.iter().flat_map(|page| &page.lines);
+    let (mut images, mut words) = (Vec::new(), Vec::new());
+    for line in lines.skip(1) {
+        let baseline = line.baseline_tw.get();
+        images.extend(line.images.iter().map(|i| (i.x_tw.get(), baseline)));
+        words.extend(line.runs.iter().map(|run| (run.x_tw.get(), baseline)));
+    }
+    [images, words]
+}
+
+#[test]
+fn the_text_after_a_cell_image_stays_on_its_line() {
+    // `sonda498.py`, L-IMGLINE and L-IMGROW (R-30) in a cell.
+    let [images, words] = cell_row("", "it");
+    let (left, baseline) = images[0];
+    assert_eq!(words, [(left + 1000, baseline)]);
+
+    let [images, words] = cell_row("", "tit");
+    assert_eq!(images[0].1, words[0].1);
+    assert_eq!(words[1], (images[0].0 + 1000, words[0].1));
+
+    let [images, words] = cell_row("", "iit");
+    assert_eq!(images, [(left, baseline), (left + 1000, baseline)]);
+    assert_eq!(words, [(left + 2000, baseline)]);
+
+    let [images, words] = cell_row("", "itit");
+    assert_eq!(images[0], (left, baseline));
+    assert_eq!(images[1].1, baseline);
+    assert_eq!(words[1], (images[1].0 + 1000, baseline));
+
+    // Five images fill two rows of the 4459 wide box.
+    let [images, _] = cell_row("", "iiiii");
+    assert_eq!(images[3], (left + 3000, baseline));
+    assert_eq!(images[4].0, left);
+    assert!(images[4].1 > baseline);
+}
+
+#[test]
+fn a_row_of_a_cell_is_aligned_as_a_whole() {
+    let [images, words] = cell_row("", "it");
+    let (left, text_left) = (images[0].0, words[0].0);
+    let [images, words] = cell_row(r#"<w:jc w:val="center"/>"#, "it");
+    let shift = images[0].0 - left;
+    assert!(shift > 1000, "{shift}");
+    assert_eq!(words[0].0 - text_left, shift);
+}
