@@ -292,3 +292,27 @@ fn a_paragraph_before_the_field_resolves_from_the_style() {
         "the style before (320) replaces the direct (280) even BEFORE the field"
     );
 }
+
+#[test]
+fn only_the_headings_the_field_names_resolve_from_the_style() {
+    // `sonda474.py`, `sonda475.py`; carriers L6-241 ("Heading 9,1") and
+    // L4-105 (styles of its own, "Level 1,1").
+    let step = |mapping: &str, tag: &str| {
+        let field = TOC_FIELD.replace("Heading 3,3,", mapping);
+        body_to_h3_step(&compose(
+            &TempDir::new(tag),
+            &(field + &body(240, 240) + &h3(280)),
+        ))
+    };
+    let direct = body_to_h3_step(&compose(
+        &TempDir::new("toc-names-none"),
+        &(body(240, 240) + &h3(280)),
+    ));
+    assert_eq!(step("Heading 9,1", "toc-names-9") - direct, 0);
+    assert_eq!(step("Level 1,1", "toc-names-own") - direct, 0);
+    assert_eq!(step("Heading 1,1,Heading 3,2", "toc-names-3") - direct, 40);
+    assert_eq!(
+        step("Heading 1;1;heading 3;1", "toc-names-semi") - direct,
+        40
+    );
+}

@@ -373,3 +373,15 @@ Le righe interne alla cella e il corpo del documento seguono la legge del par. 4
 5182 valori su 5182. Documenti: L2-042, L2-045, L4-124. Test: `shaping/tests/cell_tail.rs`.
 
 **Lacune:** lo spazio sotto un'immagine in riga usa ancora il prodotto semplice; i valori di `k` sopra 40 non sono misurati.
+
+## L-SDTEMPTY — il paragrafo vuoto dopo un controllo contenuto (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+La fine di un controllo contenuto (`w:sdt`) sopra un paragrafo vuoto, anche dentro un altro controllo, lo lascia **vuoto**: la sua altezza e lo
+spazio sotto l'ultima riga di cella (L-CELLTAIL) vengono dal corpo del **segno di paragrafo**, non da quello dello stile. Prima il bordo del
+controllo contava come testo e, per un segno a 10 punti con lo stile a 12, la riga di tabella cresceva di 7 twip.
+
+Evidenza: `sonda481.py`, `sonda482.py` in cella e `sonda483.py` nel corpo (38 casi su 42 ciascuna). Documenti: L5-232 da B ad A, L5-229. Test:
+`docx-model/tests/sdt_empty.rs`.
+
+**Lacuna:** un controllo che contiene solo il paragrafo vuoto, o aperto e chiuso dentro di esso, dà la riga al corpo dello **stile**
+(4 casi per sonda); nessun documento del corpus è in questo caso.

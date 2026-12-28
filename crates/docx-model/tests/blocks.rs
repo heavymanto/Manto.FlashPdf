@@ -129,6 +129,7 @@ fn run_carries_formatting() {
         revision: None,
         hidden: false,
         opens_portion: false,
+        run_in: false,
         props: RunProps {
             bold: Some(true),
             italic: Some(false),
@@ -210,6 +211,7 @@ fn run_content_covers_the_contract_kinds() {
                 revision: None,
                 hidden: false,
                 opens_portion: false,
+                run_in: false,
                 props: RunProps::default(),
                 content: vec![RunContent::Text("link text".to_owned())],
             }],
@@ -432,6 +434,7 @@ fn full_document_assembles() {
                         revision: None,
                         hidden: false,
                         opens_portion: false,
+                        run_in: false,
                         props: RunProps::default(),
                         content: vec![RunContent::Text("body text".to_owned())],
                     }],

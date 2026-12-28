@@ -49,7 +49,7 @@ pub(crate) fn parse_paragraph(
     // paragraph's own runs - the field ¶ itself stays clean, every
     // following one carries it.
     let mut paragraph = Paragraph {
-        after_toc_field: context.after_toc_field,
+        after_toc_field: false,
         ..Paragraph::default()
     };
     let mut section_props = None;
@@ -255,13 +255,22 @@ pub(crate) fn parse_paragraph(
     // change - the bar flag rises for run-level revisions, moved
     // fragments and pilcrow changes alike.
     paragraph.mark_revision = changed;
-    // Causa C2 (law L-C2): a TOC field's separate arrived inside
-    // this paragraph - every paragraph parsed from here on carries
-    // the flag.
-    if fields.saw_toc_field() {
-        context.after_toc_field = true;
-    }
+    // Causa C2 (law L-C2): the headings a TOC field of this paragraph
+    // names.
+    context.toc_headings.extend(fields.take_toc_headings());
     context.toc_open = fields.inside_toc();
+    // L-SDTEMPTY (R-02, `sonda482.py`): the end of a content control above
+    // leaves an empty paragraph empty.
+    let closes_control = |run: &Run| {
+        !run.content.is_empty()
+            && run
+                .content
+                .iter()
+                .all(|content| matches!(content, RunContent::SdtEdge { open: false }))
+    };
+    if paragraph.runs.iter().all(closes_control) {
+        paragraph.runs.clear();
+    }
     Ok((paragraph, section_props))
 }
 

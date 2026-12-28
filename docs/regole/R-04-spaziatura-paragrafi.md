@@ -294,3 +294,16 @@ Un paragrafo che contiene solo spazi e tabulazioni è alto come il suo **segno**
 spazi. Lo spazio unificatore conta come testo. Evidenza: `sonda170.py`, uguale in modalità 14 e 15.
 Documenti: L4-089, L4-090, L4-162, L5-206. Test: `engine/tests/blank_mark.rs`.
 **Lacuna:** con sole tabulazioni più grandi del segno la riga resta alta come le tabulazioni.
+
+## L-C2 — titoli nominati da un sommario (28 dicembre 2026)
+
+Un campo `TOC` con l'opzione `\t "Heading 1,1,Heading 2,2"` fa valere, per i paragrafi dei **titoli nominati** (anche prima del campo), gli
+spazi prima e dopo dello **stile** al posto di quelli scritti nel paragrafo. Contano solo i titoli predefiniti con identificatore
+`Heading1`…`Heading9`; il livello scritto accanto non conta e il separatore può essere `,` o `;`. Stili propri, stili derivati da un titolo e
+titoli non nominati tengono gli spazi del paragrafo.
+
+**Errata:** prima la regola valeva per ogni paragrafo del documento appena c'era `\t`. Evidenza: `sonda474.py` (22 istruzioni nello stesso
+documento), `sonda475.py`, `sonda473.py`. Documenti: L6-241, L4-105. Test: `engine/tests/toc_spacing.rs`.
+
+**Lacune:** nella `sonda475.py` cedono allo stile anche interlinea, rientri e allineamento diretti; nella `sonda477.py`, con un solo stile di
+titolo nel documento, non cede nulla. La condizione che separa i due casi non è nota.

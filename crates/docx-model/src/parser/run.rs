@@ -57,13 +57,11 @@ pub(crate) struct FieldState {
     open: Vec<OpenField>,
     /// The instruction of the open field, for the part
     /// classification of [`is_evaluable`] and the TOC detection of
-    /// [`is_toc`] (causa C2).
+    /// [`toc_headings`] (causa C2).
     instruction: String,
-    /// A field whose instruction starts with TOC saw its
-    /// `separate` in this paragraph (causa C2, law L-C2): the
-    /// parser raises the document-level `after_toc_field` flag
-    /// when the paragraph completes.
-    toc_field: bool,
+    /// The headings the TOC fields that saw their `separate` in this
+    /// paragraph name (causa C2, law L-C2).
+    toc_headings: Vec<String>,
     /// Law L-TOCLINK: a TOC field is open (across paragraphs, seeded
     /// from the context).
     toc_open: bool,
@@ -114,7 +112,7 @@ impl FieldState {
         Self {
             open: Vec::new(),
             instruction: String::new(),
-            toc_field: false,
+            toc_headings: Vec::new(),
             toc_open: false,
         }
     }
@@ -148,11 +146,9 @@ impl FieldState {
         }
     }
 
-    /// Whether a TOC field saw its `separate` in this paragraph
-    /// (causa C2, law L-C2): the caller raises the document-level
-    /// flag when the paragraph completes.
-    pub(crate) fn saw_toc_field(&self) -> bool {
-        self.toc_field
+    /// The headings the TOC fields of this paragraph name (law L-C2).
+    pub(crate) fn take_toc_headings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.toc_headings)
     }
 
     /// Whether a TOC field is open right now (law L-TOCLINK): the
@@ -192,18 +188,8 @@ fn is_filename(instruction: &str) -> bool {
         .is_some_and(|token| token.eq_ignore_ascii_case("filename"))
 }
 
-/// Whether a completed field instruction is a TOC field carrying
-/// the style-mapping switch (causa C2, law L-C2 with its errata):
-/// the first whitespace token, case-insensitive, is TOC AND the
-/// instruction carries the `\t` switch WITH its argument. Only the
-/// style-mapped TOC makes LibreOffice rewrite the document model
-/// and resolve the direct `w:spacing` from the style - a plain
-/// ` TOC \h \u `, a ` TOC \t ` without argument and every other
-/// switch (`\o \f \p \b \z \n`) leave the direct spacing in place
-/// (switch matrix on the golden, `c2bis_switch_matrix.py`).
 /// Whether the instruction's first token is `TOC` (law L-TOCLINK): any
-/// TOC field, whatever its switches - the style-mapping predicate
-/// [`is_toc`] is narrower and does not cover the link marks.
+/// TOC field, whatever its switches.
 fn starts_with_toc(instruction: &str) -> bool {
     instruction
         .split_whitespace()
@@ -211,27 +197,32 @@ fn starts_with_toc(instruction: &str) -> bool {
         .is_some_and(|token| token.eq_ignore_ascii_case("toc"))
 }
 
-fn is_toc(instruction: &str) -> bool {
-    let tokens: Vec<&str> = instruction.split_whitespace().collect();
-    if !tokens
-        .first()
-        .is_some_and(|t| t.eq_ignore_ascii_case("toc"))
-    {
-        return false;
+/// The style ids of the headings the `\t "Heading 1,1,..."` switch of a
+/// TOC field names (causa C2, law L-C2, R-04). Only that switch, and only
+/// the built-in headings, make LibreOffice resolve the direct `w:spacing`
+/// from the style (`sonda474.py`, `sonda475.py`); a comma or a semicolon
+/// divides the names from their levels.
+fn toc_headings(instruction: &str) -> Vec<String> {
+    if !starts_with_toc(instruction) {
+        return Vec::new();
     }
-    for (i, token) in tokens.iter().enumerate().skip(1) {
-        let lower = token.to_ascii_lowercase();
-        if lower == "\\t" {
-            // The argument is the next token - absent or another
-            // switch means no mapping (measured: bare `\t` inert).
-            return tokens.get(i + 1).is_some_and(|arg| !arg.starts_with('\\'));
-        }
-        if lower.starts_with("\\t") {
-            // Argument attached to the switch, e.g. `\t"Heading..."`.
-            return true;
-        }
-    }
-    false
+    let argument = ["\\t", "\\T"]
+        .iter()
+        .find_map(|switch| instruction.split_once(switch))
+        .map_or("", |(_, rest)| rest.trim_start().trim_start_matches('"'));
+    argument
+        .split('"')
+        .next()
+        .unwrap_or_default()
+        .split([',', ';'])
+        .filter_map(|name| {
+            let name = name.trim().to_ascii_lowercase();
+            let number: u8 = name.strip_prefix("heading ")?.parse().ok()?;
+            (1..=9)
+                .contains(&number)
+                .then(|| format!("Heading{number}"))
+        })
+        .collect()
 }
 
 /// Whether one visible run content may render (T22c body, T28x-c
@@ -458,16 +449,10 @@ pub(crate) fn parse_run(
                                     } else {
                                         field.evaluable = is_filename(fields.instruction.trim());
                                     }
-                                    // Causa C2 (law L-C2): a TOC field's
-                                    // separate flips the document-level
-                                    // flag when this paragraph
-                                    // completes - LibreOffice resolves
-                                    // the direct `w:spacing` of the
-                                    // following style-carrying
-                                    // paragraphs from the style.
-                                    if is_toc(fields.instruction.trim()) {
-                                        fields.toc_field = true;
-                                    }
+                                    // Causa C2 (law L-C2): the headings
+                                    // the field names.
+                                    let named = toc_headings(fields.instruction.trim());
+                                    fields.toc_headings.extend(named);
                                     fields.toc_open = field.toc || fields.toc_open;
                                 }
                             }
@@ -1279,6 +1264,10 @@ pub(crate) fn parse_rpr(
                     // does not print it (golden L5-210 `Betreff:`).
                     "w:vanish" => {
                         run.hidden = on_off(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:specVanish" => {
+                        run.run_in = on_off(scanner, &element)?;
                         scanner.skip_content(empty)?;
                     }
                     "w:i" => {
