@@ -128,6 +128,21 @@ fn target_paragraph(text: &str) -> String {
     )
 }
 
+/// One decimal list hanging by 720 twips.
+fn numbering() -> String {
+    format!(
+        concat!(
+            r#"<w:numbering xmlns:w="{}"><w:abstractNum w:abstractNumId="1">"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+            r#"<w:lvlText w:val="%1."/>"#,
+            r#"<w:pPr><w:ind w:left="720" w:hanging="720"/></w:pPr></w:lvl>"#,
+            r#"</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>"#,
+            r#"</w:numbering>"#,
+        ),
+        support::W_NS
+    )
+}
+
 fn fixture(dir: &TempDir, body: &str) -> Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let media = flat_png(6, 3, 2, 0x7B);
@@ -137,6 +152,7 @@ fn fixture(dir: &TempDir, body: &str) -> Composed {
             &DocxSpec::a4(&["Body text"])
                 .with_extra_body(body)
                 .with_styles(&styles())
+                .with_numbering(&numbering())
                 .with_media("word/media/image1.png", media),
         ),
     );
@@ -302,6 +318,32 @@ fn text_after_an_image_joins_its_line() {
         1,
         "the PNG bytes intern as one XObject"
     );
+}
+
+#[test]
+fn the_label_of_a_list_stands_on_the_image_line() {
+    // L-IMGLABEL (R-30, probe 491): the label counts as text beside the
+    // image: 2640 + 44 + 200 + 176 = 3060, alone or before more text.
+    let ppr = concat!(
+        r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
+        r#"<w:spacing w:after="200"/>"#
+    );
+    for (trailing, pens) in [("", vec![720]), ("Grafted", vec![720, 4440])] {
+        let dir = TempDir::new("imgline-label");
+        let text = if trailing.is_empty() {
+            String::new()
+        } else {
+            text_run(trailing)
+        };
+        let body = image_paragraph(ppr, &text) + &target_paragraph("After");
+        let composed = fixture(&dir, &body);
+        assert_eq!(baselines(&composed, 0), vec![896, 2640, 3060], "{trailing}");
+        let line = &composed.document.pages[0].lines[1];
+        assert_eq!(line.images[0].x_tw.get(), 1440);
+        let mut found: Vec<i32> = line.runs.iter().map(|run| run.x_tw.get()).collect();
+        found.sort_unstable();
+        assert_eq!(found, pens, "{trailing}");
+    }
 }
 
 /// The image paragraph with the drawing `height_tw` twips high.
