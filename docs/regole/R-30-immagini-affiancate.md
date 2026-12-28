@@ -60,3 +60,26 @@ stessa riga (L-IMGLINE). Prima il numero di un paragrafo con la sola immagine an
 
 Evidenza: `sonda491.py`, da 35 a 79 casi su 90. Documento: L6-81. Test: `engine/tests/imgline.rs`.
 Lacune: immagine più bassa del testo in un run senza corpo proprio (la riga di LibreOffice scende di più); celle, testate e piè di pagina.
+
+## Nelle celle (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una cella immagini e testo dello stesso paragrafo stanno sulla stessa riga come nel corpo: le leggi L-IMGROW, L-IMGFLOW,
+L-IMGLINE, L-IMGAFTER e quelle dell'interlinea di R-43 valgono senza differenze. Prima il testo dopo un'immagine andava a capo e
+due immagini vicine finivano una sotto l'altra.
+Evidenza: `sonda498.py`, da 6 a 45 casi su 47. Documenti: L2-024, L4-086, L4-087. Test: `engine/tests/cell_images.rs`.
+**Lacune:** un'immagine più bassa del testo in un run senza corpo proprio, come nel corpo; una parola senza spazi dopo
+un'immagine, che LibreOffice spezza al bordo; caselle di testo, testate e piè di pagina non misurati.
+
+## L-IMGJUST — righe giustificate con immagini (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una riga giustificata con immagini e testo, nel corpo e nelle celle:
+
+1. lo spazio da dividere è la larghezza della riga meno i testi e meno le immagini; tutti gli spazi della riga ne prendono la stessa
+   parte, anche quello che tocca un'immagine (l'immagine vale come una lettera);
+2. ogni immagine, e il testo che la segue, si sposta di quanto si è allargato il testo prima;
+3. se il testo entra solo stringendo gli spazi, contano quelli di tutta la riga (L-COMPR-LAST) e la riga si stringe fino al margine.
+
+Prima le immagini restavano al posto naturale: coprivano la parola davanti e la riga finiva prima del margine.
+Evidenza: `sonda501.py`, da 30 a 46 casi su 52. Documenti: L4-125, L4-131. Test: `engine/tests/cell_images.rs`.
+**Lacune:** `w:jc="distribute"`; lo spazio a inizio paragrafo, che LibreOffice allarga anche lui; pochi twip quando gli spazi stanno
+in run diversi.

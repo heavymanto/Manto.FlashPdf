@@ -242,7 +242,8 @@ pub struct LineImage {
     pub x_offset_tw: Option<i32>,
     /// L-IMGFLOW (R-30): the offset is a place in the row of texts and
     /// images, which the alignment moves as a whole; a tab keeps its stop.
-    pub in_row: bool,
+    /// The number of glyphs before the image (law L-IMGJUST).
+    pub in_row: Option<usize>,
     /// T31q-A2 (the arXiv figure tables): the `wp:inline` wrap
     /// distances in twips - an ABSENT attribute carries the
     /// reference's default 9 pt (180 tw) per side. The image
@@ -610,6 +611,21 @@ fn scaled_tw(natural_tw: i64, run: &LineRun) -> i64 {
     }
 }
 
+/// The natural width of the glyphs before `before`, floored per run.
+fn natural_pen_tw(line: &ComposedLine, before: usize) -> i32 {
+    let mut sums: Vec<(i64, i64)> = vec![(0, 0); line.runs.len()];
+    for glyph in &line.glyphs[..before.min(line.glyphs.len())] {
+        let run = &line.runs[glyph.run];
+        let sum = &mut sums[glyph.run];
+        sum.0 += i64::from(glyph.advance_units) * 2 * t_multiplier(run.size_pt);
+        sum.1 += i64::from(glyph_tracking(glyph, run.tracking_tw));
+    }
+    let widths = sums.iter().zip(&line.runs).map(|(&(units, tracked), run)| {
+        scaled_tw(units.div_euclid(i64::from(run.units_per_em)), run) + tracked
+    });
+    widths.sum::<i64>() as i32
+}
+
 /// The per-glyph justify stretch of one line (T22g, verbale section
 /// 9): the integer e-rule. `e = floor((box_width + 1 - N)/ng)` with
 /// `N` the sum over runs of the floored natural pen over the
@@ -646,7 +662,16 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     // offset minus the natural pen at the anchor; the anchors sit
     // at run boundaries (T18c), so the pen is the sum of the
     // completed runs' floored natural widths.
-    let jumps_tw: i32 = if line.anchors.is_empty() {
+    // L-IMGJUST (R-30): in a row of texts and images the room the last
+    // image ends with, less the text before it, is no space to share.
+    let row_end = line
+        .images
+        .iter()
+        .filter_map(|image| Some((image.in_row?, image.x_offset_tw? + image.width_tw)))
+        .max();
+    let jumps_tw: i32 = if let Some((before, end_tw)) = row_end {
+        end_tw - natural_pen_tw(line, before)
+    } else if line.anchors.is_empty() {
         0
     } else {
         let mut jumps = 0i32;
@@ -681,25 +706,34 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
 
     // The content range: everything but a trailing stretchable
     // glyph (its stretch could not move any ink).
-    let content = glyphs.len() - usize::from(glyphs[glyphs.len() - 1].stretchable);
+    // An image closes the line like a letter, and parts the spaces at its
+    // sides (L-IMGJUST).
+    let beside_image = |index: usize| {
+        let mut images = line.images.iter();
+        images.any(|image| image.in_row == Some(index))
+    };
+    let closed = beside_image(glyphs.len());
+    let content = glyphs.len() - usize::from(!closed && glyphs[glyphs.len() - 1].stretchable);
 
     // The gaps: a run of stretchable glyphs inside the content,
     // with a non-mark letter before it.
-    let mut gaps: Vec<(usize, usize)> = Vec::new();
+    let mut gaps: Vec<(Option<usize>, usize)> = Vec::new();
     let mut m = 0usize;
     while m < content {
         if glyphs[m].stretchable {
             let mut j = m;
-            while j < content && glyphs[j].stretchable {
+            while j < content && glyphs[j].stretchable && (j == m || !beside_image(j)) {
                 j += 1;
             }
-            if j < content {
+            if beside_image(m) {
+                gaps.push((None, j - 1));
+            } else if j < content || closed {
                 let mut li = m as isize - 1;
                 while li >= 0 && is_mark(&glyphs[li as usize]) {
                     li -= 1;
                 }
                 if li >= 0 {
-                    gaps.push((li as usize, j - 1));
+                    gaps.push((Some(li as usize), j - 1));
                 }
             }
             m = j;
@@ -790,6 +824,10 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     }
 
     for &(li, si) in &gaps {
+        let Some(li) = li else {
+            stretch[si] = e as i32;
+            continue;
+        };
         // e_l = floor(e/2 + phi) with phi = phi_num/upem:
         // floor((e*upem + 2*phi_num) / (2*upem)). The ellipsis
         // letter of a squeezed gap takes 0 (MODE-15): the space
@@ -824,8 +862,10 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         }
     }
     // The last glyph is never stretched.
-    let last = stretch.len() - 1;
-    stretch[last] = 0;
+    if !closed {
+        let last = stretch.len() - 1;
+        stretch[last] = 0;
+    }
     stretch
 }
 
@@ -1176,6 +1216,16 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
     };
     let line_x_tw = box_left_tw + round_twips(shift_pt);
 
+    // L-IMGJUST: the text after an image follows the stretch before it.
+    let in_row = line.images.iter().any(|image| image.in_row.is_some());
+    let row_stretch_tw = |index: usize| -> i32 {
+        if in_row {
+            stretch[..index].iter().sum()
+        } else {
+            0
+        }
+    };
+
     let mut cursor_pt = 0.0f64;
     let mut index = 0usize;
     while index < line.glyphs.len() {
@@ -1192,8 +1242,9 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             .anchors
             .iter()
             .find(|anchor| anchor.glyph_index == index);
-        if let Some(anchor) = anchor {
-            cursor_pt = f64::from(anchor.x_offset_tw) / 20.0;
+        let anchor = anchor.map(|anchor| anchor.x_offset_tw + row_stretch_tw(index));
+        if let Some(offset_tw) = anchor {
+            cursor_pt = f64::from(offset_tw) / 20.0;
         }
         // G3 (law L-HFTAB, the jc clause): an anchored span reads
         // the SHIFTED line origin too - a `w:jc` center/right line
@@ -1203,8 +1254,8 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
         // justified lines - the frozen T18c shape, byte-identical),
         // and the post's later runs stay contiguous: they flow from
         // the cursor the anchor set.
-        let span_x_tw = if let Some(anchor) = anchor {
-            line_x_tw + anchor.x_offset_tw
+        let span_x_tw = if let Some(offset_tw) = anchor {
+            line_x_tw + offset_tw
         } else {
             line_x_tw + round_twips(cursor_pt)
         };
@@ -1398,6 +1449,11 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
         Alignment::Right => slack_pt,
         _ => 0.0,
     };
+    let stretch = if line.images.iter().any(|image| image.in_row.is_some()) {
+        justify_stretch(line, box_width_tw)
+    } else {
+        Vec::new()
+    };
     let mut pen_tw = 0;
     let label = line.marker.as_ref().and_then(|label| {
         let (image, width_tw) = label.picture?;
@@ -1417,7 +1473,11 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
         .iter()
         .map(|image| {
             let x_tw = match image.x_offset_tw {
-                Some(offset) if image.in_row => box_left_tw + offset + round_twips(shift_pt),
+                Some(offset) if image.in_row.is_some() => {
+                    let before = image.in_row.unwrap_or(0).min(stretch.len());
+                    let stretch_tw: i32 = stretch[..before].iter().sum();
+                    box_left_tw + offset + round_twips(shift_pt) + stretch_tw
+                }
                 Some(offset) => box_left_tw + offset,
                 None => {
                     let slack_tw = (box_width_tw - row_tw).max(0);
