@@ -4627,11 +4627,15 @@ impl Balance {
 
     /// `area_bottom`, or the level of the balanced columns above it.
     fn bottom_tw(&self, section: usize, page: usize, area_bottom: i32) -> i32 {
+        self.level(section, page)
+            .map_or(area_bottom, |level| level.bottom_tw.min(area_bottom))
+    }
+
+    fn level(&self, section: usize, page: usize) -> Option<&Level> {
         self.levels
             .iter()
             .rev()
             .find(|level| level.section == section && level.page == page)
-            .map_or(area_bottom, |level| level.bottom_tw.min(area_bottom))
     }
 }
 
@@ -6105,6 +6109,19 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         if trailing_mark_host && !current.is_empty() {
                             trailing_mark_continued = true;
                         }
+                        // L-COLTOP (R-24): the space above the first
+                        // paragraph stands above every column.
+                        if frame.column_count > 1
+                            && column.current == 0
+                            && column.start == current.len()
+                            && column.top_override.is_some()
+                        {
+                            column.top_override = Some(
+                                baseline
+                                    - ascent_tw(&eff)
+                                    - at_least_shift_tw(&para.line_rule, &line.metrics),
+                            );
+                        }
                         current.push(Placed::Line(PageLine {
                             paragraph: pi,
                             line: li,
@@ -6224,7 +6241,11 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                     if k > 0 && para.keep_lines {
                         // D7: never split.
                         keep = 0;
-                    } else if k > 0 && para.widow_control {
+                    } else if k > 0
+                        && para.widow_control
+                        // L-COLBALANCE: balanced columns split anywhere.
+                        && balance.level(para.section, pages.len()).is_none()
+                    {
                         if k == 1 {
                             // D5 orphan (and the only possible split
                             // of a 2-line paragraph, which never goes
@@ -6713,14 +6734,16 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         Some(e) => (e, false),
                         None => {
                             let top = match last {
-                                None => {
+                                // L-COLTOP (R-24): a later column starts
+                                // where its section does.
+                                None => column.top_override.unwrap_or_else(|| {
                                     effective_area(
                                         frame,
                                         first_page_of_section,
                                         page_number(&pages),
                                     )
                                     .0
-                                }
+                                }),
                                 Some(LastUnit::Para {
                                     paragraph,
                                     line,
