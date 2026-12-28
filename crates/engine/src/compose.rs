@@ -90,18 +90,9 @@ const CELL_MATH_ROOM_FLOOR_TW: i32 = 290;
 /// 750-row Calibri sweep (fit interval [0.577, 0.578)).
 const LEADER_FILL_OFFSET_PM: f64 = 0.578;
 
-/// INLINE-WPS (G3, lotto 32, verbale `TMP\g3\wt-inlinewps\verbale.md`
-/// legge L-IW1): the measured constants of the inline shape's
-/// line-box, in twips - the baseline sits 0.90 pt below the shape
-/// bottom (the text beside shares it), the line grows 1.95 pt over
-/// the shape and never under a 14.50 pt floor (fixed,
-/// font-independent: the verbale's v20/v21 mark probes). Empirical on
-/// the Arial-11 Tekstvak family; the `wp:effectExtent` bottom (0.85
-/// pt on Tekstvak 1) is the suspected origin of the pad - a declared
-/// approximation.
-const INLINE_BASELINE_PAD_TW: i32 = 18;
-const INLINE_LINE_PAD_TW: i32 = 39;
-const INLINE_LINE_FLOOR_TW: i32 = 290;
+/// The image index an inline shape holds in its line: this plus its place in
+/// the inline shapes. No picture has it: the assembly takes it out again.
+const SHAPE_SEAT: usize = usize::MAX / 2;
 
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
@@ -1703,29 +1694,32 @@ pub fn assemble_document(
             // paragraph's placed lines.
             let change_bars = page_change_bars(page, layout_doc);
             // G3 (lotto 32, law INLINE-WPS): the as-character shapes
-            // ride their placed line - the box draws at the line's
-            // box left with the top at the line top (the baseline
-            // minus the law's ascent), the content placing in box
+            // ride their placed line, where they hold the seat of an
+            // image (L-SHAPELINE, R-43) - the content places in box
             // space exactly like the floating textboxes' (the same
             // re-anchor race and checkbox channel).
             let mut inline_boxes: Vec<pdf_out::RenderTextbox> = Vec::new();
             {
-                let line_seats: HashMap<(usize, usize), (i32, i32)> = page
-                    .lines
-                    .iter()
-                    .map(|placed| {
-                        (
-                            (placed.paragraph, placed.line),
-                            (placed.baseline_tw, placed.box_tw.x0_tw),
-                        )
-                    })
-                    .collect();
-                for tb in inline_textboxes {
-                    let Some(&(baseline_tw, box_left_tw)) =
-                        line_seats.get(&(tb.paragraph_index, tb.line_index))
-                    else {
+                let mut seats: Vec<(usize, i32, i32)> = Vec::new();
+                for line in &mut lines {
+                    let baseline_tw = line.baseline_tw.get();
+                    line.images.retain(|image| {
+                        if image.image >= SHAPE_SEAT {
+                            let top_tw = baseline_tw - image.height_tw.get();
+                            seats.push((image.image - SHAPE_SEAT, image.x_tw.get(), top_tw));
+                        }
+                        image.image < SHAPE_SEAT
+                    });
+                }
+                seats.sort_unstable();
+                for (shape, x_tw, y_tw) in seats {
+                    let Some(tb) = inline_textboxes.get(shape) else {
                         continue;
                     };
+                    // A group only keeps its room.
+                    if tb.fill.is_none() && tb.stroke.is_none() && tb.lines.is_empty() {
+                        continue;
+                    }
                     let lines = tb
                         .lines
                         .iter()
@@ -1757,8 +1751,8 @@ pub fn assemble_document(
                         })
                         .collect();
                     inline_boxes.push(pdf_out::RenderTextbox {
-                        x_tw: mantoconvert_units::Twips::new(box_left_tw),
-                        y_tw: mantoconvert_units::Twips::new(baseline_tw - tb.ascent_tw),
+                        x_tw: mantoconvert_units::Twips::new(x_tw + tb.left_tw),
+                        y_tw: mantoconvert_units::Twips::new(y_tw + tb.top_tw),
                         width_tw: mantoconvert_units::Twips::new(tb.width_tw),
                         height_tw: mantoconvert_units::Twips::new(tb.height_tw),
                         fill: tb.fill.map(|c| fill_color(Some(c))),
@@ -2994,19 +2988,13 @@ pub struct TextboxLine {
 
 /// One inline `wps:wsp` shape collected by the walk (G3, lotto 32,
 /// law INLINE-WPS, `TMP\g3\wt-inlinewps\verbale.md`): the as-character
-/// object whose line-box the host paragraph carries. The assembly
-/// finds the placed line by `(paragraph, line)` and draws the box at
-/// the line's box left with the top at the line top - the flow
-/// placement the anchor machine cannot express.
+/// object its line holds like an image (`SHAPE_SEAT`). The assembly draws
+/// the box where the line puts that image.
 #[derive(Debug, Clone)]
 pub struct InlineTextbox {
-    /// The host paragraph's index into `Document::paragraphs`.
-    pub paragraph_index: usize,
-    /// The shape line's index into the paragraph's lines.
-    pub line_index: usize,
-    /// The line top above the baseline: `H_eff + 18` tw (the law's
-    /// 0.90 pt below the shape bottom).
-    pub ascent_tw: i32,
+    /// The left and top effect extents, before the box.
+    pub left_tw: i32,
+    pub top_tw: i32,
     /// The drawn box width in twips (the extent width, or the
     /// SWAPPED height when rotated +-90/270).
     pub width_tw: i32,
@@ -4582,6 +4570,7 @@ pub(crate) fn compose_document(
                     // the dispatch happens BEFORE the interning -
                     // `intern("")` always failed and the whole T22e
                     // path stayed unreachable.
+                    let mut seat = None;
                     if let WrapKind::Textbox(textbox) = &image_ref.wrap {
                         // G3 (lotto 32, law INLINE-WPS): the
                         // as-character shape composes its own line -
@@ -4623,36 +4612,25 @@ pub(crate) fn compose_document(
                             } else {
                                 textbox.position.height_tw
                             };
-                            let ascent_tw = h_eff_tw + INLINE_BASELINE_PAD_TW;
-                            let line_height_tw =
-                                (h_eff_tw + INLINE_LINE_PAD_TW).max(INLINE_LINE_FLOOR_TW);
-                            let descent_tw = line_height_tw - ascent_tw;
                             let drawn_width_tw = if rotated {
                                 textbox.position.height_tw
                             } else {
                                 textbox.position.width_tw
                             };
-                            let first = if number == 0 { first_box } else { None };
-                            let (flow, placed) = walk.inline_shape_line(
-                                ascent_tw,
-                                descent_tw,
-                                drawn_width_tw,
-                                first,
-                            );
-                            let line_index = flow_lines.len();
-                            // L-IW3 (the L-IMGLINE p4 twin): the text
-                            // after the shape in the same paragraph
-                            // grafts onto the shape line - the shared
-                            // baseline, the pen at the shape's right
-                            // edge (the span as a very wide word).
-                            img_graft = Some((line_index, flow.box_width_tw));
-                            flow_lines.push(flow);
-                            placed_lines.push(placed);
-                            after_image_line = true;
+                            // L-SHAPELINE (R-43): the line holds the shape
+                            // with its effect extents, like an image.
+                            let [left_tw, top_tw, right_tw, bottom_tw] = textbox
+                                .position
+                                .effect_extent
+                                .map(|extent| emu_to_twips(extent.get()));
+                            seat = Some((
+                                SHAPE_SEAT + inline_textboxes.len(),
+                                left_tw + drawn_width_tw + right_tw,
+                                top_tw + h_eff_tw + bottom_tw,
+                            ));
                             inline_textboxes.push(InlineTextbox {
-                                paragraph_index: paragraphs.len(),
-                                line_index,
-                                ascent_tw,
+                                left_tw,
+                                top_tw,
                                 width_tw: drawn_width_tw,
                                 height_tw: h_eff_tw,
                                 fill: textbox.fill,
@@ -4662,8 +4640,11 @@ pub(crate) fn compose_document(
                                 inset_left_tw: textbox.position.inset_left_tw,
                                 lines: textbox_composed_lines,
                             });
-                            continue;
                         }
+                    }
+                    if seat.is_none()
+                        && let WrapKind::Textbox(textbox) = &image_ref.wrap
+                    {
                         // Compose the textbox blocks against the box
                         // width (the cascade resolves the runs: the
                         // mkt-10 carrier has no direct rFonts).
@@ -4832,15 +4813,25 @@ pub(crate) fn compose_document(
                         }
                         continue;
                     }
-                    let width_tw = emu_to_twips(image_ref.dimensions.width.get());
-                    let height_tw = emu_to_twips(image_ref.dimensions.height.get());
+                    let (seat, width_tw, height_tw) = match seat {
+                        Some((index, width_tw, height_tw)) => (Some(index), width_tw, height_tw),
+                        None => (
+                            None,
+                            emu_to_twips(image_ref.dimensions.width.get()),
+                            emu_to_twips(image_ref.dimensions.height.get()),
+                        ),
+                    };
                     let first = if number == 0 { first_box } else { None };
-                    match images.intern(
-                        package,
-                        image_ref,
-                        &format!("body[{block_index}]"),
-                        &mut fallback_reasons,
-                    )? {
+                    let index = match seat {
+                        Some(_) => seat,
+                        None => images.intern(
+                            package,
+                            image_ref,
+                            &format!("body[{block_index}]"),
+                            &mut fallback_reasons,
+                        )?,
+                    };
+                    match index {
                         Some(index) => {
                             // T22d: check if this is a floating (anchored) image
                             if let WrapKind::Floating(position) = &image_ref.wrap {
@@ -4984,8 +4975,13 @@ pub(crate) fn compose_document(
                                 }
                                 continue;
                             }
-                            let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
-                            let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
+                            // The distances of a shape take no room.
+                            let dist_tw = |side: mantoconvert_units::Emu| match seat {
+                                Some(_) => 0,
+                                None => emu_to_twips(side.get()),
+                            };
+                            let dist_left_tw = dist_tw(image_ref.dist_left);
+                            let dist_right_tw = dist_tw(image_ref.dist_right);
                             let (flow, placed) = walk.image_line(
                                 index,
                                 width_tw,
@@ -14226,64 +14222,6 @@ impl Walk<'_> {
                 checkboxes: Vec::new(),
             },
         ))
-    }
-
-    /// The flow/placement pair of one INLINE shape line (G3, lotto
-    /// 32, law INLINE-WPS, verbale L-IW1): the T19 image twin with
-    /// the box growing DOWN from the line top - the shape box is
-    /// `[riga_top, riga_top + H_eff]`, the baseline sits 0.90 pt below
-    /// the shape bottom (the text beside shares it) and the line
-    /// height is `max(H_eff + 1.95 pt, 14.50 pt)`, a fixed floor the
-    /// host font never moves. The single step is zero like the
-    /// image's (the boundary below reads a pure font step). The shape
-    /// itself never rides the line - the assembly draws it through
-    /// the textbox channel at this line's seat.
-    fn inline_shape_line(
-        &self,
-        ascent_tw: i32,
-        descent_tw: i32,
-        span_tw: i32,
-        first_box: Option<&FirstLineBox>,
-    ) -> (LineFlow, ComposedLine) {
-        let (box_left_tw, box_width_tw) = match first_box {
-            Some(first) => (first.left_tw, first.width_tw),
-            None => (self.box_left_tw, self.box_width_tw),
-        };
-        (
-            LineFlow {
-                metrics: LineMetrics {
-                    ascent_pt: f64::from(ascent_tw) / 20.0,
-                    ambient_ascent_pt: 0.0,
-                    descent_pt: f64::from(descent_tw) / 20.0,
-                    single_tw: 0,
-                    blank_single_tw: 0,
-                },
-                box_left_tw,
-                box_width_tw,
-                page_break_after: false,
-                column_break_after: false,
-                image_height_tw: None,
-            },
-            ComposedLine {
-                centre_pt: None,
-                alignment: self.alignment,
-                last_line: true,
-                compressed: false,
-                marker: None,
-                anchors: Vec::new(),
-                runs: Vec::new(),
-                images: Vec::new(),
-                math: Vec::new(),
-                glyphs: Vec::new(),
-                actual: Vec::new(),
-                uses: Vec::new(),
-                // The line's own width is the shape's span - what the
-                // graft arithmetic reads (the text after anchors its
-                // pen at the shape's right edge).
-                width_pt: f64::from(span_tw) / 20.0,
-                checkboxes: Vec::new(),
-            },
-        )
     }
 
     /// The width of a run of blanks, in twips: a no-break space is as wide

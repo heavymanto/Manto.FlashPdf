@@ -2981,6 +2981,8 @@ struct WpsChoice {
     /// typed reason), but only a served choice becomes a Textbox on
     /// the no-fallback path.
     served: bool,
+    /// A `wpg:wgp` in the line: the choice only keeps its room.
+    inline_group: bool,
 }
 
 /// The outline of a block arrow in its box (L-BLOCKARROW, R-29): the
@@ -3134,6 +3136,7 @@ fn parse_wps_choice(
     // byte-identical (the park carries 3022 anchored choices whose
     // bodyPr insets and spPr paint never fed the vocabulary).
     let mut saw_wp_inline = false;
+    let mut inline_group = false;
     // The wordprocessingShape payload was seen (an AC-wrapped inline
     // IMAGE carries `wp:inline` without `wps:wsp` - the fallback twin
     // must keep winning there).
@@ -3335,6 +3338,11 @@ fn parse_wps_choice(
                     "a:graphic" => {}
                     "a:graphicData" => {
                         let uri = scanner.attribute(element, "uri")?;
+                        inline_group |= saw_wp_inline
+                            && uri.as_deref()
+                                == Some(
+                                    "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+                                );
                         if !element_empty
                             && in_anchor
                             && uri.as_deref()
@@ -3865,6 +3873,7 @@ fn parse_wps_choice(
             style_effect,
             shadow,
             served,
+            inline_group,
         });
     }
     Ok(classification)
@@ -4760,6 +4769,26 @@ fn parse_alternate_content(
     // G3 (law L-WPG-LINES): a group that renders its LINE members is
     // rendered too - the honest reason belongs to a group nothing
     // of which reached the content.
+    // L-SHAPELINE (R-43): a group in the line takes its room there, whatever
+    // of it is drawn.
+    let group_seat = choice
+        .as_ref()
+        .filter(|wps| wps.inline_group && !classification)
+        .map(|wps| Textbox {
+            paragraphs: Vec::new(),
+            blocks: Vec::new(),
+            position: TextboxPosition {
+                inline: true,
+                width_tw: wps.position.width_tw,
+                height_tw: wps.position.height_tw,
+                effect_extent: wps.position.effect_extent,
+                ..TextboxPosition::default()
+            },
+            fill: None,
+            stroke: None,
+            stroke_width_tw: 0,
+            prst_geom: None,
+        });
     let rendered_group_images =
         !group_images.is_empty() || !group_textboxes.is_empty() || !group_lines.is_empty();
     for image in group_images {
@@ -4927,6 +4956,16 @@ fn parse_alternate_content(
             // the group's pics already joined the content.
             context.note_unsupported(feature_other("mc:AlternateContent"));
         }
+    }
+    // The picture of a VML twin stands in the line already.
+    let holds_line = run.content.iter().any(|content| {
+        matches!(content, RunContent::Image(image)
+            if image.group_member && image.wrap == WrapKind::Inline)
+    });
+    if let Some(seat) = group_seat
+        && !holds_line
+    {
+        run.content.push(RunContent::Textbox(seat));
     }
     Ok(())
 }
