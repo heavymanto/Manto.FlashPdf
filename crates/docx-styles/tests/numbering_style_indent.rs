@@ -214,6 +214,33 @@ fn zero_characters_drop_the_slot_of_the_level() {
     );
 }
 
+/// L-INDCHARS (`sonda493.py`, L2-17): the slot dropped from the level is
+/// the one of the style, and a right indent keeps the level.
+#[test]
+fn zero_characters_give_the_first_line_back_to_the_style() {
+    let of = |style: &str, slots: &str| indent("", &ind(style), &format!("{LIST}{}", ind(slots)));
+    let zero = r#"w:firstLineChars="0""#;
+    let first = r#"w:firstLineChars="200" w:firstLine="420""#;
+    assert_eq!(of(first, zero), [Some(360), None, Some(420), None]);
+    assert_eq!(
+        of(first, r#"w:hangingChars="0""#),
+        [Some(360), None, Some(420), None]
+    );
+    let hanging = r#"w:left="600" w:hanging="200""#;
+    assert_eq!(of(hanging, zero), [Some(360), None, None, Some(200)]);
+    assert_eq!(
+        of(first, r#"w:right="150" w:firstLineChars="0""#),
+        [Some(360), Some(150), None, None]
+    );
+    assert_eq!(
+        of(
+            hanging,
+            r#"w:right="150" w:leftChars="0" w:firstLineChars="0""#
+        ),
+        [Some(600), Some(150), None, None]
+    );
+}
+
 #[test]
 fn an_indented_list_style_reads_the_missing_slots_below_it() {
     // `sonda463.py`; carrier L6-241.
