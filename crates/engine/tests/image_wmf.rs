@@ -124,9 +124,43 @@ fn sample() -> Vec<u8> {
     ])
 }
 
+/// A family of the symbol ladder with a script l and a dieresis.
+fn ladder() -> FaceSpec {
+    FaceSpec {
+        family: "Segoe UI".to_string(),
+        ..FaceSpec::probe()
+    }
+    .with_glyph('\u{2113}', 700)
+    .with_glyph('\u{a8}', 300)
+}
+
+/// One text of `bytes` in the font `name` with a `charset`.
+fn lettering(name: &[u8], charset: i16, bytes: [u8; 2]) -> Vec<u8> {
+    let mut font = vec![-80, 0, 0, 0, 400, 0, charset << 8, 0, 0];
+    let mut face = name.to_vec();
+    face.resize(name.len() / 2 * 2 + 2, 0);
+    font.extend(face.chunks(2).map(|pair| letters(&[pair[0], pair[1]])));
+    wmf(&[
+        record(0x020C, &[500, 1000]),
+        record(0x02FB, &font),
+        record(0x012D, &[0]),
+        record(0x0521, &[2, letters(&bytes), 100, 100]),
+    ])
+}
+
+/// Whether the figure of `media` embeds the ladder family.
+fn borrows(media: Vec<u8>) -> bool {
+    let composed = fixture(media);
+    let RenderImagePixels::Pdf(pdf) = &composed.document.images[0].pixels else {
+        panic!("the metafile travels as a PDF figure");
+    };
+    pdf.windows(7).any(|w| w == b"SegoeUI")
+}
+
 fn fixture(media: Vec<u8>) -> Composed {
     let dir = TempDir::new("image-wmf");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("Zsymbols.ttf", &ttf(&ladder()));
     let docx = dir.write(
         "input.docx",
         &docx_bytes(&DocxSpec {
@@ -180,6 +214,18 @@ fn a_wmf_becomes_a_vector_figure_with_fills_strokes_and_text() {
     let (first, second) = (pens[1] - pens[0], pens[2] - pens[1]);
     assert!((first - second).abs() < 0.01, "{pens:?}");
     assert!((first / pens[0] - 0.4).abs() < 0.005, "{pens:?}");
+}
+
+#[test]
+fn mt_extra_draws_its_signs_from_the_symbol_ladder() {
+    for charset in [0, 1, 2] {
+        assert!(borrows(lettering(b"MT Extra", charset, *b"l&")));
+    }
+    assert!(!borrows(lettering(b"Probe", 0, *b"l&")), "plain letters");
+    assert!(
+        !borrows(lettering(b"MT Extra", 1, *b"qq")),
+        "a code without a sign stays an empty box"
+    );
 }
 
 #[test]
