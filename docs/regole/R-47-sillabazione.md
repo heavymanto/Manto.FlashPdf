@@ -23,12 +23,29 @@ entra, si va a capo come senza sillabazione.
 nessun limite. Un paragrafo che dichiara `w:suppressAutoHyphens w:val="0"`, da sé o dallo stile, non conosce né zona né
 limite. Un taglio sul confine fra due formattazioni chiede che lo spazio superi la zona anche in quel punto.
 
+**Il paragrafo che la chiede da solo (28 dicembre 2026).** `w:suppressAutoHyphens w:val="0"`, da sé o dallo stile, accende la sillabazione anche
+se il documento non ha `w:autoHyphenation` o lo spegne. In quel caso non contano nemmeno zona, limite e `w:doNotHyphenateCaps`. Vale nel corpo,
+nelle celle, nel piè di pagina e in ogni modalità. Evidenza: `sonda461.py`, 32 casi su 40; gli altri sono lingue diverse dall'inglese (lacuna qui
+sotto), due tagli in una cella larga poche lettere e un testo in `w:caps`, che LibreOffice divide una volta sola. Documento: L4-156, 100% di righe
+uguali.
+
 **Indirizzi.** Un testo con `://`, che comincia con `www.` o che è un indirizzo di posta resta intero.
 
 **Barra.** Dove si dividono le parole, la riga può finire dopo `/`, `?` o `!` senza la soglia di R-03; gli indirizzi la
 mantengono.
 
 Il trattino ha il carattere dell'ultima lettera della riga e si estrae come «-».
+
+## L-CHARTHYPHEN — i titoli dei grafici (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Il titolo di un grafico divide **sempre** le sue parole, anche se il documento non ha `w:autoHyphenation`: conta la lingua scritta nel testo del
+titolo (`a:rPr lang`). Dividono anche le parole tutte maiuscole e quelle spezzate fra due tratti, che valgono come una parola sola.
+
+Evidenza: `sonda462.py`, dove 21 titoli su 24 in inglese hanno almeno una parola divisa. Caso reale: L5-225. Test: `engine/tests/chart.rs`.
+
+**Lacune:** il punto esatto coincide solo in parte (10 casi su 31): LibreOffice arrotonda la larghezza di ogni lettera del titolo, fino al 3% sulla
+riga, e a volte si ferma una sillaba prima di noi. Si dividono anche le etichette delle categorie (un caso su tre); noi le lasciamo intere, come i
+testi in altre lingue.
 
 ## Verifica
 

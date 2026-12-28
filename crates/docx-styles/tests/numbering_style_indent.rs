@@ -213,3 +213,43 @@ fn zero_characters_drop_the_slot_of_the_level() {
         [Some(500), None, None, None]
     );
 }
+
+#[test]
+fn an_indented_list_style_reads_the_missing_slots_below_it() {
+    // `sonda463.py`; carrier L6-241.
+    let left = ind(r#"w:left="1000""#);
+    let first = ind(r#"w:firstLine="600""#);
+    let both = [Some(1000), None, Some(600), None];
+    assert_eq!(indent(&first, &format!("{LIST}{left}"), ""), both);
+    assert_eq!(indent(&left, &format!("{LIST}{first}"), ""), both);
+    // The indent of the paragraph asks for them too, whatever its slot.
+    assert_eq!(indent(&first, LIST, &left), both);
+    let right = ind(r#"w:right="500""#);
+    let mut with_right = both;
+    with_right[1] = Some(500);
+    let base = ind(r#"w:left="1000" w:firstLine="600""#);
+    assert_eq!(indent(&base, LIST, &right), with_right);
+    // A style with the right side alone keeps the level, and so does a
+    // paragraph that declares the list itself.
+    let level = [Some(360), Some(500), None, None];
+    assert_eq!(indent(&base, &format!("{LIST}{right}"), ""), level);
+    let own = [Some(1000), None, None, None];
+    assert_eq!(indent(&first, "", &format!("{LIST}{left}")), own);
+}
+
+#[test]
+fn the_styles_merge_their_indents_slot_by_slot() {
+    // L-INDMERGE (R-05, `sonda464.py`), without a list.
+    let base = ind(r#"w:left="1000" w:firstLine="600" w:right="500""#);
+    let of = |leaf: &str, direct: &str| indent(&base, &ind(leaf), direct);
+    let left = [Some(720), Some(500), Some(600), None];
+    assert_eq!(of(r#"w:left="720""#, ""), left);
+    let right = [Some(1000), Some(300), Some(600), None];
+    assert_eq!(of(r#"w:right="300""#, ""), right);
+    // The first line and the hanging are one slot, for the paragraph too.
+    let hanging = [Some(1000), Some(500), None, Some(300)];
+    assert_eq!(of(r#"w:hanging="300""#, ""), hanging);
+    assert_eq!(indent(&base, "", &ind(r#"w:hanging="300""#)), hanging);
+    let flat = [Some(1000), Some(500), Some(0), None];
+    assert_eq!(of(r#"w:firstLine="0""#, ""), flat);
+}

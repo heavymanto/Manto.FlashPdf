@@ -13347,18 +13347,26 @@ impl Walk<'_> {
         run: &ShapeRun,
         table: &FontTable,
     ) -> Result<Option<(shaping::Hyphenation, shaping::HyphenMark)>, EngineError> {
-        let Some(rule) = table.hyphenation else {
-            return Ok(None);
-        };
         let language = props.language.as_deref();
         let Some(language) = language.and_then(shaping::HyphenLanguage::of_tag) else {
             return Ok(None);
         };
-        let resolved = self.styles.resolve_paragraph(self.paragraph);
-        if props.caps.unwrap_or(false) || resolved.suppress_auto_hyphens.unwrap_or(false) {
+        if props.caps.unwrap_or(false) {
             return Ok(None);
         }
+        let resolved = self.styles.resolve_paragraph(self.paragraph);
         let asked = resolved.suppress_auto_hyphens == Some(false);
+        // A paragraph that asks for its divisions gets them without a word
+        // of the document (`sonda461.py`).
+        let rule = match (table.hyphenation, resolved.suppress_auto_hyphens) {
+            (_, Some(true)) | (None, None) => return Ok(None),
+            (Some(rule), _) => rule,
+            (None, Some(false)) => docx_model::AutoHyphenation {
+                zone_tw: 0,
+                consecutive_limit: 0,
+                keep_capitals: false,
+            },
+        };
         let shaped = self.shaper.shape(&[ShapeRun {
             text: "-".to_string(),
             ..run.clone()
