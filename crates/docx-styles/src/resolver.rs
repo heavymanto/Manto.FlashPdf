@@ -665,15 +665,16 @@ impl Styles {
             _ => Indent::default(),
         };
         // L-INDCHARS: zero characters without twips drop the level's slot,
-        // the first line only when no left is declared.
+        // the first line only when neither left nor right is declared, and
+        // the one of the style comes back.
         let zero = |chars: Option<i32>| chars == Some(0) && direct.left.is_none();
         let chars = own.indent_chars;
-        let flat = zero(chars.first_line) || zero(chars.hanging);
+        let flat = (zero(chars.first_line) || zero(chars.hanging)) && direct.right.is_none();
+        let chain = entry
+            .and_then(|entry| entry.para_merge.indent)
+            .unwrap_or_default();
         let level_left = if zero(chars.left) {
-            let chain = entry.and_then(|entry| entry.para_merge.indent);
-            chain
-                .and_then(|indent| indent.left)
-                .unwrap_or(Twips::new(0))
+            chain.left.unwrap_or(Twips::new(0))
         } else {
             crate::numbering::level_left_tw(instance, numbering.level)
         };
@@ -683,7 +684,11 @@ impl Styles {
             .find(|slots| *slots != (None, None))
             .unwrap_or_else(|| {
                 let first = crate::numbering::level_first_line_tw(instance, numbering.level);
-                (first.or(flat.then(|| Twips::new(0))), None)
+                match (first, chain.hanging) {
+                    (None, None) if flat => (chain.first_line.or(Some(Twips::new(0))), None),
+                    (None, hanging) if flat => (None, hanging),
+                    _ => (first, None),
+                }
             });
         props.indent = Some(Indent {
             left: direct

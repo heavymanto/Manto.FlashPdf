@@ -229,7 +229,10 @@ L4-102, L5-231. Test: `engine/tests/empty_label.rs`, `docx-styles/tests/numberin
 - vincono sui valori in twip; zero li lascia valere;
 - con `hangingChars` il margine sinistro è `leftChars + hangingChars`: quello in twip non conta;
 - in un elenco, `leftChars="0"` senza `w:left` toglie il margine del livello (vale quello dello stile, o 0) e
-  `firstLineChars="0"` o `hangingChars="0"` toglie il rientro del livello. Se `w:left` c'è, non fanno nulla.
+  `firstLineChars="0"` o `hangingChars="0"` toglie il rientro del livello. Se `w:left` c'è, non fanno nulla;
+- **(28 dicembre 2026, `sonda493.py`, L2-17)** tolto il rientro di prima riga del livello torna quello dello stile
+  (`firstLine` o `hanging`), o 0 se lo stile non ne ha. Con `w:right` sul paragrafo, anche zero, la prima riga resta
+  quella del livello; `leftChars="0"` continua a valere.
 
 Evidenza: `sonda169.py`, `sonda169b.py`, `sonda169c.py`. Documenti: L4-089, L4-090, L6-235.
 Test: `docx-styles/tests/numbering_style_indent.rs`.
