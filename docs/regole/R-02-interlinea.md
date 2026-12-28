@@ -380,8 +380,8 @@ La fine di un controllo contenuto (`w:sdt`) sopra un paragrafo vuoto, anche dent
 spazio sotto l'ultima riga di cella (L-CELLTAIL) vengono dal corpo del **segno di paragrafo**, non da quello dello stile. Prima il bordo del
 controllo contava come testo e, per un segno a 10 punti con lo stile a 12, la riga di tabella cresceva di 7 twip.
 
-Evidenza: `sonda481.py`, `sonda482.py` (38 casi su 42, in cella). Documenti: L5-232 da B ad A, L5-229. Test:
+Evidenza: `sonda481.py`, `sonda482.py` in cella e `sonda483.py` nel corpo (38 casi su 42 ciascuna). Documenti: L5-232 da B ad A, L5-229. Test:
 `docx-model/tests/sdt_empty.rs`.
 
 **Lacuna:** un controllo che contiene solo il paragrafo vuoto, o aperto e chiuso dentro di esso, dà la riga al corpo dello **stile**
-(`sonda482.py`, 4 casi); nessun documento del corpus è in questo caso.
+(4 casi per sonda); nessun documento del corpus è in questo caso.
