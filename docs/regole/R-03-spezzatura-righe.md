@@ -420,6 +420,8 @@ Evidenza: `sonda309.py` e `sonda310.py` (Times New Roman, Arial e Calibri, corpi
 sono righe che sforano di meno di un twip. Documenti: L6-235 da C a B, L4-139 da B ad A, L3-061.
 Test: `shaping/tests/mode15_compression.rs`.
 **Lacuna:** se il tratto si apre **dentro** l'ultima parola LibreOffice si ferma un poco prima del quarto (`sonda312.py`, casi H).
+**Lacuna:** se l'ultima parola è di una lettera e sfora già anche la riga senza di lei, LibreOffice a volte tiene tutte e due le parole; noi
+mandiamo a capo l'ultima. La soglia non segue nessuna delle formule provate (`sonda469.py`, 4168 larghezze su 4200). Documento: L2-059.
 
 ## L-SQUEEZEALL — la compressione vale anche fuori dal corpo (27 dicembre 2026, LibreOffice 26.2.7.3)
 

@@ -96,25 +96,28 @@ pub(crate) fn parse_body(
     // the field's `end`). The parse-time flag only reached the
     // paragraphs after the field - this walk extends it to the
     // whole part.
-    if context.after_toc_field {
+    if !context.toc_headings.is_empty() {
         for section in &mut sections {
-            mark_toc_field_blocks(&mut section.body);
+            mark_toc_field_blocks(&mut section.body, &context.toc_headings);
         }
     }
     Ok(sections)
 }
 
-/// Set the causa-C2 flag on every paragraph of the block tree -
+/// Set the causa-C2 flag on every paragraph of the `named` headings -
 /// paragraphs, table cells and nested tables alike (the field's
 /// model rewrite spares nothing).
-fn mark_toc_field_blocks(blocks: &mut Vec<Block>) {
+fn mark_toc_field_blocks(blocks: &mut [Block], named: &[String]) {
     for block in blocks {
         match block {
-            Block::Paragraph(paragraph) => paragraph.after_toc_field = true,
+            Block::Paragraph(paragraph) => {
+                let style = paragraph.style_id.as_ref();
+                paragraph.after_toc_field = style.is_some_and(|id| named.contains(id));
+            }
             Block::Table(table) => {
                 for row in &mut table.rows {
                     for cell in &mut row.cells {
-                        mark_toc_field_blocks(&mut cell.content);
+                        mark_toc_field_blocks(&mut cell.content, named);
                     }
                 }
             }

@@ -355,14 +355,11 @@ pub(crate) struct ParseContext {
     /// the mark rPr. A run rPr never carries them (schema), so the
     /// flag can only come from the pilcrow.
     revision_mark_in_rpr: bool,
-    /// A TOC field's separate has been seen (causa C2, law L-C2):
-    /// every paragraph parsed from here on carries the
-    /// `after_toc_field` flag - LibreOffice resolves the direct
-    /// `w:spacing` of the style-carrying ones from the style on
-    /// such documents (the parser raises it when a field whose
-    /// instruction starts with TOC sees its separate; the field ¶
-    /// itself stays clean).
-    after_toc_field: bool,
+    /// The style ids of the headings the `\t` switch of a TOC field
+    /// names (causa C2, law L-C2, R-04): their paragraphs carry the
+    /// `after_toc_field` flag - LibreOffice resolves their direct
+    /// `w:spacing` from the style.
+    toc_headings: Vec<String>,
     /// A TOC field is open across paragraph boundaries (law
     /// L-TOCLINK): the TOC result spans many paragraphs, so its state
     /// lives on the context, not in the per-paragraph `FieldState`.
@@ -381,7 +378,7 @@ impl ParseContext {
             revision_authors: Vec::new(),
             revision_stack: Vec::new(),
             revision_mark_in_rpr: false,
-            after_toc_field: false,
+            toc_headings: Vec::new(),
             toc_open: false,
         }
     }
@@ -398,7 +395,7 @@ impl ParseContext {
             revision_authors: Vec::new(),
             revision_stack: Vec::new(),
             revision_mark_in_rpr: false,
-            after_toc_field: false,
+            toc_headings: Vec::new(),
             toc_open: false,
         }
     }
