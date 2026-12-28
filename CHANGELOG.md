@@ -5,6 +5,44 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.28] - 2026-12-28
+
+The details release: line breaks, tables and pictures follow LibreOffice
+more closely. On the bench of 244 real-world documents 215 now look right
+(180 in v0.9.27), 240 have the same page count as LibreOffice and 232 keep
+at least 99% of the words.
+
+Packages for Windows and Linux; macOS stays at v0.9.25 for now.
+
+### Added
+
+- **Automatic hyphenation of English**, British and American, when the
+  document or the paragraph asks for it.
+- **Block arrows, line ends, round corners and flipped shapes** paint their
+  measured outline, also inside table cells.
+- The horizontal line of Word, line numbers and the page fields of headers
+  and footers.
+- Long footnotes continue on the next page.
+
+### Changed
+
+- **Tables**: rows split between pages, cells merged across pages, nested
+  and floating tables, and the text and conditions of the table style follow
+  the measured rules.
+- **Pictures and boxes**: objects anchored in a paragraph, text beside and
+  behind them, pictures at the end of a page and several pictures on one
+  line stand where the reference puts them.
+- **Lines**: justified lines, character spacing, tabs and East Asian text
+  break and stretch like the reference.
+- Indents of styles, lists and paragraphs merge value by value.
+- Charts take their measured line widths, markers, legend and titles.
+
+### Fixed
+
+- A paragraph whose mark is hidden joins the next one.
+- A table of contents removes the spacing only of the headings it names.
+- An empty line after a content control keeps the height of its own mark.
+
 ## [0.9.27] - 2026-12-25
 
 The layout release: tables, text boxes, headers and page breaks sit
