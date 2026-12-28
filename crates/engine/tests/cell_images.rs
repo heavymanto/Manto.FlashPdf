@@ -685,3 +685,24 @@ fn a_row_of_a_cell_is_aligned_as_a_whole() {
     assert!(shift > 1000, "{shift}");
     assert_eq!(words[0].0 - text_left, shift);
 }
+
+#[test]
+fn an_image_follows_the_stretch_of_a_justified_row() {
+    // Law L-IMGJUST (`sonda501.py`): the spaces share what the texts and
+    // the images leave, and the image moves with the text before it.
+    let words = "tstststst";
+    let sequence = format!("tsti{}", format!("s{words}").repeat(3));
+    let [images, natural] = cell_row("", &sequence);
+    let [moved, justified] = cell_row(r#"<w:jc w:val="both"/>"#, &sequence);
+    let baseline = images[0].1;
+    let row = |words: &[(i32, i32)]| -> Vec<i32> {
+        let line = words.iter().filter(|word| word.1 == baseline);
+        line.map(|word| word.0).collect()
+    };
+    let (natural, justified) = (row(&natural), row(&justified));
+    assert_eq!(natural.len(), justified.len());
+    let shift = moved[0].0 - images[0].0;
+    assert!(shift > 0, "{shift}");
+    let shifts: Vec<i32> = natural.iter().zip(&justified).map(|(a, b)| b - a).collect();
+    assert_eq!(shifts, [0, shift]);
+}
