@@ -4982,7 +4982,7 @@ pub(crate) fn compose_document(
                             };
                             let dist_left_tw = dist_tw(image_ref.dist_left);
                             let dist_right_tw = dist_tw(image_ref.dist_right);
-                            let (flow, placed) = walk.image_line(
+                            let (mut flow, mut placed) = walk.image_line(
                                 index,
                                 width_tw,
                                 height_tw,
@@ -4993,6 +4993,17 @@ pub(crate) fn compose_document(
                                 first,
                                 &mut table,
                             )?;
+                            // L-IMGLABEL (R-30): the label of a list
+                            // counts as text beside the image.
+                            if flow_lines.is_empty()
+                                && let Some(mut label) = marker.take()
+                            {
+                                flow.metrics.descent_pt = 0.0;
+                                flow.metrics.single_tw = 0;
+                                flow.metrics = merge_metrics(flow.metrics, label.marker_metrics);
+                                label.x_offset_tw = marker_x_tw - flow.box_left_tw;
+                                placed.marker = Some(label);
+                            }
                             // L-IMGROW (R-30): the next image of the
                             // paragraph joins the line while it fits.
                             if let Some((line_index, box_width_tw)) = img_graft
@@ -5512,6 +5523,9 @@ pub(crate) fn compose_document(
                                 let metrics = &mut flow_lines[index].metrics;
                                 metrics.descent_pt = 0.0;
                                 metrics.single_tw = 0;
+                                if let Some(label) = &placed_lines[index].marker {
+                                    *metrics = merge_metrics(*metrics, label.marker_metrics);
+                                }
                             }
                             if let Some((ascent_pt, descent_pt)) = math_seats.join_text(
                                 index,

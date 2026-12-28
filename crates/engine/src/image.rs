@@ -133,6 +133,9 @@ pub(crate) fn parse_media(bytes: &[u8]) -> Result<MediaImage, String> {
     if crate::emf::is_emf(bytes) {
         return crate::emf::parse_emf(bytes).map(MediaImage::Figure);
     }
+    if crate::wmf::is_wmf(bytes) {
+        return crate::wmf::parse_wmf(bytes).map(MediaImage::Figure);
+    }
     parse_png(bytes).map(MediaImage::Png)
 }
 

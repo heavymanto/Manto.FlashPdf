@@ -51,3 +51,12 @@ Evidenza: `sonda410.py`, da 12 a 47 casi su 51. Test: `image_row.rs`. Caso reale
 
 **Lacuna:** gli spazi in fondo alla riga, dopo l'ultima immagine, in LibreOffice contano come uno solo nel centrare; da noi non
 contano (1,5 punti al centro, 3 a destra).
+
+## L-IMGLABEL — il numero d'elenco accanto a un'immagine (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+In un paragrafo d'elenco che comincia con un'immagine in linea il numero sta **sulla linea di base dell'immagine** e conta come un testo
+accanto a lei: la riga scende della sua discesa e l'interlinea multipla si calcola sul suo corpo. Il testo che segue l'immagine resta sulla
+stessa riga (L-IMGLINE). Prima il numero di un paragrafo con la sola immagine andava perso e il testo dopo l'immagine andava a capo.
+
+Evidenza: `sonda491.py`, da 35 a 79 casi su 90. Documento: L6-81. Test: `engine/tests/imgline.rs`.
+Lacune: immagine più bassa del testo in un run senza corpo proprio (la riga di LibreOffice scende di più); celle, testate e piè di pagina.
