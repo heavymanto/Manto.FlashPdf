@@ -502,7 +502,10 @@ Un testo che finisce con spazi non separabili seguiti da spazi normali chiude co
 
 Nei paragrafi giustificati la riga in più non c'è, come già scritto. Una casella di spunta conta come testo, non come spazio (`sonda510.py`,
 documento L4-103).
+
+**Errata:** con `compatibilityMode` minore di 15 la riga in più manca **solo nelle celle** di tabella; nel corpo la legge vale come nella
+modalità 15 (`sonda517.py`, `sonda518.py`). Prima il divieto, misurato in una cella di L4-121, valeva per tutto il documento.
 Evidenza: `sonda506.py`, `sonda507.py` (88 casi su 90), `sonda508.py`. Documento: L3-35. Test: `shaping/tests/nbsp_glue.rs`,
 `engine/tests/nbsp_glue_gates.rs`.
 **Lacune:** l'altezza delle righe di sole tabulazioni con spazi, o prima di un a capo; in un paragrafo giustificato «parola spazio
-NBSP spazio» prima di un a capo occupa due righe, da noi una.
+NBSP spazio» prima di un a capo occupa due righe, da noi una; nelle celle in modalità 14 la riga in più prima di un a capo c'è, da noi manca.

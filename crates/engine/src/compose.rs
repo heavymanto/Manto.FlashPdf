@@ -13317,9 +13317,9 @@ struct Walk<'a> {
     in_cell: bool,
     /// L-NBSPGLUE (G3 batch 12 re-diagnosis): the document runs a
     /// MODERN compatibility mode (`compatibilityMode` absent or >=
-    /// 15) - the paragraph-end NBSP tail machine may fire. A legacy
-    /// mode (< 15, the L4-121 mode-14 A/B) keeps the whole machine
-    /// off: no break, no ghost, the tail invisible.
+    /// 15) - the paragraph-end NBSP tail machine may fire in a cell. A
+    /// legacy mode (< 15, the L4-121 mode-14 A/B) keeps it off there: no
+    /// break, no ghost, the tail invisible. The body does not read it.
     glue_modern: bool,
     /// L-SLANTFIT (R-03): an explicit compatibility mode of 15 or more -
     /// a line that ends in italic keeps its room.
@@ -13419,11 +13419,11 @@ impl Walk<'_> {
     /// regime for this paragraph - the full law on a modern
     /// left-aligned paragraph, `BreakOnly` on a justified one (the
     /// structural break fires, the tail renders inline, no ghost -
-    /// the mw-ust raw dump), `Off` when the machine is off (a legacy
-    /// compatibility mode) or the flow does not end here (a math
+    /// the mw-ust raw dump), `Off` when the machine is off (a cell in a
+    /// legacy compatibility mode) or the flow does not end here (a math
     /// zone, an image after the tail - the L6-236 census artifact).
     fn tail_glue(&self, final_flow: bool) -> shaping::TailGlue {
-        if !final_flow || !self.glue_modern {
+        if !final_flow || (self.in_cell && !self.glue_modern) {
             shaping::TailGlue::Off
         } else if self.alignment == Alignment::Justify {
             shaping::TailGlue::BreakOnly
