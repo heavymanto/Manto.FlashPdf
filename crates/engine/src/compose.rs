@@ -5399,78 +5399,15 @@ pub(crate) fn compose_document(
                         img_graft = None;
                         let fill_pt = placed_lines[index].width_pt;
                         let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
-                        // L-COMPR-LAST (G3 math laws, verbale
-                        // `TMP\g3\diag-math\verbale.md` legge 1): the
-                        // graft path consults the SAME budget of the
-                        // merged line - the post's first line may
-                        // exceed the remaining room by
-                        // `K_JUSTIFY_COMPRESSION` of the merged
-                        // line's spaces (the pre text's included -
-                        // the L6-240 title: the post's own budget
-                        // is 24.2 tw short, the nine pre spaces
-                        // contribute 108.9 more and the golden keeps
-                        // ONE line). The synthetic first box widens
-                        // by the pre-line share; the shaper's own
-                        // piece budget adds the post's.
-                        let compression = walk.compression();
-                        let pre_space_pt =
-                            crate::align::stretchable_advance_sum_pt(&placed_lines[index]);
-                        let effective_pt = remaining_pt + compression * pre_space_pt;
-                        let synthetic_width_pt = if compression > 0.0 {
-                            effective_pt
-                        } else {
-                            remaining_pt
-                        };
-                        let synthetic = FirstLineBox {
-                            left_tw: walk.box_left_tw,
-                            width_tw: round_twips(synthetic_width_pt),
-                            width_pt: synthetic_width_pt,
-                        };
-                        let mut grafted = compose_segment(
+                        let (mut grafted, first_fits, merged_compressed) = compose_beside(
                             &walk,
                             &mirrored,
-                            0,
-                            Some(&synthetic),
+                            &placed_lines[index],
+                            remaining_pt,
+                            walk.compression(),
                             &mut table,
                             seg_final,
                         )?;
-                        // The merged-budget acceptance reads the post's
-                        // FIRST line (L-DIAG-166): the first post line
-                        // closes through the budget even when the post
-                        // wraps - the remainder re-breaks naturally, as
-                        // LibreOffice does on the L6-240 «Estimators»
-                        // break.
-                        let merged_compressed = compression > 0.0
-                            && grafted.first().is_some_and(|(_, placed)| {
-                                !placed.glyphs.is_empty()
-                                    && placed.width_pt
-                                        <= effective_pt
-                                            + compression
-                                                * crate::align::stretchable_advance_sum_pt(placed)
-                                            + 1e-9
-                            });
-                        if compression > 0.0 && !merged_compressed && grafted.len() > 1 {
-                            // The post wrapped: back to today's law -
-                            // the first line breaks against the
-                            // NATURAL remaining room.
-                            let natural = FirstLineBox {
-                                left_tw: walk.box_left_tw,
-                                width_tw: round_twips(remaining_pt),
-                                width_pt: remaining_pt,
-                            };
-                            grafted = compose_segment(
-                                &walk,
-                                &mirrored,
-                                0,
-                                Some(&natural),
-                                &mut table,
-                                seg_final,
-                            )?;
-                        }
-                        let first_fits = merged_compressed
-                            || grafted.first().is_some_and(|(_, placed)| {
-                                !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
-                            });
                         if first_fits {
                             let (add_flow, add) = grafted.remove(0);
                             let run_base = placed_lines[index].runs.len();
@@ -5513,9 +5450,14 @@ pub(crate) fn compose_document(
                             // L-COMPR-LAST: the merged line accepted
                             // through the budget - the squeeze flag
                             // rides it (the negative e-rule).
+                            let room_pt = if from_image {
+                                f64::from(box_w) / 20.0
+                            } else {
+                                remaining_pt
+                            };
                             if merged_compressed
-                                && grafted.is_empty()
-                                && placed_lines[index].width_pt > remaining_pt + 1e-9
+                                && (from_image || grafted.is_empty())
+                                && placed_lines[index].width_pt > room_pt + 1e-9
                             {
                                 placed_lines[index].compressed = true;
                             }
@@ -5683,7 +5625,7 @@ pub(crate) fn compose_document(
                 {
                     if flow.page_break_after
                         || !placed.anchors.is_empty()
-                            && !placed.images.iter().any(|image| image.in_row)
+                            && !placed.images.iter().any(|image| image.in_row.is_some())
                     {
                         None
                     } else {
@@ -12725,16 +12667,16 @@ fn compose_cell_paragraph(
             let (index, box_w) = graft.or(img_graft).expect("checked above");
             let fill_pt = placed_lines[index].width_pt;
             let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
-            let synthetic = FirstLineBox {
-                left_tw: walk.box_left_tw,
-                width_tw: round_twips(remaining_pt),
-                width_pt: remaining_pt,
-            };
-            let mut grafted =
-                compose_segment(&walk, &mirrored, 0, Some(&synthetic), fonts, seg_final)?;
-            let first_fits = grafted.first().is_some_and(|(_, placed)| {
-                !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
-            });
+            let compression = if from_image { walk.compression() } else { 0.0 };
+            let (mut grafted, first_fits, merged_compressed) = compose_beside(
+                &walk,
+                &mirrored,
+                &placed_lines[index],
+                remaining_pt,
+                compression,
+                fonts,
+                seg_final,
+            )?;
             if first_fits {
                 let (add_flow, add) = grafted.remove(0);
                 let run_base = placed_lines[index].runs.len();
@@ -12761,6 +12703,11 @@ fn compose_cell_paragraph(
                     placed_lines[index].checkboxes.push(mark);
                 }
                 placed_lines[index].width_pt += add.width_pt;
+                if merged_compressed
+                    && placed_lines[index].width_pt > f64::from(box_w) / 20.0 + 1e-9
+                {
+                    placed_lines[index].compressed = true;
+                }
                 if from_image {
                     // L-IMGLINE: the text starts at the edge of the image.
                     stand_in_row(&mut placed_lines[index]);
@@ -12861,7 +12808,7 @@ fn compose_cell_paragraph(
         // closes the page or carries tab anchors (cells have no tab
         // path - the mirror law of T18c).
         graft = if let (Some(flow), Some(placed)) = (flow_lines.last(), placed_lines.last()) {
-            let in_row = placed.images.iter().any(|image| image.in_row);
+            let in_row = placed.images.iter().any(|image| image.in_row.is_some());
             if flow.page_break_after || !placed.anchors.is_empty() && !in_row {
                 None
             } else {
@@ -14337,7 +14284,7 @@ impl Walk<'_> {
                     width_tw,
                     height_tw,
                     x_offset_tw: None,
-                    in_row: false,
+                    in_row: None,
                     dist_left_tw,
                     dist_right_tw,
                     // L-SRCRECT (G3, law 4): the crop is render-only
@@ -14436,7 +14383,7 @@ impl Walk<'_> {
                                 width_tw,
                                 height_tw,
                                 x_offset_tw: None,
-                                in_row: false,
+                                in_row: None,
                                 dist_left_tw,
                                 dist_right_tw,
                                 crop: src_rect.and_then(|src| {
@@ -17490,6 +17437,47 @@ fn settle_image_lines(
     }
 }
 
+/// The composed lines of one segment.
+type SegmentLines = Vec<(LineFlow, ComposedLine)>;
+
+/// The lines of a text that continues `line`, whether the first one fits the
+/// `remaining_pt` of its room, and whether it does so through the budget of
+/// the justified compression (L-COMPR-LAST, L-DIAG-166): the spaces of the
+/// line count together with those of the text. Past the budget the text
+/// breaks again against the natural room.
+fn compose_beside(
+    walk: &Walk<'_>,
+    chunks: &[Chunk],
+    line: &ComposedLine,
+    remaining_pt: f64,
+    compression: f64,
+    table: &mut FontTable,
+    seg_final: bool,
+) -> Result<(SegmentLines, bool, bool), EngineError> {
+    let stretchable_pt = crate::align::stretchable_advance_sum_pt;
+    let room = |width_pt: f64| FirstLineBox {
+        left_tw: walk.box_left_tw,
+        width_tw: round_twips(width_pt),
+        width_pt,
+    };
+    let effective_pt = remaining_pt + compression * stretchable_pt(line);
+    let mut lines = compose_segment(walk, chunks, 0, Some(&room(effective_pt)), table, seg_final)?;
+    let within = |lines: &[(LineFlow, ComposedLine)], limit: &dyn Fn(&ComposedLine) -> f64| {
+        lines.first().is_some_and(|(_, placed)| {
+            !placed.glyphs.is_empty() && placed.width_pt <= limit(placed) + 1e-9
+        })
+    };
+    let squeezed = compression > 0.0
+        && within(&lines, &|placed| {
+            effective_pt + compression * stretchable_pt(placed)
+        });
+    if compression > 0.0 && !squeezed && lines.len() > 1 {
+        lines = compose_segment(walk, chunks, 0, Some(&room(remaining_pt)), table, seg_final)?;
+    }
+    let fits = squeezed || within(&lines, &|_| remaining_pt);
+    Ok((lines, fits, squeezed))
+}
+
 /// Give every image of a line of images its place in the row (law
 /// L-IMGFLOW, R-30), so that the alignment moves it with the line.
 fn stand_in_row(line: &mut ComposedLine) {
@@ -17499,7 +17487,7 @@ fn stand_in_row(line: &mut ComposedLine) {
         if image.x_offset_tw.is_none() {
             let dist_tw = if padded { image.dist_left_tw } else { 0 };
             image.x_offset_tw = Some(pen_tw + dist_tw);
-            image.in_row = true;
+            image.in_row = Some(0);
         }
         pen_tw += image.dist_left_tw + image.width_tw + image.dist_right_tw;
     }
@@ -17518,7 +17506,7 @@ fn join_image_row(
     blank_tw: i32,
 ) -> bool {
     let sum_tw = |images: &[LineImage]| images.iter().map(|image| image.width_tw).sum::<i32>();
-    let in_row = line.images.iter().any(|image| image.in_row);
+    let in_row = line.images.iter().any(|image| image.in_row.is_some());
     let start_tw = blank_tw
         + if in_row {
             round_twips(line.width_pt)
@@ -17541,7 +17529,7 @@ fn join_image_row(
         for image in &add.images {
             line.images.push(LineImage {
                 x_offset_tw: Some(pen_tw),
-                in_row: true,
+                in_row: Some(line.glyphs.len()),
                 ..bare(image)
             });
             pen_tw += image.width_tw;
@@ -17587,7 +17575,7 @@ fn join_image_after_text(
     }
     let mut image = image.clone();
     image.x_offset_tw = Some(start_tw);
-    image.in_row = true;
+    image.in_row = Some(line.glyphs.len());
     line.width_pt = f64::from(start_tw + image.width_tw) / 20.0;
     line.images.push(image);
     // The blanks count before the image: the line centres as a whole.
@@ -19058,7 +19046,7 @@ fn tab_segment(
                 width_tw,
                 height_tw,
                 x_offset_tw: Some(round_twips(pen_pt)),
-                in_row: false,
+                in_row: None,
                 dist_left_tw: 0,
                 dist_right_tw: 0,
                 crop,
@@ -19585,7 +19573,7 @@ fn tab_segment(
                             width_tw,
                             height_tw,
                             x_offset_tw: Some(stop_x_tw - box_left_tw),
-                            in_row: false,
+                            in_row: None,
                             // T31q-A2 declared lacuna: the tab-flow
                             // placement measures AT the stop (T30e,
                             // golden-identical on the letter); the wrap
@@ -19802,7 +19790,7 @@ fn tab_segment(
                                     width_tw,
                                     height_tw,
                                     x_offset_tw: Some(pen_tw - box_left_tw),
-                                    in_row: false,
+                                    in_row: None,
                                     // T31q-A2 declared lacuna: see the
                                     // left-stop site above.
                                     dist_left_tw: 0,
