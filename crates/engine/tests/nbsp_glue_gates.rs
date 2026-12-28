@@ -249,3 +249,33 @@ fn a_blank_tail_before_a_line_break_keeps_its_line() {
         }
     }
 }
+
+#[test]
+fn the_blank_line_that_closes_a_paragraph_reads_the_mark() {
+    // `sonda508.py`: a mark of 22 pt makes that line as tall as itself.
+    let step = |tail: &str, mark: &str| -> i32 {
+        let dir = TempDir::new("glue-mark");
+        let run = |text: &str| {
+            format!(
+                concat!(
+                    r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/>"#,
+                    r#"</w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#
+                ),
+                text
+            )
+        };
+        let body = format!(
+            "<w:p><w:pPr><w:rPr>{mark}</w:rPr></w:pPr>{}</w:p><w:p>{}</w:p>",
+            run(tail),
+            run("end")
+        );
+        let composed = compose(&dir, &body, Some(MODE_15), false, false);
+        let lines = &composed.document.pages[0].lines;
+        lines[lines.len() - 1].baseline_tw.get() - lines[lines.len() - 2].baseline_tw.get()
+    };
+    let (small, large) = (r#"<w:sz w:val="22"/>"#, r#"<w:sz w:val="44"/>"#);
+    assert_eq!(step("aa\u{a0}", small), step("aa\u{a0}", large));
+    for tail in ["aa\u{a0} ", "\u{a0} "] {
+        assert!(step(tail, large) > step(tail, small), "{tail:?}");
+    }
+}
