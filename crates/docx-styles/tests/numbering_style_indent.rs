@@ -236,3 +236,20 @@ fn an_indented_list_style_reads_the_missing_slots_below_it() {
     let own = [Some(1000), None, None, None];
     assert_eq!(indent(&first, "", &format!("{LIST}{left}")), own);
 }
+
+#[test]
+fn the_styles_merge_their_indents_slot_by_slot() {
+    // L-INDMERGE (R-05, `sonda464.py`), without a list.
+    let base = ind(r#"w:left="1000" w:firstLine="600" w:right="500""#);
+    let of = |leaf: &str, direct: &str| indent(&base, &ind(leaf), direct);
+    let left = [Some(720), Some(500), Some(600), None];
+    assert_eq!(of(r#"w:left="720""#, ""), left);
+    let right = [Some(1000), Some(300), Some(600), None];
+    assert_eq!(of(r#"w:right="300""#, ""), right);
+    // The first line and the hanging are one slot, for the paragraph too.
+    let hanging = [Some(1000), Some(500), None, Some(300)];
+    assert_eq!(of(r#"w:hanging="300""#, ""), hanging);
+    assert_eq!(indent(&base, "", &ind(r#"w:hanging="300""#)), hanging);
+    let flat = [Some(1000), Some(500), Some(0), None];
+    assert_eq!(of(r#"w:firstLine="0""#, ""), flat);
+}
