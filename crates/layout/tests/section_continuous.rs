@@ -265,3 +265,38 @@ fn columns_before_a_new_page_fill_in_order() {
     let pages = columns_then(8, SectionBreakKind::NextPage);
     assert_eq!(in_second_column(&pages[0]), 0);
 }
+
+/// One line, the paragraphs of the columns, one line below them.
+fn columns_of(columns: Vec<ParagraphFlow>, kind: SectionBreakKind) -> Vec<Page> {
+    let mut paragraphs = vec![para(0, 1, 6000)];
+    paragraphs.extend(columns);
+    paragraphs.push(para(2, 1, 6000));
+    run(&document(
+        vec![
+            frame_single(SectionBreakKind::NextPage),
+            frame_two(SectionBreakKind::Continuous),
+            frame_single(kind),
+        ],
+        paragraphs,
+    ))
+}
+
+/// L-COLTOP (R-24, `sonda486.py`): the space above the first paragraph of
+/// the section stands above all its columns.
+#[test]
+fn the_space_above_the_section_lowers_every_column() {
+    let mut first = para(1, 1, 2800);
+    first.spacing_before_tw = 240;
+    let pages = columns_of(vec![first, para(1, 1, 2800)], SectionBreakKind::Continuous);
+    assert_eq!(placed(&pages[0])[1..3], [(1000, 1740), (4200, 1740)]);
+}
+
+/// L-COLBALANCE: balanced columns leave a line alone, widow control or not.
+#[test]
+fn balanced_columns_ignore_widow_control() {
+    let pages = columns_of(
+        vec![para(1, 2, 2800), para(1, 4, 2800)],
+        SectionBreakKind::Continuous,
+    );
+    assert_eq!(in_second_column(&pages[0]), 3);
+}
