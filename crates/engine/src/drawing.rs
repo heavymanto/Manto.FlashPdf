@@ -228,13 +228,15 @@ fn luminance(color: Color, change: impl Fn(f64) -> f64) -> Color {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TextStyle {
     pub(crate) size: f64,
     pub(crate) bold: bool,
     italic: bool,
     color: Color,
     family: String,
+    /// The language the text declares, when its words can be divided.
+    language: Option<shaping::HyphenLanguage>,
 }
 
 impl TextStyle {
@@ -245,6 +247,7 @@ impl TextStyle {
             italic: false,
             color: Color::default(),
             family: theme.minor.clone().unwrap_or_else(|| "Calibri".into()),
+            language: None,
         }
     }
 
@@ -256,6 +259,9 @@ impl TextStyle {
             self.size = (size / 100.0).clamp(1.0, 400.0);
         }
         self.bold = flag("b").unwrap_or(self.bold);
+        if let Some(tag) = node.attribute("lang") {
+            self.language = shaping::HyphenLanguage::of_tag(tag);
+        }
         self.italic = flag("i").unwrap_or(self.italic);
         if let Some(color) = theme.fill(Some(node)).flatten() {
             self.color = color;
@@ -313,6 +319,16 @@ pub(crate) fn paragraphs(body: &Node, base: &TextStyle, theme: &Theme) -> Vec<Pa
             }
         })
         .collect()
+}
+
+/// Adds the pieces of a word to a line, joined to the span they go on from.
+fn join(line: &mut Vec<Span>, word: Vec<Span>) {
+    for (text, style) in word {
+        match line.last_mut() {
+            Some((open, last)) if *last == style => open.push_str(&text),
+            _ => line.push((text, style)),
+        }
+    }
 }
 
 /// Measures text with the very fonts that will draw it.
@@ -407,6 +423,109 @@ impl Ruler<'_> {
         }
         lines.retain(|line| !line.is_empty());
         Ok(lines)
+    }
+
+    /// Breaks the spans of a chart title into lines no wider than `width`,
+    /// at spaces and within the words their language divides (law
+    /// L-CHARTHYPHEN, R-47).
+    pub(crate) fn wrap_title(
+        &mut self,
+        spans: &[Span],
+        width: f64,
+    ) -> Result<Vec<Vec<Span>>, EngineError> {
+        let mut words: Vec<Vec<Span>> = vec![Vec::new()];
+        for (text, style) in spans {
+            for piece in text.split_inclusive([' ', '\n']) {
+                let word = words.last_mut().expect("one word is always open");
+                word.push((piece.to_string(), style.clone()));
+                if piece.ends_with([' ', '\n']) {
+                    words.push(Vec::new());
+                }
+            }
+        }
+        let mut lines: Vec<Vec<Span>> = vec![Vec::new()];
+        let mut used = 0.0;
+        for mut word in words {
+            let closes = word.last().is_some_and(|(text, _)| text.ends_with('\n'));
+            loop {
+                let mut ink = 0.0;
+                for (text, style) in &word {
+                    let bare = text.trim_end_matches([' ', '\n']);
+                    ink += self.span(bare, style)?.width;
+                }
+                if used + ink <= width {
+                    break;
+                }
+                if let Some((head, tail)) = self.divide(&word, width - used)? {
+                    join(lines.last_mut().expect("a line is open"), head);
+                    word = tail;
+                } else if used <= 0.0 {
+                    break;
+                }
+                lines.push(Vec::new());
+                used = 0.0;
+            }
+            for (text, _) in &mut word {
+                text.truncate(text.trim_end_matches('\n').len());
+            }
+            for (text, style) in &word {
+                used += self.span(text, style)?.width;
+            }
+            join(lines.last_mut().expect("a line is open"), word);
+            if closes {
+                lines.push(Vec::new());
+                used = 0.0;
+            }
+        }
+        for line in &mut lines {
+            if let Some((text, _)) = line.last_mut() {
+                text.truncate(text.trim_end().len());
+            }
+        }
+        lines.retain(|line| !line.is_empty());
+        Ok(lines)
+    }
+
+    /// Divides a word at the last place that leaves its head, with the
+    /// hyphen, within `room`.
+    fn divide(
+        &mut self,
+        word: &[Span],
+        room: f64,
+    ) -> Result<Option<(Vec<Span>, Vec<Span>)>, EngineError> {
+        let Some(language) = word.first().and_then(|(_, style)| style.language) else {
+            return Ok(None);
+        };
+        let whole: String = word.iter().map(|(text, _)| text.as_str()).collect();
+        let whole = whole.trim_end();
+        if whole.contains("://") || whole.starts_with("www.") {
+            return Ok(None);
+        }
+        for place in language.divisions(whole).into_iter().rev() {
+            let (mut head, mut tail) = (Vec::new(), Vec::new());
+            let mut left = place;
+            for (text, style) in word {
+                let (before, after) = text.split_at(left.min(text.len()));
+                left -= before.len();
+                if !before.is_empty() {
+                    head.push((before.to_string(), style.clone()));
+                }
+                if !after.is_empty() {
+                    tail.push((after.to_string(), style.clone()));
+                }
+            }
+            if let Some((text, _)) = head.last_mut() {
+                text.push('-');
+            }
+            let mut ink = 0.0;
+            for (text, style) in &head {
+                ink += self.span(text, style)?.width;
+            }
+            if ink <= room {
+                return Ok(Some((head, tail)));
+            }
+        }
+        Ok(None)
     }
 
     /// Draws one line of spans anchored at `at`, on its baseline.

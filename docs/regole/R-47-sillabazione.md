@@ -36,6 +36,17 @@ mantengono.
 
 Il trattino ha il carattere dell'ultima lettera della riga e si estrae come «-».
 
+## L-CHARTHYPHEN — i titoli dei grafici (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Il titolo di un grafico divide **sempre** le sue parole, anche se il documento non ha `w:autoHyphenation`: conta la lingua scritta nel testo del
+titolo (`a:rPr lang`). Dividono anche le parole tutte maiuscole e quelle spezzate fra due tratti, che valgono come una parola sola.
+
+Evidenza: `sonda462.py`, dove 21 titoli su 24 in inglese hanno almeno una parola divisa. Caso reale: L5-225. Test: `engine/tests/chart.rs`.
+
+**Lacune:** il punto esatto coincide solo in parte (10 casi su 31): LibreOffice arrotonda la larghezza di ogni lettera del titolo, fino al 3% sulla
+riga, e a volte si ferma una sillaba prima di noi. Si dividono anche le etichette delle categorie (un caso su tre); noi le lasciamo intere, come i
+testi in altre lingue.
+
 ## Verifica
 
 Parole singole: 1303 tagli britannici su 1303 e 1315 americani su 1325. Righe: 21 casi su 26 di `sonda380` e 78 su 80 di

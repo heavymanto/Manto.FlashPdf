@@ -345,7 +345,7 @@ fn a_title_divides_its_english_words() {
     // L-CHARTHYPHEN (R-47, `sonda462.py`): the document does not ask for it.
     let em = 4.0 * 4400.0 / 100.0;
     let step = |rows: &[(f64, f64)]| (rows[1].0 - rows[0].0) / em;
-    let english = r#" lang="en-US""#;
+    let english = r#" lang="en-GB""#;
     let plain = title_rows(&[("", "the recommendations")]);
     // "the" over "recommendations": six ems shorter.
     assert!((step(&plain) + 3.0).abs() < 0.05, "{plain:?}");

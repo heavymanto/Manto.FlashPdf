@@ -544,7 +544,7 @@ impl<'c> Painter<'c, '_, '_> {
         let mut lines = Vec::new();
         let mut widest: f64 = 0.0;
         for paragraph in &text {
-            for line in self.ruler.wrap(&paragraph.spans, limit)? {
+            for line in self.ruler.wrap_title(&paragraph.spans, limit)? {
                 widest = widest.max(self.ruler.line(&line)?.width);
                 lines.push(line);
             }
