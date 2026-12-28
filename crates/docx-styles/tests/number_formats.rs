@@ -72,7 +72,10 @@ fn list(format: &str, by_override: bool) -> NumberingInstance {
     );
     let package = ooxml_pkg::Package::from_bytes(&bytes).expect("package opens");
     let styles = Styles::from_package(&package).expect("styles open");
-    styles.numbering_instance(1).expect("the list is there").clone()
+    styles
+        .numbering_instance(1)
+        .expect("the list is there")
+        .clone()
 }
 
 fn format(value: &str) -> String {

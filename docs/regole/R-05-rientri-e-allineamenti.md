@@ -279,3 +279,22 @@ Lacune: con `w:suff="space"` la riga di LibreOffice scende di altri 57 twip; sen
 
 Evidenza: `sonda499.py` (164 casi) e `sonda500.py` (80 casi). Documento: L2-23. Test: `engine/tests/list_overrides.rs`.
 **Lacune:** un pallino senza testo (`w:lvlText` vuoto) e un `%N` verso un livello più profondo mai usato non sono misurati.
+
+## L-NUMFMT — formati di numero (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+- `decimalZero` scrive almeno due cifre: «01», «10», «100».
+- `custom` con `w:format` «001, 002, 003, ...», «0001, 0002, 0003, ...» o «00001, 00002, 00003, ...» scrive almeno 3, 4 o 5 cifre.
+- Ogni altro `custom`, anche senza `w:format`, fa **scartare il livello**: da lì in giù l'elenco ha i livelli predefiniti, cioè testo
+  «%N.» in decimale, inizio 1, `left` = 720 + 360 × livello e `hanging` = 360, qualunque cosa dichiari il file. Vale anche per un
+  livello sostituito da `w:lvlOverride`. I livelli sopra restano quelli dichiarati.
+- In `mc:AlternateContent` conta il ramo `mc:Choice` con `Requires="w14"`; senza, `mc:Fallback`.
+- Senza `w:numFmt`, e con `hex`, `numberInDash`, `decimalEnclosedParen`, `decimalEnclosedFullstop`, `decimalHalfWidth`,
+  `decimalFullWidth`, `bahtText`, `dollarText`, `thaiNumbers`, `hindiNumbers`, il livello conta in cifre normali.
+
+Sostituisce la lettura precedente (un formato avvolto sposta il riquadro a destra di `hanging`): la sonda di allora dichiarava
+360/360, dove i due effetti coincidono.
+Evidenza: `sonda502.py`–`sonda505.py`. Documenti: L2-14, L2-23. Test: `docx-styles/tests/number_formats.rs`,
+`engine/tests/list_overrides.rs`.
+**Lacune:** `ordinal`, `ordinalText`, `cardinalText` (seguono la lingua), `chicago`, `russianLower`, `russianUpper` e i formati
+asiatici, ebraici e arabi sono misurati ma non resi: restano dichiarati fra i motivi. Un valore inventato conta in cifre normali
+in LibreOffice, da noi resta un motivo.
