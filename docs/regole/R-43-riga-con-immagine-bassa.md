@@ -46,3 +46,21 @@ Evidenza: `sonda425.py` da 40 a 69 su 70, `sonda427.py` da 32 a 55 su 56, `sonda
 tutti sotto 1, distano al massimo 0,35 punti). Test: `imgline.rs`. Caso reale: L4-148, pagine 11-15.
 
 **Lacuna:** celle, caselle di testo, intestazioni e piè di pagina non sono stati misurati e restano com'erano.
+
+## L-SHAPELINE: forme e gruppi di forme in linea
+
+28 dicembre 2026, LibreOffice 26.2.7.3. Una forma (`wps:wsp`) o un gruppo (`wpg:wgp`) dentro `wp:inline` sta nella riga come
+un'immagine in linea:
+
+- occupa la sua misura **più `wp:effectExtent`** dei quattro lati; il disegno comincia dopo i margini di sinistra e di sopra;
+- `distT`, `distB`, `distL`, `distR` e lo spessore del bordo non contano;
+- la riga segue L-IMGSTRUT: è alta almeno quanto la riga dello stile e l'interlinea multipla lascia sotto il suo eccesso;
+- segue l'allineamento del paragrafo e sta a destra del testo che la precede. Il testo che la segue comincia al suo bordo destro.
+
+**Errata a INLINE-WPS (L-IW1)**: le costanti 0,90, 1,95 e 14,50 pt non sono una legge. Le 22 varianti di allora venivano da un
+solo documento, tutte con `b="10795"` (17 twip) e interlinea 1,08: 18 era il margine di sotto, 39 il margine più l'eccesso.
+
+Misure: `sonda487` 40/40, `sonda489` 72/72, `sonda488`. Test: `g3_inlinewps.rs`. Caso reale: L5-227 (0,939 → 0,980).
+
+**Lacune**: forma dopo una tabulazione (L5-177), da noi va a capo; forma più bassa della riga seguita da testo, dove LibreOffice
+tiene l'altezza dello stile; membri di un gruppo centrato o dopo un testo, che restano a sinistra; celle, testate e piè di pagina.

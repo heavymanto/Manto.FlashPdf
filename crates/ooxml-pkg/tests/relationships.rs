@@ -164,6 +164,22 @@ fn external_relationships_are_kept_raw() {
     assert_eq!(rels[0].kind, RelKind::Other(format!("{OFFICE}/hyperlink")));
 }
 
+/// A link to a bookmark of the same document names no part (DOCX-NEW L4-49:
+/// `Target="#_THIS_WEEK_IN"` without a `TargetMode`).
+#[test]
+fn a_fragment_target_is_kept_raw() {
+    let document_rels = rels(&[("rId1", &format!("{OFFICE}/hyperlink"), "#_THIS_WEEK_IN")]);
+    let bytes = package(&[
+        ("_rels/.rels", PACKAGE_RELS.as_bytes()),
+        ("word/document.xml", DOCUMENT_XML.as_bytes()),
+        ("word/_rels/document.xml.rels", &document_rels),
+    ]);
+    let pkg = Package::from_bytes(&bytes).expect("a bookmark link opens");
+    let rels = pkg.relationships("word/document.xml").unwrap();
+    assert_eq!(rels[0].target, "#_THIS_WEEK_IN");
+    assert_eq!(rels[0].mode, TargetMode::External);
+}
+
 #[test]
 fn broken_internal_relationship_fails_at_open() {
     let document_rels = rels(&[

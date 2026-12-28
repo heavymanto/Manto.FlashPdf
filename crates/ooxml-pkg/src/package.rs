@@ -417,7 +417,8 @@ impl Package {
             let mut resolved = Vec::with_capacity(raw_relationships.len());
             for raw in raw_relationships {
                 let kind = rel_kind(&raw.type_uri);
-                let (mode, target) = if raw.external {
+                // A bare fragment is a bookmark of the document, not a part.
+                let (mode, target) = if raw.external || raw.target.starts_with('#') {
                     // External targets are kept raw and never
                     // validated (I-01).
                     (TargetMode::External, raw.target)

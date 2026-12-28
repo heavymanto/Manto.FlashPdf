@@ -18,14 +18,15 @@
 //! the line-box law of the inline `wps:wsp` shape - the T19 image's
 //! twin with the box growing DOWN from the line top.
 //!
-//! The measured law (L-IW1, the 22 surgical fixtures of the verbale):
+//! The measured law (L-IW1, corrected by R-43 L-SHAPELINE: the constants
+//! first read there, 0.90, 1.95 and 14.50 pt, were the `b` effect extent
+//! and the 1.08 line spacing of the one document measured):
 //!
 //! ```text
-//! riga_top    = the natural flow position (a text line's own)
-//! shape_box   = [riga_top, riga_top + H_eff]     (top of the shape = top of the line, EXACT)
+//! shape_top   = line top + t                 (`wp:effectExtent`)
 //! H_eff       = cy of the extent; |rot| = 90/270 -> the SWAPPED dimension (cx)
-//! baseline    = riga_top + H_eff + 0.90 pt       (the text beside shares it)
-//! line_height = max(H_eff + 1.95 pt, 14.50 pt)   (a fixed floor, font-independent)
+//! baseline    = line top + t + H_eff + b     (the text beside shares it)
+//! line_height = max(t + H_eff + b, single line of the paragraph style)
 //! ```
 //!
 //! The whole-move fit (L-IW4): the line is unbreakable - when it does
@@ -49,12 +50,8 @@ const TEXT_TOP_TW: i32 = 720;
 const TEXT_LEFT_TW: i32 = 720;
 /// The Word insets of the declared `wps:bodyPr` (lIns/tIns 91440/45720 EMU).
 const TINS_TW: i32 = 72;
-/// The measured constants of the law (verbale L-IW1): the baseline
-/// sits 0.90 pt below the shape bottom, the line grows 1.95 pt over
-/// the shape and never under a 14.50 pt floor.
-const BASELINE_PAD_TW: i32 = 18;
-const LINE_PAD_TW: i32 = 39;
-const LINE_FLOOR_TW: i32 = 290;
+/// The single line of the style: the probe face at 11 pt, 176 + 44.
+const STRUT_TW: i32 = 220;
 
 fn styles() -> String {
     format!(
@@ -152,8 +149,7 @@ fn compose(tag: &str, extra_body: &str, paragraphs: &[&str]) -> engine::Composed
 #[test]
 fn the_inline_shape_composes_its_own_tall_line() {
     // L-IW1: a 2000x1000 tw shape (100 pt tall) makes the line's box
-    // [text_top, text_top + 1000], the baseline sits 18 tw below the
-    // shape bottom and the line grows 21 tw of descent under it. The
+    // [text_top, text_top + 1000], the baseline is the shape bottom. The
     // box renders at the line's box left with the spPr paint, and the
     // content's first baseline sits one ascent under the top inset -
     // NEVER the VML fallback twin.
@@ -195,7 +191,7 @@ fn the_inline_shape_composes_its_own_tall_line() {
         "the black stroke"
     );
     assert_eq!(textbox.stroke_width_tw.get(), 10, "a:ln w 6350 EMU = 10 tw");
-    // The shape line: baseline = text_top + H_eff + 18.
+    // The shape line: baseline = text_top + H_eff.
     assert_eq!(
         page.lines.len(),
         1,
@@ -203,8 +199,8 @@ fn the_inline_shape_composes_its_own_tall_line() {
     );
     assert_eq!(
         page.lines[0].baseline_tw.get(),
-        TEXT_TOP_TW + 1000 + BASELINE_PAD_TW,
-        "the baseline sits 0.90 pt below the shape bottom"
+        TEXT_TOP_TW + 1000,
+        "the baseline is the shape bottom"
     );
     // The content's first baseline: tIns + the content font's ascent,
     // box-relative (the T22f channel).
@@ -222,8 +218,7 @@ fn the_inline_shape_composes_its_own_tall_line() {
 
 #[test]
 fn the_line_box_floor_and_the_pure_font_step_below() {
-    // L-IW1 floor: a 4 pt tall shape still makes a 14.50 pt line (the
-    // 290 tw floor, font-independent); the boundary below reads the
+    // L-IW1 floor: a 4 pt tall shape still makes a line of the style; the boundary below reads the
     // T19 twin - a pure font step (single_tw 0), so the next
     // paragraph's first baseline = shape baseline + the shape line's
     // descent + the next line's ascent.
@@ -240,14 +235,13 @@ fn the_line_box_floor_and_the_pure_font_step_below() {
     );
     let composed = compose("inlinewps-floor", &extra, &[]);
     let page = &composed.document.pages[0];
-    let shape_baseline = TEXT_TOP_TW + 80 + BASELINE_PAD_TW;
+    let shape_baseline = TEXT_TOP_TW + 80;
     assert_eq!(
         page.lines[0].baseline_tw.get(),
         shape_baseline,
-        "the floor keeps the baseline at shape bottom + 0.90 pt"
+        "the shape stands at the top of the line"
     );
-    let line_height = (80 + LINE_PAD_TW).max(LINE_FLOOR_TW);
-    let descent = line_height - 80 - BASELINE_PAD_TW;
+    let descent = STRUT_TW - 80;
     assert_eq!(
         page.lines[1].baseline_tw.get(),
         shape_baseline + descent + ASCENT_11PT_TW,
@@ -290,7 +284,7 @@ fn the_rotated_shape_swaps_the_line_box_not_the_content_frame() {
     );
     assert_eq!(
         page.lines[0].baseline_tw.get(),
-        TEXT_TOP_TW + 4000 + BASELINE_PAD_TW,
+        TEXT_TOP_TW + 4000,
         "the line-box uses the swapped dimension"
     );
     assert_eq!(
@@ -327,17 +321,14 @@ fn the_shape_line_moves_whole_to_the_next_page() {
         TEXT_TOP_TW,
         "the shape top is the text top of the new page"
     );
-    assert_eq!(
-        second.lines[0].baseline_tw.get(),
-        TEXT_TOP_TW + 10000 + BASELINE_PAD_TW
-    );
+    assert_eq!(second.lines[0].baseline_tw.get(), TEXT_TOP_TW + 10000);
 }
 
 #[test]
 fn the_text_after_the_shape_grafts_onto_the_shape_line() {
     // L-IW3 (the L-IMGLINE p4 twin): the text after the shape in the
     // same paragraph rides the shape line - the shared baseline
-    // (shape bottom + 0.90 pt) and the pen anchored at the shape's
+    // (the shape bottom) and the pen anchored at the shape's
     // right edge (the span as a very wide word).
     let shape = inline_shape(1_270_000, 635_000, 0, &txbx("box"));
     let host = format!(
@@ -353,7 +344,7 @@ fn the_text_after_the_shape_grafts_onto_the_shape_line() {
     let line = &page.lines[0];
     assert_eq!(
         line.baseline_tw.get(),
-        TEXT_TOP_TW + 1000 + BASELINE_PAD_TW,
+        TEXT_TOP_TW + 1000,
         "the grafted text shares the shape's baseline"
     );
     assert!(
@@ -371,4 +362,62 @@ fn the_text_after_the_shape_grafts_onto_the_shape_line() {
         "the pen anchors at the shape's right edge"
     );
     assert_eq!(page.textboxes.len(), 1, "one box - never the fallback twin");
+}
+
+/// L-SHAPELINE (R-43): the effect extents widen the object, the wrap
+/// distances do not.
+#[test]
+fn the_effect_extents_are_part_of_the_line() {
+    let shape = inline_shape(1_270_000, 635_000, 0, &txbx("box")).replace(
+        r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+        r#"<wp:effectExtent l="12700" t="25400" r="0" b="38100"/>"#,
+    );
+    let composed = compose("inlinewps-effect", &shape_paragraph(&shape), &[]);
+    let page = &composed.document.pages[0];
+    assert_eq!(page.textboxes[0].x_tw.get(), TEXT_LEFT_TW + 20);
+    assert_eq!(page.textboxes[0].y_tw.get(), TEXT_TOP_TW + 40);
+    assert_eq!(page.lines[0].baseline_tw.get(), TEXT_TOP_TW + 1100);
+}
+
+/// L-SHAPELINE (R-43): the shape follows the alignment of its paragraph and
+/// stays right of the text before it.
+#[test]
+fn the_shape_follows_its_line() {
+    let shape = inline_shape(1_270_000, 635_000, 0, &txbx("box"));
+    let centred = format!(r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r>{shape}</w:r></w:p>"#);
+    let composed = compose("inlinewps-centre", &centred, &[]);
+    let page = &composed.document.pages[0];
+    let slack_tw = page.width_tw.get() - 2 * TEXT_LEFT_TW - 2000;
+    let x_tw = page.textboxes[0].x_tw.get();
+    assert!((x_tw - TEXT_LEFT_TW - slack_tw / 2).abs() <= 1, "{x_tw}");
+
+    let after = format!(r#"<w:p><w:r><w:t>before</w:t></w:r><w:r>{shape}</w:r></w:p>"#);
+    let composed = compose("inlinewps-after", &after, &[]);
+    let page = &composed.document.pages[0];
+    assert_eq!(page.lines.len(), 1, "the text and the shape share the line");
+    assert!(page.textboxes[0].x_tw.get() > TEXT_LEFT_TW + 200);
+    assert_eq!(page.textboxes[0].y_tw.get(), TEXT_TOP_TW);
+}
+
+/// L-SHAPELINE (R-43): a group of shapes in the line takes its room there,
+/// whatever of it is drawn.
+#[test]
+fn an_inline_group_takes_its_room_in_the_line() {
+    let group = inline_shape(1_270_000, 635_000, 0, "")
+        .replace("wordprocessingShape", "wordprocessingGroup")
+        .replace("<wps:wsp>", "<wps:wgp><wps:wsp>")
+        .replace("</wps:wsp>", "</wps:wsp></wps:wgp>")
+        .replace("FALLBACK TEXT", "");
+    let host = format!(
+        r#"{}<w:p><w:r><w:t>below</w:t></w:r></w:p>"#,
+        shape_paragraph(&group)
+    );
+    let composed = compose("inlinewps-group", &host, &[]);
+    let page = &composed.document.pages[0];
+    let below = page.lines.last().expect("the text below");
+    assert_eq!(
+        below.baseline_tw.get(),
+        TEXT_TOP_TW + 1000 + ASCENT_11PT_TW,
+        "the text starts under the group"
+    );
 }
