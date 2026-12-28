@@ -367,8 +367,17 @@ Con l'impostazione di compatibilità `w:balanceSingleByteDoubleByteWidth` lo spa
 **mezzo em** qualunque sia il font (più la spaziatura del testo); il glifo e la sua larghezza nel PDF non cambiano, si
 sposta la penna (`sonda215.py`, sei font, modalità 14 e 15). Documenti: L4-144, L2-037.
 
-**Lacune:** LibreOffice allarga così anche due o più spazi latini di fila e lo spazio latino prima di un ideogramma, e
-tratta `w:val="0"` come acceso; noi no (nessun documento del corpus). Test: `engine/tests/script_slot.rs`.
+**Spazi latini (28 dicembre 2026).** Con la stessa impostazione è largo mezzo em anche lo spazio latino che:
+
+- apre o chiude un tratto di testo: cambio di formattazione, segnalibro, campo, collegamento, tabulazione, interruzione di riga, inizio del
+  paragrafo, passaggio a un ideogramma;
+- sta accanto a un altro spazio.
+
+Gli altri, fra due parole dello stesso tratto, restano com'erano. `w:w` non cambia il mezzo em, `w:spacing` si aggiunge. Nel maiuscoletto ogni cambio
+di corpo apre un tratto. Evidenza: `sonda454.py` e `sonda455.py`, 98 casi. Documenti: L4-144 da B ad A, L2-034, L4-122, L4-147.
+
+**Lacune:** LibreOffice tratta `w:val="0"` come acceso e allarga lo spazio accanto a uno spazio unificatore; noi no. Test:
+`engine/tests/script_slot.rs`.
 
 ## L-MARKRUN — il segno condiviso segue il run prima (26 dicembre 2026)
 

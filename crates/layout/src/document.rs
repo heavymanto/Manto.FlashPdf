@@ -2870,6 +2870,11 @@ fn place_row_piece(
                 && content_top.saturating_add(height.val.get()) > line_bottom
         })
     };
+    // L-OPENWHOLE (R-32, `sonda459.py`, `sonda460.py`): a cell without room
+    // for its first line moves the whole row.
+    let opens = |cell: &TableCellFlow, block: usize, line: usize| {
+        cursor.is_empty() && !page_empty && !cell.vmerge_host && (block, line) == (0, 0)
+    };
     if cursor.is_empty()
         && !page_empty
         && empty_cell_overflows(row, content_top, bottom, fills_page)
@@ -3092,6 +3097,9 @@ fn place_row_piece(
                                     after_falls: false,
                                 };
                             }
+                            if opens(cell, cb, cl) {
+                                return whole_row(row, content_top - row_bt(table, ri));
+                            }
                             // L-FLOATWIDOW (R-32, `sonda304.py`): in a
                             // floating table a paragraph leaves two lines
                             // on each page; the others split anywhere.
@@ -3249,7 +3257,10 @@ fn place_row_piece(
                         progress,
                         (cl, std::mem::take(&mut inner)),
                     );
-                    if let Some((row, inner)) = rest {
+                    if let Some((next, inner)) = rest {
+                        if rows.is_empty() && opens(cell, cb, cl) {
+                            return whole_row(row, content_top - row_bt(table, ri));
+                        }
                         if !rows.is_empty() {
                             nested.extend(rows);
                             content_bottom = content_bottom.max(footprint_end);
@@ -3258,7 +3269,7 @@ fn place_row_piece(
                         remaining.push(CellCursor {
                             cell: ci,
                             block: cb,
-                            line: row,
+                            line: next,
                             inner,
                             ghost: false,
                         });

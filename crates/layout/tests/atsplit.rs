@@ -499,6 +499,28 @@ fn a_finished_cell_reads_its_after_beside_one_that_goes_on() {
 }
 
 #[test]
+fn a_cell_that_cannot_open_moves_the_whole_row() {
+    // L-OPENWHOLE (R-32, `sonda459.py`, `sonda460.py`): the row stays whole
+    // when a cell has no room for its first line, whatever the others placed.
+    let opens_at = |before: i32| {
+        let mut cell = cell(2, 0);
+        cell.paragraphs[0].spacing_before_tw = before;
+        cell
+    };
+    for height in [None, atleast(300)] {
+        assert_eq!(
+            kept(vec![cell(6, 0), opens_at(500)], height),
+            Some(vec![2, 1])
+        );
+        assert_eq!(kept(vec![cell(6, 0), opens_at(700)], height), None);
+        assert_eq!(
+            kept(vec![cell(1, 0), opens_at(700), cell(6, 0)], height),
+            None
+        );
+    }
+}
+
+#[test]
 fn an_empty_cell_alone_does_not_split_a_minimum_height() {
     // L-EMPTYSPLIT (R-32, the last row of L2-031, page 1): the text all
     // fits and only the empty cell runs over, by the lead of its line

@@ -239,3 +239,15 @@ Evidenza: `sonda397.py` … `sonda400.py`, 54 casi su 59. Documenti: L2-042, L2-
 **Lacune:** in quattro casi LibreOffice non disegna il bordo basso di una cella unita che viene dalla pagina prima; noi lo
 disegniamo. Un `nil` dichiarato dalle celle contro `w:insideH` della tabella fa ancora posto a un bordo che non c'è. Tabelle
 annidate non misurate.
+
+## L-OPENWHOLE — la cella che non riesce ad aprirsi (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Una riga si divide solo se **ogni** cella mette sulla pagina almeno la sua prima riga, con lo spazio prima. Se a una cella non riesce, la riga
+passa **intera** alla pagina dopo, anche quando le altre celle avevano già posto per tutto il loro testo. Vale con e senza altezza minima, nelle
+tabelle flottanti, accanto a celle unite in verticale e quando la cella comincia con una tabella annidata. Il testo di una cella unita in verticale
+non conta.
+
+Prima la regola valeva solo per la prima cella. Evidenza: `sonda458.py` (535 su 540), `sonda459.py` (413 su 426), `sonda460.py` (186 su 189).
+Documento: L4-147 da B ad A. Test: `layout/tests/atsplit.rs`.
+
+**Lacuna:** gli scarti rimasti sono righe che entrano o no per meno dello spessore di un bordo.

@@ -104,3 +104,90 @@ fn a_next_page_section_brings_its_own_margins() {
     assert_eq!(higher[0], same[0]);
     assert_eq!(higher[1].0 - same[1].0, -200);
 }
+
+/// Every line of a document of two sections as (page, left edge, right edge)
+/// of its text: the second section starts after one paragraph and has the
+/// side margins `second`; `turn` opens its second paragraph.
+fn edges(first: i32, second: i32, refs: &str, turn: &str) -> Vec<(usize, i32, i32)> {
+    let dir = TempDir::new("continuous-sides");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let section = |side: i32, refs: &str| {
+        format!(
+            concat!(
+                r#"<w:sectPr>{}<w:type w:val="continuous"/><w:pgSz w:w="11906" w:h="16838"/>"#,
+                r#"<w:pgMar w:top="1000" w:right="{}" w:bottom="1000" w:left="{}" w:header="0"/>"#,
+                r#"</w:sectPr>"#
+            ),
+            refs, side, side
+        )
+    };
+    let paragraph = |ppr: &str, opening: &str| {
+        let text = "ABAB ".repeat(60);
+        format!(
+            r#"<w:p><w:pPr>{ppr}</w:pPr>{opening}<w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let body = paragraph(&section(first, ""), "") + &paragraph("", "") + &paragraph("", turn);
+    let part = concat!(
+        r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:p/></w:hdr>"#
+    );
+    let mut spec = DocxSpec::a4(&[])
+        .with_extra_body(&body)
+        .with_sectpr(&section(second, refs));
+    if !refs.is_empty() {
+        spec = spec.with_header(part);
+    }
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let composed = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds")
+    .compose(&docx)
+    .expect("the fixture composes");
+    let pages = composed.document.pages.iter().enumerate();
+    let lines =
+        pages.flat_map(|(page, content)| content.lines.iter().map(move |line| (page, line)));
+    lines
+        .filter(|(_, line)| !line.runs.is_empty())
+        .map(|(page, line)| {
+            let glyphs = line.runs.iter().flat_map(|run| &run.glyphs);
+            let width_pt: f64 = glyphs.map(|glyph| glyph.advance_pt).sum();
+            let left = line.runs[0].x_tw.get();
+            (page, left, left + (width_pt * 20.0) as i32)
+        })
+        .collect()
+}
+
+/// The left edge and the longest reach of the lines of a page.
+fn reach(edges: &[(usize, i32, i32)], page: usize) -> (i32, i32) {
+    let own = edges.iter().filter(|edge| edge.0 == page);
+    let left = own.clone().map(|edge| edge.1).min().expect("a line");
+    (left, own.map(|edge| edge.2).max().expect("a line"))
+}
+
+#[test]
+fn a_continuous_section_keeps_the_side_margins_of_the_page() {
+    // `sonda456.py`, `sonda457.py`.
+    for (first, second) in [(2000, 1000), (1000, 2000)] {
+        for refs in ["", HEADER] {
+            assert_eq!(
+                edges(first, second, refs, ""),
+                edges(first, first, refs, "")
+            );
+        }
+        let turned = edges(first, second, "", PAGE_BREAK);
+        assert_eq!(turned, edges(first, first, "", PAGE_BREAK));
+    }
+}
+
+#[test]
+fn a_hard_break_turns_to_the_side_margins_of_a_section_with_its_own_header() {
+    for (first, second) in [(2000, 1000), (1000, 2000)] {
+        let turned = edges(first, second, HEADER, PAGE_BREAK);
+        let kept = edges(first, first, HEADER, PAGE_BREAK);
+        let own = edges(second, second, HEADER, PAGE_BREAK);
+        assert_eq!(reach(&turned, 0), reach(&kept, 0));
+        assert_eq!(reach(&turned, 1), reach(&own, 1));
+    }
+}

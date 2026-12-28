@@ -516,6 +516,53 @@ fn the_balanced_width_gives_east_asian_spaces_half_an_em() {
 }
 
 #[test]
+fn the_balanced_width_widens_the_latin_spaces_at_the_edge_of_a_run() {
+    // L-BALANCESPACE (`sonda454.py`, `sonda455.py`): a space that opens or
+    // closes a stretch of formatting, or stands beside another one, takes
+    // half an em; the ones between two words keep their width.
+    let dir = TempDir::new("l-slot-balance-latin");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    let widths = |compat: &str, runs: &[(&str, &str)]| -> Vec<f64> {
+        let runs: String = runs
+            .iter()
+            .map(|(text, rpr)| {
+                format!(r#"<w:r><w:rPr>{rpr}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+            })
+            .collect();
+        let spec = DocxSpec::a4(&[])
+            .with_extra_body(&format!("<w:p>{runs}</w:p>"))
+            .with_styles(&styles())
+            .with_settings(&format!(
+                r#"<w:settings xmlns:w="{}"><w:compat>{compat}</w:compat></w:settings>"#,
+                support::W_NS
+            ));
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let engine = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds");
+        let composed = engine.compose(&docx).expect("the fixture composes");
+        let line = &composed.document.pages[0].lines[0];
+        let glyphs = line.runs.iter().flat_map(|run| &run.glyphs);
+        glyphs
+            .map(|glyph| (glyph.advance_pt / 11.0 * 1000.0).round())
+            .collect()
+    };
+    const ON: &str = "<w:balanceSingleByteDoubleByteWidth/>";
+    const RED: &str = r#"<w:color w:val="FF0000"/>"#;
+    let opening = [("a", ""), (" a a", RED)];
+    assert_eq!(widths(ON, &opening), [500.0, 500.0, 500.0, 250.0, 500.0]);
+    assert_eq!(widths("", &opening), [500.0, 250.0, 500.0, 250.0, 500.0]);
+    let closing = [("a a ", ""), ("a", RED)];
+    assert_eq!(widths(ON, &closing), [500.0, 250.0, 500.0, 500.0, 500.0]);
+    // Two in a row, also inside a run.
+    assert_eq!(widths(ON, &[("a  a", "")]), [500.0; 4]);
+    // The text scale leaves the half em alone: 5.48 pt at 11 pt, measured.
+    let scaled = widths(ON, &[("a", ""), (" a", r#"<w:w w:val="150"/>"#)]);
+    assert_eq!(scaled, [500.0, 498.0, 750.0]);
+}
+
+#[test]
 fn a_shared_mark_follows_the_run_before_it() {
     // L-MARKRUN (`sonda216.py`): the mark opening a run, spaces before
     // it included, takes the class the previous run ends with.

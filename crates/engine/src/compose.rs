@@ -3556,6 +3556,7 @@ pub(crate) fn compose_document(
             sections[index].text_bottom_tw = bottom;
         }
     }
+    let turning_blocks = turning_blocks(document, styles, &page_owners);
     // T22a: the wrap width of each section's body threads - the
     // per-column box for a multi-column section, the exact pre-T22a
     // arithmetic for a single column (byte-identity of the
@@ -3702,6 +3703,10 @@ pub(crate) fn compose_document(
         // L-COLWRAP: the column the explicit breaks lead to.
         let mut column = 0usize;
         for (block_index, block) in section.body.iter().enumerate() {
+            let before_turn = block_index < turning_blocks[section_index]
+                && section.columns == ColumnLayout::Single
+                && document.sections[section_index - 1].columns == ColumnLayout::Single;
+            let wrap_width = wrap_widths[section_index - usize::from(before_turn)];
             let Block::Paragraph(paragraph) = block else {
                 // N2-1 stage B: a table block closes the region
                 // (the flow cursor only walks paragraphs).
@@ -3718,12 +3723,7 @@ pub(crate) fn compose_document(
                 let mut table_composed = false;
                 float_lanes = None;
                 if let Block::Table(docx_table) = block {
-                    let lanes = FloatLanes::of(
-                        docx_table,
-                        wrap_widths[section_index].0,
-                        styles,
-                        legacy_cellmar,
-                    );
+                    let lanes = FloatLanes::of(docx_table, wrap_width.0, styles, legacy_cellmar);
                     // R-40: the page break around the opening cell.
                     let after_break = block_index > 0
                         && matches!(section.body[block_index - 1], Block::Paragraph(_));
@@ -3822,7 +3822,7 @@ pub(crate) fn compose_document(
                         // width) - a table in a multi-column section
                         // centers inside its own column (the
                         // 07533/31041 goldens: W = column, no move).
-                        Some(wrap_widths[section_index].0),
+                        Some(wrap_width.0),
                         None,
                         // L-NOTETBL: the body tables carry the note
                         // numbers - their cell references render.
@@ -3899,8 +3899,7 @@ pub(crate) fn compose_document(
                             // paragraph after this float anchors
                             // below its exit.
                             pending_float_push = true;
-                            float_blocks =
-                                !has_side_room(&tables[index], props, wrap_widths[section_index].0);
+                            float_blocks = !has_side_room(&tables[index], props, wrap_width.0);
                             if let Some(lanes) = lanes {
                                 let height_tw = tables[index]
                                     .rows
@@ -4033,7 +4032,7 @@ pub(crate) fn compose_document(
                 .get(&paragraphs.len())
                 .filter(|_| !own_widths.is_empty());
             let (wrap_tw, wrap_pt) = if own_widths.is_empty() {
-                wrap_widths[section_index]
+                wrap_width
             } else {
                 let own = own_runs.map_or(column + leading, |runs| runs[0].1 as usize);
                 let width = own_widths[own % own_widths.len()];
@@ -13679,7 +13678,18 @@ impl Walk<'_> {
             let mut pieces: VecDeque<(script::ScriptClass, SymbolPiece)> =
                 script::segments_after(&text, props.font_hint, last_class)
                     .into_iter()
-                    .map(|(class, text)| (class, SymbolPiece::Whole(text)))
+                    .flat_map(|(class, text)| {
+                        let balanced = table.balanced_spaces && class == script::ScriptClass::Latin;
+                        let parts = if balanced {
+                            balanced_parts(&text)
+                        } else {
+                            vec![(text, false)]
+                        };
+                        parts.into_iter().map(move |(text, wide)| match wide {
+                            true => (class, SymbolPiece::WideSpaces(text)),
+                            false => (class, SymbolPiece::Whole(text)),
+                        })
+                    })
                     .collect();
             last_class = pieces.back().map(|(class, _)| *class).or(last_class);
             while let Some((class, piece)) = pieces.pop_front() {
@@ -13734,6 +13744,7 @@ impl Walk<'_> {
                 // segment for the ladder.
                 let borrowed = matches!(piece, SymbolPiece::Borrowed(..));
                 let anchor = matches!(piece, SymbolPiece::Anchor);
+                let wide = matches!(piece, SymbolPiece::WideSpaces(_));
                 let text = match piece {
                     SymbolPiece::Whole(text) => {
                         let split = table.symbol_pieces(self.store, &face, &text, bold, italic)?;
@@ -13745,7 +13756,9 @@ impl Walk<'_> {
                         }
                         text
                     }
-                    SymbolPiece::Own(text) | SymbolPiece::Borrowed(text, _) => text,
+                    SymbolPiece::Own(text)
+                    | SymbolPiece::WideSpaces(text)
+                    | SymbolPiece::Borrowed(text, _) => text,
                     SymbolPiece::Anchor => "\u{a0}".to_string(),
                 };
                 // G3 L-SCRIPTSLOT: the coverage ladder of the CTL
@@ -13805,7 +13818,19 @@ impl Walk<'_> {
                             _ => segments.push((upper.to_string(), full)),
                         }
                     }
-                    for (segment, full) in segments {
+                    // Every stretch of one size balances its own spaces.
+                    let balanced = table.balanced_spaces && class == script::ScriptClass::Latin;
+                    let segments = segments.into_iter().flat_map(|(segment, full)| {
+                        let parts = if balanced {
+                            balanced_parts(&segment)
+                        } else {
+                            vec![(segment, false)]
+                        };
+                        parts
+                            .into_iter()
+                            .map(move |(part, wide)| (part, full, wide))
+                    });
+                    for (segment, full, wide) in segments {
                         let segment_size = if full { run_size_pt } else { run_size_pt * 0.8 };
                         // L-ZEROINK: a spaces-only SEGMENT (the small-caps
                         // transform keeps spaces at full size) stays zero
@@ -13832,7 +13857,7 @@ impl Walk<'_> {
                             advance_tw: None,
                             raise_tw,
                             box_size_pt: Some(if borrowed { 0.0 } else { run_size_pt }),
-                            space_advance_em: None,
+                            space_advance_em: wide.then_some(0.5 / scale),
                             compression_space_pt: None,
                         });
                         // L-SDT-ROOM: the small-caps transform keeps the
@@ -13879,11 +13904,17 @@ impl Walk<'_> {
                 // run with the eastAsia slot absent advances 0.5 em of
                 // the body (the bench lacks the golden's NSimSun).
                 // L-BALANCESPACE (R-10): any of them, with the switch.
-                let space_advance_em = (class == script::ScriptClass::EastAsia
-                    && (table.balanced_spaces
-                        || props.font_hint == Some(docx_model::FontHint::EastAsia)
-                            && props.font_family_east_asia.is_none()))
-                .then_some(0.5);
+                let space_advance_em = if wide {
+                    let scale = props.text_scale.unwrap_or(100);
+                    // The text scale leaves the half em alone.
+                    Some(0.5 / shaping::text_scale(&face, run_size_pt, scale))
+                } else {
+                    (class == script::ScriptClass::EastAsia
+                        && (table.balanced_spaces
+                            || props.font_hint == Some(docx_model::FontHint::EastAsia)
+                                && props.font_family_east_asia.is_none()))
+                    .then_some(0.5)
+                };
                 // L-JUSTLATIN (R-03): the justified compression reads the
                 // space of the Latin font, whatever font sets it.
                 let compression_space_pt = if self.justify_compression
@@ -15074,6 +15105,8 @@ enum SymbolPiece {
     Whole(String),
     /// Text the run's own font draws.
     Own(String),
+    /// Latin spaces half an em wide (L-BALANCESPACE, R-10).
+    WideSpaces(String),
     /// Symbols of this other family.
     Borrowed(String, &'static str),
     /// No ink and no width: the line box of the run's own font.
@@ -15643,6 +15676,52 @@ fn page_owners(document: &Document, styles: &Styles) -> Vec<usize> {
     owners
 }
 
+/// Gives every section the side margins of the page it stands on (law
+/// L-CONTPAGE, R-12, `sonda456.py`).
+pub(crate) fn keep_side_margins(document: &mut Document, styles: &Styles) {
+    for (index, owner) in page_owners(document, styles).into_iter().enumerate() {
+        let page = document.sections[owner].page.margins;
+        let margins = &mut document.sections[index].page.margins;
+        margins.left = page.left;
+        margins.right = page.right;
+    }
+}
+
+/// The first block of every section that stands on a page of its own: the
+/// ones before it wrap on the page of the section before (law L-CONTPAGE,
+/// `sonda457.py`).
+fn turning_blocks(document: &Document, styles: &Styles, owners: &[usize]) -> Vec<usize> {
+    let sections = document.sections.iter().enumerate();
+    sections
+        .map(|(index, section)| {
+            let continues = index > 0
+                && owners[index] == index
+                && section.break_kind == docx_model::SectionBreakKind::Continuous
+                && section.page.width == document.sections[index - 1].page.width
+                && section.page.height == document.sections[index - 1].page.height;
+            if !continues {
+                return 0;
+            }
+            let mut body = section.body.iter();
+            let at = body.position(|block| breaks_page(block, styles));
+            at.map_or(0, |at| {
+                at + usize::from(!opens_page(&section.body[at], styles))
+            })
+        })
+        .collect()
+}
+
+/// Whether a block that breaks the page does it before its text.
+fn opens_page(block: &Block, styles: &Styles) -> bool {
+    let Block::Paragraph(paragraph) = block else {
+        return false;
+    };
+    let page_break = RunContent::Break(docx_model::BreakKind::Page);
+    let mut content = paragraph.runs.iter().flat_map(|run| &run.content);
+    styles.resolve_paragraph(paragraph).page_break_before == Some(true)
+        || content.next() == Some(&page_break)
+}
+
 /// Whether a body paragraph opens or closes a page by itself.
 fn breaks_page(block: &Block, styles: &Styles) -> bool {
     let Block::Paragraph(paragraph) = block else {
@@ -15924,6 +16003,23 @@ fn merge_equal_runs(chunks: &mut Vec<Chunk<'_>>) {
         }
         equal
     });
+}
+
+/// Splits the text of a run where the balanced width widens its spaces
+/// (L-BALANCESPACE, R-10): the ones that open or close it and the ones
+/// beside another space. The flag marks those.
+fn balanced_parts(text: &str) -> Vec<(String, bool)> {
+    let characters: Vec<char> = text.chars().collect();
+    let space = |at: usize| characters.get(at).is_none_or(|&c| c == ' ');
+    let mut parts: Vec<(String, bool)> = Vec::new();
+    for (at, &character) in characters.iter().enumerate() {
+        let wide = character == ' ' && (at == 0 || space(at - 1) || space(at + 1));
+        match parts.last_mut() {
+            Some((part, kind)) if *kind == wide => part.push(character),
+            _ => parts.push((character.to_string(), wide)),
+        }
+    }
+    parts
 }
 
 /// The tracking of a run of `size_pt` points: a negative one takes a sixth
