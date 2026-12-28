@@ -264,7 +264,7 @@ Un livello con `w:lvlPicBulletId` disegna l'immagine del `w:numPicBullet` al pos
   numero per L-NUMTAB e L-LVLJC;
 - il corpo del livello e quello del segno di paragrafo non entrano nell'altezza della riga.
 
-Un'immagine che non si legge lascia il testo del livello e dichiara il motivo. Vale nel corpo, nelle celle, nei riquadri e nelle note.
+Un'immagine dichiarata ma non usata da nessun paragrafo resta fuori dal PDF. Un'immagine che non si legge lascia il testo del livello e dichiara il motivo. Vale nel corpo, nelle celle, nei riquadri e nelle note.
 Evidenza: `sonda492.py`, da 0 a 31 casi su 35. Documenti: L2-17, L4-95, L5-132, L5-144, L5-145. Test: `engine/tests/picture_bullet.rs`.
 Lacune: con `w:suff="space"` la riga di LibreOffice scende di altri 57 twip; senza `w:defaultTabStop` la griglia del riferimento è di
 720 twip, da noi di 709.

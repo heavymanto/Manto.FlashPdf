@@ -3665,12 +3665,12 @@ pub(crate) fn compose_document(
     // part the walk places, first use wins.
     let mut images = ImageTable::new();
     // L-PICBULLET (R-05): a picture that does not read leaves the sign.
-    for part in styles.picture_bullets() {
+    for part in crate::picture_bullet::used(document, styles) {
         if let Some(index) =
-            images.intern_part(package, part, "numbering", &mut fallback_reasons)?
+            images.intern_part(package, &part, "numbering", &mut fallback_reasons)?
         {
-            table.pictures.insert(part.to_string(), index);
-            cell_fonts.pictures.insert(part.to_string(), index);
+            table.pictures.insert(part.clone(), index);
+            cell_fonts.pictures.insert(part, index);
         }
     }
     // T21b (law L6): the note numbers assigned by reference order,

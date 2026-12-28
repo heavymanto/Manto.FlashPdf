@@ -47,6 +47,7 @@ mod image;
 pub mod labels;
 mod math;
 mod pgframe;
+mod picture_bullet;
 pub mod script;
 mod shadow;
 mod tiff;
