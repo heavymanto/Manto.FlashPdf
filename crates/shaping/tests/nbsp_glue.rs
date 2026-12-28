@@ -319,3 +319,19 @@ fn the_old_api_keeps_the_full_glue() {
     let lines = shaped.break_lines_justify_with(100.0, 100.0, 0.0);
     assert_eq!(texts(&lines), vec!["aa", "bb.\u{a0}", " "]);
 }
+
+/// A paragraph of blanks alone (`sonda507.py`): the spaces after the last
+/// NBSP close it on a line of their own, a space at its start opens none.
+#[test]
+fn a_tail_without_a_word_keeps_its_own_lines() {
+    let lines_of = |text: &str| -> Vec<String> {
+        let lines = shape_one(text).break_lines(100.0);
+        lines.into_iter().map(|line| line.text).collect()
+    };
+    assert_eq!(lines_of("\u{a0} "), ["\u{a0}", " "]);
+    assert_eq!(lines_of("\u{a0}\u{a0}  "), ["\u{a0}\u{a0}", "  "]);
+    assert_eq!(lines_of(" \u{a0} "), [" \u{a0}", " "]);
+    assert_eq!(lines_of("\u{a0} \u{a0} "), ["\u{a0} ", "\u{a0}", " "]);
+    assert_eq!(lines_of("\u{a0}"), ["\u{a0}"]);
+    assert_eq!(lines_of("  "), ["  "]);
+}

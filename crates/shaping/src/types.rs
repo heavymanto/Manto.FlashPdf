@@ -416,6 +416,9 @@ pub(crate) struct RunInfo {
     /// whose owning glyph belongs to a flagged run (a flagged run is
     /// the element's own chunk, its text exactly "-").
     pub(crate) no_break_hyphen: bool,
+    /// A control of a fixed width (a check box): its placeholder is no
+    /// blank of the paragraph tail (L-NBSPGLUE).
+    pub(crate) control: bool,
 }
 
 /// One shaped glyph (internal): the byte range of the text it covers
@@ -488,8 +491,8 @@ pub struct Line {
 /// paragraph: the structural break still fires but the tail renders
 /// INLINE on the forced line, never a ghost (the mw-ust probe's raw
 /// dump - the verbale had over-read its own measurement). `Off` is
-/// the machine disabled: a legacy `compatibilityMode` < 15 document
-/// (the L4-121 mode-14 A/B), or flow content following the tail (a
+/// the machine disabled: a cell of a legacy `compatibilityMode` < 15
+/// document (the L4-121 mode-14 A/B), or flow content following the tail (a
 /// math zone, an image - the tail is not the paragraph's end and the
 /// convergent mid-paragraph law owns it, the L6-236 census artifact).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

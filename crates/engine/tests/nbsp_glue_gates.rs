@@ -22,7 +22,8 @@
 //! three independent, measured gates:
 //!
 //! - LEGACY MODE: a document whose `compatibilityMode` is present and
-//!   < 15 turns the whole machine off - no break, no ghost, the tail
+//!   < 15 turns the machine off in its table cells (`sonda518.py`; the
+//!   body keeps the full law) - no break, no ghost, the tail
 //!   invisible (the mode-14 A/B on the L4-121 document: the same
 //!   paragraph in the same bare cell ghosts under mode 15 and renders
 //!   'The quick brown fox.' as ONE line under mode 14; mode 12
@@ -162,13 +163,23 @@ fn modern_left_document_applies_the_full_law() {
     assert_eq!(glyph_count(&lines[2]), 1, "the ghost space");
 }
 
-/// LEGACY MODE: compatibilityMode 14 turns the machine off - the
-/// paragraph stays ONE line (the mode-14 A/B; today the law fires
-/// and produces three lines).
+/// LEGACY MODE: compatibilityMode 14 turns the machine off in a table
+/// cell - the paragraph stays ONE line (the mode-14 A/B). In the body the
+/// law stays whole (`sonda517.py`, L3-35).
 #[test]
-fn legacy_mode_turns_the_machine_off() {
+fn legacy_mode_turns_the_machine_off_in_a_cell() {
     let dir = TempDir::new("nbspglue-gate-mode");
-    let composed = compose(&dir, &trigger_para(), Some(MODE_14), false, false);
+    let body = compose(&dir, &trigger_para(), Some(MODE_14), false, false);
+    assert_eq!(body.document.pages[0].lines.len(), 3, "break + ghost");
+    let cell = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc>"#,
+            r#"<w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl>"#
+        ),
+        trigger_para()
+    );
+    let composed = compose(&dir, &cell, Some(MODE_14), false, false);
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 1, "no break, no ghost - one line");
     // 17 letters/dot + 3 spaces + NBSP + SP, everything inline
@@ -202,4 +213,80 @@ fn math_zone_after_the_tail_disables_the_glue() {
     assert_eq!(lines.len(), 1, "the tail is mid-paragraph: no ghost");
     assert_eq!(glyph_count(&lines[0]), 8, "\"return\" + NBSP + SP inline");
     assert_eq!(lines[0].math.len(), 1, "the zone rides the line");
+}
+
+/// The step from the first line of `parts`, parted by line breaks, to the
+/// paragraph below.
+fn step_below(parts: &[&str], in_cell: bool) -> i32 {
+    let dir = TempDir::new("glue-before-break");
+    let text = |text: &str| format!(r#"<w:t xml:space="preserve">{text}</w:t>"#);
+    let runs: Vec<String> = parts.iter().map(|part| text(part)).collect();
+    let run = |content: &str| {
+        format!(
+            concat!(
+                r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+                r#"<w:sz w:val="22"/></w:rPr>{}</w:r></w:p>"#
+            ),
+            content
+        )
+    };
+    let mut body = run(&text("top")) + &run(&runs.join("<w:br/>")) + &run(&text("end"));
+    if in_cell {
+        body = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr>"#,
+                r#"<w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc>"#,
+                r#"<w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl>"#
+            ),
+            body
+        );
+    }
+    let composed = compose(&dir, &body, Some(MODE_15), false, false);
+    let lines = &composed.document.pages[0].lines;
+    let (first, last) = (&lines[0], &lines[lines.len() - 1]);
+    last.baseline_tw.get() - first.baseline_tw.get()
+}
+
+#[test]
+fn a_blank_tail_before_a_line_break_keeps_its_line() {
+    for in_cell in [false, true] {
+        let line = step_below(&["aa", "bb", "cc"], in_cell) - step_below(&["aa", "bb"], in_cell);
+        assert!(line > 0);
+        for tail in ["bb\u{a0} ", "\u{a0} "] {
+            let plain = step_below(&["aa", "bb", "cc"], in_cell);
+            assert_eq!(step_below(&["aa", tail, "cc"], in_cell), plain + line);
+            let plain = step_below(&["aa", "bb"], in_cell);
+            assert_eq!(step_below(&["aa", tail], in_cell), plain + line);
+        }
+    }
+}
+
+#[test]
+fn the_blank_line_that_closes_a_paragraph_reads_the_mark() {
+    // `sonda508.py`: a mark of 22 pt makes that line as tall as itself.
+    let step = |tail: &str, mark: &str| -> i32 {
+        let dir = TempDir::new("glue-mark");
+        let run = |text: &str| {
+            format!(
+                concat!(
+                    r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/>"#,
+                    r#"</w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#
+                ),
+                text
+            )
+        };
+        let body = format!(
+            "<w:p><w:pPr><w:rPr>{mark}</w:rPr></w:pPr>{}</w:p><w:p>{}</w:p>",
+            run(tail),
+            run("end")
+        );
+        let composed = compose(&dir, &body, Some(MODE_15), false, false);
+        let lines = &composed.document.pages[0].lines;
+        lines[lines.len() - 1].baseline_tw.get() - lines[lines.len() - 2].baseline_tw.get()
+    };
+    let (small, large) = (r#"<w:sz w:val="22"/>"#, r#"<w:sz w:val="44"/>"#);
+    assert_eq!(step("aa\u{a0}", small), step("aa\u{a0}", large));
+    for tail in ["aa\u{a0} ", "\u{a0} "] {
+        assert!(step(tail, large) > step(tail, small), "{tail:?}");
+    }
 }

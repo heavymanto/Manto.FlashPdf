@@ -744,9 +744,10 @@ impl ShapedText {
     }
 
     /// Whether the glyph at `index` is tail whitespace of either
-    /// kind (L-NBSPGLUE): a plain space or an NBSP.
+    /// kind (L-NBSPGLUE): a plain space or an NBSP, not a check box.
     fn is_tail_whitespace(&self, index: usize) -> bool {
-        self.is_space_glyph(index) || self.is_nbsp_glyph(index)
+        !self.runs[self.glyphs[index].run].control
+            && (self.is_space_glyph(index) || self.is_nbsp_glyph(index))
     }
 
     /// The paragraph-end NBSP glue tail (L-NBSPGLUE): the trailing
@@ -754,17 +755,16 @@ impl ShapedText {
     /// TRIGGERS when it ends with a space run and carries an NBSP
     /// run before it (the alternation of maximal runs makes the run
     /// before the final space an NBSP run). A suffix that closes
-    /// with NBSP, a single space run and an all-whitespace paragraph
-    /// stay benign (the trailing face of SPACERUN-HANG is a separate
-    /// deferred family; the all-whitespace shape is a declared
-    /// lacuna of this law).
+    /// with NBSP and a single space run stay benign (the trailing face
+    /// of SPACERUN-HANG is a separate deferred family). Without a word a
+    /// space at the start takes no line of its own (`sonda507.py`).
     fn nbsp_glue_tail(&self) -> Option<GlueTail> {
         let total = self.glyphs.len();
         let mut word_end = total;
         while word_end > 0 && self.is_tail_whitespace(word_end - 1) {
             word_end -= 1;
         }
-        if word_end == total || word_end == 0 {
+        if word_end == total {
             return None;
         }
         // Maximal per-kind runs of the tail, left to right.
@@ -786,7 +786,13 @@ impl ShapedText {
         }
         let sp_run = (last.1, last.2);
         let nbsp_run = (runs[runs.len() - 2].1, runs[runs.len() - 2].2);
-        if runs.len() == 2 {
+        if word_end == 0 && runs.len() == 3 {
+            Some(GlueTail {
+                text_end: sp_run.0,
+                structural: false,
+                ghosts: vec![sp_run],
+            })
+        } else if runs.len() == 2 {
             // The NBSP run is the tail's FIRST run, glued to the last
             // word: the structural-break shape - the NBSP rides the
             // forced line, the final space run is the only ghost.

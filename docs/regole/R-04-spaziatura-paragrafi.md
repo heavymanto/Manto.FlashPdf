@@ -302,6 +302,10 @@ spazi prima e dopo dello **stile** al posto di quelli scritti nel paragrafo. Con
 `Heading1`…`Heading9`; il livello scritto accanto non conta e il separatore può essere `,` o `;`. Stili propri, stili derivati da un titolo e
 titoli non nominati tengono gli spazi del paragrafo.
 
+Anche il **segno** di quei titoli vale come nello stile: la dimensione scritta sul segno non conta, né in un titolo vuoto né nella riga di soli
+spazi che chiude il titolo (`sonda515.py`, `sonda516.py`; documenti L5-192, L5-193). Con `\o`, `\u`, `\c` o senza opzioni la dimensione
+scritta resta.
+
 **Errata:** prima la regola valeva per ogni paragrafo del documento appena c'era `\t`. Evidenza: `sonda474.py` (22 istruzioni nello stesso
 documento), `sonda475.py`, `sonda473.py`. Documenti: L6-241, L4-105. Test: `engine/tests/toc_spacing.rs`.
 
