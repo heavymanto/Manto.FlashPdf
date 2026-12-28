@@ -81,3 +81,24 @@ matrice del testo è ⌊B·N/100⌋ / D con D = 2·round(avg/2) (`sonda225.py`, 
 Casi reali: L5-200, L5-227, L4-091. **Lacuna:** corsivo simulato insieme alla scala non misurato.
 
 Test: `pdf-out/tests/synthetic_style.rs`, `engine/tests/w_scale.rs`.
+
+## L-COLBALANCE — colonne pareggiate prima di una sezione continua (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Quando dopo una sezione a più colonne ne viene una **continua**, nella pagina in cui la prima finisce le colonne sono alte quanto basta a contenere
+tutto: l'altezza è la **minima** per cui il contenuto entra ancora in quella pagina. Le pagine precedenti restano piene. La sezione seguente comincia
+sotto la colonna più lunga. Se invece segue una sezione su pagina nuova, o il documento finisce, le colonne si riempiono in ordine.
+
+- Un'interruzione di colonna si rispetta: si pareggia quel che resta.
+- Nelle colonne pareggiate `w:widowControl` non conta: una riga può restare sola.
+- Le righe di tabella si dividono fra le colonne come i paragrafi.
+
+## L-COLTOP — l'inizio delle colonne a metà pagina
+
+Lo spazio sopra il **primo paragrafo** di una sezione continua a più colonne sta sopra **tutte** le colonne, non solo sopra la prima. Anche una
+tabella che prosegue nella colonna seguente riparte da lì (prima ripartiva dal fondo della sezione precedente, senza quello spazio).
+
+Evidenza: `sonda484.py` (20 varianti di L5-187, tutte uguali), `sonda485.py` (35 su 35), `sonda486.py` (41 su 42). Documento: L5-187 da B ad A.
+Test: `layout/tests/section_continuous.rs`.
+
+**Lacune:** colonne di larghezza diversa, dove il testo va a capo di nuovo (`disug`: una riga in più); pagine con note a piè di pagina, che restano
+riempite in ordine e non sono state misurate.
