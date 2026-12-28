@@ -102,7 +102,7 @@ fn bars(direction: &str) -> String {
 
 fn fixture(chart: &str) -> Composed {
     let dir = TempDir::new("chart");
-    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe().with_glyph('-', 500)));
     let docx = dir.write(
         "input.docx",
         &docx_bytes(&DocxSpec {
@@ -315,4 +315,44 @@ fn title_lines_advance_by_the_font_height_without_its_gap() {
     assert_eq!(rows.len(), 2, "{rows:?}");
     // The probe face is 0.8 + 0.2 em tall, its win box 1.1 em.
     assert!((rows[0] - rows[1] - 72.0).abs() < 0.3, "{rows:?}");
+}
+
+/// The title "the recommendations" as (left edge, baseline) of its lines in
+/// ems; its paper takes seven ems.
+fn title_rows(runs: &[(&str, &str)]) -> Vec<(f64, f64)> {
+    let runs: String = runs
+        .iter()
+        .map(|(lang, text)| format!(r#"<a:r><a:rPr sz="4400"{lang}/><a:t>{text}</a:t></a:r>"#))
+        .collect();
+    let title = format!("<c:title><c:tx><c:rich><a:p>{runs}</a:p></c:rich></c:tx></c:title>");
+    let content = drawn(&scatter("", NO_MARKER, &title));
+    let mut rows: Vec<(f64, f64)> = Vec::new();
+    for line in content.lines() {
+        let Some(matrix) = line.strip_suffix(" Tm") else {
+            continue;
+        };
+        let numbers: Vec<f64> = matrix.split(' ').filter_map(|n| n.parse().ok()).collect();
+        let (x, y) = (numbers[4], numbers[5]);
+        if rows.last().is_none_or(|row| row.1 != y) {
+            rows.push((x, y));
+        }
+    }
+    rows
+}
+
+#[test]
+fn a_title_divides_its_english_words() {
+    // L-CHARTHYPHEN (R-47, `sonda462.py`): the document does not ask for it.
+    let em = 4.0 * 4400.0 / 100.0;
+    let step = |rows: &[(f64, f64)]| (rows[1].0 - rows[0].0) / em;
+    let english = r#" lang="en-US""#;
+    let plain = title_rows(&[("", "the recommendations")]);
+    // "the" over "recommendations": six ems shorter.
+    assert!((step(&plain) + 3.0).abs() < 0.05, "{plain:?}");
+    let divided = title_rows(&[(english, "the recommendations")]);
+    // "the recommend-" over "ations": 3.75 ems longer.
+    assert!((step(&divided) - 1.875).abs() < 0.05, "{divided:?}");
+    // A word in two runs is one word.
+    let split = title_rows(&[(english, "the recom"), (english, "mendations")]);
+    assert!((step(&split) - 1.875).abs() < 0.05, "{split:?}");
 }
