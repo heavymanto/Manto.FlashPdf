@@ -259,6 +259,18 @@ pub(crate) fn parse_paragraph(
     // names.
     context.toc_headings.extend(fields.take_toc_headings());
     context.toc_open = fields.inside_toc();
+    // L-SDTEMPTY (R-02, `sonda482.py`): the end of a content control above
+    // leaves an empty paragraph empty.
+    let closes_control = |run: &Run| {
+        !run.content.is_empty()
+            && run
+                .content
+                .iter()
+                .all(|content| matches!(content, RunContent::SdtEdge { open: false }))
+    };
+    if paragraph.runs.iter().all(closes_control) {
+        paragraph.runs.clear();
+    }
     Ok((paragraph, section_props))
 }
 
