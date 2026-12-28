@@ -21,7 +21,7 @@
 //! The paint order of the page is bitmaps, then shapes, then text:
 //! inside each class the call order is kept.
 
-use fonts::FontStore;
+use fonts::{FontOrigin, FontStore};
 use mantoconvert_units::Twips;
 use pdf_out::{
     Color, Metadata, PlacedGlyph, PlacedRun, RenderDocument, RenderFreeform, RenderImage,
@@ -31,6 +31,7 @@ use shaping::{ShapeRun, ShapedText, Shaper};
 
 use crate::EngineError;
 use crate::compose::{FontTable, drop_unreferenced_fonts};
+use crate::script;
 
 /// The page is drawn this many times larger than the figure, so the
 /// twip grid of the page model stays far below the visible.
@@ -283,6 +284,32 @@ pub(crate) fn shape_line(
     }])?)
 }
 
+/// The first family of the symbol ladder with every sign of a text of which
+/// `face` has none (law L-WMF, R-17).
+fn borrowed(
+    text: &Text,
+    face: &fonts::FontFace,
+    table: &mut FontTable,
+    store: &FontStore,
+) -> Result<Option<(fonts::FontFace, usize)>, EngineError> {
+    let signs = || text.value.chars().filter(|sign| !sign.is_whitespace());
+    if signs().next().is_none()
+        || signs().any(|sign| !script::is_borrowable(sign) || script::carries(face, sign))
+    {
+        return Ok(None);
+    }
+    for family in script::SYMBOL_FALLBACK_LADDER {
+        if matches!(store.resolve(family).origin, FontOrigin::LastResort) {
+            continue;
+        }
+        let (other, font) = table.select(store, family, text.bold, text.italic)?;
+        if signs().all(|sign| other.glyph_ink(sign).is_some()) {
+            return Ok(Some((other, font)));
+        }
+    }
+    Ok(None)
+}
+
 /// Shapes one text and seats it on its anchor; the second value is the
 /// opaque box behind it.
 fn place(
@@ -293,6 +320,8 @@ fn place(
 ) -> Result<Option<(RenderLine, Option<RenderFreeform>)>, EngineError> {
     let (face, font) = table.select(store, &text.family, text.bold, text.italic)?;
     let metrics = table.face_metrics(font);
+    let (face, font) = borrowed(text, &face, table, store)?.unwrap_or((face, font));
+    let units_per_em = table.face_metrics(font).units_per_em;
     let upem = f64::from(metrics.units_per_em.max(1));
     let ascent = f64::from(metrics.os2_win.ascent) / upem;
     let descent = f64::from(metrics.os2_win.descent) / upem;
@@ -326,7 +355,7 @@ fn place(
             glyph.id as u16,
             glyph.cluster,
             glyph.advance_units,
-            metrics.units_per_em,
+            units_per_em,
         );
         glyphs.push(PlacedGlyph {
             id: glyph.id as u16,

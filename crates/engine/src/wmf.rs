@@ -72,16 +72,27 @@ impl<'a> Words<'a> {
 /// What a slot of the object table holds; only a font is asked for more.
 #[derive(Clone, Copy)]
 enum Slot {
-    Font { symbol: bool },
+    Font(Letters),
     Other,
+}
+
+/// How a font reads the bytes of a text.
+#[derive(Clone, Copy)]
+enum Letters {
+    /// Code page 1252.
+    Latin,
+    /// The private range of a symbol font.
+    Private,
+    /// The signs of MT Extra, which MathType installs and few machines have.
+    MathExtra,
 }
 
 struct Writer {
     out: Vec<u8>,
     objects: Vec<Option<Slot>>,
-    /// Whether the selected font reads its bytes as symbols.
-    symbol: bool,
-    saved: Vec<bool>,
+    /// How the selected font reads its bytes.
+    letters: Letters,
+    saved: Vec<Letters>,
 }
 
 /// Plays one placeable metafile. The error string becomes the honest reason.
@@ -99,7 +110,7 @@ pub(crate) fn parse_wmf(bytes: &[u8]) -> Result<Figure, String> {
     let mut writer = Writer {
         out: Vec::new(),
         objects: Vec::new(),
-        symbol: false,
+        letters: Letters::Latin,
         saved: Vec::new(),
     };
     let mut head = [0i32; 20];
@@ -183,7 +194,7 @@ impl Writer {
             0x0201 => self.emit(25, &[r.u32(0)? as i32]),
             // As many levels as the player keeps.
             0x001E if self.saved.len() < 1024 => {
-                self.saved.push(self.symbol);
+                self.saved.push(self.letters);
                 self.emit(33, &[]);
             }
             0x0127 => {
@@ -191,7 +202,7 @@ impl Writer {
                 let depth = self.saved.len() as i32;
                 let level = if back < 0 { depth + back } else { back - 1 };
                 if (0..depth).contains(&level) {
-                    self.symbol = self.saved[level as usize];
+                    self.letters = self.saved[level as usize];
                     self.saved.truncate(level as usize);
                     self.emit(34, &[back]);
                 }
@@ -231,8 +242,8 @@ impl Writer {
             }
             0x012D => {
                 let index = r.u16(0)?;
-                if let Some(Slot::Font { symbol }) = *self.objects.get(usize::from(index))? {
-                    self.symbol = symbol;
+                if let Some(Slot::Font(letters)) = *self.objects.get(usize::from(index))? {
+                    self.letters = letters;
                 }
                 self.emit(37, &[i32::from(index)]);
             }
@@ -252,8 +263,15 @@ impl Writer {
             }
             0x02FB => {
                 let flags = r.bytes(5, 4)?;
-                let symbol = flags[3] == 2;
-                let slot = self.slot(Slot::Font { symbol })?;
+                let name = r.0.get(18..)?.split(|&byte| byte == 0).next()?;
+                let letters = if name.eq_ignore_ascii_case(b"MT Extra") {
+                    Letters::MathExtra
+                } else if flags[3] == 2 || name.eq_ignore_ascii_case(b"Symbol") {
+                    Letters::Private
+                } else {
+                    Letters::Latin
+                };
+                let slot = self.slot(Slot::Font(letters))?;
                 let mut words = vec![slot];
                 for at in 0..5 {
                     words.push(r.i16(at)?);
@@ -261,9 +279,9 @@ impl Writer {
                 words.push(i32::from_le_bytes([flags[0], flags[1], flags[2], flags[3]]));
                 words.push(0);
                 let mut face = [0i32; 16];
-                let name = r.0.get(18..)?.iter().take_while(|&&byte| byte != 0);
-                for (index, &byte) in name.take(31).enumerate() {
-                    face[index / 2] |= (character(byte, false) as i32) << (16 * (index % 2));
+                for (index, &byte) in name.iter().take(31).enumerate() {
+                    face[index / 2] |=
+                        (character(byte, Letters::Latin) as i32) << (16 * (index % 2));
                 }
                 words.extend(face);
                 self.emit(82, &words);
@@ -323,7 +341,7 @@ impl Writer {
         words.push(spacing as i32);
         let mut tail: Vec<u8> = value
             .iter()
-            .flat_map(|&byte| (character(byte, self.symbol) as u16).to_le_bytes())
+            .flat_map(|&byte| (character(byte, self.letters) as u16).to_le_bytes())
             .collect();
         tail.resize(length, 0);
         for advance in advances.unwrap_or_default() {
@@ -379,16 +397,71 @@ impl Writer {
     }
 }
 
-/// The character of a byte: code page 1252, or the private range a symbol
-/// font reads.
-fn character(byte: u8, symbol: bool) -> char {
+/// The signs of MT Extra (law L-WMF, R-17), measured code by code.
+const MATH_EXTRA: &[(u8, char)] = &[
+    (0x26, '\u{A8}'),
+    (0x28, '⌣'),
+    (0x29, '⌢'),
+    (0x3C, '▷'),
+    (0x3E, '◁'),
+    (0x40, '≜'),
+    (0x41, '≙'),
+    (0x42, '≐'),
+    (0x43, '∐'),
+    (0x44, 'ƛ'),
+    (0x4A, '℧'),
+    (0x4B, '…'),
+    (0x4C, '⋯'),
+    (0x4D, '⋮'),
+    (0x4E, '⋰'),
+    (0x4F, '⋱'),
+    (0x50, '∥'),
+    (0x51, '∵'),
+    (0x53, '∢'),
+    (0x56, '△'),
+    (0x5A, '↗'),
+    (0x5B, '↙'),
+    (0x5D, '↘'),
+    (0x5E, '↖'),
+    (0x61, '↦'),
+    (0x62, '↕'),
+    (0x63, '⇕'),
+    (0x64, '○'),
+    (0x65, '⊙'),
+    (0x66, '≻'),
+    (0x68, 'ℏ'),
+    (0x6C, 'ℓ'),
+    (0x6D, '∓'),
+    (0x6F, '∘'),
+    (0x70, '≺'),
+    (0x72, '˙'),
+    (0x80, '⇄'),
+    (0x83, '⇌'),
+    (0x86, '⇀'),
+    (0x87, '↽'),
+    (0xA1, 'ℝ'),
+    (0xA2, 'ℤ'),
+    (0xA3, 'ℂ'),
+    (0xA4, 'ℚ'),
+    (0xA5, 'ℕ'),
+    (0xA7, '⟦'),
+];
+
+/// The character of a byte as its font reads it.
+fn character(byte: u8, letters: Letters) -> char {
     const HIGH: [char; 32] = [
         '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
         '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
         'ž', 'Ÿ',
     ];
     match byte {
-        0x20.. if symbol => char::from_u32(0xF000 + u32::from(byte)).unwrap_or(' '),
+        0x20.. if !matches!(letters, Letters::Latin) => {
+            let sign = MATH_EXTRA
+                .iter()
+                .find(|(code, _)| matches!(letters, Letters::MathExtra) && *code == byte);
+            let private = char::from_u32(0xF000 + u32::from(byte)).unwrap_or(' ');
+            sign.map_or(private, |&(_, sign)| sign)
+        }
         0x80..=0x9F => HIGH[usize::from(byte - 0x80)],
         _ => char::from(byte),
     }
