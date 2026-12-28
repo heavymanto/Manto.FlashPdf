@@ -157,6 +157,24 @@ pub(crate) struct CascadeParagraph {
     pub tabs: Vec<TabStop>,
 }
 
+/// The indent of two levels of the cascade, slot by slot (law L-INDMERGE,
+/// R-05, `sonda464.py`): `firstLine` and `hanging` share one slot.
+fn merged_indent(higher: Option<Indent>, lower: Option<Indent>) -> Option<Indent> {
+    let (Some(higher), Some(lower)) = (higher, lower) else {
+        return higher.or(lower);
+    };
+    let opening = match (higher.first_line, higher.hanging) {
+        (None, None) => lower,
+        _ => higher,
+    };
+    Some(Indent {
+        left: higher.left.or(lower.left),
+        right: higher.right.or(lower.right),
+        first_line: opening.first_line,
+        hanging: opening.hanging,
+    })
+}
+
 impl CascadeParagraph {
     /// Overlay a higher-precedence declaration: a field it declares
     /// replaces the lower one, a field it leaves out passes through
@@ -166,7 +184,7 @@ impl CascadeParagraph {
         self.line_spacing = higher.line_spacing.or(self.line_spacing);
         self.spacing_before = higher.spacing_before.or(self.spacing_before);
         self.spacing_after = higher.spacing_after.or(self.spacing_after);
-        self.indent = higher.indent.or(self.indent);
+        self.indent = merged_indent(higher.indent, self.indent);
         self.contextual_spacing = higher.contextual_spacing.or(self.contextual_spacing);
         self.suppress_auto_hyphens = higher.suppress_auto_hyphens.or(self.suppress_auto_hyphens);
         self.page_break_before = higher.page_break_before.or(self.page_break_before);
@@ -214,15 +232,7 @@ impl CascadeParagraph {
             // LibreOffice, both compatibility modes, slope 1 on the
             // style's own ind). The wholesale `or` lost every chain
             // slot whenever any direct `w:ind` existed.
-            indent: match (direct.indent, self.indent) {
-                (Some(direct), Some(chain)) => Some(Indent {
-                    left: direct.left.or(chain.left),
-                    right: direct.right.or(chain.right),
-                    first_line: direct.first_line.or(chain.first_line),
-                    hanging: direct.hanging.or(chain.hanging),
-                }),
-                (direct, chain) => direct.or(chain),
-            },
+            indent: merged_indent(direct.indent, self.indent),
             // The two remaining plain flags conflate "absent"
             // with "off" in the vocabulary (I-02): the direct
             // parser cannot tell them apart, so the merge is an OR

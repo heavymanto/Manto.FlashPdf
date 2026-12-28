@@ -646,6 +646,18 @@ impl Styles {
             (None, Some(entry)) => entry.list_indent,
             _ => Indent::default(),
         };
+        // An indent of the list style, or any of the paragraph, takes the
+        // slots it leaves out from the styles below the list, docDefaults
+        // included, before the level (`sonda463.py`).
+        let declares = |indent: &Indent| {
+            indent.left.is_some() || indent.first_line.is_some() || indent.hanging.is_some()
+        };
+        let below = match (own.numbering, entry) {
+            (None, Some(entry)) if declares(&style) || own.indent.is_some() => {
+                entry.para_merge.indent.unwrap_or_default()
+            }
+            _ => Indent::default(),
+        };
         // L-INDCHARS: zero characters without twips drop the level's slot,
         // the first line only when no left is declared.
         let zero = |chars: Option<i32>| chars == Some(0) && direct.left.is_none();
@@ -659,7 +671,7 @@ impl Styles {
         } else {
             crate::numbering::level_left_tw(instance, numbering.level)
         };
-        let (first_line, hanging) = [direct, style]
+        let (first_line, hanging) = [direct, style, below]
             .into_iter()
             .map(|indent| (indent.first_line, indent.hanging))
             .find(|slots| *slots != (None, None))
@@ -668,7 +680,11 @@ impl Styles {
                 (first.or(flat.then(|| Twips::new(0))), None)
             });
         props.indent = Some(Indent {
-            left: direct.left.or(style.left).or(Some(level_left)),
+            left: direct
+                .left
+                .or(style.left)
+                .or(below.left)
+                .or(Some(level_left)),
             right: props.indent.and_then(|indent| indent.right),
             first_line,
             hanging,

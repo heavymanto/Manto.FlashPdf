@@ -129,7 +129,22 @@ Conta quindi dove è scritto il `w:numId`:
 e nelle celle.
 
 Misura: 36 casi (sonde 89 e 90), modalità 14 e 15, tutti entro 0,3 pt. Caso reale: `L4-160`, elenchi a 425 di stile su un
-livello a 360. Resta fuori la fusione voce per voce tra stili **senza** elenco, non misurata.
+livello a 360.
+
+**Errata (28 dicembre 2026, `sonda463.py`, 88 casi su 88).** Fra il punto 2 e il punto 3 c'è un passaggio in più: le voci che mancano si prendono dagli
+stili sotto quello con l'elenco e dai docDefaults, **prima** che dal livello. Succede quando:
+
+- lo stile con l'elenco, o uno basato su di esso, dichiara `left`, `firstLine` o `hanging` (il solo `right` non basta), oppure
+- il paragrafo ha un `w:ind` qualsiasi, anche con il solo `right`, e non dichiara lui il `w:numId`.
+
+Altrimenti vale il livello, come prima. Caso reale: L6-241, dove la prima riga di `Normal` sposta il numero di un elenco.
+
+### 4.7-bis I rientri si fondono voce per voce (L-INDMERGE, 28 dicembre 2026)
+
+Fra docDefaults, stili e paragrafo ogni voce di `w:ind` si eredita **da sola**: chi dichiara solo `left` conserva `right` e la prima riga ereditati.
+`firstLine` e `hanging` sono una voce unica: chi dichiara uno dei due cancella l'altro, anche nel paragrafo. Prima uno stile con un `w:ind` qualsiasi
+cancellava tutto il rientro degli stili sotto. Evidenza: `sonda464.py`, 240 casi su 240 (prima 112). Documenti: L6-241, L4-143. Test:
+`docx-styles/tests/numbering_style_indent.rs`.
 
 ### 4.8 Lo stile del marcatore (L-MARKSTYLE, 25 dicembre 2026)
 
