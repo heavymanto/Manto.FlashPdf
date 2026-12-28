@@ -316,3 +316,27 @@ fn only_the_headings_the_field_names_resolve_from_the_style() {
         40
     );
 }
+
+/// The mark of a named heading reads its style too (`sonda515.py`,
+/// `sonda516.py`): an empty heading ignores the size written on it.
+#[test]
+fn a_named_heading_reads_its_mark_from_the_style() {
+    let step = |field: &str, size: u32| -> i32 {
+        let dir = TempDir::new("toc-mark");
+        let heading = format!(
+            concat!(
+                r#"<w:p><w:pPr><w:pStyle w:val="Heading3"/><w:rPr><w:sz w:val="{}"/></w:rPr>"#,
+                r#"</w:pPr></w:p>"#
+            ),
+            size
+        );
+        let composed = compose(
+            &dir,
+            &(field.to_string() + &body(0, 0) + &heading + &body(0, 0)),
+        );
+        let lines = &composed.document.pages[0].lines;
+        lines[lines.len() - 1].baseline_tw.get() - lines[1].baseline_tw.get()
+    };
+    assert_eq!(step(TOC_FIELD, 96), step(TOC_FIELD, 26));
+    assert!(step(PLAIN_TOC_FIELD, 96) > step(PLAIN_TOC_FIELD, 26));
+}

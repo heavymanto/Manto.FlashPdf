@@ -290,3 +290,26 @@ fn a_checkbox_on_the_wrapped_line_of_a_tab_keeps_its_square() {
     assert_eq!(squares.iter().sum::<usize>(), 1, "{squares:?}");
     assert_eq!(squares.last(), Some(&1), "{squares:?}");
 }
+
+#[test]
+fn a_space_after_a_checkbox_opens_no_line() {
+    // `sonda510.py`, L4-103: the square is no blank of the paragraph tail.
+    for before in ["", "text"] {
+        let dir = TempDir::new("formcheck-tail");
+        let body = format!(
+            r#"<w:p>{}{}<w:r><w:t xml:space="preserve"> </w:t></w:r></w:p><w:p>{}</w:p>"#,
+            if before.is_empty() {
+                String::new()
+            } else {
+                run(before)
+            },
+            checkbox_field("0"),
+            run("end")
+        );
+        assert_eq!(
+            compose(&dir, &body).document.pages[0].lines.len(),
+            2,
+            "{before:?}"
+        );
+    }
+}
