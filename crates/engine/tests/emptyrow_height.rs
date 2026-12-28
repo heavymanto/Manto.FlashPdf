@@ -283,6 +283,57 @@ fn atleast_floor_with_margins_reads_the_own_top() {
 }
 
 #[test]
+fn the_text_above_the_floor_keeps_the_border_it_hangs_from() {
+    // `sonda447.py`: the own top belongs to the declared floor alone. Text
+    // taller than the floor (220 against 100) starts below the filetto of
+    // the row above and the row ends under it.
+    let dir = TempDir::new("emptyrow-nil-atl100");
+    let rows = |floor: i32| {
+        [
+            row("single", "uno", None, None),
+            row("nil", "due", Some(floor), None),
+            row("single", "tre", None, None),
+        ]
+    };
+    let deltas = |floor: i32| -> Vec<i32> {
+        let composed = compose_body(&dir, &table(&rows(floor)));
+        let grid = grid_ys(&composed.document.pages[0].tables[0]);
+        grid.windows(2).map(|w| w[1] - w[0]).collect()
+    };
+    assert_eq!(deltas(100), vec![230, 230, 230]);
+    // Between the two the larger wins.
+    assert_eq!(deltas(225), vec![230, 230, 230]);
+    assert_eq!(deltas(235), vec![230, 235, 230]);
+}
+
+#[test]
+fn a_bottom_aligned_text_ends_with_its_row_under_a_border_from_above() {
+    // `sonda449.py`: the text aligns in the room below the filetto it
+    // really has above, so the bottom ones step like their rows.
+    let dir = TempDir::new("emptyrow-valign");
+    let low = |top: &str| {
+        row(top, "due", Some(600), None)
+            .replace("</w:tcPr>", r#"<w:vAlign w:val="bottom"/></w:tcPr>"#)
+    };
+    let rows = [
+        row("single", "uno", None, None),
+        low("nil"),
+        low("nil"),
+        row("single", "tre", None, None),
+    ];
+    let composed = compose_body(&dir, &table(&rows));
+    let page = &composed.document.pages[0];
+    let grid = grid_ys(&page.tables[0]);
+    let text = |at: usize| {
+        let inside = |y: i32| y > grid[at] && y < grid[at + 1];
+        let mut lines = page.lines.iter().map(|l| l.baseline_tw.get());
+        lines.find(|y| inside(*y)).expect("the row has a line")
+    };
+    assert_eq!(grid[2] - grid[1], 600);
+    assert_eq!(grid[2] - text(1), grid[1] - text(0));
+}
+
+#[test]
 fn hf_atleast_floor_reads_the_own_top() {
     // The header/footer twin (flatten_hf_table): the same law on
     // the part-table path. The header anchors its table at 360; the
@@ -290,7 +341,21 @@ fn hf_atleast_floor_reads_the_own_top() {
     // 590 + 10 + 176 = 776, and the row 2 line follows the nil-top
     // box: 590 + 600 + 10 + 176 = 1376 (today 1386 - the boundary
     // reading).
-    let dir = TempDir::new("emptyrow-hf-nil-atl600");
+    assert_eq!(
+        hf_baselines("emptyrow-hf-nil-atl600", 600),
+        vec![546, 776, 1376],
+        "the third part line follows the own-top box (600, not 610)"
+    );
+    // Text above the floor: 590 + 10 + 220 + 10 + 176 (`sonda447.py`).
+    assert_eq!(
+        hf_baselines("emptyrow-hf-nil-atl100", 100),
+        vec![546, 776, 1006]
+    );
+}
+
+/// The baselines of a header table whose second row has this floor.
+fn hf_baselines(name: &str, floor: i32) -> Vec<i32> {
+    let dir = TempDir::new(name);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let header = format!(
         concat!(
@@ -306,7 +371,7 @@ fn hf_atleast_floor_reads_the_own_top() {
         ),
         support::W_NS,
         row("single", "aa", None, None),
-        row("nil", "bb", Some(600), None),
+        row("nil", "bb", Some(floor), None),
         row("single", "cc", None, None),
     );
     let spec = DocxSpec::a4(&["Corpo"])
@@ -319,7 +384,7 @@ fn hf_atleast_floor_reads_the_own_top() {
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
 
-    let baselines: Vec<i32> = {
+    {
         let mut v: Vec<i32> = composed.document.pages[0]
             .lines
             .iter()
@@ -333,10 +398,5 @@ fn hf_atleast_floor_reads_the_own_top() {
         v.sort_unstable();
         v.dedup();
         v
-    };
-    assert_eq!(
-        baselines,
-        vec![546, 776, 1376],
-        "the third part line follows the own-top box (600, not 610)"
-    );
+    }
 }

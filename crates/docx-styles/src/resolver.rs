@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 use docx_model::{
     Color, Indent, Paragraph, ParagraphProps, Run, RunContent, RunProps, Table, TableBorders,
 };
-use mantoconvert_units::Twips;
+use mantoconvert_units::{HalfPoints, Twips};
 use ooxml_pkg::{Package, RelKind, TargetMode};
 use quick_xml::events::Event;
 
@@ -123,6 +123,12 @@ struct StyleEntry {
     /// paragraph style (D4). No docDefaults in here - it already
     /// sits at the bottom of the base.
     char_overlay: CascadeRun,
+    /// The `basedOn` chain alone, run side: what stands above the table
+    /// style in a cell (L-TBLSTYLETEXT).
+    run_chain: CascadeRun,
+    /// What the style itself declares, without its parents
+    /// (L-TBLSTYLETEXT).
+    own_run: CascadeRun,
     /// The chain declarations only, root to leaf (T17b): the
     /// underlay a cell paragraph resolves on top of - docDefaults
     /// sits below it, the paragraph style chain above.
@@ -179,6 +185,13 @@ pub struct TableCondProps {
     pub caps: Option<bool>,
     /// `w:color` of the condition's `w:rPr`.
     pub color: Option<Color>,
+    /// `w:sz` of the condition's `w:rPr` (L-TBLSTYLETEXT, R-44).
+    pub font_size: Option<HalfPoints>,
+    /// The ascii slot of its `w:rFonts` (L-TBLSTYLETEXT).
+    pub(crate) ascii: Option<SlotRef>,
+    /// The table style whose own `w:rPr` underlies the text of every cell
+    /// (L-TBLSTYLETEXT). Only on [`TableConditional::whole`].
+    pub style_id: Option<String>,
     /// The condition's `w:tcBorders/w:insideH` (C5c, law
     /// L-BT-SUPPRESS): a declared side - `nil` included - replaces
     /// the table's for the rows the condition covers; the row's bt
@@ -210,7 +223,13 @@ pub struct TableCondProps {
 impl TableCondProps {
     /// Whether the condition changes the text of its cells.
     pub fn formats_text(&self) -> bool {
-        self.bold.is_some() || self.italic.is_some() || self.caps.is_some() || self.color.is_some()
+        self.bold.is_some()
+            || self.italic.is_some()
+            || self.caps.is_some()
+            || self.color.is_some()
+            || self.font_size.is_some()
+            || self.ascii.is_some()
+            || self.style_id.is_some()
     }
 
     /// Takes the text properties this condition leaves open from the
@@ -220,6 +239,9 @@ impl TableCondProps {
         self.italic = self.italic.or(next.italic);
         self.caps = self.caps.or(next.caps);
         self.color = self.color.or(next.color);
+        self.font_size = self.font_size.or(next.font_size);
+        self.ascii = self.ascii.take().or_else(|| next.ascii.clone());
+        self.style_id = self.style_id.take().or_else(|| next.style_id.clone());
     }
 }
 
@@ -229,6 +251,8 @@ impl TableCondProps {
 /// nothing).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableConditional {
+    /// The style itself, below every condition (L-TBLSTYLETEXT, R-44).
+    pub whole: TableCondProps,
     /// `w:tblStylePr w:type="firstRow"`.
     pub first_row: TableCondProps,
     /// `w:tblStylePr w:type="lastRow"`.
@@ -429,7 +453,7 @@ impl Styles {
             // (or toward a missing one) the paragraph style's own
             // run formatting applies - untested path, documented
             // in the T08 report.
-            let mut char_overlay = run_chain;
+            let mut char_overlay = run_chain.clone();
             if style.style_type == StyleType::Paragraph
                 && let Some(link) = &style.link
                 && let Some(&linked) = by_id.get(link.as_str())
@@ -449,6 +473,8 @@ impl Styles {
                     para_merge,
                     run_base,
                     char_overlay,
+                    run_chain,
+                    own_run: style.declaration.run.clone(),
                     para_chain,
                     list_indent,
                     table: table_chain,
@@ -858,6 +884,11 @@ impl Styles {
         run: &Run,
     ) -> RunProps {
         let mut cascade = self.base_run.clone();
+        if let Some(style) = cond.style_id.as_deref().and_then(|id| self.entries.get(id)) {
+            cascade.overlay(&style.own_run);
+        }
+        cascade.font_size = cond.font_size.or(cascade.font_size);
+        cascade.ascii = cond.ascii.clone().or(cascade.ascii.take());
         // The conditional underlay (C5b): only what the condition
         // declares, below the paragraph chain.
         if let Some(bold) = cond.bold {
@@ -869,7 +900,7 @@ impl Styles {
             cascade.color = Some(color);
         }
         if let Some(entry) = self.paragraph_entry(paragraph.style_id.as_deref()) {
-            cascade.overlay(&entry.run_base);
+            cascade.overlay(&entry.run_chain);
         }
         match run.style_id.as_deref() {
             None => self.overlay_default_character(&mut cascade),
@@ -897,6 +928,23 @@ impl Styles {
             },
         }
         cascade.finish(&run.props, &self.theme)
+    }
+
+    /// The table style `table` names, when it declares text properties of
+    /// its own (L-TBLSTYLETEXT): neither a parent of it, nor the default
+    /// table style, nor a style without `w:name` counts.
+    fn style_text(&self, table: &Table) -> TableCondProps {
+        let named = table.style_id.as_ref().filter(|id| {
+            self.entries.get(*id).is_some_and(|entry| {
+                entry.style_type == StyleType::Table
+                    && entry.name.is_some()
+                    && entry.own_run != CascadeRun::default()
+            })
+        });
+        TableCondProps {
+            style_id: named.cloned(),
+            ..TableCondProps::default()
+        }
     }
 
     /// The effective table formatting of one table (T17b, I-03
@@ -981,9 +1029,12 @@ impl Styles {
             cell_margins,
             // C5a: the conditional fills of the chain, per
             // condition nearest-wins (the overlay in the cascade).
-            conditional: chain
-                .map(|chain| chain.conditional.clone())
-                .unwrap_or_default(),
+            conditional: TableConditional {
+                whole: self.style_text(table),
+                ..chain
+                    .map(|chain| chain.conditional.clone())
+                    .unwrap_or_default()
+            },
             // T28x-d (the letters' OGGETTO tables, clean-pair probe
             // on the LO golden master): a table WITHOUT a
             // `w:tblStyle` reference does not read the default

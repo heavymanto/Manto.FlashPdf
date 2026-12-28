@@ -22,5 +22,27 @@ Errata della nota C5b, che dava ragione alla colonna contro la riga e non leggev
 
 Evidenza: `sonda306.py` (150 coppie di condizioni, tutte uguali salvo il corpo) e `sonda307.py` (200 tabelle a caso su 200).
 Documento: L4-110, da C ad A. Test: `cond_priority.rs`.
-**Lacune:** il corpo (`w:sz`), il font e le altre proprietà della condizione non sono letti (L4-161); i colori di sfondo seguono
+**Lacune:** della condizione si leggono grassetto, corsivo, maiuscole, colore, corpo e carattere (L-TBLSTYLETEXT), non le altre proprietà
+(L4-161); i colori di sfondo seguono
 ancora la legge L-SHD-SET, che dà alla sola riga di una tabella la condizione dell'ultima.
+
+## L-TBLSTYLETEXT — il testo dello stile di tabella (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Il `w:rPr` dello stile di tabella vale per il testo di tutte le celle: corpo, carattere, grassetto, corsivo, maiuscole, colore, spaziatura.
+L'ordine, dal più debole: valori predefiniti del documento, **stile di tabella**, condizioni (L-CONDORDER), stile di paragrafo (`Normal`
+compreso), stile di carattere, proprietà dirette. Vale anche per il segno di paragrafo e per il corpo da cui dipende lo spazio
+sotto l'ultima riga di una cella (L-CELLTAIL, R-02).
+
+Contano solo le dichiarazioni dello stile nominato da `w:tblStyle`:
+
+- non quelle dello stile da cui deriva (`w:basedOn`);
+- non quelle dello stile di tabella predefinito, se la tabella non nomina nessuno stile;
+- nessuna, se lo stile non ha `w:name` (L4-076, L5-172);
+- una tabella annidata senza stile non prende quello della tabella che la contiene.
+
+Evidenza: `sonda442.py` (43 su 45), `sonda443.py` (33 su 35), `sonda444.py` (49 su 62), `sonda445.py` (27 su 28); i casi mancanti sono tutti la prima
+lacuna. Documenti: L2-027 da B ad A, L2-050. Test: `table_style_text.rs`.
+
+**Lacune:** se le impostazioni non dichiarano `overrideTableStyleFontSizeAndJustification` a 1, e `Normal` dichiara proprio 11 o 12 punti, vince
+il corpo della tabella (non per gli stili di paragrafo derivati da `Normal`); lo stesso con lo stile di carattere predefinito a 12
+punti. Nessun documento del corpus è in questo caso.

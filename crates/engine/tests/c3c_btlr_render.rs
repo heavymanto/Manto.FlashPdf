@@ -342,3 +342,24 @@ fn the_space_left_of_a_rotated_line_does_not_push_it_out() {
     let lines = rotated_cell("btlr-pushed", &paragraph, "top", Some(700));
     assert!(spot(&lines, "bbbb").0 > 864 + 684, "{lines:?}");
 }
+
+#[test]
+fn the_pieces_of_a_rotated_line_are_drawn_in_reading_order() {
+    // L5-219: the line runs up, so its last piece has the smallest y; the
+    // page keeps the pieces in the order they are read.
+    let piece = |text: &str, color: &str| {
+        let r = rpr().replace(
+            "</w:rPr>",
+            &format!(r#"<w:color w:val="{color}"/></w:rPr>"#),
+        );
+        format!("<w:r>{r}<w:t>{text}</w:t></w:r>")
+    };
+    let paragraph = format!(
+        "<w:p>{}{}</w:p>",
+        piece("ab", "FF0000"),
+        piece("cd", "0000FF")
+    );
+    let lines = rotated_cell("btlr-order", &paragraph, "top", Some(2000));
+    let at = |text: &str| lines.iter().position(|(t, _, _)| t == text);
+    assert!(at("ab").is_some() && at("ab") < at("cd"), "{lines:?}");
+}

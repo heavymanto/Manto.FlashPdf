@@ -32,7 +32,7 @@ use mantoconvert_units::{HalfPoints, Twips};
 
 /// One ascii-slot declaration: an explicit family name or a theme
 /// reference (D1: the explicit one wins inside a declaration).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SlotRef {
     Explicit(String),
     Theme(ThemeFontKind),
@@ -299,7 +299,7 @@ impl CascadeParagraph {
 }
 
 /// Run properties as the cascade merges them (R-01 par. 4.2).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct CascadeRun {
     pub bold: Option<bool>,
     pub italic: Option<bool>,
@@ -546,6 +546,8 @@ impl CascadeTable {
             }
             mine.italic = theirs.italic.or(mine.italic);
             mine.caps = theirs.caps.or(mine.caps);
+            mine.font_size = theirs.font_size.or(mine.font_size);
+            mine.ascii = theirs.ascii.clone().or(mine.ascii.take());
             if theirs.color.is_some() {
                 mine.color = theirs.color;
             }

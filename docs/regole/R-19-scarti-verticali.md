@@ -105,3 +105,22 @@ L4-163. Test: `engine/tests/short_row.rs`.
 
 **Lacune:** se è la prima riga ad avere `gridBefore`, LibreOffice sposta la tabella a destra di mezzo bordo sinistro e noi no.
 In una colonna larga 6 twip LibreOffice non manda a capo il testo e noi sì.
+
+## 11. L-EMPTYROW-H, errata — altezza minima e bordo della riga sopra (28 dicembre 2026, LibreOffice 26.2.7.3)
+
+Una riga con altezza minima (`w:trHeight`, regola `atLeast`) è alta quanto il **maggiore** fra:
+
+- il bordo alto **proprio** delle sue celle più il minimo dichiarato (la legge già nota);
+- il bordo che ha **davvero** sopra, compreso quello basso della riga precedente, più il testo.
+
+Prima usavamo il bordo proprio in tutti e due i casi: sotto una riga con il bordo basso, una riga dal testo più alto del minimo era più corta
+dello spessore del bordo, e lo scarto si sommava a ogni riga.
+
+`w:vAlign` distribuisce lo spazio fra il bordo che c'è davvero sopra e il fondo della riga, anche con altezza esatta e nel primo pezzo di una
+riga divisa fra due pagine. Le stesse leggi valgono in intestazione e piè di pagina.
+
+Evidenza, tutta uguale a LibreOffice: `sonda446.py` (144), `sonda447.py` (192), `sonda448.py` (192, in intestazione), `sonda449.py` (112),
+`sonda450.py` (112, in intestazione), `sonda451.py` (48, altezza esatta); `sonda452.py` (105 su 108, riga divisa).
+Documenti: L4-085 e L4-137 da B ad A; meglio anche L4-149, L4-156, L5-172, L5-232. Test: `engine/tests/emptyrow_height.rs`.
+
+**Lacuna:** se il testo sta nella pagina per meno dello spessore del bordo sotto, LibreOffice porta giù la riga intera e noi la dividiamo.
