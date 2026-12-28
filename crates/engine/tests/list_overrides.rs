@@ -342,15 +342,10 @@ fn none_format_renders_the_literal_without_placeholders() {
 }
 
 #[test]
-fn wrapped_numfmt_shifts_the_box_right_by_the_hanging() {
-    // Law (probe `probe_c9c_altcontent.py` + the golden L2-14 "1.
-    // One" row): a numFmt wrapped in `mc:AlternateContent` (the
-    // Word custom-list shape) renders its Fallback format (decimal,
-    // counting) but shifts the whole box right by the hanging - the
-    // marker sits at `left` and the text at `left + hanging`. Here:
-    // margin 720, left 720 + hanging 360 -> the shifted level boxes
-    // at 1440+360: marker at 1442, text at 1802 (an unwrapped
-    // decimal level of the same ind boxes at 1082/1442).
+fn an_unknown_custom_format_takes_the_default_box() {
+    // L-NUMFMT (R-05, `sonda505.py`): the marker at 360 and the text at 720
+    // whatever the level declares. The probe behind the older reading, a
+    // box moved right by the hanging, had declared 360/360.
     let dir = TempDir::new("wrapped-numfmt");
     let body = numbered(37, "Alpha");
     let composed = compose(&dir, body);
@@ -361,7 +356,7 @@ fn wrapped_numfmt_shifts_the_box_right_by_the_hanging() {
     );
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 2);
-    assert_eq!(line.runs[0].x_tw.get(), 1442);
+    assert_eq!(line.runs[0].x_tw.get(), 1082);
     let face = marker_face();
     assert_eq!(
         line.runs[0]
@@ -371,7 +366,7 @@ fn wrapped_numfmt_shifts_the_box_right_by_the_hanging() {
             .collect::<Vec<_>>(),
         ids(&face, "1.")
     );
-    assert_eq!(line.runs[1].x_tw.get(), 1802);
+    assert_eq!(line.runs[1].x_tw.get(), 1442);
 }
 
 /// The markers of a list given as (numId, level), against `expected`.
