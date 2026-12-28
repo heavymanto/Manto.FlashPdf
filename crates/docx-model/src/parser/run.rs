@@ -1281,6 +1281,10 @@ pub(crate) fn parse_rpr(
                         run.hidden = on_off(scanner, &element)?;
                         scanner.skip_content(empty)?;
                     }
+                    "w:specVanish" => {
+                        run.run_in = on_off(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
                     "w:i" => {
                         run.props.italic = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;

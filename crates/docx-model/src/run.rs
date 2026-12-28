@@ -43,6 +43,9 @@ pub struct Run {
     /// is on. Its content is dropped at parse time; the flag records
     /// that the run was hidden.
     pub hidden: bool,
+    /// `w:specVanish` (I-02 amendment, law L-RUNIN, R-48): on a hidden
+    /// paragraph mark, the paragraph is a run-in of the next one.
+    pub run_in: bool,
     /// Whether the run opens a new stretch of text (I-02 amendment, law
     /// L-PORTIONFIT, R-03): its declared formatting differs from the
     /// previous run's, or a bookmark, a field or a hyperlink divides
