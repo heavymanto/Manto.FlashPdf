@@ -215,3 +215,53 @@ fn an_explicit_next_page_section_still_breaks() {
     let placed = placed(&pages[1]);
     assert_eq!(placed[0], (1000, 1200), "the new page starts at the top");
 }
+
+/// `count` one-line paragraphs in two columns, then one paragraph in a
+/// section of the given kind.
+fn columns_then(count: usize, kind: SectionBreakKind) -> Vec<Page> {
+    let mut paragraphs = vec![para(0, 1, 6000)];
+    paragraphs.extend((0..count).map(|_| para(1, 1, 2800)));
+    paragraphs.push(para(2, 1, 6000));
+    run(&document(
+        vec![
+            frame_single(SectionBreakKind::NextPage),
+            frame_two(SectionBreakKind::Continuous),
+            frame_single(kind),
+        ],
+        paragraphs,
+    ))
+}
+
+fn in_second_column(page: &Page) -> usize {
+    placed(page).iter().filter(|(x, _)| *x == 4200).count()
+}
+
+/// L-COLBALANCE (R-24, `sonda485.py`, `sonda486.py`): the columns before a
+/// continuous section share their lines, and the section starts below them.
+#[test]
+fn columns_before_a_continuous_section_are_balanced() {
+    for (count, right) in [(2, 1), (3, 1), (8, 4), (9, 4)] {
+        let pages = columns_then(count, SectionBreakKind::Continuous);
+        assert_eq!(pages.len(), 1);
+        assert_eq!(in_second_column(&pages[0]), right, "{count} lines");
+        let deepest = (count - right) as i32;
+        let below = placed(&pages[0]).last().copied();
+        assert_eq!(below, Some((1000, 1000 + 300 * (deepest + 1) + 200)));
+    }
+}
+
+/// Full pages stay full: only the last one is balanced.
+#[test]
+fn only_the_page_the_columns_end_on_is_balanced() {
+    // 12 lines a column on the first page, 13 on the next.
+    let pages = columns_then(24 + 6, SectionBreakKind::Continuous);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(in_second_column(&pages[0]), 12);
+    assert_eq!(in_second_column(&pages[1]), 3);
+}
+
+#[test]
+fn columns_before_a_new_page_fill_in_order() {
+    let pages = columns_then(8, SectionBreakKind::NextPage);
+    assert_eq!(in_second_column(&pages[0]), 0);
+}
