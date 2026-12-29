@@ -91,8 +91,8 @@ delle celle (L-IMGROW, L-IMGFLOW, L-IMGLINE, L-IMGAFTER e l'interlinea di R-43).
 
 Evidenza: `sonda527.py`, da 5 a 67 casi su 74. Documento: L4-129. Test: `engine/tests/header_image_text.rs`.
 **Lacune:** interlinea `atLeast` più alta dell'immagine e `exact` (la riga di LibreOffice scende o sale tutta); immagine più bassa del
-testo in un run senza corpo proprio, come nel corpo. I paragrafi con tabulazioni, note o oggetti ancorati tengono le righe separate di
-prima: non misurati.
+testo in un run senza corpo proprio, come nel corpo. I paragrafi con note o oggetti ancorati tengono le righe separate di prima: non
+misurati. Con le tabulazioni vale L-HFTABIMG.
 
 ## L-IMGDIST — distanze laterali (29 dicembre 2026, LibreOffice 26.2.7.3)
 
@@ -110,3 +110,16 @@ anche in basso, al fondo della riga. In una tabella annidata vale la cella inter
 
 Evidenza: `sonda531.py`, da 3 a 39 casi su 39. Documento: L4-114 pag. 7, segnalato dall'utente. Test: `engine/tests/cell_images.rs`.
 **Lacuna:** tabelle nelle testate e nei piè di pagina, immagini ancorate.
+
+## L-HFTABIMG — immagini alle tabulazioni di testate e piè di pagina (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una testata o in un piè di pagina le immagini in linea stanno alle fermate **come le parole**. Tra due tabulazioni testi e immagini
+formano un solo blocco: comincia a una fermata sinistra, sta a cavallo di una centrata, finisce a una destra, anche se questa è poco oltre
+il margine. L'altezza della riga segue L-IMGROW e L-IMGLINE. Un'ultima tabulazione senza più posto apre una riga vuota sotto. Prima ogni
+immagine aveva la sua riga, al margine sinistro.
+
+Evidenza: `sonda530.py`, da 16 a 52 casi su 93; con fermate dichiarate 36 testate e piè su 37. Documento: L4-71. Test:
+`engine/tests/header_image_text.rs`.
+**Lacune:** blocchi che non entrano nella riga (LibreOffice manda a capo l'ultimo, noi teniamo le righe separate di prima); paragrafi
+allineati al centro o a destra; la griglia senza fermate dichiarate, 709 contro 720 twip; nel corpo, immagini a fermate centrate e
+immagine e testo nello stesso blocco.
