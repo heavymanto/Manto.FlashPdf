@@ -20,7 +20,29 @@ Evidenza: `sonda465.py` (27 casi su 28), `sonda466.py` (12 su 26: dei 13 con `va
 scarta di 1 pt; dei 13 con `w:specVanish` 12 scartano solo per lo spazio della prima lacuna), `sonda470.py` (24 su 24), `sonda471.py` (54 su 54), `sonda472.py`. Documento: L6-241, didascalie di pagina 15.
 Test: `engine/tests/hidden_mark_merge.rs`.
 
+## L-HIDDENEMPTY — il paragrafo vuoto con il segno nascosto (29 dicembre 2026)
+
+Un paragrafo **senza contenuto** il cui segno ha `w:vanish` (non `w:specVanish`) per LibreOffice non c'è: niente riga, spazi prima e dopo,
+bordi o sfondo. I paragrafi vicini si comportano come se fossero adiacenti. Vale nel corpo, nelle celle e nelle testate.
+
+- Il suo `pageBreakBefore` passa al paragrafo seguente.
+- **Eccezione:** il primo paragrafo subito dopo una **tabella flottante** è la sua ancora e tiene la riga, anche se nascosto. I nascosti
+  che seguono spariscono.
+- Un paragrafo con del testo nascosto ma con il segno visibile conserva la riga.
+
+Evidenza: `sonda542.py` (54 casi su 70, erano 30), `sonda543.py` (30 su 35, erano 15), `sonda544.py` (54 su 54). Gli scarti rimasti
+sono le lacune qui sotto. Documenti: L4-43, L5-132, L5-144, L5-145, L7-65.
+Test: `engine/tests/hidden_mark_merge.rs`. Codice: `engine/src/hidden_mark.rs`, `drop_empty_marks`.
+
 **Lacune:**
+
+- una voce d'elenco vuota e nascosta: LibreOffice non la disegna ma ne conta il numero; noi le diamo ancora la riga;
+- una cella che contiene solo paragrafi nascosti è alta zero, da noi tiene una riga; lo stesso per un corpo che ha solo una tabella e
+  un paragrafo nascosto;
+- il segno nascosto dallo stile di paragrafo;
+- `pageBreakBefore` di un paragrafo nascosto seguito da una tabella: il paragrafo resta.
+
+**Lacune di L-RUNIN:**
 
 - con `w:specVanish` LibreOffice toglie gli spazi in coda al primo paragrafo, ma li tiene se prima dello spazio c'è l'ancora di un commento
   (`sonda467.py`); noi li teniamo sempre;
