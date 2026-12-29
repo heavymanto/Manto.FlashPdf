@@ -8244,9 +8244,8 @@ fn compose_hf_lines(
         before_tw: i32,
         border: Option<BorderBottom>,
         border_top: Option<BorderBottom>,
-        /// L-DIAG-093-B: the paragraph's `w:framePr` when it leaves the
-        /// footer flow (`around` wrap, margin anchors); its lines then
-        /// take no stack line and sit on the next baseline.
+        /// L-PARTFRAME: the paragraph's `w:framePr` when it leaves the
+        /// flow of the part; its lines then take no stack line.
         frame: Option<docx_model::FrameProps>,
         /// G3 (law L-LN3-bis): whether this paragraph's lines join
         /// the hf numbering (the pStyle discriminant, computed
@@ -8327,7 +8326,8 @@ fn compose_hf_lines(
     // an honest typed reason until stage B composes it - more
     // specific than the parser's old generic `Other(w:tbl)`, so the
     // fallback census names the channel.
-    for block in &part.blocks {
+    let block_frames = crate::part_frame::frames(&part.blocks, styles);
+    for (block, block_frame) in part.blocks.iter().zip(block_frames) {
         // Each paragraph composes on the section's column box - the
         // same walk the cell composition follows (the cell twin of
         // the body rhythm): the style chain resolves, tabs mirror
@@ -8500,7 +8500,10 @@ fn compose_hf_lines(
         // conservatively out, zero instances).
         let numbered = hf_paragraph_numbers(paragraph.style_id.as_deref(), styles);
         // T22a: the header/footer threads wrap at the full filo.
-        let (filo_tw, filo_pt) = filo(section);
+        let (filo_tw, filo_pt) = match block_frame.as_ref().and_then(|frame| frame.width) {
+            Some(width) if width.get() > 0 => (width.get(), width.to_points()),
+            _ => filo(section),
+        };
         let thread = thread(&resolved, filo_tw, filo_pt);
         // G3 (batch 13, law L-HFTAB): the part's tab vocabulary - the
         // STYLE CHAIN resolves (the Footer/Header pairs declare
@@ -8557,10 +8560,7 @@ fn compose_hf_lines(
             before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             border: drawn_rule(&resolved.border_bottom),
             border_top: drawn_rule(&resolved.border_top),
-            frame: resolved
-                .frame
-                .clone()
-                .filter(|frame| frame_leaves_part_flow(Some(frame))),
+            frame: block_frame,
             numbered,
         });
         // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
@@ -9158,18 +9158,16 @@ fn compose_hf_lines(
             }
         }
     }
-    // L-LINEFLOOR (R-19 par. 6): a line below single takes its percent
-    // box here too.
+    // L-LINEFLOOR (R-19 par. 6) and L-PARTFRAME: each line takes the box of
+    // its rule here too.
     for unit in &mut stack {
-        if let StackUnit::Line(inner) = unit
-            && matches!(rhythms[inner.0].rule, LineRule::Auto { line } if line < 240)
-        {
-            inner.1.metrics = band_effective(&rhythms[inner.0].rule, &inner.1.metrics);
+        if let StackUnit::Line(inner) = unit {
+            let rule = rhythms[inner.0].rule;
+            inner.1.metrics = crate::part_frame::line_box(&rule, &inner.1.metrics);
         }
     }
-    // L-DIAG-093-B: a framed part paragraph leaves the stack - it
-    // takes no line and no step. Its units wait in `framed` for the
-    // baselines of the flow, below.
+    // L-PARTFRAME: a framed part paragraph leaves the stack - it takes no
+    // line and no step. Its units wait in `framed` for the flow, below.
     let mut framed: Vec<(usize, usize, StackUnit)> = Vec::new();
     let mut flow_stack: Vec<StackUnit> = Vec::new();
     for unit in stack {
@@ -9359,6 +9357,25 @@ fn compose_hf_lines(
             rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics) - lead);
         }
     }
+    // L-PARTFRAME: a frame counts from the top of the unit behind it, above
+    // the part of its `before` that the space above does not cover.
+    let host_tops: Vec<i32> = stack
+        .iter()
+        .enumerate()
+        .map(|(j, unit)| {
+            let (rhythm, metrics) = match unit {
+                StackUnit::Line(inner) => (inner.0, &inner.1.metrics),
+                StackUnit::Table(group) => (group.rhythm, &group.metrics),
+            };
+            let above_tw = match j.checked_sub(1).map(|k| &stack[k]) {
+                Some(StackUnit::Line(inner)) if inner.0 == rhythm => rhythms[rhythm].before_tw,
+                Some(StackUnit::Line(inner)) => rhythms[inner.0].after_tw,
+                _ => 0,
+            };
+            let before_tw = (rhythms[rhythm].before_tw - above_tw.max(0)).max(0);
+            baselines[j] - ascent_tw(metrics) - leads[j] - before_tw
+        })
+        .collect();
     // G3 (law L-ANCHOR-TXBX, errata of the L-HFTXBX reading): the
     // VML margin-top anchors at the CARRIER PARAGRAPH'S FIRST LINE
     // BOX TOP - the same L-ANCH-V law the body textboxes and the
@@ -9429,47 +9446,94 @@ fn compose_hf_lines(
             }
         }
     }
-    // L-DIAG-093-B: a framed part paragraph sits on the baseline of
-    // the flow unit that follows it (the last unit when none does),
-    // its box at the frame's horizontal anchor (`xAlign`, measured on
-    // the L4-093 golden).
-    for (next, rhythm, unit) in framed {
-        let StackUnit::Line(inner) = unit else {
+    // L-PARTFRAME: equal frames in a row are one box, and its lines stack
+    // like the ones of the part.
+    let mut framed = framed.into_iter().peekable();
+    while let Some((next, first, unit)) = framed.next() {
+        let mut units = vec![unit];
+        while let Some((_, _, unit)) =
+            framed.next_if(|(at, id, _)| *at == next && rhythms[*id].frame == rhythms[first].frame)
+        {
+            units.push(unit);
+        }
+        let Some(frame) = rhythms[first].frame.clone() else {
             continue;
         };
-        let (_, flow, line) = *inner;
-        let index = next.min(flow_len.saturating_sub(1));
-        let frame = rhythms[rhythm].frame.as_ref();
-        let content_width_tw: i32 = line
-            .glyphs
-            .iter()
-            .map(|glyph| round_twips(glyph.advance_pt))
-            .sum();
-        let frame_width_tw = frame
-            .and_then(|f| f.width)
-            .map(|w| w.get())
-            .unwrap_or(content_width_tw.min(flow.box_width_tw));
-        let (box_left_tw, box_width_tw) = match frame.and_then(|f| f.x_align.as_deref()) {
-            Some("right") => (
-                page.width.get() - page.margins.right.get() - frame_width_tw,
-                frame_width_tw,
-            ),
-            _ => (page.margins.left.get(), flow.box_width_tw),
+        let mut lines: Vec<(usize, LineFlow, ComposedLine)> = Vec::new();
+        for unit in units {
+            if let StackUnit::Line(inner) = unit {
+                lines.push(*inner);
+            }
+        }
+        // The baselines from the top of the box, and what it holds.
+        let mut seats = Vec::with_capacity(lines.len());
+        let mut below_tw = rhythms[first].before_tw.max(0);
+        for (k, (rhythm, flow, _)) in lines.iter().enumerate() {
+            let seat = match k.checked_sub(1).map(|k| &lines[k]) {
+                None => below_tw + ascent_tw(&flow.metrics),
+                Some((above, prev, _)) if above == rhythm => {
+                    seats[k - 1]
+                        + line_advance_tw(&prev.metrics, &flow.metrics, &rhythms[*rhythm].rule)
+                }
+                Some((above, prev, _)) => {
+                    seats[k - 1]
+                        + shaping::boundary_advance_tw(
+                            &prev.metrics,
+                            &flow.metrics,
+                            &rhythms[*above].rule,
+                        )
+                        + rhythms[*above].after_tw.max(rhythms[*rhythm].before_tw)
+                }
+            };
+            seats.push(seat);
+            below_tw = seat + descent_tw(&flow.metrics) + rhythms[*rhythm].after_tw.max(0);
+        }
+        // Without a width the box hugs one paragraph, and more of them take
+        // the whole column.
+        let many = lines.iter().any(|(rhythm, _, _)| *rhythm != first);
+        let (filo_tw, _) = filo(section);
+        let width_tw = match frame.width.map(|width| width.get()).filter(|w| *w > 0) {
+            Some(width_tw) => width_tw,
+            None if many => filo_tw,
+            None => lines
+                .iter()
+                .map(|(_, flow, line)| {
+                    let ink: i32 = line
+                        .glyphs
+                        .iter()
+                        .map(|glyph| round_twips(glyph.advance_pt))
+                        .sum();
+                    flow.box_left_tw + ink.min(flow.box_width_tw)
+                })
+                .max()
+                .unwrap_or(0),
         };
-        placed.push(HfLine {
-            height_tw: numbered_height_tw(
-                &rhythms[rhythm].rule,
-                ascent_tw(&flow.metrics) + descent_tw(&flow.metrics),
-            ),
-            line,
-            baseline_tw: baselines[index],
-            box_left_tw,
-            box_width_tw,
-            clamp_tw,
-            numbered: rhythms[rhythm].numbered,
-            rules: Vec::new(),
-            table: None,
-        });
+        let declared_tw = frame.height.map_or(0, |height| height.get());
+        let height_tw = match frame.height_rule.as_deref() {
+            Some("exact") => declared_tw,
+            Some("auto") => below_tw,
+            _ => below_tw.max(declared_tw),
+        };
+        let host_tw = host_tops[next.min(flow_len.saturating_sub(1))];
+        let (left_tw, top_tw) =
+            crate::part_frame::seat(&frame, page, (width_tw, height_tw), host_tw);
+        rhythm_top[first] = Some(top_tw);
+        for ((rhythm, flow, line), seat) in lines.into_iter().zip(seats) {
+            placed.push(HfLine {
+                height_tw: numbered_height_tw(
+                    &rhythms[rhythm].rule,
+                    ascent_tw(&flow.metrics) + descent_tw(&flow.metrics),
+                ),
+                line,
+                baseline_tw: top_tw + seat,
+                box_left_tw: left_tw + flow.box_left_tw,
+                box_width_tw: (width_tw - flow.box_left_tw).min(flow.box_width_tw),
+                clamp_tw,
+                numbered: rhythms[rhythm].numbered,
+                rules: Vec::new(),
+                table: None,
+            });
+        }
     }
     // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating tables
     // place OUT of the stack - the table TOP at the anchor
@@ -16236,18 +16300,6 @@ fn frame_leaves_flow(frame: Option<&docx_model::FrameProps>) -> bool {
     })
 }
 
-/// Whether a part paragraph's frame takes it out of the footer flow
-/// (L-DIAG-093-B, measured on the L4-093 golden): the `around` wrap
-/// with a text vertical anchor and a margin horizontal anchor. The
-/// body keeps its own rule (`frame_leaves_flow`, L-DIAG-210).
-fn frame_leaves_part_flow(frame: Option<&docx_model::FrameProps>) -> bool {
-    frame.is_some_and(|f| {
-        f.wrap.as_deref() == Some("around")
-            && f.v_anchor.as_deref() == Some("text")
-            && f.h_anchor.as_deref() == Some("margin")
-    })
-}
-
 /// The absolute position of an out-of-flow frame (L-DIAG-210): the
 /// page-anchored x and y in twips. `None` for every paragraph that
 /// stays in the flow.
@@ -19265,7 +19317,7 @@ fn ascent_part_tw(metrics: &LineMetrics) -> i32 {
 /// auto-below-single percent box replace the font parts): the same
 /// declared duplication as `hf_effective_metrics`, on the raw line
 /// metrics.
-fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
+pub(crate) fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
     match *rule {
         LineRule::Exact { twips } => {
             let ascent_tw = (twips as f64 * 0.8).round() as i32;

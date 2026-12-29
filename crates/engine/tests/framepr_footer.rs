@@ -109,8 +109,9 @@ fn sectpr() -> String {
 }
 
 /// The footer frame of the L4-093 shape: around / text / margin /
-/// xAlign right.
-const FRAME_RIGHT: &str = r#"<w:framePr w:w="600" w:h="300" w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/>"#;
+/// xAlign right. The word fits its width: a narrower frame breaks it, as
+/// in LibreOffice (`sonda558.py`).
+const FRAME_RIGHT: &str = r#"<w:framePr w:w="2000" w:h="300" w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/>"#;
 
 /// The footer lines of page 0: the lines below the body's last
 /// baseline (the footer is the bottom-anchored stack). The body
@@ -175,6 +176,10 @@ fn a_footer_frame_leaves_the_footer_flow_and_reserves_no_height() {
         .iter()
         .map(|line| line.baseline_tw.get())
         .collect();
+    // The number stands its `w:y`, one twip, below the "after" line.
+    let own = with_bl.iter().max().copied().expect("the footer");
+    with_bl.retain(|baseline| *baseline != own);
+    assert_eq!(Some(&(own - 1)), without_bl.iter().max());
     with_bl.sort_unstable();
     with_bl.dedup();
     without_bl.sort_unstable();
@@ -214,8 +219,8 @@ fn a_footer_frame_sits_on_the_right_margin_and_shares_the_next_baseline() {
         "the frame number sits on the right half of the page, got {right_edge}"
     );
     assert!(
-        (right_edge - (11_186 - 600)).abs() < 40,
-        "the frame's left edge sits 600 tw left of the right margin, got {right_edge}"
+        (right_edge - (11_186 - 2_000)).abs() < 40,
+        "the frame's left edge sits 2000 tw left of the right margin, got {right_edge}"
     );
 }
 

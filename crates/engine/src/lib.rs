@@ -51,6 +51,7 @@ mod image;
 pub mod labels;
 mod math;
 mod named_font;
+mod part_frame;
 mod pgframe;
 mod picture_bullet;
 mod run_walk;
