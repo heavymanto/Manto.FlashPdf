@@ -531,3 +531,16 @@ fn a_float_stands_on_the_side_it_names() {
     near(left[1], plain[0] + cell + 180);
     near(left[2], plain[0] + 180 + 4000 + 180);
 }
+
+#[test]
+fn between_two_floats_the_text_keeps_clear_of_both() {
+    // L-FLOATSIDE (R-21), `sonda545.py`: the first word stands between.
+    let (left, right) = (r#"w:tblpX="0""#, r#"w:tblpXSpec="right""#);
+    let of = |width: i32, attributes: &str| {
+        margin_float(width, 0, 6).replace(r#"w:tblpX="0""#, attributes)
+    };
+    let pair = |width: i32| of(width, left) + &of(width, right);
+    assert_eq!(last(pair(4000), &par("", WORD)), (4182, 1));
+    // No room in the middle: below the two.
+    assert_eq!(last(pair(4800), &par("", WORD)), (2, 7));
+}
