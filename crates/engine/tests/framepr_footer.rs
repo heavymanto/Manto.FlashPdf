@@ -204,8 +204,9 @@ fn a_footer_frame_sits_on_the_right_margin_and_shares_the_next_baseline() {
     let after_bl = footer_baseline_of(&composed, 4).expect("the 'ends' paragraph is composed");
     let num_bl = footer_baseline_of(&composed, 7).expect("the frame number is composed");
     assert_eq!(
-        num_bl, after_bl,
-        "the frame number shares the baseline of the next paragraph"
+        num_bl,
+        after_bl + 1,
+        "the frame number stands its `w:y` below the next paragraph"
     );
     let right_edge = footer_x_of(&composed, 7).expect("the number run exists");
     assert!(
