@@ -5368,6 +5368,9 @@ pub(crate) fn compose_document(
                         // The image graft is spent: only the segment
                         // right after the image may ride it.
                         img_graft = None;
+                        if from_image {
+                            drop_image_distances(&mut placed_lines[index]);
+                        }
                         let fill_pt = placed_lines[index].width_pt;
                         let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
                         let (mut grafted, first_fits, merged_compressed) = compose_beside(
@@ -12622,6 +12625,9 @@ fn compose_cell_paragraph(
         let pairs = if can_graft {
             let from_image = graft.is_none();
             let (index, box_w) = graft.or(img_graft).expect("checked above");
+            if from_image {
+                drop_image_distances(&mut placed_lines[index]);
+            }
             let fill_pt = placed_lines[index].width_pt;
             let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
             let compression = if from_image { walk.compression() } else { 0.0 };
@@ -17484,6 +17490,19 @@ fn stand_in_row(line: &mut ComposedLine) {
     }
 }
 
+/// Take the side distances off the image of a line that text may join: they
+/// take no room there (law L-IMGDIST, R-30).
+fn drop_image_distances(line: &mut ComposedLine) {
+    for image in &mut line.images {
+        if image.x_offset_tw.is_none() {
+            let sides_tw = image.dist_left_tw + image.dist_right_tw;
+            line.width_pt -= f64::from(sides_tw) / 20.0;
+            image.dist_left_tw = 0;
+            image.dist_right_tw = 0;
+        }
+    }
+}
+
 /// Append the text of `add` to a line that ends with a zone, or with an
 /// image when `from_image`; the caller merges the metrics.
 fn join_text(
@@ -17637,6 +17656,7 @@ fn part_image_rows(
         let last = glue_final && number + 1 == segments.len();
         let mut texts = None;
         if let Some((at, width_tw)) = after_image.take() {
+            drop_image_distances(&mut lines[at]);
             let room_pt = (f64::from(width_tw) / 20.0 - lines[at].width_pt).max(0.0);
             let (mut beside, fits, compressed) = compose_beside(
                 walk,
