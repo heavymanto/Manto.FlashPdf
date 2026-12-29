@@ -211,3 +211,65 @@ fn the_watermark_of_a_header_stands_in_the_middle_of_the_margins() {
     // The text climbs.
     assert!(found[0][2] > found[2][2]);
 }
+
+/// A VML text path of 200 x 50 pt in the body, "hhh" in the Probe face.
+fn text_path(trim: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml">"#,
+            r##"<v:shape id="W" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;"##,
+            r#"width:200pt;height:50pt;z-index:1" fillcolor="silver" stroked="f">"#,
+            r#"<v:textpath style="font-family:&quot;Probe&quot;" {} string="hhh"/></v:shape>"#,
+            r#"</w:pict></w:r></w:p>"#
+        ),
+        trim
+    )
+}
+
+#[test]
+fn a_text_path_takes_its_height_from_the_line_unless_it_trims() {
+    let height = |trim| {
+        let found = outlines(&compose(&text_path(trim), None));
+        assert_eq!(found[2][1] - found[0][0], 4000);
+        found[0][3] - found[0][2]
+    };
+    assert_eq!(height(r#"trim="t""#), 1000);
+    // A line of 1 em over an advance of 1.5 em.
+    assert_eq!(height(""), 2667);
+}
+
+#[test]
+fn the_space_before_the_host_stays_below_the_anchor() {
+    let top = |before: i32| {
+        let host = wordart("textPlain", 0, &["h"]).replacen(
+            "<w:p>",
+            &format!(r#"<w:p><w:pPr><w:spacing w:before="{before}"/></w:pPr>"#),
+            1,
+        );
+        let body = "<w:p><w:r><w:t>word</w:t></w:r></w:p>".to_string() + &host;
+        outlines(&compose(&body, None))[0][2]
+    };
+    assert_eq!(top(720), top(0));
+}
+
+#[test]
+fn a_shape_laid_out_of_its_cell_keeps_its_offset() {
+    let left = |layout: &str| {
+        let host = wordart("textPlain", 0, &["h"])
+            .replace(
+                "behindDoc",
+                &format!(r#"layoutInCell="{layout}" behindDoc"#),
+            )
+            .replace(r#"relativeFrom="column""#, r#"relativeFrom="margin""#);
+        let table = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="1500" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="1500"/></w:tblGrid>"#,
+                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="1500" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl><w:p/>"#
+            ),
+            host
+        );
+        outlines(&compose(&table, None))[0][0]
+    };
+    // Inside, the box of 2000 tw goes back to the room of the cell.
+    assert!(left("0") > left("1"), "{} {}", left("0"), left("1"));
+}
