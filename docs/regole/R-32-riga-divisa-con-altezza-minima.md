@@ -251,3 +251,24 @@ Prima la regola valeva solo per la prima cella. Evidenza: `sonda458.py` (535 su 
 Documento: L4-147 da B ad A. Test: `layout/tests/atsplit.rs`.
 
 **Lacuna:** gli scarti rimasti sono righe che entrano o no per meno dello spessore di un bordo.
+
+## L-NESTHEIGHT, L-NESTTAIL, L-NESTEXIT — altezze e code delle tabelle annidate (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+Da L4-92. Una tabella dentro una cella segue le stesse leggi di una tabella del corpo:
+
+- **L-NESTHEIGHT.** Le sue righe rispettano `w:trHeight`: un minimo si misura dal bordo sopra la riga (570 twip danno un passo di
+  580 con un bordo da mezzo punto), un'altezza `exact` lo comprende (570). Il testo si allinea (`w:vAlign`) nell'altezza dichiarata,
+  e ciò che avanza sotto l'ultimo testo resta anche sotto la tabella che la ospita. Prima l'altezza era ignorata.
+- **L-NESTTAIL.** Il paragrafo vuoto dopo una tabella annidata sparisce solo se è **l'ultimo della cella**. Se lo segue qualcosa
+  (un altro paragrafo vuoto, del testo, un'altra tabella) occupa la sua riga, con le distanze che dichiara. Una tabulazione, uno
+  spazio o un a capo lo rendono non vuoto. Prima il primo paragrafo vuoto spariva sempre.
+- **L-NESTEXIT.** Sotto la tabella che la ospita si somma il bordo della tabella annidata solo se questa chiude la cella; con un
+  paragrafo sotto conta solo il bordo della tabella esterna.
+- **L-EXACTMARGIN** (da L4-100, vale per ogni tabella). Con `w:hRule="exact"` la riga è alta quanto dichiara **più il margine
+  inferiore** delle celle; il bordo e il margine superiore stanno dentro l'altezza. Con un minimo si aggiungono entrambi, come prima.
+
+Evidenza: `sonda526.py` (da 11 a 74 casi uguali su 76), `sonda528.py` (da 61 a 82 su 84). Test: `table_composition.rs`.
+
+**Lacune:** un paragrafo vuoto che contiene solo un segnalibro resta, in LibreOffice (qui sparisce: il modello non porta i
+segnalibri); un'altezza `exact` più bassa del testo taglia le righe annidate; il pezzo di una riga annidata divisa fra due pagine
+non riceve l'altezza dichiarata.
