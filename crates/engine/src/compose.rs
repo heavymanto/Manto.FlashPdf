@@ -8575,7 +8575,7 @@ fn compose_hf_lines(
                 resolved.line_spacing,
                 glue_final,
                 table,
-                &mut |image| Ok(images.intern(package, image, name, fallback_reasons)?),
+                &mut |image| images.intern(package, image, name, fallback_reasons),
             )?;
             for (flow, line) in lines {
                 stack.push(StackUnit::Line(Box::new((rhythm_index, flow, line))));
