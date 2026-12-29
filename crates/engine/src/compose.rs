@@ -1622,15 +1622,38 @@ pub fn assemble_document(
                                 atom.font = remap[atom.font];
                             }
                         }
+                        let mut images =
+                            place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw);
+                        if !images.is_empty() && !rotated {
+                            let edges = crate::cell_clip::cell_edges_tw(
+                                composed_table,
+                                owner,
+                                placed.cell,
+                                fragment.left_tw,
+                            );
+                            crate::cell_clip::clip_images_to_cell(
+                                &mut images,
+                                edges,
+                                fragment.clip_right_tw,
+                            );
+                            let exact = matches!(
+                                composed_table.rows[row.row].tr_height,
+                                Some(height) if height.rule == docx_model::HeightRule::Exact
+                            );
+                            let floor_tw = row.top_tw + row.height_tw;
+                            if exact && baseline_tw > floor_tw {
+                                lines.extend(crate::cell_clip::floor_images(
+                                    &mut images,
+                                    baseline_tw,
+                                    floor_tw,
+                                ));
+                            }
+                        }
                         lines.push(RenderLine {
                             rotated: false,
                             baseline_tw: mantoconvert_units::Twips::new(baseline_tw),
                             runs,
-                            images: place_images(
-                                composed,
-                                placed.box_tw.x0_tw,
-                                placed.box_tw.width_tw,
-                            ),
+                            images,
                             math,
                             checkboxes: place_checkboxes(
                                 composed,
