@@ -172,3 +172,13 @@ fn the_alignment_moves_the_whole_row() {
     assert!(images[0] > 8000, "{images:?}");
     assert!((texts[0] - images[0] - 720).abs() <= 2, "{texts:?}");
 }
+
+#[test]
+fn the_side_distances_take_no_room_beside_the_text() {
+    // L-IMGDIST (R-30, probe 529).
+    let near = inline_run().to_string() + &text("word");
+    let far = near.replace(r#"distL="0" distR="0""#, r#"distL="114300" distR="228600""#);
+    assert_ne!(far, near);
+    let ppr = r#"<w:jc w:val="center"/>"#;
+    assert_eq!(seats(ppr, &far), seats(ppr, &near));
+}

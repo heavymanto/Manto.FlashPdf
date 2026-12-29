@@ -465,3 +465,36 @@ fn a_tight_rule_reads_the_image_beside_text() {
     // The box is 1544 - 110 = 1434: 0.2 x 110 + 0.8 x 1434.
     assert_eq!(after[0], 1169);
 }
+
+#[test]
+fn the_side_distances_take_no_room_beside_the_text() {
+    // L-IMGDIST (R-30, probe 529): declared distances move neither the
+    // image nor the text beside it, in the body and in a cell.
+    let far = r#"distL="114300" distR="228600""#;
+    for (jc, cell) in [("left", false), ("center", false), ("center", true)] {
+        let ppr = format!(r#"<w:spacing w:after="200"/><w:jc w:val="{jc}"/>"#);
+        let near = image_paragraph(&ppr, &text_run("Grafted"));
+        let seats = |paragraph: &str| {
+            let dir = TempDir::new("imgline-distances");
+            let body = if cell {
+                format!(
+                    concat!(
+                        r#"<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>"#,
+                        r#"<w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid><w:tr><w:tc>"#,
+                        r#"<w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>{}"#,
+                        r#"</w:tc></w:tr></w:tbl><w:p/>"#
+                    ),
+                    paragraph
+                )
+            } else {
+                paragraph.to_string()
+            };
+            let composed = fixture(&dir, &body);
+            let line = &composed.document.pages[0].lines[1];
+            (line.images[0].x_tw.get(), line.runs[0].x_tw.get())
+        };
+        let declared = near.replace(r#"distL="0" distR="0""#, far);
+        assert_ne!(declared, near);
+        assert_eq!(seats(&declared), seats(&near), "{jc}, in a cell: {cell}");
+    }
+}
