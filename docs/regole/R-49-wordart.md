@@ -2,7 +2,7 @@
 
 > **Stato: ratificata** (29 dic 2026, delega del committente) — derivata in black-box (DOCX sintetici → LibreOffice 26.2.7.3 →
 > PDF → tracciati; nessun sorgente LibreOffice letto né tradotto). Serve per: `docx-model` (`TextWarp`, `RunContent::WordArt`),
-> `fonts` (`FontFace::glyph_contours`), `engine` (`wordart.rs`). Sonde: `TMP\confronto\sonde\sonda550.py`, `sonda551.py`.
+> `fonts` (`FontFace::glyph_contours`), `engine` (`wordart.rs`). Sonde: `TMP\confronto\sonde\sonda550.py`, `sonda551.py`, `sonda552.py`.
 
 ## L-WORDART
 
@@ -19,7 +19,8 @@ Il testo di una casella con `a:prstTxWarp` (diverso da `textNoShape`) e quello d
 - **`v:textpath` con `trim="t"`**: come `textPlain`. **Senza `trim`** l'altezza dichiarata non conta: è
   `larghezza × (ascendente + discendente) ÷ avanzamento` della riga, e l'inchiostro la riempie; il corpo dichiarato non conta.
 - **Posto**: quello della casella, sopra lo spazio «prima» del paragrafo ospite (L-ANCHORLEAD, R-45: vale per ogni forma libera). In
-  testata e a piè di pagina `margin` è l'area fra i margini dichiarati. Con `layoutInCell="0"` una forma in cella non si stringe alla cella.
+  testata e a piè di pagina `margin` è l'area **effettiva** del testo: una testata alta la abbassa, un piè di pagina alto la alza
+  (`sonda552.py`, allineamenti e spostamenti). Con `layoutInCell="0"` una forma in cella non si stringe alla cella.
 
 Misure: tolto lo spostamento descritto sotto, `textPlain` entro 0,6 pt in 18 caselle su 18; con regolazione dichiarata `textInflate` 0,4 pt e `textWave1` 1,2 pt; `textArchUp`
 fra 1 e 5 pt (lettere rigide là, curvate qui). Documenti: L5-103, L5-144, L4-075, L5-59, L5-217, L5-218, L5-221, L5-223, L4-88.
@@ -37,4 +38,4 @@ fra 1 e 5 pt (lettere rigide là, curvate qui). Documenti: L5-103, L5-144, L4-07
   lasciano il testo normale e il motivo `a:prstTxWarp`, o `v:textpath` nel VML.
 - `v:fill/@opacity` non è applicata, come in LibreOffice: Word disegna la filigrana più chiara.
 - Crenatura, ombra e contorno `w14:textOutline` non sono applicati; `textPlain` ignora `adj`; le lettere sovrapposte seguono la regola pari-dispari.
-- L4-075: la filigrana sta 24 pt più in basso che in LibreOffice.
+- In L5-144 due filigrane cadono sulla pagina accanto, dove cade il loro paragrafo.
