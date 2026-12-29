@@ -706,3 +706,38 @@ fn an_image_follows_the_stretch_of_a_justified_row() {
     let shifts: Vec<i32> = natural.iter().zip(&justified).map(|(a, b)| b - a).collect();
     assert_eq!(shifts, [0, shift]);
 }
+
+#[test]
+fn an_image_larger_than_its_cell_is_cut_at_the_box_of_the_cell() {
+    // L-CELLCLIP (R-30, `sonda531.py`, L4-114): the image, 6000 by 1500,
+    // keeps its place and its size; the cell, 4675 wide with a margin of
+    // 108, shows 4567 of them. An exact height cuts the bottom too.
+    let wide = image_paragraph("rIdMedia1")
+        .replace(r#"cx="1905000""#, r#"cx="3810000""#)
+        .replace("center", "left");
+    let table = table_with_cell(&wide);
+    let exact = table.replace(
+        "<w:tr>",
+        r#"<w:tr><w:trPr><w:trHeight w:val="800" w:hRule="exact"/></w:trPr>"#,
+    );
+    for (table, height) in [(table, 1500), (exact, 800)] {
+        let dir = TempDir::new("cell-image-clip");
+        let media = flat_png(6, 3, 2, 0x7B);
+        let composed = fixture(
+            &dir,
+            vec![("word/media/image1.png".to_string(), media)],
+            &table,
+        );
+        let images: Vec<&RenderImage> = composed.document.pages[0]
+            .lines
+            .iter()
+            .flat_map(|line| &line.images)
+            .collect();
+        assert_eq!(images.len(), 1);
+        let crop = images[0].crop.expect("the image is cut");
+        assert_eq!(images[0].width_tw.get(), 4567);
+        assert_eq!((crop.left_tw.get(), crop.right_tw.get()), (0, 1433));
+        assert!((images[0].height_tw.get() - height).abs() <= 10);
+        assert_eq!(images[0].height_tw.get() + crop.bottom_tw.get(), 1500);
+    }
+}
