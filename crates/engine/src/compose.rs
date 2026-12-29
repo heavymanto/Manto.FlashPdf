@@ -6210,6 +6210,29 @@ pub(crate) fn compose_document(
         // freeforms merge across the slots with the same dedup law. The
         // outline is part of the key: the letters of a logo share one
         // box (L-VMLNEST).
+        // L-WORDART: the ones between the margins follow the text area
+        // that a tall header or footer leaves.
+        for freeform in &mut section_freeforms {
+            if let Some(seat) = freeform.margin_seat {
+                let frame = &sections[section_index];
+                let (header_tw, footer_tw) = match freeform.variant {
+                    HfSlotVariant::Default => {
+                        (frame.header_extent_bottom_tw, frame.footer_extent_top_tw)
+                    }
+                    HfSlotVariant::First => (
+                        frame.hf_variants.first_header_bottom_tw,
+                        frame.hf_variants.first_footer_top_tw,
+                    ),
+                    HfSlotVariant::Even => (
+                        frame.hf_variants.even_header_bottom_tw,
+                        frame.hf_variants.even_footer_top_tw,
+                    ),
+                };
+                let down_tw = header_tw.map_or(0, |edge| (edge - frame.text_top_tw).max(0));
+                let up_tw = footer_tw.map_or(0, |edge| (frame.text_bottom_tw - edge).max(0));
+                freeform.y_tw += ((2 - seat) * down_tw - seat * up_tw) / 2;
+            }
+        }
         let mut seen_freeforms = std::collections::HashSet::new();
         section_freeforms.retain(|freeform| {
             seen_freeforms.insert((
@@ -6483,6 +6506,9 @@ pub struct HfFreeform {
     /// L-HF-SLOT): the freeform renders only on the pages that
     /// carry that variant.
     pub variant: HfSlotVariant,
+    /// Set on a shape that stands between the margins (L-WORDART): 0 at
+    /// the top, 1 in the middle, 2 at the bottom of the text area.
+    margin_seat: Option<i32>,
 }
 
 impl HfFreeform {
@@ -8558,7 +8584,13 @@ fn compose_hf_lines(
         collect_part_freeforms(paragraph, &mut part_freeforms);
         for freeform in part_freeforms {
             let mut normalized = normalize_freeform(&freeform, 0, section_index, 0);
+            let mut margin_seat = None;
             if normalized.position.v_relative == docx_model::TextboxRelative::Margin {
+                margin_seat = match normalized.position.v_align.as_deref() {
+                    Some("center") => Some(1),
+                    Some("bottom") => Some(2),
+                    _ => Some(0),
+                };
                 crate::box_align::settle_in_part(&mut normalized.position, page);
             }
             let behind_text = normalized.position.z_index < 0;
@@ -8592,6 +8624,7 @@ fn compose_hf_lines(
                 stroke_width_tw: normalized.stroke_width_tw,
                 behind_text,
                 variant: HfSlotVariant::Default,
+                margin_seat,
             };
             match (h_base, v_page, v_paragraph) {
                 (Some(base), true, _) => {
