@@ -3743,7 +3743,15 @@ pub(crate) fn compose_document(
                 let mut table_composed = false;
                 float_lanes = None;
                 if let Block::Table(docx_table) = block {
-                    let lanes = FloatLanes::of(docx_table, wrap_width.0, styles, legacy_cellmar);
+                    let column_left_tw = (section.columns == ColumnLayout::Single)
+                        .then(|| section.page.margins.left.get());
+                    let lanes = FloatLanes::of(
+                        docx_table,
+                        wrap_width.0,
+                        column_left_tw,
+                        styles,
+                        legacy_cellmar,
+                    );
                     // R-40: the page break around the opening cell.
                     let after_break = block_index > 0
                         && matches!(section.body[block_index - 1], Block::Paragraph(_));
@@ -3900,14 +3908,24 @@ pub(crate) fn compose_document(
                                 let scaled = scale_grid_to(&tables[index].grid, i64::from(width));
                                 tables[index].grid = scaled;
                             }
+                            // L-FLOATCLEAR: outside the text column the
+                            // table leaves the text alone, and counts its
+                            // place from the top margin.
+                            let clear = column_left_tw.is_some_and(|left_tw| {
+                                clears_column(&tables[index], props, wrap_width.0, left_tw)
+                            });
+                            let from_margin_tw = (clear
+                                && props.vert_anchor == docx_model::VertAnchor::Margin)
+                                .then(|| section.page.margins.top.get());
                             tables[index].top_float = Some(layout::TopFloat {
                                 width_tw: successor_width,
                                 x_tw: centred_x
                                     .or(props.tblp_x.map(|tw| tw.get()))
                                     .unwrap_or_default(),
-                                y_tw: props.tblp_y.get(),
+                                y_tw: props.tblp_y.get() + from_margin_tw.unwrap_or(0),
                                 x_page: props.horz_anchor == docx_model::HorzAnchor::Page,
-                                y_page: props.vert_anchor == docx_model::VertAnchor::Page,
+                                y_page: props.vert_anchor == docx_model::VertAnchor::Page
+                                    || from_margin_tw.is_some(),
                                 // L-ROWFIT-BOTTOM: the page height feeds
                                 // the translated-body clamp (layout law).
                                 page_height_tw: document.sections[section_index].page.height.get(),
@@ -3918,9 +3936,11 @@ pub(crate) fn compose_document(
                             // C3c (law L-TFPUSH): the first content
                             // paragraph after this float anchors
                             // below its exit.
-                            pending_float_push = true;
-                            float_blocks = !has_side_room(&tables[index], props, wrap_width.0);
-                            if let Some(lanes) = lanes {
+                            if !clear {
+                                pending_float_push = true;
+                                float_blocks = !has_side_room(&tables[index], props, wrap_width.0);
+                            }
+                            if let Some(lanes) = lanes.filter(|_| !clear) {
                                 let height_tw = tables[index]
                                     .rows
                                     .iter()
@@ -18231,6 +18251,32 @@ fn bottom_gap_tw(props: &docx_model::FloatingTableProps) -> i32 {
     props.bottom_from_text.map_or(0, |gap| gap.get().max(0))
 }
 
+/// Whether a floating table stands outside the text column with its
+/// clearance (law L-FLOATCLEAR). The column starts `column_left_tw` after
+/// the page edge.
+fn clears_column(
+    table: &ComposedTable,
+    props: &docx_model::FloatingTableProps,
+    column_tw: i32,
+    column_left_tw: i32,
+) -> bool {
+    if props.tblp_x_spec_center {
+        return false;
+    }
+    let Some(x_tw) = props.tblp_x.map(|x| x.get()) else {
+        return false;
+    };
+    let origin_tw = match props.horz_anchor {
+        docx_model::HorzAnchor::Page => column_left_tw,
+        _ => 0,
+    };
+    let left_tw = x_tw + table.left_offset_tw - origin_tw;
+    let right_tw = left_tw + table.grid.iter().map(|column| column.get()).sum::<i32>();
+    let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
+    let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
+    left_tw - left_gap_tw >= column_tw || right_tw + right_gap_tw <= 0
+}
+
 /// Whether a line fits on either side of a floating table (law
 /// L-FLOATBARRIER). Only the column-anchored tables are measured.
 fn has_side_room(
@@ -18321,11 +18367,24 @@ const MIN_BOX_TEXT_LANE_TW: i32 = 200;
 impl FloatLanes {
     /// `None` when neither side of the table has room for a line, or the
     /// table is not of the measured shape.
-    fn of(table: &Table, column_tw: i32, styles: &Styles, legacy_cellmar: bool) -> Option<Self> {
+    ///
+    /// L-FLOATPAGEX: a table placed on the page counts from its edge,
+    /// `column_left_tw` before the single text column.
+    fn of(
+        table: &Table,
+        column_tw: i32,
+        column_left_tw: Option<i32>,
+        styles: &Styles,
+        legacy_cellmar: bool,
+    ) -> Option<Self> {
         let props = table.props.floating.as_ref()?;
+        let origin_tw = match props.horz_anchor {
+            docx_model::HorzAnchor::Page => column_left_tw.filter(|_| !props.tblp_x_spec_center)?,
+            _ => 0,
+        };
         let in_text = is_column_float(table)
             || (is_text_float(table)
-                && props.horz_anchor == docx_model::HorzAnchor::Margin
+                && props.horz_anchor != docx_model::HorzAnchor::AnchorText
                 && !props.horz_anchor_absent);
         if !in_text {
             return None;
@@ -18339,7 +18398,7 @@ impl FloatLanes {
         let table_left_tw = if props.tblp_x_spec_center {
             (column_tw - grid_tw) / 2
         } else {
-            props.tblp_x.map_or(0, |x| x.get()) - shift_tw
+            props.tblp_x.map_or(0, |x| x.get()) - shift_tw - origin_tw
         };
         let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
         let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
