@@ -4077,7 +4077,8 @@ fn parse_wps_choice(
 /// The fill color of one `a:solidFill` (G3, lotto 32, law INLINE-WPS):
 /// the theme's text and background pair (`lt1`/`bg1` white, `dk1`/`tx1`
 /// black - the value of every theme of the corpus) with its luminance
-/// transform, the `a:srgbClr` hex form maps straight; every other color
+/// transform, the hex forms (`a:srgbClr/@val`, `a:sysClr/@lastClr`) map
+/// straight; every other color
 /// vocabulary reads `None` (un-painted, a declared approximation).
 fn parse_wps_solid_fill(
     scanner: &mut Scanner<'_>,
@@ -4107,8 +4108,9 @@ fn parse_wps_solid_fill(
                             None => scanner.skip_content(inner_empty)?,
                         }
                     }
-                    "a:srgbClr" => {
-                        if let Some(raw) = scanner.attribute(element, "val")? {
+                    name @ ("a:srgbClr" | "a:sysClr") => {
+                        let value = if name == "a:sysClr" { "lastClr" } else { "val" };
+                        if let Some(raw) = scanner.attribute(element, value)? {
                             color = parse_vml_color(&format!("#{raw}"));
                         }
                         scanner.skip_content(inner_empty)?;
