@@ -337,6 +337,10 @@ pub enum RunContent {
     /// vocabulary cannot parse (the L5-230 theme syntax) keeps the
     /// shape out - the honest `Other(w:pict)` reason stays.
     VmlFreeform(VmlFreeform),
+    /// A `v:textpath` shape (L-WORDART, I-02 amendment): its text, its
+    /// fill and its stroke. It is drawn as outlines and holds no text of
+    /// the document.
+    WordArt(Box<Textbox>),
 }
 
 /// The state of one legacy form checkbox (G3, law L-FORMCHECK):
@@ -529,6 +533,15 @@ pub struct TextboxPosition {
     /// (`a:spAutoFit`, VML `mso-fit-shape-to-text:t`); a fixed box hides
     /// the lines below its bottom.
     pub fits_text: bool,
+    /// L-BOXNOWRAP (R-29, I-02 amendment): `wps:bodyPr/@wrap="none"`, the
+    /// text does not wrap at the width of the box.
+    pub no_wrap: bool,
+    /// L-WORDART (R-49, I-02 amendment): the `a:prstTxWarp` that bends the
+    /// text of the box; `None` for a plain one (`textNoShape`).
+    pub text_warp: Option<TextWarp>,
+    /// L-WORDART (I-02 amendment): `wp:anchor/@layoutInCell` off, a shape
+    /// anchored in a cell may leave it.
+    pub outside_cell: bool,
     /// L-FRAMEBOX (R-29, I-02 amendment): `height_tw` is the least height
     /// of a box that fits its text (a frame with a height of its own).
     pub least_height: bool,
@@ -574,6 +587,15 @@ pub struct TextboxPosition {
     /// Whether the shape is the horizontal line of Word (`o:hr`) with no
     /// width of its own: it fills the column (law L-HRULE, R-17).
     pub horizontal_rule: bool,
+}
+
+/// The preset that bends the text of a box (L-WORDART).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TextWarp {
+    /// The `a:prstTxWarp/@prst` name.
+    pub preset: String,
+    /// The first adjustment (`adj` or `adj1`), in 100,000ths.
+    pub adjust: Option<i32>,
 }
 
 /// Relative origin for textbox positioning.

@@ -4400,7 +4400,7 @@ fn assign_frame_paragraphs(pages: &mut [Page], doc: &Document) {
 /// the same `resolve_horizontal`/`resolve_vertical` law, the
 /// Text-relative vertical origin reads the anchor paragraph's first
 /// line BOX TOP (L-ANCHOR-TXBX, the measured carrier shape).
-fn assign_freeforms(pages: &mut [Page], doc: &Document) {
+fn assign_freeforms(pages: &mut [Page], doc: &Document, leads: &[i32]) {
     let para_to_page = paragraph_start_pages(pages);
     let mut by_page: std::collections::HashMap<usize, Vec<Freeform>> =
         std::collections::HashMap::new();
@@ -4446,7 +4446,13 @@ fn assign_freeforms(pages: &mut [Page], doc: &Document) {
                 freeform.position.v_relative,
                 docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
             ) {
+                // L-ANCHORLEAD (R-45).
+                let lead_tw = match freeform.position.v_relative {
+                    docx_model::TextboxRelative::Text => leads[freeform.paragraph_index],
+                    _ => 0,
+                };
                 find_paragraph_box_top_on_page(&pages[page_idx], freeform.paragraph_index, frame)
+                    - lead_tw
             } else {
                 find_paragraph_baseline_on_page(
                     &pages[page_idx],
@@ -8623,6 +8629,6 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
     assign_frame_paragraphs(&mut pages, doc);
     // G3 (lotto 30, law L-VMFREEFORM): place the painted freeforms
     // on their anchor paragraphs' pages - the textbox twin law.
-    assign_freeforms(&mut pages, doc);
+    assign_freeforms(&mut pages, doc, &leads);
     Ok(Flow::Pages(pages))
 }

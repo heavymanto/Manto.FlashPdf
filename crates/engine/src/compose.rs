@@ -786,7 +786,10 @@ fn cell_anchor_freeforms(
             // L5-230: the margin of a drawing in a cell is the cell's.
             if shape.position.h_relative == docx_model::TextboxRelative::Margin {
                 let cell_left_tw = entry.left_tw + shape.column_left_rel_tw;
-                let room_tw = shape.content_width_tw - shape.position.width_tw;
+                let room_tw = match shape.position.outside_cell {
+                    true => i32::MAX,
+                    false => shape.content_width_tw - shape.position.width_tw,
+                };
                 x_tw = cell_left_tw + shape.position.left_tw.min(room_tw);
             }
             if shape.position.v_relative == docx_model::TextboxRelative::Margin {
@@ -4684,6 +4687,7 @@ pub(crate) fn compose_document(
                                 document.compatibility_mode.is_some_and(|mode| mode >= 15),
                                 document.default_tab_stop,
                                 None,
+                                wrap_widths[section_index].0,
                             )?;
                             let degrees = (textbox.position.rotation_60000 / 60_000) % 360;
                             let degrees = if degrees < 0 { degrees + 360 } else { degrees };
@@ -4744,6 +4748,7 @@ pub(crate) fn compose_document(
                             document.compatibility_mode.is_some_and(|mode| mode >= 15),
                             document.default_tab_stop,
                             None,
+                            wrap_widths[section_index].0,
                         )?;
                         // C3b (G3): the walk pushes the lines and
                         // the layout box in parallel - the source
@@ -6205,6 +6210,29 @@ pub(crate) fn compose_document(
         // freeforms merge across the slots with the same dedup law. The
         // outline is part of the key: the letters of a logo share one
         // box (L-VMLNEST).
+        // L-WORDART: the ones between the margins follow the text area
+        // that a tall header or footer leaves.
+        for freeform in &mut section_freeforms {
+            if let Some(seat) = freeform.margin_seat {
+                let frame = &sections[section_index];
+                let (header_tw, footer_tw) = match freeform.variant {
+                    HfSlotVariant::Default => {
+                        (frame.header_extent_bottom_tw, frame.footer_extent_top_tw)
+                    }
+                    HfSlotVariant::First => (
+                        frame.hf_variants.first_header_bottom_tw,
+                        frame.hf_variants.first_footer_top_tw,
+                    ),
+                    HfSlotVariant::Even => (
+                        frame.hf_variants.even_header_bottom_tw,
+                        frame.hf_variants.even_footer_top_tw,
+                    ),
+                };
+                let down_tw = header_tw.map_or(0, |edge| (edge - frame.text_top_tw).max(0));
+                let up_tw = footer_tw.map_or(0, |edge| (frame.text_bottom_tw - edge).max(0));
+                freeform.y_tw += ((2 - seat) * down_tw - seat * up_tw) / 2;
+            }
+        }
         let mut seen_freeforms = std::collections::HashSet::new();
         section_freeforms.retain(|freeform| {
             seen_freeforms.insert((
@@ -6478,6 +6506,9 @@ pub struct HfFreeform {
     /// L-HF-SLOT): the freeform renders only on the pages that
     /// carry that variant.
     pub variant: HfSlotVariant,
+    /// Set on a shape that stands between the margins (L-WORDART): 0 at
+    /// the top, 1 in the middle, 2 at the bottom of the text area.
+    margin_seat: Option<i32>,
 }
 
 impl HfFreeform {
@@ -8552,7 +8583,16 @@ fn compose_hf_lines(
         let mut part_freeforms: Vec<docx_model::VmlFreeform> = Vec::new();
         collect_part_freeforms(paragraph, &mut part_freeforms);
         for freeform in part_freeforms {
-            let normalized = normalize_freeform(&freeform, 0, section_index, 0);
+            let mut normalized = normalize_freeform(&freeform, 0, section_index, 0);
+            let mut margin_seat = None;
+            if normalized.position.v_relative == docx_model::TextboxRelative::Margin {
+                margin_seat = match normalized.position.v_align.as_deref() {
+                    Some("center") => Some(1),
+                    Some("bottom") => Some(2),
+                    _ => Some(0),
+                };
+                crate::box_align::settle_in_part(&mut normalized.position, page);
+            }
             let behind_text = normalized.position.z_index < 0;
             let h_base = match normalized.position.h_relative {
                 docx_model::TextboxRelative::Page => Some(0),
@@ -8584,6 +8624,7 @@ fn compose_hf_lines(
                 stroke_width_tw: normalized.stroke_width_tw,
                 behind_text,
                 variant: HfSlotVariant::Default,
+                margin_seat,
             };
             match (h_base, v_page, v_paragraph) {
                 (Some(base), true, _) => {
@@ -8745,6 +8786,7 @@ fn compose_hf_lines(
                         document.compatibility_mode.is_some_and(|mode| mode >= 15),
                         document.default_tab_stop,
                         values,
+                        page.width.get() - page.margins.left.get() - page.margins.right.get(),
                     )?;
                     crate::box_align::clear_edge(textbox, true, &mut lines);
                     let mut position = textbox.position.clone();
@@ -10165,6 +10207,12 @@ fn without_gap(mut metrics: LineMetrics, gap_tw: i32) -> LineMetrics {
     metrics.single_tw -= gap_tw;
     metrics.blank_single_tw = (metrics.blank_single_tw - gap_tw).max(0);
     metrics
+}
+
+/// Whether the machine has the family itself.
+pub(crate) fn is_present(store: &FontStore, family: &str) -> bool {
+    let resolved = store.resolve(family);
+    resolved.substituted.is_none() && resolved.origin != FontOrigin::LastResort
 }
 
 /// How a cell turns its text (R-18). A `tbRl` cell with Chinese, Japanese
@@ -15638,6 +15686,11 @@ impl FontTable {
         bold: bool,
         italic: bool,
     ) -> Result<(FontFace, usize), EngineError> {
+        // L-NAMEDFONT: the mark counts for a missing family only.
+        let family = match crate::named_font::plain_name(family) {
+            Some(name) if self.embedded.contains_key(name) || is_present(store, name) => name,
+            _ => family,
+        };
         let request = (family.to_string(), bold, italic);
         if let Some(&index) = self.by_request.get(&request) {
             return Ok((self.faces[index].clone(), index));
@@ -20923,7 +20976,46 @@ fn compose_textbox(
     // The page's field values when a header or footer part carries the
     // box.
     values: Option<&FieldValues>,
+    // The width of the page text: a box that does not wrap stops there.
+    area_tw: i32,
 ) -> Result<(Vec<TextboxLine>, i32), EngineError> {
+    // L-BOXNOWRAP (R-29): the box takes the width of its text, laid out in
+    // the page text first.
+    let mut widened = None;
+    if textbox.position.no_wrap && holds_only_text(textbox) {
+        let mut roomy = textbox.clone();
+        let position = &mut roomy.position;
+        let insets_tw = position.inset_left_tw + position.inset_right_tw;
+        position.no_wrap = false;
+        position.fits_text = true;
+        position.width_tw = position.width_tw.max(area_tw + insets_tw);
+        let (lines, _) = compose_textbox(
+            &roomy,
+            section,
+            styles,
+            shaper,
+            store,
+            table,
+            package,
+            images,
+            &mut Vec::new(),
+            legacy_cellmar,
+            glue_modern,
+            cell_compression,
+            default_tab_stop,
+            values,
+            area_tw,
+        )?;
+        let longest_tw = lines
+            .iter()
+            .map(|line| line.box_left_tw + (line.line.width_pt * 20.0).ceil() as i32)
+            .max()
+            .unwrap_or(0);
+        roomy.position = textbox.position.clone();
+        roomy.position.width_tw = (longest_tw + insets_tw).max(textbox.position.width_tw);
+        widened = Some(roomy);
+    }
+    let textbox = widened.as_ref().unwrap_or(textbox);
     // The content box (T22f second cycle, mkt-10 geometry
     // diagnosis): the text wraps at the box width minus the VML
     // insets (LO wraps at 200 - 5.85 - 5.85 = 188.3 pt) and the

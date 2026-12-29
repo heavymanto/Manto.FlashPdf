@@ -65,8 +65,8 @@ pub use parser::parse;
 pub use run::{
     BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, Hyperlink, LineEnd,
     LineEndShape, LineEndSize, PositionalTab, PtabAlignment, PtabRelative, Revision, RevisionKind,
-    Run, RunContent, RunProps, Shadow, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind,
-    UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlStroke, WpgLine,
+    Run, RunContent, RunProps, Shadow, TextWarp, Textbox, TextboxPosition, TextboxRelative,
+    ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlStroke, WpgLine,
 };
 pub use table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatSide, FloatingTableProps,

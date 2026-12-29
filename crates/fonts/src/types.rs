@@ -283,6 +283,25 @@ impl FontFace {
         Some(ink)
     }
 
+    /// The closed contours of a glyph and its advance, in ems with y
+    /// upwards (L-WORDART, R-49), the curves already divided. `None` for a
+    /// character off the cmap; a blank glyph has no contour.
+    pub fn glyph_contours(&self, character: char) -> Option<GlyphContours> {
+        let face = ttf_parser::Face::parse(&self.bytes, self.face_index).ok()?;
+        let gid = face.glyph_index(character)?;
+        let upem = f64::from(face.units_per_em());
+        let mut paths = ContourPen::default();
+        let _ = face.outline_glyph(gid, &mut paths);
+        for point in paths.contours.iter_mut().flatten() {
+            *point = (point.0 / upem, point.1 / upem);
+        }
+        paths.contours.retain(|contour| contour.len() > 2);
+        Some(GlyphContours {
+            advance_em: f64::from(face.glyph_hor_advance(gid)?) / upem,
+            contours: paths.contours,
+        })
+    }
+
     /// The natural `hmtx` advance of one glyph id, in font units
     /// (L-WDECL, lotto 20): the width the embedded subset program
     /// carries, unlike the shaped advance a kern-enabled run
@@ -293,6 +312,66 @@ impl FontFace {
         let face = ttf_parser::Face::parse(&self.bytes, self.face_index).ok()?;
         face.glyph_hor_advance(ttf_parser::GlyphId(gid))
     }
+}
+
+/// The outline of one glyph, see [`FontFace::glyph_contours`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct GlyphContours {
+    /// The advance, in ems.
+    pub advance_em: f64,
+    /// The closed contours, in ems.
+    pub contours: Vec<Vec<(f64, f64)>>,
+}
+
+/// Collects the contours of an outline, its curves divided in chords.
+#[derive(Default)]
+struct ContourPen {
+    contours: Vec<Vec<(f64, f64)>>,
+}
+
+impl ContourPen {
+    /// The chords of one curve.
+    const STEPS: u32 = 8;
+
+    fn curve(&mut self, controls: &[(f32, f32)], weigh: impl Fn(f64) -> Vec<f64>) {
+        let Some(contour) = self.contours.last_mut() else {
+            return;
+        };
+        let mut points = vec![contour.last().copied().unwrap_or_default()];
+        points.extend(controls.iter().map(|&(x, y)| (f64::from(x), f64::from(y))));
+        for step in 1..=Self::STEPS {
+            let weights = weigh(f64::from(step) / f64::from(Self::STEPS));
+            contour.push(blend(&points, &weights));
+        }
+    }
+}
+
+impl ttf_parser::OutlineBuilder for ContourPen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.contours.push(vec![(f64::from(x), f64::from(y))]);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        if let Some(contour) = self.contours.last_mut() {
+            contour.push((f64::from(x), f64::from(y)));
+        }
+    }
+
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.curve(&[(x1, y1), (x, y)], |t| {
+            let s = 1.0 - t;
+            vec![s * s, 2.0 * t * s, t * t]
+        });
+    }
+
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.curve(&[(x1, y1), (x2, y2), (x, y)], |t| {
+            let s = 1.0 - t;
+            vec![s * s * s, 3.0 * t * s * s, 3.0 * t * t * s, t * t * t]
+        });
+    }
+
+    fn close(&mut self) {}
 }
 
 /// The horizontal extent of an outline sheared by `slant`.
