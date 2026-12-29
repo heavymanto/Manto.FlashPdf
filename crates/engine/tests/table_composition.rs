@@ -710,3 +710,85 @@ fn declared_row_height_reaches_the_page_strokes() {
         "the undeclared row keeps the natural 220 + 10 border geometry"
     );
 }
+
+/// The baselines of the page lines, in reading order.
+fn baselines(composed: &Composed) -> Vec<i32> {
+    let mut out: Vec<i32> = composed.document.pages[0]
+        .lines
+        .iter()
+        .filter(|line| !line.runs.is_empty())
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// A nested table of two rows with these `w:trPr` and cell properties.
+fn two_rows(height: &str, props: &str) -> String {
+    let row = |text| {
+        let cell = cell(1500, props, &para(text));
+        format!("<w:tr><w:trPr>{height}</w:trPr>{cell}</w:tr>")
+    };
+    table(&[1500], &(row("one") + &row("two")))
+}
+
+#[test]
+fn only_the_empty_paragraph_that_closes_the_cell_collapses() {
+    // L-NESTTAIL (L4-92, `sonda526.py`).
+    let kept = |after: &str| {
+        let dir = TempDir::new("nested-tail");
+        let nested = table(&[1500], &row(&cell(1500, "", &para("in"))));
+        let body = table(&[4000], &row(&cell(4000, "", &(nested + after))));
+        the_host_cell(&fixture(&dir, &body)).paragraphs.len()
+    };
+    assert_eq!(kept(&empty_para()), 0);
+    assert_eq!(kept(&(empty_para() + &empty_para())), 2);
+    assert_eq!(kept(&(empty_para() + &para("tail"))), 2);
+    // A tab or a line break is content.
+    assert_eq!(kept("<w:p><w:r><w:tab/></w:r></w:p>"), 1);
+    assert_eq!(kept("<w:p><w:r><w:br/></w:r></w:p>"), 1);
+}
+
+#[test]
+fn the_rows_of_a_nested_table_take_their_declared_height() {
+    // L-NESTHEIGHT (L4-92, `sonda526.py`): the steps between the two rows
+    // and from the last one to the text after the host.
+    let lines = |height: &str, props: &str| {
+        let dir = TempDir::new("nested-height");
+        let host = cell(4000, "", &(two_rows(height, props) + &empty_para()));
+        let body = table(&[4000], &row(&host)) + &para("after");
+        baselines(&fixture(&dir, &body))
+    };
+    let steps = |height: &str, props: &str| {
+        let lines = lines(height, props);
+        assert_eq!(lines.len(), 4);
+        (lines[2] - lines[1], lines[3] - lines[2])
+    };
+    let (row, exit) = steps("", "");
+    assert_eq!(row, 230, "a line and its border");
+    // A minimum stands on the border above it; an exact height holds it.
+    let least = r#"<w:trHeight w:val="570"/>"#;
+    assert_eq!(steps(least, ""), (580, exit + 350));
+    let exact = r#"<w:trHeight w:val="570" w:hRule="exact"/>"#;
+    assert_eq!(steps(exact, ""), (570, exit + 340));
+    // Below the text it changes nothing.
+    assert_eq!(steps(r#"<w:trHeight w:val="100"/>"#, ""), (row, exit));
+    // The text aligns in the declared box.
+    let natural = lines("", "")[1];
+    let centered = lines(least, r#"<w:vAlign w:val="center"/>"#);
+    assert_eq!(centered[1] - natural, 175);
+    let bottom = lines(least, r#"<w:vAlign w:val="bottom"/>"#);
+    assert_eq!(bottom[1] - natural, 350);
+}
+
+#[test]
+fn a_nested_table_above_text_leaves_no_border_below_the_host() {
+    // L-NESTEXIT (`sonda526.py`): the border of the nested table adds to the
+    // exit of the host only when the table closes the cell.
+    let dir = TempDir::new("nested-exit");
+    let host = cell(4000, "", &(two_rows("", "") + &para("tail")));
+    let body = table(&[4000], &row(&host)) + &para("after");
+    let lines = baselines(&fixture(&dir, &body));
+    assert_eq!(lines.len(), 5);
+    assert_eq!(lines[4] - lines[3], 230);
+}
