@@ -38,9 +38,9 @@ use mantoconvert_units::Twips;
 use crate::error::ModelError;
 use crate::run::Color;
 use crate::table::{
-    Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
-    HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableRow, TableWidth,
-    TextDirection, TrHeight, VAlign, VMerge, VertAnchor,
+    Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatSide, FloatingTableProps,
+    HeightRule, HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableRow,
+    TableWidth, TextDirection, TrHeight, VAlign, VMerge, VertAnchor,
 };
 use crate::unsupported::Feature;
 
@@ -428,6 +428,7 @@ fn parse_tblppr(
                 horz_anchor: HorzAnchor::AnchorText,
                 tblp_x,
                 tblp_x_spec_center: false,
+                tblp_x_spec_side: None,
                 tblp_y: scanner
                     .attribute_twips(element, "w:tblpY")?
                     .unwrap_or_default(),
@@ -446,6 +447,7 @@ fn parse_tblppr(
                 horz_anchor: HorzAnchor::Margin,
                 tblp_x,
                 tblp_x_spec_center: false,
+                tblp_x_spec_side: None,
                 tblp_y: scanner
                     .attribute_twips(element, "w:tblpY")?
                     .unwrap_or_default(),
@@ -462,6 +464,7 @@ fn parse_tblppr(
                 horz_anchor: HorzAnchor::AnchorText,
                 tblp_x,
                 tblp_x_spec_center: false,
+                tblp_x_spec_side: None,
                 tblp_y: scanner
                     .attribute_twips(element, "w:tblpY")?
                     .unwrap_or_default(),
@@ -479,15 +482,22 @@ fn parse_tblppr(
     }
     // L-TBLPXSPEC: `w:tblpXSpec="center"` (margin-anchored, body top
     // level, no `w:tblpX`) centres on the text column.
-    let tblp_x_spec_center = body_top
-        && tblp_x.is_none()
-        && horz == Some(HorzAnchor::Margin)
-        && scanner.attribute(element, "w:tblpXSpec")?.as_deref() == Some("center");
+    let spec = scanner
+        .attribute(element, "w:tblpXSpec")?
+        .filter(|_| body_top && horz == Some(HorzAnchor::Margin));
+    let tblp_x_spec_center = tblp_x.is_none() && spec.as_deref() == Some("center");
+    // L-FLOATSIDE: `inside` and `outside` are not measured on both pages.
+    let tblp_x_spec_side = match spec.as_deref() {
+        Some("left") => Some(FloatSide::Left),
+        Some("right") => Some(FloatSide::Right),
+        _ => None,
+    };
     table.props.floating = Some(FloatingTableProps {
         vert_anchor: vert.expect("checked above"),
         horz_anchor: horz.expect("checked above"),
         tblp_x,
         tblp_x_spec_center,
+        tblp_x_spec_side,
         tblp_y: scanner
             .attribute_twips(element, "w:tblpY")?
             .unwrap_or_default(),

@@ -69,8 +69,8 @@ pub use run::{
     UnderlineStyle, VertAlign, VmlFreeform, VmlGroupTransform, VmlStroke, WpgLine,
 };
 pub use table::{
-    Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
-    HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableProps, TableRow,
-    TableWidth, TextDirection, TrHeight, VAlign, VMerge, VertAnchor,
+    Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatSide, FloatingTableProps,
+    HeightRule, HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableProps,
+    TableRow, TableWidth, TextDirection, TrHeight, VAlign, VMerge, VertAnchor,
 };
 pub use unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};
