@@ -20,6 +20,7 @@
 
 use quick_xml::events::{BytesStart, Event};
 
+use super::ink::Ink;
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
@@ -4076,9 +4077,9 @@ fn parse_wps_choice(
 
 /// The fill color of one `a:solidFill` (G3, lotto 32, law INLINE-WPS):
 /// the theme's text and background pair (`lt1`/`bg1` white, `dk1`/`tx1`
-/// black - the value of every theme of the corpus) with its luminance
-/// transform, the hex forms (`a:srgbClr/@val`, `a:sysClr/@lastClr`) map
-/// straight; every other color
+/// black - the value of every theme of the corpus) and the hex forms
+/// (`a:srgbClr/@val`, `a:sysClr/@lastClr`), each with its modifiers
+/// (law L-INKMOD); every other color
 /// vocabulary reads `None` (un-painted, a declared approximation).
 fn parse_wps_solid_fill(
     scanner: &mut Scanner<'_>,
@@ -4097,23 +4098,31 @@ fn parse_wps_solid_fill(
                 match element.name().as_ref() {
                     "a:schemeClr" => {
                         let base = match scanner.attribute(element, "val")?.as_deref() {
-                            Some("lt1" | "bg1") => Some(1.0),
-                            Some("dk1" | "tx1") => Some(0.0),
+                            Some("lt1" | "bg1") => Some(255),
+                            Some("dk1" | "tx1") => Some(0),
                             _ => None,
                         };
                         match base {
-                            Some(base) => {
-                                color = Some(parse_theme_grey(scanner, inner_empty, base)?);
+                            Some(level) => {
+                                let base = Color {
+                                    r: level,
+                                    g: level,
+                                    b: level,
+                                };
+                                color = Some(parse_ink(scanner, inner_empty, base)?);
                             }
                             None => scanner.skip_content(inner_empty)?,
                         }
                     }
                     name @ ("a:srgbClr" | "a:sysClr") => {
                         let value = if name == "a:sysClr" { "lastClr" } else { "val" };
-                        if let Some(raw) = scanner.attribute(element, value)? {
-                            color = parse_vml_color(&format!("#{raw}"));
+                        let base = scanner
+                            .attribute(element, value)?
+                            .and_then(|raw| parse_vml_color(&format!("#{raw}")));
+                        match base {
+                            Some(base) => color = Some(parse_ink(scanner, inner_empty, base)?),
+                            None => scanner.skip_content(inner_empty)?,
                         }
-                        scanner.skip_content(inner_empty)?;
                     }
                     _ => {
                         scanner.skip_content(inner_empty)?;
@@ -4128,14 +4137,14 @@ fn parse_wps_solid_fill(
     Ok(color)
 }
 
-/// The grey of a theme's black or white after its `a:lumMod` and
-/// `a:lumOff` children (law L-BOXINK, R-29), in document order.
-fn parse_theme_grey(
+/// `base` after its modifier children, in document order (law
+/// L-INKMOD, R-29).
+fn parse_ink(
     scanner: &mut Scanner<'_>,
     element_empty: bool,
-    base: f64,
+    base: Color,
 ) -> Result<Color, ModelError> {
-    let mut luminance = base;
+    let mut ink = Ink::new(base);
     if !element_empty {
         let depth = scanner.depth;
         loop {
@@ -4145,12 +4154,9 @@ fn parse_theme_grey(
                 Event::Start(ref element) | Event::Empty(ref element) => {
                     let value = scanner
                         .attribute(element, "val")?
-                        .and_then(|raw| raw.parse::<i32>().ok())
-                        .map(|raw| f64::from(raw) / 100_000.0);
-                    match (element.name().as_ref(), value) {
-                        ("a:lumMod", Some(value)) => luminance *= value,
-                        ("a:lumOff", Some(value)) => luminance += value,
-                        _ => {}
+                        .and_then(|raw| raw.parse::<i32>().ok());
+                    if let Some(value) = value {
+                        ink.modify(element.name().as_ref(), f64::from(value) / 100_000.0);
                     }
                     scanner.skip_content(inner_empty)?;
                 }
@@ -4160,12 +4166,7 @@ fn parse_theme_grey(
             }
         }
     }
-    let level = (luminance.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Ok(Color {
-        r: level,
-        g: level,
-        b: level,
-    })
+    Ok(ink.color())
 }
 
 /// The `relativeFrom` origin of a DrawingML anchor axis (N2-5):
@@ -4462,6 +4463,14 @@ fn collect_wpg_group(
                                         if in_ln && el.name().as_ref() == "a:srgbClr" =>
                                     {
                                         stroke_hex = scanner.attribute(el, "val")?;
+                                        let base = stroke_hex
+                                            .as_deref()
+                                            .and_then(|raw| parse_vml_color(&format!("#{raw}")));
+                                        if let Some(base) = base {
+                                            let Color { r, g, b } =
+                                                parse_ink(scanner, empty, base)?;
+                                            stroke_hex = Some(format!("{r:02X}{g:02X}{b:02X}"));
+                                        }
                                     }
                                     Event::End(ref el) if el.name().as_ref() == "a:ln" => {
                                         in_ln = false;
