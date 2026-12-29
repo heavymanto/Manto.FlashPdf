@@ -3234,11 +3234,13 @@ fn block_arrow(
     (width, height): (f64, f64),
     (flip_h, flip_v): (bool, bool),
 ) -> Option<Vec<(f64, f64)>> {
-    let (upright, backward) = match preset {
-        "downArrow" => (true, false),
-        "upArrow" => (true, true),
-        "rightArrow" => (false, false),
-        "leftArrow" => (false, true),
+    let (upright, backward, heads) = match preset {
+        "downArrow" => (true, false, 1.0),
+        "upArrow" => (true, true, 1.0),
+        "rightArrow" => (false, false, 1.0),
+        "leftArrow" => (false, true, 1.0),
+        "upDownArrow" => (true, false, 2.0),
+        "leftRightArrow" => (false, false, 2.0),
         _ => return None,
     };
     let (across, along) = if upright {
@@ -3246,17 +3248,22 @@ fn block_arrow(
     } else {
         (height, width)
     };
-    let edge = across * (1.0 - shaft.min(100_000.0) / 100_000.0) / 2.0;
-    let neck = along - (width.min(height) * head / 100_000.0).min(along);
-    let outline = [
+    let edge = across * (1.0 - shaft.clamp(0.0, 100_000.0) / 100_000.0) / 2.0;
+    let head = (width.min(height) * head / 100_000.0).clamp(0.0, along / heads);
+    let neck = along - head;
+    let tail = if heads > 1.0 { head } else { 0.0 };
+    let mut outline = vec![
         (0.0, neck),
         (edge, neck),
-        (edge, 0.0),
-        (across - edge, 0.0),
+        (edge, tail),
+        (across - edge, tail),
         (across - edge, neck),
         (across, neck),
         (across / 2.0, along),
     ];
+    if heads > 1.0 {
+        outline.splice(3..3, [(0.0, head), (across / 2.0, 0.0), (across, head)]);
+    }
     let place = |(side, ahead): (f64, f64)| {
         let ahead = if backward { along - ahead } else { ahead };
         let (x, y) = if upright {

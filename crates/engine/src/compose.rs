@@ -16910,7 +16910,7 @@ fn line_end(
     let (outline, joint) = match end.shape {
         LineEndShape::Triangle => (
             vec![at(0.0, 0.0), at(length, half), at(length, -half)],
-            length * 14.0 / 15.0,
+            length - half * 2.0 / 15.0,
         ),
         LineEndShape::Stealth => (
             vec![
@@ -16919,7 +16919,7 @@ fn line_end(
                 at(length * 0.6, 0.0),
                 at(length, -half),
             ],
-            length * 0.54,
+            length - half * 2.0 / 15.0,
         ),
         LineEndShape::Diamond => (
             vec![
