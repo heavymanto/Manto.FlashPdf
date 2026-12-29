@@ -275,3 +275,25 @@ Prima la riga stava dove la metteva il carattere, con scarti fino a 10 punti; i 
 Evidenza: `sonda422.py` 39 su 39, `sonda423.py` 30 su 30 (regole diverse fra i paragrafi; prima 2), `sonda424.py` 26 su 26
 (testo al centro e in basso; prima 12), `sonda426.py` 5 su 5 (i casi di `txbx_after.rs` in una casella VML:
 lì la prima riga era attesa senza lo spazio in più, un valore calcolato e non misurato, ora corretto). Test: `anchor_lead.rs`. Caso reale: L5-210, L5-227, L5-170.
+
+## L-BOXALIGN: una casella allineata alla pagina o ai margini
+
+29 dicembre 2026, LibreOffice 26.2.7.3. Quando l'ancora nomina un allineamento (`wp:align`) invece di una distanza:
+
+- la casella sta fra i bordi della **pagina** o dei **margini** di pagina, con la misura che ha davvero (se si adatta al testo,
+  quella del testo più i rientri interni), nel corpo, in testata e a piè di pagina;
+- in alto o in basso il **testo** si scosta dal bordo di altri **114 twip** (2 mm), mentre il riquadro disegnato resta sul bordo;
+  al centro o con una distanza nessuno scarto;
+- nel corpo lo scarto c'è solo se la casella si adatta al testo (`a:spAutoFit`), in testata e a piè di pagina sempre.
+
+Lo scarto non dipende da carattere, righe, rientri interni, distanze dell'ancora, bordo, formato di pagina.
+
+Se la forma ha anche il gemello VML, gli allineamenti sono quelli della forma moderna: il gemello scrive solo quello orizzontale.
+
+**Errata: le etichette di classificazione.** Una casella col marchio `aclsh:classification` si vede come ogni altra. La vecchia
+legge L-CLASSSKIP la scartava, dedotta da documenti dove il testo stava in parti che nessuna pagina mostra; L4-137 lo mostra.
+
+Evidenza: `sonda519.py` 81 su 81 (prima 2), `sonda520.py` 40 su 40 (prima 2), `sonda521.py` 36 su 36 (prima 4), `sonda509.py`
+38 su 50 (prima 3). **Lacune:** un gemello VML con distanze, rientri o adattamento diversi dalla forma moderna (i 12 casi della
+509; Word li scrive uguali); caselle allineate dentro le celle, che conservano il loro motivo.
+Test: `box_align.rs`, `docx-model/tests/class_skip.rs`.

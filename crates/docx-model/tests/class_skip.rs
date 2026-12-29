@@ -13,26 +13,12 @@
 // Affero General Public License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! L1 tests of the Microsoft classification shapes (G3 campaign,
-//! fila B2 - law L-CLASSSKIP, `TMP\g3\diag-hftxbx\verbale.md`
-//! section B2): a shape whose `wp:docPr` carries the Purview
-//! sensitivity marker - the `a:ext` with uri
-//! `{5AE41FA2-C0FF-4470-9BD4-5FADCA87CBE2}` wrapping an
-//! `aclsh:classification` element - NEVER renders. LibreOffice skips
-//! it on all 12 carrier documents (zero marking text in the
-//! goldens) while we render it in 3 as extra misplaced rows (L4-096
-//! draws "OFFICIAL - FOR PUBLIC" at y=793.45 x=56.80 on 6 pages,
-//! bottom-left, against the declared page-top-center). The law:
-//! skip at the source - the whole `mc:AlternateContent` (the
-//! DrawingML Choice AND the duplicated VML Fallback) produces no
-//! run content and no honest reason, exactly as if the marker never
-//! existed.
-//!
-//! RED stage: runtime - today the Choice's `wp:docPr` subtree only
-//! hits the catch-all skipped-and-counted arm of
-//! `parse_wps_choice`, so the classification marker goes unnoticed
-//! and the fallback `w:pict` parses as a textbox under the L-HFTXBX
-//! law (the causa-3c vocabulary).
+//! L1 tests of the Microsoft classification shapes: a text box whose
+//! `wp:docPr` carries the Purview marker (the `a:ext` with uri
+//! `{5AE41FA2-C0FF-4470-9BD4-5FADCA87CBE2}`) reads like any other box
+//! (`sonda509.py`: LibreOffice draws it with the marker and without).
+//! Errata: a former law dropped it, from documents that kept the text in
+//! parts no page shows (L4-096); L4-137 shows it.
 
 mod common;
 
@@ -187,30 +173,18 @@ fn locations<'a>(document: &'a Document, feature: &Feature) -> Vec<&'a str> {
 }
 
 #[test]
-fn classification_shape_parses_no_textbox() {
-    // The law: the Purview marker on `wp:docPr` (the reserved GUID
-    // ext) makes the WHOLE wrapper invisible - no textbox from
-    // either half, no honest reason (the skip is silent, like the
-    // marker never existed: LibreOffice renders nothing on all 12
-    // carriers). Today the fallback pict parses under L-HFTXBX and
-    // the marking row reaches the page (the 3 extra-row documents).
+fn a_classification_shape_reads_like_any_box() {
     let docpr = format!(
         r#"<wp:docPr id="1" name="Classified">{}</wp:docPr>"#,
         CLASSIFICATION_EXT
     );
-    let document = parse_header_shape(&alternate_content(&docpr, "OFFICIAL"));
-    assert!(
-        first_textbox(&document).is_none(),
-        "the classification shape parses no textbox (L-CLASSSKIP)"
-    );
-    assert!(
-        locations(&document, &Feature::Other("mc:AlternateContent".to_owned())).is_empty(),
-        "the skip is silent: no wrapper reason"
-    );
-    assert!(
-        document.unsupported_features().is_empty(),
-        "the classification marker is a benign skip, never a fallback reason"
-    );
+    let marked = parse_header_shape(&alternate_content(&docpr, "OFFICIAL"));
+    let plain = r#"<wp:docPr id="1" name="Shape1"/>"#;
+    let plain = parse_header_shape(&alternate_content(plain, "OFFICIAL"));
+    assert!(first_textbox(&marked).is_some());
+    assert_eq!(first_textbox(&marked), first_textbox(&plain));
+    let reason = Feature::Other("mc:AlternateContent".to_owned());
+    assert!(locations(&marked, &reason).is_empty());
 }
 
 #[test]

@@ -4627,7 +4627,7 @@ pub(crate) fn compose_document(
                         // Compose the textbox blocks against the box
                         // width (the cascade resolves the runs: the
                         // mkt-10 carrier has no direct rFonts).
-                        let (textbox_composed_lines, needed_tw) = compose_textbox(
+                        let (mut textbox_composed_lines, needed_tw) = compose_textbox(
                             textbox,
                             section_index,
                             styles,
@@ -4649,13 +4649,10 @@ pub(crate) fn compose_document(
                         // paragraph is (the L5-198 law: 66 shapes,
                         // one paragraph, each its own text).
                         let source_index = all_textbox_lines.len();
+                        crate::box_align::clear_edge(textbox, false, &mut textbox_composed_lines);
                         all_textbox_lines.push(textbox_composed_lines);
                         let mut position = textbox.position.clone();
-                        if needed_tw > position.height_tw
-                            || (needed_tw > 0 && !position.least_height && holds_only_text(textbox))
-                        {
-                            position.height_tw = needed_tw;
-                        }
+                        crate::box_align::grow(&mut position, needed_tw, holds_only_text(textbox));
                         if position.horizontal_rule {
                             position.width_tw = walk.box_width_tw;
                             // Behind a text it opens a line of its own.
@@ -4665,6 +4662,12 @@ pub(crate) fn compose_document(
                         }
                         // The text keeps clear of the grown box.
                         let anchor = anchor_position_of_textbox(&position);
+                        let frame = &sections[section_index];
+                        crate::box_align::settle(
+                            &mut position,
+                            &document.sections[section_index].page,
+                            (frame.text_top_tw, frame.text_bottom_tw),
+                        );
                         all_textboxes.push(layout::Textbox {
                             image_index: None,
                             position,
@@ -8576,7 +8579,7 @@ fn compose_hf_lines(
                 // paragraph whose only segment is the anchor keeps
                 // its pilcrow (the body law).
                 if let WrapKind::Textbox(textbox) = &image_ref.wrap {
-                    let (lines, _) = compose_textbox(
+                    let (mut lines, needed_tw) = compose_textbox(
                         textbox,
                         section_index,
                         styles,
@@ -8597,23 +8600,16 @@ fn compose_hf_lines(
                         document.default_tab_stop,
                         values,
                     )?;
-                    let page_textbox = matches!(
-                        textbox.position.v_relative,
-                        docx_model::TextboxRelative::Page
-                    );
+                    crate::box_align::clear_edge(textbox, true, &mut lines);
+                    let mut position = textbox.position.clone();
+                    crate::box_align::grow(&mut position, needed_tw, holds_only_text(textbox));
+                    crate::box_align::settle_in_part(&mut position, page);
+                    let page_textbox = position.v_relative == docx_model::TextboxRelative::Page;
                     let part_textbox = HfPartTextbox {
-                        x_tw: if textbox.position.h_relative == docx_model::TextboxRelative::Page {
-                            textbox.position.left_tw
-                        } else {
-                            page.margins.left.get() + textbox.position.left_tw
-                        },
-                        y_tw: if page_textbox {
-                            textbox.position.top_tw
-                        } else {
-                            0
-                        },
-                        width_tw: textbox.position.width_tw,
-                        height_tw: textbox.position.height_tw,
+                        x_tw: position.left_tw,
+                        y_tw: if page_textbox { position.top_tw } else { 0 },
+                        width_tw: position.width_tw,
+                        height_tw: position.height_tw,
                         fill: textbox.fill,
                         stroke: textbox.stroke,
                         stroke_width_tw: textbox.stroke_width_tw,
