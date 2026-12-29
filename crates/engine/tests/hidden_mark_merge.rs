@@ -277,3 +277,22 @@ fn an_empty_hidden_paragraph_hands_its_page_break_on() {
     let alone = plain("a", "") + &boxed(&bare(HIDDEN)) + &plain("b", "");
     assert_eq!(texts_of(&alone, "mark-empty-cell").len(), 2);
 }
+
+#[test]
+fn the_hidden_paragraph_a_floating_table_hangs_from_keeps_its_line() {
+    // `sonda544.py`; carrier L5-144: only the first one after the table.
+    let place = concat!(
+        r#"<w:tblPr><w:tblpPr w:leftFromText="180" w:rightFromText="180" "#,
+        r#"w:vertAnchor="text" w:horzAnchor="margin" w:tblpY="227"/>"#
+    );
+    let float = boxed(&plain("f", "")).replace("<w:tblPr>", place);
+    let (a, b) = (plain("a", ""), plain("b", ""));
+    let (hidden, empty) = (bare(HIDDEN), bare(""));
+    let body = |after: &str, tag: &str| texts_of(&format!("{a}{float}{after}{b}"), tag);
+    let anchored = body(&empty, "mark-float-empty");
+    assert_ne!(anchored, body("", "mark-float-none"));
+    assert_eq!(body(&hidden, "mark-float-one"), anchored);
+    assert_eq!(body(&hidden.repeat(3), "mark-float-three"), anchored);
+    let below = format!("{empty}{hidden}");
+    assert_eq!(body(&below, "mark-float-below"), anchored);
+}
