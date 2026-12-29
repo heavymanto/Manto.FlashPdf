@@ -92,7 +92,9 @@ Ogni slot (ascii, hAnsi, eastAsia, cs) si risolve così:
 - altrimenti attributo tema: `majorAscii`/`majorHAnsi` → `majorFont`/`latin`,
   `minorAscii`/`minorHAnsi` → `minorFont`/`latin`, `(major|minor)EastAsia` → `(major|minor)
   Font`/`ea`, `(major|minor)Bidi` → `(major|minor)Font`/`cs`;
-- entrambi presenti → vince l'esplicito (D1; non esercitato dal corpus);
+- entrambi presenti → vince il **tema** (L-ASCIITHEME, errata del 29 dic 2026 a D1): per `w:ascii`, in ogni punto della
+  cascata (docDefaults, stili, run). Un riferimento sconosciuto (`w:asciiTheme="nessuno"`) lascia il nome esplicito; se
+  il tema non risolve il riferimento, il nome esplicito non fa da riserva. Fra livelli diversi vale il più vicino al testo;
 - parte tema assente o `typeface` vuoto → lo slot è non dichiarato a quel livello
   (l'ereditarietà prosegue) + nota.
 
@@ -135,7 +137,7 @@ carattere è dello shaping.
 | `basedOn` verso stile inesistente | Catena troncata + nota (D3) |
 | Due default per lo stesso `w:type` | Vince il primo (ordine documentale) + nota (D3) |
 | `w:pStyle` verso stile di tipo diverso | Si usano i suoi pPr/rPr come se fosse del tipo richiesto + nota |
-| `w:ascii` e `w:asciiTheme` insieme | Vince l'esplicito (D1; non esercitato, da verificare al banco) |
+| `w:ascii` e `w:asciiTheme` insieme | Vince il tema (L-ASCIITHEME, §4.4) |
 | Parte tema assente / `typeface` vuoto | Slot non dichiarato + nota (corpus: `ea` e `cs` del tema sono vuoti) |
 | `themeColor` senza `w:val` | Colore non dichiarato + nota (D7; corpus: mai — `val` c'è sempre) |
 | `w:rStyle` verso uno stile paragrafo | Si risolve attraverso lo stile carattere collegato da `w:link` (D4) |
@@ -213,7 +215,10 @@ file: `features/f-03.docx` — il run con `w:highlight w:val="yellow"` risolve
 - **D1 — Ordine delle sorgenti** (§4.1/§4.2): docDefaults → stile paragrafo → stile
   carattere → diretto; lo stile paragrafo forma anche i run (prove: §7.3, §7.4). Gli slot
   stile tabella e stile numerazione restano riservati e vuoti fino a R-08/R-07. `w:ascii`
-  esplicito vince su `w:asciiTheme`.
+  esplicito vince su `w:asciiTheme`. **Errata del 29 dic 2026 (L-ASCIITHEME):** l'ultima frase non era misurata; le misure
+  di `sonda524.py` (da 70 a 109 casi uguali su 117) e L4-138 dicono il contrario, vince il tema. Il resto di D1 non cambia.
+  Lacune: `w:cs` con `w:cstheme` insieme, non misurato, resta «vince l'esplicito»; parte tema presente nel pacchetto ma
+  senza relazione. Test: `resolve.rs`.
 - **D2 — Stile sconosciuto**: fallback al default del tipo + nota, mai errore.
 - **D3 — Catene malate**: ciclo → troncamento + nota; `basedOn` mancante → catena troncata
   + nota; doppio default → il primo + nota. Mai errori, mai loop.
