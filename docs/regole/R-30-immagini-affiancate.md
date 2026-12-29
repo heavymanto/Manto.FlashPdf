@@ -115,11 +115,13 @@ Evidenza: `sonda531.py`, da 3 a 39 casi su 39. Documento: L4-114 pag. 7, segnala
 
 In una testata o in un piè di pagina le immagini in linea stanno alle fermate **come le parole**. Tra due tabulazioni testi e immagini
 formano un solo blocco: comincia a una fermata sinistra, sta a cavallo di una centrata, finisce a una destra, anche se questa è poco oltre
-il margine. L'altezza della riga segue L-IMGROW e L-IMGLINE. Un'ultima tabulazione senza più posto apre una riga vuota sotto. Prima ogni
-immagine aveva la sua riga, al margine sinistro.
+il margine. L'altezza della riga segue L-IMGROW e L-IMGLINE. Se dopo l'ultima fermata dichiarata non c'è più posto prima del margine, la
+tabulazione va a capo con quello che segue in `compatibilityMode` 15; nelle modalità precedenti, o senza, resta sulla riga anche oltre il
+margine. Prima ogni immagine aveva la sua riga, al margine sinistro.
 
-Evidenza: `sonda530.py`, da 16 a 52 casi su 93; con fermate dichiarate 36 testate e piè su 37. Documento: L4-71. Test:
+Evidenza: `sonda530.py`, da 16 a 52 casi su 93; con fermate dichiarate 36 testate e piè su 37; `sonda532.py`, 22 su 48 (18 testate su 24; gli altri casi sono nelle lacune). Documento: L4-71
+(0,606 → 0,992). Test:
 `engine/tests/header_image_text.rs`.
 **Lacune:** blocchi che non entrano nella riga (LibreOffice manda a capo l'ultimo, noi teniamo le righe separate di prima); paragrafi
-allineati al centro o a destra; la griglia senza fermate dichiarate, 709 contro 720 twip; nel corpo, immagini a fermate centrate e
-immagine e testo nello stesso blocco.
+allineati al centro o a destra; la griglia senza fermate dichiarate, 709 contro 720 twip; nel corpo, immagini a fermate centrate, immagine e
+testo nello stesso blocco, tabulazione finale oltre il margine in modalità 15 (anche nelle testate di solo testo).
