@@ -201,3 +201,20 @@ fn d_the_corner_insets_the_sides_too() {
         first_x("rect", None) + corner_inset_tw(16667)
     );
 }
+
+#[test]
+fn e_the_corner_insets_the_bottom_too() {
+    // `sonda560.py`: a centred text does not move with the corners, and a
+    // text at the bottom rises by the inset of one corner.
+    let first = |prst: &str, adj: Option<u32>, anchor: &str| {
+        let anchor = format!(r#"anchor="{anchor}""#);
+        let body = round_box(prst, adj).replace(r#"anchor="t""#, &anchor);
+        first_baseline(&compose_body("roundrect-bottom", &body))
+    };
+    let centred = first("roundRect", Some(30_000), "ctr") - first("rect", None, "ctr");
+    assert!(centred.abs() <= 1, "{centred}");
+    assert_eq!(
+        first("rect", None, "b") - first("roundRect", Some(30_000), "b"),
+        corner_inset_tw(30_000)
+    );
+}
