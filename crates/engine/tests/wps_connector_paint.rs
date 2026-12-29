@@ -424,3 +424,40 @@ fn a_connector_turns_around_the_centre_of_its_box() {
     let flipped = turned(r#"rot="5400000" flipV="1""#);
     assert_eq!(flipped, [(-250, 250), (250, 250)]);
 }
+
+#[test]
+fn a_line_stops_a_fifteenth_of_the_head_width_past_its_base() {
+    // L-LINEEND, `sonda562.py`: a 2 pt line (40 tw) of 2000 tw.
+    let stop = |kind: &str, wide: &str, long: &str| {
+        let end = format!(r#"<a:tailEnd type="{kind}" w="{wide}" len="{long}"/>"#);
+        drawn("wpsconn-stop", &level(&end))[0][1].0
+    };
+    for kind in ["triangle", "stealth"] {
+        assert_eq!(stop(kind, "med", "med"), 2000 - 120 + 8, "{kind}");
+        assert_eq!(stop(kind, "sm", "lg"), 2000 - 200 + 5, "{kind}");
+        assert_eq!(stop(kind, "lg", "sm"), 2000 - 80 + 13, "{kind}");
+    }
+}
+
+#[test]
+fn a_two_headed_arrow_paints_its_outline() {
+    // L-BLOCKARROW, `sonda562.py`: a shaft of half the height and a head
+    // on each side, never longer than half the arrow.
+    let guides = r#"<a:gd name="adj1" fmla="val 50000"/><a:gd name="adj2" fmla="val 25000"/>"#;
+    let outline = |preset: &str, guides: &str| {
+        let mut points = drawn("wpsconn-twoheads", &block_arrow(preset, guides))[0].clone();
+        points.sort_unstable();
+        points
+    };
+    let level = outline("leftRightArrow", guides);
+    assert_eq!(level.len(), 10);
+    let (width, height) = (level[9].0, level.iter().map(|p| p.1).max().unwrap_or(0));
+    assert_eq!((level[0], level[9]), ((0, height / 2), (width, height / 2)));
+    let head = width.min(height) / 4;
+    assert_eq!(level[1], (head, 0));
+    assert_eq!(level[8], (width - head, height));
+    let upright = outline("upDownArrow", guides);
+    assert!(upright.contains(&(width / 2, 0)) && upright.contains(&(width / 2, height)));
+    let long = r#"<a:gd name="adj1" fmla="val 50000"/><a:gd name="adj2" fmla="val 900000"/>"#;
+    assert_eq!(outline("leftRightArrow", long)[1].0, width / 2);
+}
