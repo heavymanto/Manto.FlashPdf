@@ -21272,7 +21272,8 @@ fn compose_textbox(
     // text taller than the box starts at the top inset.
     let anchored = textbox.position.text_bottom_anchored || textbox.position.text_middle_anchored;
     if anchored && !composed_lines.is_empty() {
-        let room = (textbox.position.height_tw - textbox.position.inset_bottom_tw) - flow_bottom_tw;
+        let bottom_tw = textbox.position.height_tw - textbox.position.inset_bottom_tw - corner_tw;
+        let room = bottom_tw - flow_bottom_tw;
         let delta = if textbox.position.text_middle_anchored {
             room.max(0) / 2
         } else {
