@@ -176,6 +176,18 @@ fn a_theme_colour_reads_its_luminance_transform() {
 }
 
 #[test]
+fn a_system_colour_reads_its_last_value() {
+    let white = r#"<a:srgbClr val="FFFFFF"/>"#;
+    let system = r#"<a:sysClr val="window" lastClr="FFFFFF"/>"#;
+    let body = text_box(0, 2_000_000).replace(white, system);
+    assert!(body.contains(system));
+    let composed = compose(&par("", &body));
+    let shape = &composed.document.pages[0].textboxes[0];
+    let fill = shape.fill.expect("the fill");
+    assert_eq!((fill.r, fill.g, fill.b), (1.0, 1.0, 1.0));
+}
+
+#[test]
 fn an_empty_host_stays_with_the_box_at_the_page_bottom() {
     // The page is 14838 tw tall and the box ends 1600 below its host: it
     // fits after 33 lines, without room for the host's mark below it.

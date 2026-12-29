@@ -308,3 +308,9 @@ sinistro resta fermo e l'allineamento vale nella casella allargata.
 
 **Lacuna dichiarata**: con `a:spAutoFit` anche il testo accanto dovrebbe vedere la casella allargata; qui vede quella dichiarata, e il
 riquadro disegnato resta quello dichiarato.
+
+## L-BOXSYSCLR — colori di sistema
+
+Un fondo `a:sysClr` si dipinge col valore salvato nel file (`lastClr`), come un `a:srgbClr` con lo stesso esadecimale. Misura: L5-217,
+pagina 5, riquadro con `window`/`FFFFFF`: LibreOffice lo riempie di bianco e la filigrana dietro non si vede. Prova:
+`engine/tests/anchored_box.rs::a_system_colour_reads_its_last_value`.

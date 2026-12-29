@@ -210,6 +210,9 @@ fn the_watermark_of_a_header_stands_in_the_middle_of_the_margins() {
     assert_eq!(found.len(), 3, "{found:?}");
     let shape = &composed.document.pages[0].freeforms[0];
     assert!(shape.behind_text && shape.stroke.is_none());
+    // Silver at one half over the paper.
+    let fill = shape.fill.expect("the ink");
+    assert_eq!((fill.r * 255.0).round() as i32, 224);
     let middle = &found[1];
     let page = &composed.document.pages[0];
     let (width, height) = (page.width_tw.get(), page.height_tw.get());

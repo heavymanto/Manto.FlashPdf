@@ -18,6 +18,7 @@ Il testo di una casella con `a:prstTxWarp` (diverso da `textNoShape`) e quello d
   curva e la linea di base 0,4 corpi sotto; un testo più lungo dell'arco si rimpicciolisce.
 - **`v:textpath` con `trim="t"`**: come `textPlain`. **Senza `trim`** l'altezza dichiarata non conta: è
   `larghezza × (ascendente + discendente) ÷ avanzamento` della riga, e l'inchiostro la riempie; il corpo dichiarato non conta.
+- **Opacità** (`v:fill/@opacity`): il colore si mescola col bianco della carta; `silver` a `.5` dà 224.
 - **Posto**: quello della casella, sopra lo spazio «prima» del paragrafo ospite (L-ANCHORLEAD, R-45: vale per ogni forma libera). In
   testata e a piè di pagina `margin` è l'area **effettiva** del testo: una testata alta la abbassa, un piè di pagina alto la alza
   (`sonda552.py`, allineamenti e spostamenti). Con `layoutInCell="0"` una forma in cella non si stringe alla cella.
@@ -36,6 +37,6 @@ fra 1 e 5 pt (lettere rigide là, curvate qui). Documenti: L5-103, L5-144, L4-07
 
 - Le altre deformazioni, `textArchUp` a più righe, le forme in linea, le scritture da sagomare (arabo, indiane) e i caratteri assenti dal font
   lasciano il testo normale e il motivo `a:prstTxWarp`, o `v:textpath` nel VML.
-- `v:fill/@opacity` non è applicata, come in LibreOffice: Word disegna la filigrana più chiara.
+- L'opacità è resa come colore già mescolato con la carta bianca: sopra un altro disegno o un fondo colorato non lo lascia trasparire.
 - Crenatura, ombra e contorno `w14:textOutline` non sono applicati; `textPlain` ignora `adj`; le lettere sovrapposte seguono la regola pari-dispari.
 - In L5-144 due filigrane cadono sulla pagina accanto, dove cade il loro paragrafo.
