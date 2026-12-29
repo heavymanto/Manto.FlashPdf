@@ -182,3 +182,25 @@ fn the_side_distances_take_no_room_beside_the_text() {
     let ppr = r#"<w:jc w:val="center"/>"#;
     assert_eq!(seats(ppr, &far), seats(ppr, &near));
 }
+
+#[test]
+fn the_images_of_a_header_stand_at_the_tab_stops() {
+    // L-HFTABIMG (R-30, probe 530, L4-71): the images, 720 wide, start at
+    // the margin, sit across the center stop and end at the right one, all
+    // on one line.
+    let ppr = concat!(
+        r#"<w:tabs><w:tab w:val="center" w:pos="4536"/>"#,
+        r#"<w:tab w:val="right" w:pos="9072"/></w:tabs>"#
+    );
+    let tab = "<w:r><w:tab/></w:r>";
+    let image = inline_run();
+    let (baselines, _, images) = seats(ppr, &[image, tab, image, tab, image].concat());
+    assert_eq!(baselines.len(), 2, "one line in the header, one below");
+    assert_eq!(images, [720, 720 + 4536 - 360, 720 + 9072 - 720]);
+    // Texts and images take the stops alike.
+    let word = text("word");
+    let (baselines, texts, images) = seats(ppr, &[&word, tab, image, tab, &word].concat());
+    assert_eq!(baselines.len(), 2);
+    assert_eq!(images, [720 + 4536 - 360]);
+    assert!(texts.iter().any(|x| (9300..9792).contains(x)), "{texts:?}");
+}
