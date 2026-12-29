@@ -298,3 +298,21 @@ Evidenza: `sonda502.py`–`sonda505.py`. Documenti: L2-14, L2-23. Test: `docx-st
 **Lacune:** `ordinal`, `ordinalText`, `cardinalText` (seguono la lingua), `chicago`, `russianLower`, `russianUpper` e i formati
 asiatici, ebraici e arabi sono misurati ma non resi: restano dichiarati fra i motivi. Un valore inventato conta in cifre normali
 in LibreOffice, da noi resta un motivo.
+
+## L-CENTERTAB — tabulazioni centrate nel corpo del testo (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+1. Il testo dopo la tabulazione si centra sulla fermata `center`, misurata dal margine della colonna e non dal rientro. Gli spazi
+   prima della tabulazione seguente contano nella larghezza; quelli in fondo al paragrafo no, salvo nei giustificati.
+2. Se così coprirebbe il testo che precede, gli si accoda. La tabulazione seguente parte da dove quel testo finisce.
+3. Serve sempre la fermata più vicina a destra, di qualunque tipo; dopo l'ultima dichiarata vale la griglia di 720 twip.
+4. Se il testo è più largo dello spazio rimasto va a capo a parole, e le righe seguenti usano tutta la larghezza del paragrafo.
+5. L'allineamento del paragrafo si applica dopo e sposta la riga intera: in un paragrafo centrato, metà dello spazio che resta a
+   destra dell'ultimo testo.
+
+Prima la tabulazione valeva uno spazio, e con una fermata a destra il testo finiva su quella.
+
+Evidenza: `sonda522.py` 151 su 248 (prima 29), `sonda523.py` 113 su 160 (prima 8). Documento: L4-137.
+Test: `engine/tests/tab_stops.rs`.
+**Lacune:** fermate `decimal`; puntini guida davanti a un testo centrato; fermate sul margine destro o oltre; una tabulazione che
+non sta sulla riga e riparte su quella nuova, se le fermate sono anche a destra o centrate; lo spazio dell'a capo, che LibreOffice
+conta nel centrare la prima riga (1,3 pt); i paragrafi con immagini o formule in linea, che conservano lo spazio semplice.
