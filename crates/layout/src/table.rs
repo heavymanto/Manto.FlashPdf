@@ -135,7 +135,8 @@ pub struct TopFloat {
     /// (the capA/capB probes: never past the physical page). Fed by
     /// the engine from the section's `w:pgSz`; read only on the
     /// `y_page` GENUINE opening - a continuation fragment anchors
-    /// at the plain area top and keeps the ordinary bottom.
+    /// at the plain area top and keeps the ordinary bottom. Zero keeps
+    /// the table within the text (mode 15, law L-FLOATDEPTH).
     pub page_height_tw: i32,
     /// Additive I-06/I-07 amendment (L-FIX-173-C): the width the float
     /// takes when it INHERITS its successor's `tblW` (an absent
