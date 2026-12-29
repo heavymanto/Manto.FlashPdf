@@ -792,3 +792,36 @@ fn a_nested_table_above_text_leaves_no_border_below_the_host() {
     assert_eq!(lines.len(), 5);
     assert_eq!(lines[4] - lines[3], 230);
 }
+
+#[test]
+fn an_exact_height_grows_by_the_bottom_margin_of_the_cells() {
+    // L-EXACTMARGIN (L4-100, `sonda528.py`): the same in the body and in a
+    // nested table; the top margin stays inside the height.
+    let exact = r#"<w:trHeight w:val="900" w:hRule="exact"/>"#;
+    let margins = |top: i32, bottom: i32| {
+        format!(
+            concat!(
+                r#"<w:tcMar><w:top w:w="{}" w:type="dxa"/>"#,
+                r#"<w:bottom w:w="{}" w:type="dxa"/></w:tcMar>"#
+            ),
+            top, bottom
+        )
+    };
+    for nested in [false, true] {
+        let step = |props: &str| {
+            let dir = TempDir::new("exact-margin");
+            let inner = two_rows(exact, props);
+            let body = if nested {
+                table(&[4000], &row(&cell(4000, "", &(inner + &empty_para()))))
+            } else {
+                inner
+            };
+            let lines = baselines(&fixture(&dir, &(body + &para("after"))));
+            (lines[2] - lines[1], lines[3] - lines[2])
+        };
+        let (row, exit) = step("");
+        assert_eq!(row, 900, "nested: {nested}");
+        assert_eq!(step(&margins(0, 400)), (1300, exit + 400));
+        assert_eq!(step(&margins(300, 0)), (900, exit - 300));
+    }
+}
