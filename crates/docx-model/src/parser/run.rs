@@ -1784,6 +1784,13 @@ fn parse_pict(
         let element_empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(ref element) | Event::Empty(ref element) => {
+                if element.name().as_ref() == "v:fill"
+                    && let Some(raw) = scanner.attribute(element, "opacity")?
+                    && let Some(VmlFrame::Shape(shape)) = frames.last_mut()
+                    && let Some(art) = &mut shape.word_art
+                {
+                    art.fill = art.fill.map(|ink| over_paper(ink, vml_fraction(&raw)));
+                }
                 match element.name().as_ref() {
                     "v:shape" | "v:rect" | "v:roundrect" => {
                         // G3 (lotto 30, law L-VMFREEFORM): a shape
@@ -2802,6 +2809,32 @@ fn vml_turn(raw: &str) -> i64 {
         turn.round() as i64
     } else {
         0
+    }
+}
+
+/// A VML fraction: a number, a percentage or 65,536ths (`f`).
+fn vml_fraction(raw: &str) -> f64 {
+    let raw = raw.trim();
+    let (number, unit) = match (raw.strip_suffix('f'), raw.strip_suffix('%')) {
+        (Some(number), _) => (number, 65_536.0),
+        (_, Some(number)) => (number, 100.0),
+        _ => (raw, 1.0),
+    };
+    let share = number.trim().parse::<f64>().unwrap_or(unit) / unit;
+    if share.is_finite() {
+        share.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// What a translucent ink leaves on white paper (L-WORDART).
+fn over_paper(ink: Color, opacity: f64) -> Color {
+    let mix = |channel: u8| (255.0 - opacity * (255.0 - f64::from(channel))).round() as u8;
+    Color {
+        r: mix(ink.r),
+        g: mix(ink.g),
+        b: mix(ink.b),
     }
 }
 
