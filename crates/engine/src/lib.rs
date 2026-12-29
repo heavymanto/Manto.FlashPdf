@@ -50,6 +50,7 @@ pub mod hidden_mark;
 mod image;
 pub mod labels;
 mod math;
+mod named_font;
 mod pgframe;
 mod picture_bullet;
 pub mod script;
@@ -183,6 +184,7 @@ impl Engine {
         }
         hidden_mark::join_document(&mut model);
         let styles = Styles::from_package(&package)?;
+        named_font::mark_named(&mut model, &styles);
         hidden_mark::drop_empty_marks(&mut model, &styles);
         frame_box::box_frames(&mut model, &styles);
         let unturned = vertical_page::stand_upright(&mut model, &styles);

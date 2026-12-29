@@ -4684,6 +4684,7 @@ pub(crate) fn compose_document(
                                 document.compatibility_mode.is_some_and(|mode| mode >= 15),
                                 document.default_tab_stop,
                                 None,
+                                wrap_widths[section_index].0,
                             )?;
                             let degrees = (textbox.position.rotation_60000 / 60_000) % 360;
                             let degrees = if degrees < 0 { degrees + 360 } else { degrees };
@@ -4744,6 +4745,7 @@ pub(crate) fn compose_document(
                             document.compatibility_mode.is_some_and(|mode| mode >= 15),
                             document.default_tab_stop,
                             None,
+                            wrap_widths[section_index].0,
                         )?;
                         // C3b (G3): the walk pushes the lines and
                         // the layout box in parallel - the source
@@ -8745,6 +8747,7 @@ fn compose_hf_lines(
                         document.compatibility_mode.is_some_and(|mode| mode >= 15),
                         document.default_tab_stop,
                         values,
+                        page.width.get() - page.margins.left.get() - page.margins.right.get(),
                     )?;
                     crate::box_align::clear_edge(textbox, true, &mut lines);
                     let mut position = textbox.position.clone();
@@ -10165,6 +10168,12 @@ fn without_gap(mut metrics: LineMetrics, gap_tw: i32) -> LineMetrics {
     metrics.single_tw -= gap_tw;
     metrics.blank_single_tw = (metrics.blank_single_tw - gap_tw).max(0);
     metrics
+}
+
+/// Whether the machine has the family itself.
+fn is_present(store: &FontStore, family: &str) -> bool {
+    let resolved = store.resolve(family);
+    resolved.substituted.is_none() && resolved.origin != FontOrigin::LastResort
 }
 
 /// How a cell turns its text (R-18). A `tbRl` cell with Chinese, Japanese
@@ -15638,6 +15647,11 @@ impl FontTable {
         bold: bool,
         italic: bool,
     ) -> Result<(FontFace, usize), EngineError> {
+        // L-NAMEDFONT: the mark counts for a missing family only.
+        let family = match crate::named_font::plain_name(family) {
+            Some(name) if self.embedded.contains_key(name) || is_present(store, name) => name,
+            _ => family,
+        };
         let request = (family.to_string(), bold, italic);
         if let Some(&index) = self.by_request.get(&request) {
             return Ok((self.faces[index].clone(), index));
@@ -20923,7 +20937,46 @@ fn compose_textbox(
     // The page's field values when a header or footer part carries the
     // box.
     values: Option<&FieldValues>,
+    // The width of the page text: a box that does not wrap stops there.
+    area_tw: i32,
 ) -> Result<(Vec<TextboxLine>, i32), EngineError> {
+    // L-BOXNOWRAP (R-29): the box takes the width of its text, laid out in
+    // the page text first.
+    let mut widened = None;
+    if textbox.position.no_wrap && holds_only_text(textbox) {
+        let mut roomy = textbox.clone();
+        let position = &mut roomy.position;
+        let insets_tw = position.inset_left_tw + position.inset_right_tw;
+        position.no_wrap = false;
+        position.fits_text = true;
+        position.width_tw = position.width_tw.max(area_tw + insets_tw);
+        let (lines, _) = compose_textbox(
+            &roomy,
+            section,
+            styles,
+            shaper,
+            store,
+            table,
+            package,
+            images,
+            &mut Vec::new(),
+            legacy_cellmar,
+            glue_modern,
+            cell_compression,
+            default_tab_stop,
+            values,
+            area_tw,
+        )?;
+        let longest_tw = lines
+            .iter()
+            .map(|line| line.box_left_tw + (line.line.width_pt * 20.0).ceil() as i32)
+            .max()
+            .unwrap_or(0);
+        roomy.position = textbox.position.clone();
+        roomy.position.width_tw = (longest_tw + insets_tw).max(textbox.position.width_tw);
+        widened = Some(roomy);
+    }
+    let textbox = widened.as_ref().unwrap_or(textbox);
     // The content box (T22f second cycle, mkt-10 geometry
     // diagnosis): the text wraps at the box width minus the VML
     // insets (LO wraps at 200 - 5.85 - 5.85 = 188.3 pt) and the

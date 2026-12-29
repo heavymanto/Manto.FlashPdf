@@ -3483,6 +3483,8 @@ fn parse_wps_choice(
                         let anchor = scanner.attribute(element, "anchor")?;
                         // L-BOXANCHOR: a box that fits its text has no
                         // room to share out.
+                        position.no_wrap =
+                            scanner.attribute(element, "wrap")?.as_deref() == Some("none");
                         position.fits_text = fits_its_text(scanner, element_empty)?;
                         if !position.fits_text {
                             position.text_bottom_anchored = anchor.as_deref() == Some("b");
@@ -4789,6 +4791,7 @@ fn parse_alternate_content(
             textbox.position.inset_bottom_tw = wps.position.inset_bottom_tw;
         }
         textbox.position.fits_text |= wps.position.fits_text;
+        textbox.position.no_wrap |= wps.position.no_wrap;
         textbox.position.effect_extent = wps.position.effect_extent;
         // L-BOXALIGN (R-29): the Choice owns the alignments; the style of
         // the twin names the horizontal ones alone.

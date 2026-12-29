@@ -110,6 +110,7 @@ fn text_box(frame: &FrameProps, paragraphs: Vec<Paragraph>, text_width_tw: i32) 
             h_relative: relative(&frame.h_anchor),
             v_relative: relative(&frame.v_anchor),
             fits_text: frame.height_rule.as_deref() != Some("exact"),
+            no_wrap: false,
             least_height: frame.height_rule.as_deref() != Some("auto"),
             wrap,
             dist_top: emu(frame.v_space),
