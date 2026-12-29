@@ -17,7 +17,7 @@ Sia `h` metà dello spessore del **bordo sinistro della prima cella della prima 
 | nel testo, modalità ≤ 14 o assente, con rientro (diretto o da stile) | `−max(0, h − margine)`: il testo sta esattamente al rientro (`sonda84.py`) |
 | centrata o a destra (`w:jc`) | 0 |
 | flottante di primo livello, ogni modalità | `−h` |
-| flottante centrata (`tblpXSpec="center"`) | 0 |
+| flottante con `tblpXSpec` `center`, `left` o `right` | 0 |
 | annidata nel testo, ogni modalità | `+h` |
 | annidata flottante | 0 (in modalità 15 LibreOffice la mette altrove: non coperto) |
 

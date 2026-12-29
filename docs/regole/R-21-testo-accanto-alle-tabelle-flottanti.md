@@ -88,7 +88,25 @@ una riga in più. Con `vertAnchor="page"` LibreOffice manda il testo sotto la ta
 Si applica nelle sezioni a una colonna. Evidenza: `sonda534.py`, da 42 a 114 casi su 172; `sonda533.py`, 10 su 10. Documento: L4-90 (testo
 14,5 pt più in basso su ogni pagina, ora 0,0). Test: `float_beside.rs`.
 
+## 8. L-FLOATSIDE — `tblpXSpec="left"` e `"right"` (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+Con `horzAnchor="margin"`, nel corpo:
+
+- `right`: il bordo destro della griglia sta a `rightFromText` dal bordo destro della colonna;
+- `left`: il bordo sinistro sta a `leftFromText` dal bordo sinistro.
+
+`tblpXSpec` vince su `tblpX`. Modalità di compatibilità, spessore dei bordi e margini di cella non contano (niente mezza penna, R-39).
+Il testo accanto segue la legge 1. Dietro a **due flottanti attaccate** nel file, il testo usa solo lo spazio che entrambe lasciano libero,
+per esempio quello in mezzo; se non basta va sotto.
+
+Evidenza: `sonda545.py`, da 6 a 26 casi su 52: nei casi `left` e `right` con una sola tabella la posizione è sempre giusta. Prima la tabella
+finiva sul margine sinistro, sopra le altre. Documenti: L5-144 (nessuna parola più sovrapposta), L5-145, L5-132. Test: `float_beside.rs`.
+
 ## Lacune dichiarate
+
+- `tblpXSpec="inside"` e `"outside"`: a pagina 1 LibreOffice le tratta come `left`; le pagine pari non sono misurate.
+- **Due flottanti che si toccano**: LibreOffice sposta la seconda di lato (`sonda545.py`, casi `tre`), noi le sovrapponiamo.
+- Testo accanto a `left` e `right` con bordo sottile: l'ultima riga prima del fondo della tabella scarta (`sonda545.py`, 6 casi).
 
 - **Tabella ancorata alla pagina o al margine in verticale** che entra nella colonna: LibreOffice tiene il testo accanto, noi lo mandiamo
   sotto o, con `horzAnchor="margin"` e `vertAnchor="page"`, non lo spostiamo. Con `vertAnchor="margin"` contiamo ancora dal testo.
@@ -97,7 +115,6 @@ Si applica nelle sezioni a una colonna. Evidenza: `sonda534.py`, da 42 a 114 cas
 - **Tabella centrata** che incontra una flottante staccata dal margine: LibreOffice la lascia al suo posto (`sonda372.py`, 2 casi).
 - **Testo sui due lati** di una flottante centrata: LibreOffice riempie la stessa riga a sinistra e a destra (`sonda370.py`).
 - **Rientro sporgente** accanto alla flottante: LibreOffice lo conserva, noi no (`sonda370.py`, casi `rien`).
-- `tblpXSpec="left"` e `"right"`: misurati in `sonda370.py`, non ancora fatti.
 
 - Se la prima parola entra ma una successiva no, LibreOffice manda sotto solo il resto; noi l'intero
   paragrafo.
