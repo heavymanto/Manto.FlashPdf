@@ -5874,6 +5874,13 @@ pub(crate) fn compose_document(
                 }
             };
             let mut para_flow = para_flow;
+            if crate::vertical_page::is_turned(section) {
+                // L-TBRLPAGE: as in a cell that runs down.
+                for (flow, placed) in para_flow.lines.iter_mut().zip(&placed_lines) {
+                    let gap_tw = walk.line_gap_tw(placed, &mut table)?;
+                    flow.metrics = without_gap(flow.metrics, gap_tw);
+                }
+            }
             if placed_lines.iter().any(carries_inline_image) {
                 settle_image_lines(
                     &mut para_flow.lines,

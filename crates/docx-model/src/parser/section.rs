@@ -72,6 +72,8 @@ pub(crate) struct SectionProps {
     /// L-GRIDLAW: `w:docGrid/@w:linePitch` of an active `lines` grid,
     /// in twips; `None` for every other section.
     pub(crate) grid_line_pitch: Option<u32>,
+    /// L-TBRLPAGE: `w:textDirection`, `None` until declared.
+    pub(crate) text_direction: Option<crate::TextDirection>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -111,6 +113,7 @@ impl Default for SectionProps {
             column_widths: Vec::new(),
             column_spaces: Vec::new(),
             grid_line_pitch: None,
+            text_direction: None,
         }
     }
 }
@@ -181,6 +184,9 @@ impl SectionProps {
         // L-GRIDLAW: the grid pitch follows the same law.
         if later.grid_line_pitch.is_some() {
             self.grid_line_pitch = later.grid_line_pitch;
+        }
+        if later.text_direction.is_some() {
+            self.text_direction = later.text_direction;
         }
         // C3a: the line numbering follows the same
         // last-carrier-wins law.
@@ -522,6 +528,11 @@ fn handle_section_element(
                     context.note_unsupported(feature_other("w:lnNumType"));
                 }
             }
+            scanner.skip_content(empty)?;
+        }
+        "w:textDirection" if scanner.attribute(element, "w:val")?.as_deref() == Some("tbRl") => {
+            // L-TBRLPAGE (R-18): the engine turns the page or says why not.
+            props.text_direction = Some(crate::TextDirection::TopToBottom);
             scanner.skip_content(empty)?;
         }
         "w:pgBorders" => {

@@ -241,6 +241,9 @@ pub struct Section {
     /// header/footer lines of each page carry a counter of their
     /// own (L-LN3).
     pub line_numbering: Option<LineNumbering>,
+    /// `w:textDirection` (L-TBRLPAGE, I-02 amendment): `None` is the
+    /// horizontal text.
+    pub text_direction: Option<crate::TextDirection>,
     /// The section body: paragraphs and tables, in order.
     pub body: Vec<Block>,
 }
