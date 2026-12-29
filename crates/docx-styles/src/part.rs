@@ -1483,14 +1483,15 @@ fn parse_rpr(
     }
 }
 
-/// The four `w:rFonts` slots (R-01 par. 4.4): the explicit
-/// attribute wins over the theme reference of the same slot (D1).
+/// The four `w:rFonts` slots (R-01 par. 4.4): the theme reference wins
+/// over the explicit name of the same slot (L-ASCIITHEME); `w:cs` still
+/// puts the name first, unmeasured.
 fn parse_rfonts(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<FontSlots, StylesError> {
-    let slot = |explicit: &str, theme: &str| -> Result<Option<SlotRef>, StylesError> {
-        if let Some(name) = attribute(scanner, element, explicit)? {
-            return Ok(Some(SlotRef::Explicit(name)));
-        }
-        Ok(attribute(scanner, element, theme)?
+    let name = |name: &str| -> Result<Option<SlotRef>, StylesError> {
+        Ok(attribute(scanner, element, name)?.map(SlotRef::Explicit))
+    };
+    let theme = |name: &str| -> Result<Option<SlotRef>, StylesError> {
+        Ok(attribute(scanner, element, name)?
             .as_deref()
             .and_then(theme_font_kind)
             .map(SlotRef::Theme))
@@ -1503,10 +1504,10 @@ fn parse_rfonts(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<FontS
         .and_then(theme_font_kind);
     let east_asia = SlotRef::theme_first(reference, explicit);
     Ok(FontSlots {
-        ascii: slot("w:ascii", "w:asciiTheme")?,
-        h_ansi: slot("w:hAnsi", "w:hAnsiTheme")?,
+        ascii: theme("w:asciiTheme")?.or(name("w:ascii")?),
+        h_ansi: theme("w:hAnsiTheme")?.or(name("w:hAnsi")?),
         east_asia,
-        cs: slot("w:cs", "w:cstheme")?,
+        cs: name("w:cs")?.or(theme("w:cstheme")?),
     })
 }
 

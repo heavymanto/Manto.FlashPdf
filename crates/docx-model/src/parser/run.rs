@@ -1330,22 +1330,22 @@ pub(crate) fn parse_rpr(
                         scanner.skip_content(empty)?;
                     }
                     "w:rFonts" => {
-                        // R-01 par. 4.4/D1/D5: the explicit ascii
-                        // slot wins over the theme reference; the
+                        // R-01 par. 4.4/D5, L-ASCIITHEME: the theme
+                        // reference wins over the explicit name; the
                         // other slots are not carried by the
                         // vocabulary (shaping, T10) - EXCEPT the
                         // per-script slots of L-SCRIPTSLOT: `w:cs`
                         // and `w:eastAsia` ride their own fields
                         // (explicit names only), and `w:hint` decides
                         // the whitespace's slot.
-                        match scanner.attribute(&element, "w:ascii")? {
-                            Some(font) => run.props.font_family = Some(font),
-                            None => {
-                                run.props.font_theme = scanner
-                                    .attribute(&element, "w:asciiTheme")?
-                                    .as_deref()
-                                    .and_then(theme_font_kind)
-                            }
+                        run.props.font_theme = scanner
+                            .attribute(&element, "w:asciiTheme")?
+                            .as_deref()
+                            .and_then(theme_font_kind);
+                        if run.props.font_theme.is_none()
+                            && let Some(font) = scanner.attribute(&element, "w:ascii")?
+                        {
+                            run.props.font_family = Some(font);
                         }
                         if let Some(cs) = scanner.attribute(&element, "w:cs")?
                             && !cs.is_empty()
