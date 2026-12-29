@@ -2757,6 +2757,12 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     // outer edges and the interior boundaries interleaved by x.
     verticals.sort_by_key(|vertical| vertical.x_tw.get());
 
+    // L-CELLBOX (R-26): the boxes of the paragraphs, over the cell fills.
+    let boxes = crate::cell_box::box_ink(fragment, composed);
+    fills.extend(boxes.fills);
+    horizontals.extend(boxes.horizontals);
+    verticals.extend(boxes.verticals);
+
     // T22b (law LN2): a nested fragment renders clipped at the
     // host cell's right border edge - strokes and fills cut at the
     // clip (dropped when they start at or past it), verticals at
@@ -3443,6 +3449,8 @@ pub struct ComposedCellParagraph {
     pub spacing_after_tw: i32,
     /// The paragraph's bottom border (R-04 section 4.1 errata).
     pub border_bottom: Option<BorderBottom>,
+    /// The borders and the fill to draw (law L-CELLBOX, R-26).
+    pub frame: Option<Box<crate::cell_box::CellBox>>,
     /// C3c (G3, law L-INKSTACK): the vertAlign runs' raised ink
     /// above the line box top - the vAlign-center stack grows by
     /// it (the L3-072 dagger; zero on ordinary paragraphs, T12d).
@@ -9758,7 +9766,7 @@ fn ruled_cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 
 
 /// The metrics of a line under its rule: what an "at least" height adds
 /// goes above the text.
-fn ruled_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
+pub(crate) fn ruled_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
     let mut metrics = hf_effective_metrics(rule, line);
     if let LineRule::AtLeast { twips } = *rule {
         let extra = twips - ascent_tw(&metrics) - descent_tw(&metrics);
@@ -9950,6 +9958,7 @@ fn upward_anchor(
         spacing_before_tw: 0,
         spacing_after_tw: 0,
         border_bottom: None,
+        frame: None,
         ink_exceed_tw: 0,
         widow_control: true,
         lead_single_tw: 0,
@@ -11621,6 +11630,7 @@ fn compose_cell_blocks(
         }
     }
     settle_cell_spacing(&mut paragraphs, &blocks, ctx.numbering.html_space);
+    crate::cell_box::settle_boxes(&mut paragraphs, &blocks);
     Ok((paragraphs, blocks))
 }
 
@@ -12083,7 +12093,10 @@ fn compose_cell_paragraph(
         cond_run: ctx.cond_run.clone(),
         // G3 (law L-AUTOCONTRAST)
         // - the effective background the caller resolved.
-        dark_cell: ctx.dark_cell,
+        // L-CELLBOX: the fill of the paragraph covers the one of the cell.
+        dark_cell: box_sides(&resolved, 0)
+            .fill
+            .map_or(ctx.dark_cell, background_is_dark),
         // L-TRAILSPACE-C: a table-cell paragraph breaks in cell mode.
         in_cell: true,
         // L-NBSPGLUE (re-diagnosis): the document's mode gate.
@@ -12107,6 +12120,7 @@ fn compose_cell_paragraph(
     // The synthetic first-line box of the numbered paragraph (the
     // tab pen, L-NUMTAB mirrored) and the marker's absolute x.
     let mut numbering_first: Option<FirstLineBox> = None;
+    let mut level_hanging_tw = 0;
     let mut marker_x_tw: i32 = 0;
     let mut numbering_suffix = NumberSuffix::Tab;
     let mut numbering_tab_stop: Option<i32> = None;
@@ -12140,6 +12154,7 @@ fn compose_cell_paragraph(
             );
             marker = walk.marker(instance, ilvl, value, counters, &mut *fonts)?;
             numbering_suffix = level.suffix;
+            level_hanging_tw = level.hanging_tw.get();
             numbering_tab_stop = level.tab_stop_tw.map(|stop| stop.get());
             // Use-then-increment, the levels below start again (law L2);
             // a `none` level and a bullet do the same (L-NONE-RESET,
@@ -12959,6 +12974,12 @@ fn compose_cell_paragraph(
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
         border_bottom: drawn_rule(&resolved.border_bottom),
+        frame: crate::cell_box::CellBox::of(
+            drawn_rule(&resolved.border_top),
+            drawn_rule(&resolved.border_bottom),
+            box_sides(&resolved, level_hanging_tw),
+            box_left_tw,
+        ),
         ink_exceed_tw,
         widow_control: resolved.widow_control.unwrap_or(true),
         flow_lines,
@@ -13027,7 +13048,10 @@ fn standard_single_tw(
 /// `max(after, before)`, but the `after` dies when both share a style
 /// and the departing paragraph is contextual, and the `before` dies
 /// when both are contextual too. The body applies the same AND gate.
-fn cell_boundary_spacing_tw(prev: &ComposedCellParagraph, next: &ComposedCellParagraph) -> i32 {
+pub(crate) fn cell_boundary_spacing_tw(
+    prev: &ComposedCellParagraph,
+    next: &ComposedCellParagraph,
+) -> i32 {
     let same_style = prev.style_id == next.style_id;
     let after = if same_style && prev.contextual_spacing {
         0
@@ -13232,15 +13256,15 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
 /// from zero. Declared duplication of `layout` and `shaping` - the
 /// crates pin the rule independently (the T11a precedent).
-fn round_twips(points: f64) -> i32 {
+pub(crate) fn round_twips(points: f64) -> i32 {
     (points * 20.0).round() as i32
 }
 
-fn ascent_tw(metrics: &LineMetrics) -> i32 {
+pub(crate) fn ascent_tw(metrics: &LineMetrics) -> i32 {
     round_twips(metrics.ascent_pt)
 }
 
-fn descent_tw(metrics: &LineMetrics) -> i32 {
+pub(crate) fn descent_tw(metrics: &LineMetrics) -> i32 {
     round_twips(metrics.descent_pt)
 }
 
@@ -13325,7 +13349,7 @@ fn exit_lead_tw(rule: &LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
 /// The bottom-border term of the boundary step (R-04 section 4.1
 /// errata): `space + width/8` points; absence and `Nil` contribute
 /// nothing. Declared duplication of `layout` (the T12c precedent).
-fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
+pub(crate) fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
     match border {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {
             let pens = if is_double(&border.style) { 3.0 } else { 1.0 };
