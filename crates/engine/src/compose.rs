@@ -3737,8 +3737,11 @@ pub(crate) fn compose_document(
             let wrap_width = wrap_widths[section_index - usize::from(before_turn)];
             let Block::Paragraph(paragraph) = block else {
                 // N2-1 stage B: a table block closes the region
-                // (the flow cursor only walks paragraphs).
-                wrap_bands = None;
+                // (the flow cursor only walks paragraphs). A float right
+                // behind another one still counts it (L-FLOATSIDE).
+                let above = (float_lanes.take().zip(wrap_bands.take())).filter(|_| {
+                    block_index > 0 && matches!(section.body[block_index - 1], Block::Table(_))
+                });
                 // T17e: an in-vocabulary table is parsed (T17a),
                 // composed (T17c), interleaved (T17d) and rendered
                 // - the walk no longer owns a `Feature::Table`
@@ -3749,7 +3752,6 @@ pub(crate) fn compose_document(
                 // reference of a composed table renders, so only the
                 // dangling ones keep the honest reason).
                 let mut table_composed = false;
-                float_lanes = None;
                 if let Block::Table(docx_table) = block {
                     let column_left_tw = (section.columns == ColumnLayout::Single)
                         .then(|| section.page.margins.left.get());
@@ -3886,11 +3888,7 @@ pub(crate) fn compose_document(
                                     - page.margins.right.get()
                             };
                             let grid_sum: i32 = tables[index].grid.iter().map(|g| g.get()).sum();
-                            let centred_x = if props.tblp_x_spec_center {
-                                Some((text_column - grid_sum) / 2)
-                            } else {
-                                None
-                            };
+                            let named_x = named_left_tw(props, text_column, grid_sum);
                             // G3 L-PGFLOAT: the anchor frames travel
                             // with the offsets - a page-anchored X
                             // reads the page edge, a page-anchored Y
@@ -3927,7 +3925,7 @@ pub(crate) fn compose_document(
                                 .then(|| section.page.margins.top.get());
                             tables[index].top_float = Some(layout::TopFloat {
                                 width_tw: successor_width,
-                                x_tw: centred_x
+                                x_tw: named_x
                                     .or(props.tblp_x.map(|tw| tw.get()))
                                     .unwrap_or_default(),
                                 y_tw: props.tblp_y.get() + from_margin_tw.unwrap_or(0),
@@ -3961,8 +3959,18 @@ pub(crate) fn compose_document(
                                     .map(declared_row_height)
                                     .sum::<i32>()
                                     + bottom_gap_tw(props);
-                                wrap_bands = Some(lanes.region(props.tblp_y.get(), height_tw));
-                                float_lanes = Some(lanes);
+                                let mut region = lanes.region(props.tblp_y.get(), height_tw);
+                                let mut free = Some(lanes);
+                                if let Some((other, bands)) = above {
+                                    free = free.and_then(|lanes| lanes.between(&other));
+                                    region.region_top_tw =
+                                        region.region_top_tw.min(bands.region_top_tw);
+                                    region.region_bottom_tw =
+                                        region.region_bottom_tw.max(bands.region_bottom_tw);
+                                }
+                                float_blocks |= free.is_none();
+                                wrap_bands = free.is_some().then_some(region);
+                                float_lanes = free;
                             }
                         }
                         blocks.push(FlowBlock::Table(index));
@@ -10375,7 +10383,7 @@ fn compose_table<'w>(
                 .props
                 .floating
                 .as_ref()
-                .is_some_and(|f| !f.tblp_x_spec_center)
+                .is_some_and(|f| !names_its_place(f))
         {
             -first_left
         } else {
@@ -10439,12 +10447,9 @@ fn compose_table<'w>(
     let align_extra_tw = if floating.is_some() {
         align_extra_tw
     } else if let Some(props) = table.props.floating.as_ref().filter(|_| host.is_none()) {
-        // A float ignores `w:jc`; the centred one stands on its centre.
-        if props.tblp_x_spec_center {
-            0
-        } else {
-            -half_tw
-        }
+        // A float ignores `w:jc`; the centred one stands on its centre and
+        // the one of a side on its border.
+        if names_its_place(props) { 0 } else { -half_tw }
     } else if aligned {
         align_extra_tw
     } else if host.is_some() || !legacy_cellmar {
@@ -18281,6 +18286,29 @@ fn bottom_gap_tw(props: &docx_model::FloatingTableProps) -> i32 {
     props.bottom_from_text.map_or(0, |gap| gap.get().max(0))
 }
 
+/// Whether `w:tblpXSpec` places a floating table, not `w:tblpX`.
+fn names_its_place(props: &docx_model::FloatingTableProps) -> bool {
+    props.tblp_x_spec_center || props.tblp_x_spec_side.is_some()
+}
+
+/// The left border of a floating table that names its place, from the text
+/// column: the centre (L-TBLPXSPEC) or a side, off by the clearance from
+/// the text there (L-FLOATSIDE).
+fn named_left_tw(
+    props: &docx_model::FloatingTableProps,
+    column_tw: i32,
+    grid_tw: i32,
+) -> Option<i32> {
+    let gap = |gap: Option<Twips>| gap.map_or(0, |gap| gap.get());
+    match props.tblp_x_spec_side {
+        Some(docx_model::FloatSide::Left) => Some(gap(props.left_from_text)),
+        Some(docx_model::FloatSide::Right) => {
+            Some(column_tw - grid_tw - gap(props.right_from_text))
+        }
+        None => (props.tblp_x_spec_center).then_some((column_tw - grid_tw) / 2),
+    }
+}
+
 /// Whether a floating table stands outside the text column with its
 /// clearance (law L-FLOATCLEAR). The column starts `column_left_tw` after
 /// the page edge.
@@ -18290,7 +18318,7 @@ fn clears_column(
     column_tw: i32,
     column_left_tw: i32,
 ) -> bool {
-    if props.tblp_x_spec_center {
+    if names_its_place(props) {
         return false;
     }
     let Some(x_tw) = props.tblp_x.map(|x| x.get()) else {
@@ -18409,7 +18437,7 @@ impl FloatLanes {
     ) -> Option<Self> {
         let props = table.props.floating.as_ref()?;
         let origin_tw = match props.horz_anchor {
-            docx_model::HorzAnchor::Page => column_left_tw.filter(|_| !props.tblp_x_spec_center)?,
+            docx_model::HorzAnchor::Page => column_left_tw.filter(|_| !names_its_place(props))?,
             _ => 0,
         };
         let in_text = is_column_float(table)
@@ -18425,11 +18453,8 @@ impl FloatLanes {
             0
         };
         let grid_tw: i32 = table.grid.iter().map(|column| column.get()).sum();
-        let table_left_tw = if props.tblp_x_spec_center {
-            (column_tw - grid_tw) / 2
-        } else {
-            props.tblp_x.map_or(0, |x| x.get()) - shift_tw - origin_tw
-        };
+        let table_left_tw = named_left_tw(props, column_tw, grid_tw)
+            .unwrap_or_else(|| props.tblp_x.map_or(0, |x| x.get()) - shift_tw - origin_tw);
         let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
         let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
         let right_tw = table_left_tw + grid_tw + right_gap_tw;
@@ -18438,6 +18463,25 @@ impl FloatLanes {
             right: (right_tw, column_tw - right_tw),
         };
         (lanes.left.1.max(lanes.right.1) >= MIN_LANE_TW).then_some(lanes)
+    }
+
+    /// The room two floating tables of the same height leave, the first
+    /// two lanes of it (law L-FLOATSIDE).
+    fn between(&self, other: &Self) -> Option<Self> {
+        let mut lanes: Vec<(i32, i32)> = Vec::new();
+        for (left_tw, width_tw) in [self.left, self.right] {
+            for (other_left_tw, other_width_tw) in [other.left, other.right] {
+                let start_tw = left_tw.max(other_left_tw);
+                let end_tw = (left_tw + width_tw).min(other_left_tw + other_width_tw);
+                if end_tw - start_tw >= MIN_LANE_TW {
+                    lanes.push((start_tw, end_tw - start_tw));
+                }
+            }
+        }
+        lanes.sort_unstable();
+        let left = *lanes.first()?;
+        let right = lanes.get(1).copied().unwrap_or((left.0 + left.1, 0));
+        Some(FloatLanes { left, right })
     }
 
     /// The region the table covers, from the first line top of the

@@ -182,6 +182,7 @@ impl Engine {
         }
         hidden_mark::join_document(&mut model);
         let styles = Styles::from_package(&package)?;
+        hidden_mark::drop_empty_marks(&mut model, &styles);
         frame_box::box_frames(&mut model, &styles);
         compose::keep_side_margins(&mut model, &styles);
         let cleared = clear_break::split_document(&mut model, &styles);

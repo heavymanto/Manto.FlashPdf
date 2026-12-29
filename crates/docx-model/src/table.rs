@@ -272,6 +272,10 @@ pub struct FloatingTableProps {
     /// ratifica differita): with no `tblpX`, the table centres on the
     /// text column. `None` for every other value.
     pub tblp_x_spec_center: bool,
+    /// The side of the text column the table stands on
+    /// (`w:tblpXSpec="left"` or `"right"`, law L-FLOATSIDE, R-21): it
+    /// rules over `tblp_x`. `None` for every other value.
+    pub tblp_x_spec_side: Option<FloatSide>,
     /// The vertical offset (`w:tblpY`, dxa): shifts the table
     /// DOWN from the anchor, linearly.
     pub tblp_y: Twips,
@@ -284,6 +288,13 @@ pub struct FloatingTableProps {
     /// Additive I-06/I-07 amendment (L-FIX-173-C): `w:horzAnchor` was
     /// ABSENT - the float inherits its width from the next table's tblW.
     pub horz_anchor_absent: bool,
+}
+
+/// The side a floating table names (law L-FLOATSIDE, R-21).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloatSide {
+    Left,
+    Right,
 }
 
 /// The vertical anchor frame of a floating table (T28h law L1).
