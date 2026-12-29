@@ -434,3 +434,55 @@ fn a_wide_table_meets_a_lowered_float() {
     assert_eq!(after_a_word(500), [400, below(500)]);
     assert_eq!(after_a_word(900), [400, 400 + own + 400]);
 }
+
+/// A table 1500 wide with its anchors, `x` from the start of the text column.
+fn anchored(horz: &str, vert: &str, x: i32, y: i32) -> String {
+    let origin = if horz == "page" { 1000 } else { 0 };
+    float(1500, x + origin, 6)
+        .replace(
+            r#"w:vertAnchor="text""#,
+            &format!(r#"w:horzAnchor="{horz}" w:vertAnchor="{vert}""#),
+        )
+        .replace(r#"w:tblpY="1""#, &format!(r#"w:tblpY="{y}""#))
+}
+
+#[test]
+fn a_table_in_the_margin_pushes_nothing() {
+    // L-FLOATCLEAR (R-21, probe 534): the column is 9906 wide and the
+    // clearance 180.
+    let tabbed = par("", "<w:tab/><w:t>word</w:t>");
+    for (horz, vert) in [("page", "page"), ("page", "text"), ("margin", "text")] {
+        for x in [9906 + 180, -1500 - 180] {
+            assert_eq!(last(anchored(horz, vert, x, 1), &par("", WORD)), (2, 1));
+            assert_eq!(last(anchored(horz, vert, x, 1), &tabbed).1, 1);
+        }
+    }
+}
+
+#[test]
+fn the_text_runs_beside_a_table_placed_on_the_page() {
+    // L-FLOATPAGEX: `horzAnchor="page"` only moves the origin.
+    for x in [-400, -1500 - 100, 300] {
+        assert_eq!(
+            last(anchored("page", "text", x, 1), &par("", WORD)),
+            last(anchored("margin", "text", x, 1), &par("", WORD)),
+        );
+    }
+    assert_eq!(
+        last(anchored("page", "text", -400, 1), &par("", WORD)),
+        (1282, 1)
+    );
+}
+
+#[test]
+fn a_table_in_the_margin_counts_from_the_top_margin() {
+    let first_row = |vert: &str, y: i32| {
+        let top = par("", "<w:t>top</w:t>").repeat(3);
+        let table = anchored("page", vert, 9906 + 180, y).replacen("<w:p/>", &par("", WORD), 1);
+        let composed = compose(&format!("{top}{table}{}", par("", WORD)));
+        let lines = &composed.document.pages[0].lines;
+        let of_table = lines.iter().find(|line| line.runs[0].x_tw.get() > 10000);
+        of_table.expect("the text of the table").baseline_tw.get()
+    };
+    assert_eq!(first_row("margin", 500), first_row("page", 1500));
+}
