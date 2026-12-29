@@ -19,6 +19,10 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 /// An A4 page with margins of 1000 tw; "h" is a bar of ink 100..400 x
 /// 0..700 on an advance of 500, 1000 units per em.
 fn compose(body: &str, header: Option<&str>) -> Composed {
+    compose_with(body, header, None)
+}
+
+fn compose_with(body: &str, header: Option<&str>, footer: Option<&str>) -> Composed {
     let dir = TempDir::new("wordart");
     let face = FaceSpec::probe().with_ink('h', 100, 400, 0, 700);
     dir.write("Probe.ttf", &ttf(&face));
@@ -39,6 +43,9 @@ fn compose(body: &str, header: Option<&str>) -> Composed {
         ));
     if let Some(header) = header {
         spec = spec.with_header(header);
+    }
+    if let Some(footer) = footer {
+        spec = spec.with_footer(footer);
     }
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     Engine::new(&EngineOptions {
@@ -177,21 +184,27 @@ fn an_unknown_preset_keeps_its_text_and_says_so() {
     assert!(reasons.contains("prstTxWarp"), "{reasons}");
 }
 
-#[test]
-fn the_watermark_of_a_header_stands_in_the_middle_of_the_margins() {
-    let header = format!(
+/// A header with a watermark of 200 x 50 pt, climbing between the margins.
+fn watermark(vertical: &str) -> String {
+    format!(
         concat!(
             r#"<w:hdr xmlns:w="{}" xmlns:v="urn:schemas-microsoft-com:vml" "#,
             r#"xmlns:o="urn:schemas-microsoft-com:office:office"><w:p><w:r><w:pict>"#,
             r##"<v:shape id="W" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;"##,
             r#"width:200pt;height:50pt;rotation:315;z-index:-251657216;mso-position-horizontal:center;"#,
-            r#"mso-position-horizontal-relative:margin;mso-position-vertical:center;"#,
+            r#"mso-position-horizontal-relative:margin;mso-position-vertical:{};"#,
             r##"mso-position-vertical-relative:margin" fillcolor="silver" stroked="f"><v:fill opacity=".5"/>"##,
             r#"<v:textpath style="font-family:&quot;Probe&quot;;font-size:1pt" string="hhh"/></v:shape>"#,
             r#"</w:pict></w:r></w:p></w:hdr>"#
         ),
-        support::W_NS
-    );
+        support::W_NS,
+        vertical
+    )
+}
+
+#[test]
+fn the_watermark_of_a_header_stands_in_the_middle_of_the_margins() {
+    let header = watermark("center");
     let composed = compose("<w:p><w:r><w:t>word</w:t></w:r></w:p>", Some(&header));
     let found = outlines(&composed);
     assert_eq!(found.len(), 3, "{found:?}");
@@ -272,4 +285,22 @@ fn a_shape_laid_out_of_its_cell_keeps_its_offset() {
     };
     // Inside, the box of 2000 tw goes back to the room of the cell.
     assert!(left("0") > left("1"), "{} {}", left("0"), left("1"));
+}
+
+#[test]
+fn a_tall_footer_lifts_the_watermark_with_the_text() {
+    let line = "<w:p><w:r><w:t>word</w:t></w:r></w:p>";
+    let footer = format!(
+        r#"<w:ftr xmlns:w="{}">{}</w:ftr>"#,
+        support::W_NS,
+        line.repeat(12)
+    );
+    let bottom = |vertical, footer| {
+        let composed = compose_with(line, Some(&watermark(vertical)), footer);
+        outlines(&composed)[0][3]
+    };
+    let lift = |vertical| bottom(vertical, None) - bottom(vertical, Some(footer.as_str()));
+    assert_eq!(lift("top"), 0);
+    assert!(lift("bottom") > 1000, "{}", lift("bottom"));
+    assert!((lift("bottom") - 2 * lift("center")).abs() <= 1);
 }
