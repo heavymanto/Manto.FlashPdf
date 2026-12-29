@@ -35,6 +35,7 @@ pub mod align;
 pub mod bidi;
 mod box_align;
 mod canonical_page;
+mod cell_box;
 mod cell_clip;
 mod center_tab;
 mod chart;
