@@ -420,6 +420,7 @@ fn place(
             images: Vec::new(),
             math: Vec::new(),
             rotated: text.upward,
+            downward: false,
             checkboxes: Vec::new(),
         },
         background,

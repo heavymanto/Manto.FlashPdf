@@ -1084,6 +1084,7 @@ pub fn assemble_document(
                         let extra = race.refine(&hf_line.line, |font| font);
                         let mut render_line = RenderLine {
                             rotated: false,
+                            downward: false,
                             baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
                             // T27b: the parts keep the T20b/T27a
                             // perimeter - a zone in a part does
@@ -1148,6 +1149,7 @@ pub fn assemble_document(
                 let extra = race.refine(composed, |font| font);
                 RenderLine {
                     rotated: false,
+                    downward: false,
                     baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
                     runs: place_line_reanchors(
                         composed,
@@ -1218,6 +1220,7 @@ pub fn assemble_document(
                     )? {
                         lines.push(RenderLine {
                             rotated: false,
+                            downward: false,
                             baseline_tw: Twips::new(line.baseline_tw),
                             runs: vec![run],
                             images: Vec::new(),
@@ -1471,7 +1474,20 @@ pub fn assemble_document(
                                 .unwrap_or(row);
                             let floor_tw = last.top_tw + last.height_tw
                                 - composed_table.rows[last.row].margin_bottom_tw;
-                            for (pi, li, across_tw) in upward_baselines(text, cell.v_align) {
+                            let first = fragment
+                                .rows
+                                .iter()
+                                .find(|r| (owner..=owner + covered).contains(&r.row))
+                                .unwrap_or(row);
+                            let ceiling_tw = first.top_tw
+                                + composed_table.rows[first.row].border_top_tw
+                                + composed_table.rows[first.row].margin_top_tw;
+                            let seats = if text.down {
+                                downward_baselines(text, cell.v_align)
+                            } else {
+                                upward_baselines(text, cell.v_align)
+                            };
+                            for (pi, li, across_tw) in seats {
                                 let paragraph = &text.paragraphs[pi];
                                 let (composed, flow) =
                                     (&paragraph.lines[li], &paragraph.flow_lines[li]);
@@ -1482,16 +1498,27 @@ pub fn assemble_document(
                                     flow.box_width_tw,
                                     &extra,
                                 );
-                                let baseline_tw = placed.box_tw.x0_tw + across_tw;
+                                let baseline_tw = placed.box_tw.x0_tw
+                                    + if text.down {
+                                        text.width_tw - across_tw
+                                    } else {
+                                        across_tw
+                                    };
                                 for mut run in runs {
                                     let along_tw = run.x_tw.get();
                                     run.font = remap[run.font];
-                                    run.x_tw =
-                                        Twips::new(baseline_tw - run.baseline_offset_tw.get());
+                                    let raised_tw = run.baseline_offset_tw.get();
+                                    let (x_tw, y_tw) = if text.down {
+                                        (baseline_tw + raised_tw, ceiling_tw + along_tw)
+                                    } else {
+                                        (baseline_tw - raised_tw, floor_tw - along_tw)
+                                    };
+                                    run.x_tw = Twips::new(x_tw);
                                     run.baseline_offset_tw = Twips::new(0);
                                     lines.push(RenderLine {
                                         rotated: true,
-                                        baseline_tw: Twips::new(floor_tw - along_tw),
+                                        downward: text.down,
+                                        baseline_tw: Twips::new(y_tw),
                                         runs: vec![run],
                                         images: Vec::new(),
                                         math: Vec::new(),
@@ -1511,6 +1538,7 @@ pub fn assemble_document(
                                 {
                                     lines.push(RenderLine {
                                         rotated: false,
+                                        downward: false,
                                         baseline_tw: Twips::new(floor_tw),
                                         runs: Vec::new(),
                                         images,
@@ -1651,6 +1679,7 @@ pub fn assemble_document(
                         }
                         lines.push(RenderLine {
                             rotated: false,
+                            downward: false,
                             baseline_tw: mantoconvert_units::Twips::new(baseline_tw),
                             runs,
                             images,
@@ -1756,6 +1785,7 @@ pub fn assemble_document(
                             );
                             pdf_out::RenderLine {
                                 rotated: false,
+                                downward: false,
                                 baseline_tw: mantoconvert_units::Twips::new(
                                     tl.line
                                         .runs
@@ -1893,6 +1923,7 @@ pub fn assemble_document(
                                 );
                                 pdf_out::RenderLine {
                                     rotated: false,
+                                    downward: false,
                                     baseline_tw: mantoconvert_units::Twips::new(
                                         tl.line
                                             .runs
@@ -1972,6 +2003,7 @@ pub fn assemble_document(
                                         );
                                         pdf_out::RenderLine {
                                             rotated: false,
+                                            downward: false,
                                             baseline_tw: mantoconvert_units::Twips::new(
                                                 tl.line
                                                     .runs
@@ -3366,13 +3398,16 @@ struct RowAggregates {
     margin_bottom: i32,
 }
 
-/// The text of a `btLr` cell (L-BTLR-BOX, R-18): its lines run up from
+/// The text of a turned cell (L-BTLR-BOX, L-TBRL, R-18): its lines run up from
 /// the floor of the cell - their boxes count from there - and stand
 /// side by side, left to right, across the content width.
 #[derive(Debug, Clone)]
 pub struct UpwardText {
     /// The content width of the cell, in twips.
     pub width_tw: i32,
+    /// L-TBRL: the lines run down from the ceiling instead and follow
+    /// one another from right to left.
+    pub down: bool,
     /// The composed paragraphs, left to right.
     pub paragraphs: Vec<ComposedCellParagraph>,
 }
@@ -9887,8 +9922,9 @@ fn sort_lines(lines: &mut Vec<RenderLine>) {
             Some((key, before))
                 if line.rotated
                     && before.rotated
+                    && before.downward == line.downward
                     && x_of(before) == x_of(&line)
-                    && own < before.baseline_tw.get() =>
+                    && (own < before.baseline_tw.get()) != line.downward =>
             {
                 *key
             }
@@ -9943,6 +9979,8 @@ struct UpwardSeat {
     left_tw: i32,
     width_tw: i32,
     margins: docx_styles::CellMargins,
+    /// L-TBRL: the text runs down.
+    down: bool,
     cond_run: docx_styles::TableCondProps,
     dark_cell: bool,
 }
@@ -10050,6 +10088,109 @@ fn upward_baselines(text: &UpwardText, v_align: docx_model::VAlign) -> Vec<(usiz
         *baseline += shift;
     }
     seats
+}
+
+/// Where the lines of a cell that runs down stand (L-TBRL): paragraph,
+/// line and distance of the baseline from the right of the content box.
+///
+/// The stack is the one of an upright cell, from the right edge on. A line
+/// that would start past the left edge is not drawn, nor is a paragraph
+/// whose spacing alone passes it.
+fn downward_baselines(text: &UpwardText, v_align: docx_model::VAlign) -> Vec<(usize, usize, i32)> {
+    let mut seats: Vec<(usize, usize, i32)> = Vec::new();
+    let mut pen = 0;
+    let mut previous: Option<(&ComposedCellParagraph, LineRule, LineMetrics)> = None;
+    for (pi, paragraph) in text.paragraphs.iter().enumerate() {
+        let rule = match paragraph.line_rule {
+            LineRule::AtLeast { .. } => LineRule::Auto { line: 240 },
+            rule => rule,
+        };
+        let mut above: Option<LineMetrics> = None;
+        let mut drawn = true;
+        for (li, line) in paragraph.flow_lines.iter().enumerate() {
+            let line = ruled_metrics(&paragraph.line_rule, line);
+            pen += match (&above, &previous) {
+                (Some(upper), _) => shaping::line_advance_tw(upper, &line, &rule),
+                (None, Some((host, host_rule, upper))) => {
+                    shaping::boundary_advance_tw(upper, &line, host_rule)
+                        + host.spacing_after_tw.max(0)
+                        + border_bottom_tw(host.border_bottom.as_ref())
+                        + paragraph.spacing_before_tw.max(0)
+                        - contextual_loss_tw(host, paragraph)
+                }
+                (None, None) => paragraph.spacing_before_tw.max(0) + ascent_tw(&line),
+            };
+            let top = pen - ascent_tw(&line);
+            if li == 0 {
+                drawn = top + paragraph.spacing_after_tw.max(0) < text.width_tw;
+            }
+            if drawn && top < text.width_tw {
+                seats.push((pi, li, pen));
+            }
+            above = Some(line);
+        }
+        if let Some(last) = above {
+            previous = Some((paragraph, rule, last));
+        }
+    }
+    if let Some((paragraph, rule, last)) = &previous {
+        pen += descent_tw(last)
+            + exit_lead_tw(rule, last.single_tw, last.single_tw)
+            + paragraph.spacing_after_tw.max(0);
+    }
+    let spare = (text.width_tw - pen).max(0);
+    let shift = match v_align {
+        docx_model::VAlign::Center => spare / 2,
+        docx_model::VAlign::Bottom => spare,
+        _ => 0,
+    };
+    for (_, _, baseline) in &mut seats {
+        *baseline += shift;
+    }
+    seats
+}
+
+/// The metrics of a line without the line gap they hold above the text.
+fn without_gap(mut metrics: LineMetrics, gap_tw: i32) -> LineMetrics {
+    let gap_pt = f64::from(gap_tw) / 20.0;
+    metrics.ascent_pt -= gap_pt;
+    metrics.ambient_ascent_pt -= gap_pt;
+    metrics.single_tw -= gap_tw;
+    metrics.blank_single_tw = (metrics.blank_single_tw - gap_tw).max(0);
+    metrics
+}
+
+/// How a cell turns its text (R-18). A `tbRl` cell with Chinese, Japanese
+/// or Korean text, whose characters stand upright, or with a table in it
+/// is not measured: it stays horizontal and says so.
+fn turned_direction(
+    cell: &TableCell,
+    reasons: &mut Vec<FallbackReason>,
+    location: &str,
+) -> Option<docx_model::TextDirection> {
+    let direction = cell.text_direction?;
+    if direction != docx_model::TextDirection::TopToBottom {
+        return Some(direction);
+    }
+    let plain = cell.content.iter().all(|block| match block {
+        Block::Paragraph(paragraph) => {
+            !paragraph
+                .runs
+                .iter()
+                .flat_map(|run| &run.content)
+                .any(|content| {
+                    matches!(content, RunContent::Text(text)
+                    if text.chars().any(shaping::is_justified_east_asian))
+                })
+        }
+        _ => false,
+    });
+    if plain {
+        return Some(direction);
+    }
+    let feature = Feature::Other("vertical cell text".to_string());
+    push_reason_once(reasons, feature, location);
+    None
 }
 
 /// The part of `after` plus `before` that `w:contextualSpacing` takes
@@ -10185,6 +10326,8 @@ struct CellContext<'a, 'i, 'c> {
     /// headers): the composition breaks against the cell's HEIGHT
     /// (one line per paragraph), never its width.
     rotated: bool,
+    /// L-TBRL (R-18): the lines leave the line gap of their font out.
+    unleaded: bool,
     /// G3 (law L-TBLIND-UNIFIED): the document's legacy
     /// compatibility mode - the nested tables of this cell compose
     /// their borders under the same mode gate as the body.
@@ -10674,6 +10817,7 @@ fn compose_table<'w>(
                 left: cell.cell_margins.left.unwrap_or(margins.left),
                 right: cell.cell_margins.right.unwrap_or(margins.right),
             };
+            let turned = turned_direction(cell, &mut numbering.reasons, &numbering.location);
             let left_pad_tw = cell_margins.left.get().max(half_tw);
             // L-CELLROOM (R-39): what the margins and the first cell's
             // borders take from the width of the text.
@@ -10705,7 +10849,7 @@ fn compose_table<'w>(
                     shd: cell.solid_shd.or(cell.shd).or(band_shd),
                     borders,
                     v_align: cell.v_align,
-                    rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
+                    rotated: turned.is_some(),
                     upward: None,
                     paragraphs: Vec::new(),
                     blocks: Vec::new(),
@@ -10735,7 +10879,7 @@ fn compose_table<'w>(
                     .is_some_and(background_is_dark);
                 // L-BTLR-BOX: the text of a rotated cell waits for the
                 // height of its rows, and never gives one.
-                let upward = cell.text_direction == Some(docx_model::TextDirection::BottomToTop)
+                let upward = turned.is_some()
                     && (cell.content.iter()).all(|block| matches!(block, Block::Paragraph(_)));
                 if upward {
                     upward_seats.push(UpwardSeat {
@@ -10744,6 +10888,7 @@ fn compose_table<'w>(
                         left_tw: start_tw + left_pad_tw,
                         width_tw: (width_tw - left_pad_tw - cell_margins.right.get()).max(0),
                         margins: cell_margins,
+                        down: turned == Some(docx_model::TextDirection::TopToBottom),
                         cond_run: cond_run.clone(),
                         dark_cell,
                     });
@@ -10781,8 +10926,8 @@ fn compose_table<'w>(
                         },
                         cond_run,
                         // C3c (law L-BTLR): the rotated cell flag.
-                        rotated: cell.text_direction
-                            == Some(docx_model::TextDirection::BottomToTop),
+                        rotated: turned.is_some(),
+                        unleaded: false,
                         // G3 (L-TBLIND-UNIFIED): the mode gate rides
                         // the context into the nested compositions.
                         legacy_cellmar,
@@ -10817,7 +10962,7 @@ fn compose_table<'w>(
                     shd: cell.solid_shd.or(cell.shd).or(band_shd),
                     borders,
                     v_align: cell.v_align,
-                    rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
+                    rotated: turned.is_some(),
                     upward: None,
                     paragraphs,
                     blocks,
@@ -11013,6 +11158,7 @@ fn compose_table<'w>(
                 cond_run: seat.cond_run.clone(),
                 // The box is the height already: nothing to widen.
                 rotated: false,
+                unleaded: seat.down,
                 legacy_cellmar,
                 glue_modern,
                 cell_compression,
@@ -11041,6 +11187,7 @@ fn compose_table<'w>(
             .collect();
         cell.upward = Some(UpwardText {
             width_tw: seat.width_tw,
+            down: seat.down,
             paragraphs,
         });
     }
@@ -12873,6 +13020,12 @@ fn compose_cell_paragraph(
         marker.x_offset_tw = marker_x_tw - flow.box_left_tw;
         composed.marker = Some(marker);
     }
+    if ctx.unleaded {
+        for (flow, placed) in flow_lines.iter_mut().zip(&placed_lines) {
+            let gap_tw = walk.line_gap_tw(placed, &mut *fonts)?;
+            flow.metrics = without_gap(flow.metrics, gap_tw);
+        }
+    }
     // C3c (G3, law L-INKSTACK, `TMP\g3\verbale-c3c-l3072.md`): the
     // vertAlign runs' raised ink poking ABOVE the line box top.
     // The L3-072 dagger - a sz-less superscript inheriting a size
@@ -14566,6 +14719,38 @@ impl Walk<'_> {
         let plain = ruled || self.paragraph.after_toc_field;
         let probe = self.paragraph.mark.clone().filter(|_| !plain);
         self.pilcrow_metrics_of(&probe.unwrap_or_default(), table)
+    }
+
+    /// The line gap the metrics of a line hold: the one of its tallest
+    /// run, of the paragraph mark when it has no text.
+    fn line_gap_tw(&self, line: &ComposedLine, table: &mut FontTable) -> Result<i32, EngineError> {
+        let share = |metrics: FontMetrics, units: i16, size_pt: f64| {
+            f64::from(units) / f64::from(metrics.units_per_em) * size_pt
+        };
+        let mut tallest = (f64::NEG_INFINITY, 0.0);
+        for run in &line.runs {
+            let metrics = table.face_metrics(run.font);
+            let gap_pt = share(metrics, metrics.hhea.line_gap, run.size_pt);
+            let ascent_pt = share(metrics, metrics.hhea.ascender, run.size_pt) + gap_pt;
+            if ascent_pt > tallest.0 {
+                tallest = (ascent_pt, gap_pt);
+            }
+        }
+        if line.runs.is_empty() {
+            let props = self.run_props(&self.paragraph.mark.clone().unwrap_or_default());
+            let (_, font) = table.select(
+                self.store,
+                &ldef_family(&props, self.styles),
+                props.bold.unwrap_or(false),
+                props.italic.unwrap_or(false),
+            )?;
+            let metrics = table.face_metrics(font);
+            let size_pt = ldef_size(&props, self.styles);
+            tallest.1 = share(metrics, metrics.hhea.line_gap, size_pt);
+        }
+        // Through sixths of a twip, as the metrics took it in.
+        let sixths = (tallest.1 * 120.0).round();
+        Ok((sixths / 6.0).round() as i32)
     }
 
     /// L-SSIM-002: the pilcrow line of an empty unit a hard line break

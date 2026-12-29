@@ -80,6 +80,7 @@ pub(crate) fn floor_images(
     });
     (!cut.is_empty()).then(|| RenderLine {
         rotated: false,
+        downward: false,
         baseline_tw: Twips::new(floor_tw),
         runs: Vec::new(),
         images: cut,

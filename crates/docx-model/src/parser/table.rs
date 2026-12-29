@@ -1050,6 +1050,7 @@ fn parse_tcpr(
                             cell.text_direction =
                                 match scanner.attribute(&child, "w:val")?.as_deref() {
                                     Some("btLr") => Some(TextDirection::BottomToTop),
+                                    Some("tbRl") => Some(TextDirection::TopToBottom),
                                     Some("lrTb") => None,
                                     _ => {
                                         context.note_unsupported(Feature::Table);

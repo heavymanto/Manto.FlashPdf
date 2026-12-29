@@ -146,6 +146,9 @@ pub enum TextDirection {
     /// `w:val="btLr"`: bottom-to-top, left-to-right - the rotated
     /// vertical text of the matrix headers.
     BottomToTop,
+    /// `w:val="tbRl"`: top-to-bottom, the lines right to left - the
+    /// upright cell turned clockwise (law L-TBRL, R-18).
+    TopToBottom,
 }
 
 /// The per-side cell border declarations of a `w:tcBorders`

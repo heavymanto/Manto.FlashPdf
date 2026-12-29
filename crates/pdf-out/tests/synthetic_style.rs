@@ -98,6 +98,7 @@ fn document(styles: &[SyntheticStyle], rotated: bool) -> RenderDocument {
         pages: vec![RenderPage {
             lines: vec![RenderLine {
                 rotated,
+                downward: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),

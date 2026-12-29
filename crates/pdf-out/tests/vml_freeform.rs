@@ -70,6 +70,7 @@ fn document(freeform: RenderFreeform) -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![pdf_out::RenderLine {
                 rotated: false,
+                downward: false,
                 math: Vec::new(),
                 checkboxes: Vec::new(),
                 images: Vec::new(),

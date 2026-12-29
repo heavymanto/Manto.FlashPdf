@@ -85,6 +85,7 @@ fn face() -> FaceSpec {
 fn image_line(image: usize) -> RenderLine {
     RenderLine {
         rotated: false,
+        downward: false,
         math: Vec::new(),
         baseline_tw: Twips::new(896),
         runs: Vec::new(),
@@ -107,6 +108,7 @@ fn text_line(baseline: i32) -> RenderLine {
     let spec = face();
     RenderLine {
         rotated: false,
+        downward: false,
         math: Vec::new(),
         baseline_tw: Twips::new(baseline),
         runs: vec![PlacedRun {

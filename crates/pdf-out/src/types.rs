@@ -305,6 +305,10 @@ pub struct RenderLine {
     /// advancing UP) - the measured LibreOffice form, one Tm per
     /// glyph.
     pub rotated: bool,
+    /// Whether a `rotated` line turns clockwise instead, the pen going
+    /// down (the `tbRl` cell, law L-TBRL, R-18). Without `rotated` it
+    /// says nothing.
+    pub downward: bool,
     /// The checkbox squares of the line (I-07 amendment, G3, law
     /// L-FORMCHECK): one per legacy `w:checkBox` field that flowed
     /// into this line - an unbreakable atom of the control font's

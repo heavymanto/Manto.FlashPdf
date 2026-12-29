@@ -1041,7 +1041,16 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 } else {
                     x
                 };
-                if rotated {
+                if rotated && line.downward {
+                    content.set_text_matrix([
+                        0.0,
+                        -(run.text_scale as f32),
+                        1.0,
+                        -slant,
+                        vertical_x as f32,
+                        round4(2.0 * x - emit_x) as f32,
+                    ]);
+                } else if rotated {
                     content.set_text_matrix([
                         0.0,
                         run.text_scale as f32,
@@ -1065,7 +1074,11 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     .get(glyph.id)
                     .expect("pass 1 validated every used glyph");
                 content.show(Str(&cid.to_be_bytes()));
-                x = round4(x + glyph.advance_pt);
+                x = if rotated && line.downward {
+                    round4(x - glyph.advance_pt)
+                } else {
+                    round4(x + glyph.advance_pt)
+                };
                 if open_until == Some(index + 1) {
                     content.end_marked_content();
                     open_until = None;
