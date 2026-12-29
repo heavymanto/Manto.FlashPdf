@@ -252,3 +252,44 @@ fn the_direct_aptos_request_reads_the_class() {
         "the theme-only ADV1-B row stays off on the direct path, got {names:?}"
     );
 }
+
+/// L-NAMEDFONT (R-10, `sonda549.py`): in one document the theme reads the
+/// serif default and a run that names the family reads its class.
+#[test]
+fn a_named_family_reads_its_class_beside_the_theme() {
+    let styles = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+        r#"<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"/>"#,
+        r#"</w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#,
+    );
+    let theme = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#,
+        r#"<a:themeElements><a:fontScheme name="T">"#,
+        r#"<a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>"#,
+        r#"<a:minorFont><a:latin typeface="Aptos"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont>"#,
+        r#"</a:fontScheme></a:themeElements></a:theme>"#,
+    );
+    let names = |installed: bool| {
+        let dir = TempDir::new("ftctx-named");
+        park(&dir);
+        if installed {
+            dir.write("c-aptos.ttf", &family_face("Aptos"));
+        }
+        let body = plain_paragraph().to_string() + &family_paragraph("Aptos");
+        let spec = DocxSpec::a4(&[])
+            .with_extra_body(&body)
+            .with_styles(styles)
+            .with_theme(theme)
+            .with_font_table(&font_table(&voice_entry("Aptos", "swiss")));
+        let composed = compose(&dir, spec);
+        font_names(&composed)
+            .iter()
+            .map(|name| name.split('-').next().unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(false), ["LiberationSerif", "LiberationSans"]);
+    assert_eq!(names(true), ["Aptos"]);
+}
