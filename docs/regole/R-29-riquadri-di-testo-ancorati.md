@@ -314,3 +314,10 @@ riquadro disegnato resta quello dichiarato.
 Un fondo `a:sysClr` si dipinge col valore salvato nel file (`lastClr`), come un `a:srgbClr` con lo stesso esadecimale. Misura: L5-217,
 pagina 5, riquadro con `window`/`FFFFFF`: LibreOffice lo riempie di bianco e la filigrana dietro non si vede. Prova:
 `engine/tests/anchored_box.rs::a_system_colour_reads_its_last_value`.
+
+## L-ROUNDBOTTOM: gli angoli tondi e il testo centrato o in basso
+
+Stato: ratificata (29 dic 2026, delega del committente). Sonde `sonda559.py` e `sonda560.py`, LibreOffice 26.2.7.3.
+
+Il margine dell'angolo, `r * (1 - sqrt(1/2))`, vale anche in basso: il testo centrato sta dove starebbe in un rettangolo, quello in basso
+sale di un margine. Documento: L5-107 (il diagramma di pagina 1). Prova: `engine/tests/roundrect_inset.rs`.
