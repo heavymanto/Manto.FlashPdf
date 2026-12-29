@@ -106,7 +106,7 @@ finiva sul margine sinistro, sopra le altre. Documenti: L5-144 (nessuna parola p
 
 - `tblpXSpec="inside"` e `"outside"`: a pagina 1 LibreOffice le tratta come `left`; le pagine pari non sono misurate.
 - **Due flottanti che si toccano**: LibreOffice sposta la seconda di lato (`sonda545.py`, casi `tre`), noi le sovrapponiamo.
-- Testo accanto a `left` e `right` con bordo sottile: l'ultima riga prima del fondo della tabella scarta (`sonda545.py`, 6 casi).
+- Testo accanto a `left` e `right` con bordo sottile: l'ultima riga prima del fondo della tabella scarta (`sonda545.py`, 10 casi).
 
 - **Tabella ancorata alla pagina o al margine in verticale** che entra nella colonna: LibreOffice tiene il testo accanto, noi lo mandiamo
   sotto o, con `horzAnchor="margin"` e `vertAnchor="page"`, non lo spostiamo. Con `vertAnchor="margin"` contiamo ancora dal testo.
