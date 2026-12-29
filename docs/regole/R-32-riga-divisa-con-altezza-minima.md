@@ -287,8 +287,10 @@ Da L4-91. Una tabella flottante con `w:vertAnchor="page"` comincia a `w:tblpY` d
 che entravano intere; una riga divisa si fermava sempre al margine.
 
 Evidenza: `sonda536.py` (da 30 a 34 casi uguali su 54) e `sonda537.py` (da 34 a 56 su 64). Con l'ancora alla pagina le righe cadono
-tutte sulla pagina giusta: gli scarti rimasti riguardano solo l'ordine fra due paragrafi alla stessa altezza circa. Test:
+tutte sulla pagina giusta. Test:
 `engine/tests/page_float_bottom.rs`, `layout/tests/rowfit_bottom.rs`.
 
-**Lacuna:** con `w:vertAnchor="margin"` LibreOffice parte dal margine superiore della pagina; qui la tabella parte ancora dal testo
+**Lacune:** il paragrafo che segue una tabella ancorata alla pagina o al margine e divisa fra due pagine sta, in LibreOffice, in cima
+alla pagina dopo, accanto alla tabella; qui finisce sotto (tutti gli 88 casi ancorati alla pagina e i 12 ancorati al margine; con l'ancora
+`text` è giusto). È la lacuna già scritta in R-21. Con `w:vertAnchor="margin"` LibreOffice parte dal margine superiore della pagina; qui la tabella parte ancora dal testo
 (12 casi di `sonda536.py`).
