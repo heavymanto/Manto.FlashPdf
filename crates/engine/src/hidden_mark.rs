@@ -12,14 +12,16 @@
 //! (`w:pPr/w:rPr/w:vanish`) and that carries text joins the NEXT
 //! paragraph on one line. The merged paragraph keeps the properties of
 //! the hidden one, unless `w:specVanish` makes it a run-in: then the
-//! next one rules (law L-RUNIN, R-48).
+//! next one rules (law L-RUNIN, R-48). With no text at all the paragraph
+//! is gone, its spaces and its box included (law L-HIDDENEMPTY).
 
 use docx_model::{Block, BreakKind, Document, Paragraph, RunContent};
+use docx_styles::Styles;
 
 /// Joins every hidden-mark paragraph that carries content onto the
 /// following paragraph of the same block list. Pure: the input is
-/// consumed and a new block list returned. Table blocks and empty
-/// hidden marks are left as they are.
+/// consumed and a new block list returned. Table blocks are left as they
+/// are and so are the empty hidden marks, see [`drop_empty_marks`].
 pub fn join_hidden_marks(blocks: Vec<Block>) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::with_capacity(blocks.len());
     let mut pending: Option<Paragraph> = None;
@@ -111,4 +113,70 @@ pub fn join_document(document: &mut Document) {
         let body = std::mem::take(&mut section.body);
         section.body = join_hidden_marks(body);
     }
+}
+
+/// L-HIDDENEMPTY (R-48): takes the empty paragraphs with a hidden mark out
+/// of the document, the cells and the header and footer parts included.
+pub(crate) fn drop_empty_marks(document: &mut Document, styles: &Styles) {
+    for section in &mut document.sections {
+        drop_from(&mut section.body, styles);
+    }
+    for part in document.header_footer_parts.values_mut() {
+        drop_from(&mut part.blocks, styles);
+        let mut index = 0;
+        while index < part.paragraphs.len() && part.paragraphs.len() > 1 {
+            if is_gone(&part.paragraphs[index], styles) {
+                part.paragraphs.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+    }
+}
+
+fn drop_from(blocks: &mut Vec<Block>, styles: &Styles) {
+    let mut out: Vec<Block> = Vec::with_capacity(blocks.len());
+    let mut pending = std::mem::take(blocks).into_iter().peekable();
+    while let Some(mut block) = pending.next() {
+        match &mut block {
+            Block::Table(table) => {
+                let cells = table.rows.iter_mut().flat_map(|row| &mut row.cells);
+                cells.for_each(|cell| drop_from(&mut cell.content, styles));
+            }
+            // A floating table hangs from the paragraph below it, which
+            // keeps its line.
+            Block::Paragraph(_) if matches!(out.last(), Some(Block::Table(table)) if table.props.floating.is_some()) =>
+                {}
+            Block::Paragraph(paragraph) if is_gone(paragraph, styles) => {
+                let turns = styles.resolve_paragraph(paragraph).page_break_before == Some(true);
+                match pending.peek_mut() {
+                    // The paragraph below takes the page break over.
+                    Some(Block::Paragraph(next)) => {
+                        if turns {
+                            next.props.page_break_before = Some(true);
+                        }
+                        continue;
+                    }
+                    Some(_) if !turns => continue,
+                    // A list ends with a paragraph and is never empty.
+                    None if !turns && matches!(out.last(), Some(Block::Paragraph(_))) => continue,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        out.push(block);
+    }
+    *blocks = out;
+}
+
+/// An item of a list stays: its number counts (declared gap).
+fn is_gone(paragraph: &Paragraph, styles: &Styles) -> bool {
+    let mark = paragraph.mark.as_ref();
+    paragraph.runs.is_empty()
+        && mark.is_some_and(|mark| mark.hidden && !mark.run_in)
+        && styles
+            .resolve_paragraph(paragraph)
+            .numbering
+            .is_none_or(|numbering| numbering.num_id == 0)
 }
