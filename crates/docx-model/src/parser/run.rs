@@ -3103,7 +3103,7 @@ fn parse_wps_choice(
     group_textboxes: &mut Vec<Textbox>,
     group_lines: &mut Vec<WpgLine>,
     ink: &mut bool,
-) -> Result<bool, ModelError> {
+) -> Result<(), ModelError> {
     let depth = scanner.depth;
     let mut position = TextboxPosition {
         inset_left_tw: 144,
@@ -3126,10 +3126,6 @@ fn parse_wps_choice(
     // the anchor flags the image channel reads.
     let mut group_anchor = GroupAnchor::default();
     let mut in_anchor = false;
-    // G3 (law L-CLASSSKIP): the Purview sensitivity marker found on
-    // `wp:docPr` - the caller skips the WHOLE AlternateContent
-    // wrapper (the fallback pict included), silently.
-    let mut classification = false;
     // G3 (lotto 32, law INLINE-WPS): the `wp:inline` wrapper was seen
     // - the shape is an as-character object. The flag gates every
     // new parse branch below so the ANCHORED choice path stays
@@ -3283,49 +3279,7 @@ fn parse_wps_choice(
                         }
                         scanner.skip_content(element_empty)?;
                     }
-                    "wp:docPr" => {
-                        // G3 (law L-CLASSSKIP): the Purview
-                        // sensitivity marker - an `a:ext` with the
-                        // reserved GUID uri inside `wp:docPr` - makes
-                        // the WHOLE AlternateContent wrapper
-                        // invisible: LibreOffice renders nothing on
-                        // all 12 carrier documents while we drew the
-                        // marking as extra misplaced rows (the
-                        // verbale's L4-096). The scan reads the
-                        // docPr children for the ext; the flag
-                        // propagates to the wrapper, which skips
-                        // silently - no content, no honest reason,
-                        // exactly as if the marker never existed.
-                        if !element_empty {
-                            let docpr_depth = scanner.depth;
-                            loop {
-                                let event = scanner.next()?;
-                                let inner_empty = matches!(event, Event::Empty(_));
-                                match event {
-                                    Event::Start(ref element) | Event::Empty(ref element) => {
-                                        if element.name().as_ref() == "a:ext" {
-                                            if scanner.attribute(element, "uri")?.as_deref()
-                                                == Some("{5AE41FA2-C0FF-4470-9BD4-5FADCA87CBE2}")
-                                            {
-                                                classification = true;
-                                            }
-                                            // consume the payload (the
-                                            // aclsh:classification child)
-                                            scanner.skip_content(inner_empty)?;
-                                        }
-                                        // the extLst and any other container
-                                        // stay transparent: their children
-                                        // flow as their own events.
-                                    }
-                                    Event::End(_) if scanner.depth < docpr_depth => {
-                                        break;
-                                    }
-                                    Event::Eof => return Err(scanner.xml_error()),
-                                    _ => {}
-                                }
-                            }
-                        }
-                    }
+                    "wp:docPr" => scanner.skip_content(element_empty)?,
                     // The wrapper elements stay transparent: their
                     // children (the anchor, the shape) flow as their
                     // own events.
@@ -3821,62 +3775,57 @@ fn parse_wps_choice(
     // L5-187) consume flow through the shape line with no text at
     // all.
     let inline_shape = saw_wp_inline && saw_wps_shape;
-    if classification {
-        // G3 (law L-CLASSSKIP): the marker discards the choice too.
-        *choice = None;
-    } else {
-        // G3 (lotto 33, law L-ANCSHAPE-CELL): the Choice data
-        // collects REGARDLESS of the serving condition - a painted
-        // shape with no textbox still owns its paint and preset
-        // (the stamp on the winning fallback twin), and a non-rect
-        // preset keeps its typed reason even unserved. Only the
-        // no-fallback path reads `served`.
-        position.inline = inline_shape;
-        position.rotation_60000 = rotation_60000;
-        let served = seen_shape
-            || wrap != AnchorWrap::None
-            || inline_shape
-            || matches!(prst_geom.as_deref(), Some("straightConnector1" | "line"));
-        position.wrap = wrap;
-        // L-ROUNDBOX: only these presets have the round outline.
-        let round_adj = match prst_geom.as_deref() {
-            Some("roundRect") => Some(round_adj.unwrap_or(16_667)),
-            Some("flowChartAlternateProcess") => Some(16_667),
-            _ => None,
-        };
-        let free = !inline_shape && position.wrap == AnchorWrap::None && rotation_60000 == 0;
-        let block_arrow = prst_geom
-            .as_deref()
-            .filter(|_| free && paragraphs.is_empty() && blocks.is_empty())
-            .and_then(|preset| {
-                let size = (f64::from(position.width_tw), f64::from(position.height_tw));
-                block_arrow(preset, arrow_adj, size, (flip_h, flip_v))
-            });
-        let served = served || block_arrow.is_some();
-        *choice = Some(WpsChoice {
-            position,
-            block_arrow,
-            paragraphs,
-            blocks,
-            fill,
-            stroke,
-            stroke_width_tw,
-            prst_geom,
-            round_adj,
-            line_start,
-            line_end,
-            flip_h,
-            flip_v,
-            stroke_explicit,
-            style_scheme,
-            style_line,
-            style_effect,
-            shadow,
-            served,
-            inline_group,
+    // G3 (lotto 33, law L-ANCSHAPE-CELL): the Choice data
+    // collects REGARDLESS of the serving condition - a painted
+    // shape with no textbox still owns its paint and preset
+    // (the stamp on the winning fallback twin), and a non-rect
+    // preset keeps its typed reason even unserved. Only the
+    // no-fallback path reads `served`.
+    position.inline = inline_shape;
+    position.rotation_60000 = rotation_60000;
+    let served = seen_shape
+        || wrap != AnchorWrap::None
+        || inline_shape
+        || matches!(prst_geom.as_deref(), Some("straightConnector1" | "line"));
+    position.wrap = wrap;
+    // L-ROUNDBOX: only these presets have the round outline.
+    let round_adj = match prst_geom.as_deref() {
+        Some("roundRect") => Some(round_adj.unwrap_or(16_667)),
+        Some("flowChartAlternateProcess") => Some(16_667),
+        _ => None,
+    };
+    let free = !inline_shape && position.wrap == AnchorWrap::None && rotation_60000 == 0;
+    let block_arrow = prst_geom
+        .as_deref()
+        .filter(|_| free && paragraphs.is_empty() && blocks.is_empty())
+        .and_then(|preset| {
+            let size = (f64::from(position.width_tw), f64::from(position.height_tw));
+            block_arrow(preset, arrow_adj, size, (flip_h, flip_v))
         });
-    }
-    Ok(classification)
+    let served = served || block_arrow.is_some();
+    *choice = Some(WpsChoice {
+        position,
+        block_arrow,
+        paragraphs,
+        blocks,
+        fill,
+        stroke,
+        stroke_width_tw,
+        prst_geom,
+        round_adj,
+        line_start,
+        line_end,
+        flip_h,
+        flip_v,
+        stroke_explicit,
+        style_scheme,
+        style_line,
+        style_effect,
+        shadow,
+        served,
+        inline_group,
+    });
+    Ok(())
 }
 
 /// The fill color of one `a:solidFill` (G3, lotto 32, law INLINE-WPS):
@@ -4587,10 +4536,6 @@ fn parse_alternate_content(
     let mut group_images: Vec<ImageRef> = Vec::new();
     let mut group_textboxes: Vec<Textbox> = Vec::new();
     let mut group_lines: Vec<WpgLine> = Vec::new();
-    // G3 (law L-CLASSSKIP): the Purview marker on the Choice's
-    // docPr skips the WHOLE wrapper - the fallback pict included -
-    // silently (no content, no honest reason).
-    let mut classification = false;
     // G3 (lotto 26, law L-INK-DRAWING): the Choice carries a
     // wordprocessingInk content part - the wrapper skips its VML
     // fallback (dead markup for the reference) and keeps the honest
@@ -4609,7 +4554,7 @@ fn parse_alternate_content(
                         if element_empty {
                             scanner.skip_content(true)?;
                         } else {
-                            classification = parse_wps_choice(
+                            parse_wps_choice(
                                 scanner,
                                 context,
                                 &mut choice,
@@ -4651,7 +4596,6 @@ fn parse_alternate_content(
                         // renders exactly the Choice's pic: L5-170,
                         // 17 couples, 19 usi).
                         if ink_wrapper
-                            || classification
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.wrap != AnchorWrap::None)
@@ -4773,7 +4717,7 @@ fn parse_alternate_content(
     // of it is drawn.
     let group_seat = choice
         .as_ref()
-        .filter(|wps| wps.inline_group && !classification)
+        .filter(|wps| wps.inline_group)
         .map(|wps| Textbox {
             paragraphs: Vec::new(),
             blocks: Vec::new(),
@@ -4837,6 +4781,19 @@ fn parse_alternate_content(
         }
         textbox.position.fits_text |= wps.position.fits_text;
         textbox.position.effect_extent = wps.position.effect_extent;
+        // L-BOXALIGN (R-29): the Choice owns the alignments; the style of
+        // the twin names the horizontal ones alone.
+        let seat = &wps.position;
+        let on_page =
+            |relative| matches!(relative, TextboxRelative::Page | TextboxRelative::Margin);
+        if !seat.inline && seat.h_align.is_some() && on_page(seat.h_relative) {
+            textbox.position.h_align = seat.h_align.clone();
+            textbox.position.h_relative = seat.h_relative;
+        }
+        if !seat.inline && seat.v_align.is_some() && on_page(seat.v_relative) {
+            textbox.position.v_align = seat.v_align.clone();
+            textbox.position.v_relative = seat.v_relative;
+        }
         // L-BOXTURN (R-17): the Choice owns the turn; the `rotation` of
         // the VML style alone turns nothing.
         if !wps.position.inline {
@@ -4864,12 +4821,7 @@ fn parse_alternate_content(
         }
     }
     if !found_pict {
-        if classification {
-            // G3 (law L-CLASSSKIP): the marker never existed as far
-            // as the output is concerned - no run content, no
-            // honest reason (LibreOffice renders nothing on all 12
-            // carrier documents).
-        } else if ink_wrapper {
+        if ink_wrapper {
             // G3 (lotto 26, law L-INK-DRAWING): the ink annotation
             // renders no content (the strokes are not in the
             // vocabulary, the EMF fallback is dead markup) and

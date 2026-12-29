@@ -33,6 +33,7 @@
 
 pub mod align;
 pub mod bidi;
+mod box_align;
 mod canonical_page;
 mod chart;
 mod clear_break;

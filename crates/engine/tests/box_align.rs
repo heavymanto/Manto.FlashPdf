@@ -35,7 +35,7 @@ struct Shape {
     fits: bool,
 }
 
-/// The box and the baseline of its text, page absolute.
+/// The box on the page and the baseline of its text in the box.
 fn place(shape: &Shape) -> (i32, i32, i32, i32) {
     let axis = |name: &str, (from, value): (&str, &str)| {
         let seat = match value.parse::<i32>() {
@@ -45,21 +45,32 @@ fn place(shape: &Shape) -> (i32, i32, i32, i32) {
         format!(r#"<wp:position{name} relativeFrom="{from}">{seat}</wp:position{name}>"#)
     };
     let text = r#"<w:txbxContent><w:p><w:r><w:t>mark</w:t></w:r></w:p></w:txbxContent>"#;
+    // The twin repeats the offsets of the shape, never its alignments.
+    let twin = if shape.down.1.parse::<i32>().is_ok() {
+        "<mc:Fallback/>".to_owned()
+    } else {
+        format!(
+            concat!(
+                r#"<mc:Fallback><w:pict><v:shape style="position:absolute;"#,
+                r#"margin-left:0;margin-top:0;width:100pt;height:50pt;"#,
+                r#"mso-position-horizontal-relative:page;mso-position-vertical-relative:page">"#,
+                r#"<v:textbox inset="0,0,0,0">{}</v:textbox></v:shape></w:pict></mc:Fallback>"#
+            ),
+            text
+        )
+    };
     let run = format!(
         concat!(
             r#"<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor"#,
             r#" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1""#,
             r#" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
             r#"<wp:simplePos x="0" y="0"/>{}{}<wp:extent cx="{}" cy="{}"/><wp:wrapNone/>"#,
-            r#"<wp:docPr id="1" name="b"/><a:graphic><a:graphicData uri="wps"><wps:wsp>"#,
+            r#"<wp:docPr id="1" name="b"/><a:graphic><a:graphicData"#,
+            r#" uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>"#,
             r#"<wps:cNvSpPr txBox="1"/><wps:spPr><a:prstGeom prst="rect"/></wps:spPr>"#,
             r#"<wps:txbx>{}</wps:txbx><wps:bodyPr lIns="0" tIns="0" rIns="0" bIns="0">{}"#,
             r#"</wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing>"#,
-            r#"</mc:Choice><mc:Fallback><w:pict><v:shape style="position:absolute;"#,
-            r#"margin-left:0;margin-top:0;width:100pt;height:50pt;"#,
-            r#"mso-position-horizontal-relative:page;mso-position-vertical-relative:page">"#,
-            r#"<v:textbox inset="0,0,0,0">{}</v:textbox></v:shape></w:pict></mc:Fallback>"#,
-            r#"</mc:AlternateContent></w:r>"#
+            r#"</mc:Choice>{}</mc:AlternateContent></w:r>"#
         ),
         axis("H", shape.across),
         axis("V", shape.down),
@@ -67,7 +78,7 @@ fn place(shape: &Shape) -> (i32, i32, i32, i32) {
         SIZE.1 * 635,
         text,
         if shape.fits { "<a:spAutoFit/>" } else { "" },
-        text
+        twin
     );
     let styles = format!(
         concat!(
@@ -123,7 +134,7 @@ fn place(shape: &Shape) -> (i32, i32, i32, i32) {
         shape.x_tw.get(),
         shape.y_tw.get(),
         shape.height_tw.get(),
-        line.baseline_tw.get() + line.runs[0].baseline_offset_tw.get(),
+        line.baseline_tw.get(),
     )
 }
 
@@ -181,7 +192,7 @@ fn the_text_keeps_clear_of_the_aligned_edge() {
             if value == "bottom" {
                 assert_eq!(y + height, PAGE.1, "{part}");
             }
-            text - y
+            text
         };
         let plain = inner("500");
         assert_eq!(inner("center"), plain, "{part}");
