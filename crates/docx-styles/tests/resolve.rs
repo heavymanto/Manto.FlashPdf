@@ -318,9 +318,10 @@ fn border_theme_color_without_val_is_noted() {
 }
 
 #[test]
-fn explicit_ascii_wins_over_theme_reference() {
-    // R-01 D1: an explicit ascii slot beats the theme reference,
-    // both when the style declares it and when the run does.
+fn the_theme_reference_wins_over_the_explicit_ascii() {
+    // L-ASCIITHEME (L4-138, `sonda524.py`): inside one `w:rFonts` the
+    // theme reference beats the name, in the style and on the run; an
+    // unknown reference leaves the name, and so does a level above.
     let extra = concat!(
         r#"<w:style w:type="paragraph" w:styleId="GeorgiaBody">"#,
         r#"<w:name w:val="GeorgiaBody"/><w:basedOn w:val="Normal"/>"#,
@@ -329,14 +330,22 @@ fn explicit_ascii_wins_over_theme_reference() {
     let (document, styles) = resolve_with(
         concat!(
             r#"<w:p><w:pPr><w:pStyle w:val="GeorgiaBody"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>"#,
-            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Trebuchet MS"/></w:rPr><w:t>b</w:t></w:r></w:p>"#,
+            r#"<w:p><w:pPr><w:pStyle w:val="GeorgiaBody"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Trebuchet MS"/></w:rPr><w:t>b</w:t></w:r></w:p>"#,
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Georgia" w:asciiTheme="majorHAnsi"/></w:rPr><w:t>c</w:t></w:r></w:p>"#,
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Georgia" w:asciiTheme="none"/></w:rPr><w:t>d</w:t></w:r></w:p>"#,
         ),
         &base_styles(extra),
     );
-    let styled = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
-    assert_eq!(styled.font_family.as_deref(), Some("Georgia"));
-    let direct = styles.resolve_run(paragraph(&document, 1), &paragraph(&document, 1).runs[0]);
-    assert_eq!(direct.font_family.as_deref(), Some("Trebuchet MS"));
+    let family = |index| {
+        let paragraph = paragraph(&document, index);
+        styles
+            .resolve_run(paragraph, &paragraph.runs[0])
+            .font_family
+    };
+    assert_eq!(family(0).as_deref(), Some("Cambria"));
+    assert_eq!(family(1).as_deref(), Some("Trebuchet MS"));
+    assert_eq!(family(2).as_deref(), Some("Calibri"));
+    assert_eq!(family(3).as_deref(), Some("Georgia"));
 }
 
 #[test]
