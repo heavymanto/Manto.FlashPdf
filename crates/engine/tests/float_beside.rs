@@ -486,3 +486,16 @@ fn a_table_in_the_margin_counts_from_the_top_margin() {
     };
     assert_eq!(first_row("margin", 500), first_row("page", 1500));
 }
+
+#[test]
+fn a_table_in_the_margin_keeps_the_reach_of_the_one_before() {
+    // L-FLOATCLEAR: the first table ends above the text, the second one
+    // stands in the margin and reaches far below.
+    let above = float(3000, 1000, 1).replace(
+        r#"w:vertAnchor="text""#,
+        r#"w:horzAnchor="page" w:vertAnchor="page""#,
+    );
+    let two = |second: &str| last(format!("{above}{second}"), &par("", WORD));
+    assert_eq!(two(""), (2, 1));
+    assert_eq!(two(&anchored("page", "page", 9906 + 180, 1000)), (2, 1));
+}
