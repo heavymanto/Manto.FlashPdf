@@ -8542,6 +8542,20 @@ fn compose_hf_lines(
             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
             continue;
         }
+        if mixes_images_and_text(&kept) {
+            let lines = part_image_rows(
+                &walk,
+                &kept,
+                resolved.line_spacing,
+                glue_final,
+                table,
+                &mut |image| Ok(images.intern(package, image, name, fallback_reasons)?),
+            )?;
+            for (flow, line) in lines {
+                stack.push(StackUnit::Line(Box::new((rhythm_index, flow, line))));
+            }
+            continue;
+        }
         // L-HFANCHORLINE (R-33): the mark's line of an anchor-only paragraph
         // comes once, and never beside an inline picture's own.
         let lineless = |number: usize| {
@@ -12622,52 +12636,14 @@ fn compose_cell_paragraph(
             )?;
             if first_fits {
                 let (add_flow, add) = grafted.remove(0);
-                let run_base = placed_lines[index].runs.len();
-                let glyph_base = placed_lines[index].glyphs.len();
-                placed_lines[index].runs.extend(add.runs);
-                for mut glyph in add.glyphs {
-                    glyph.run += run_base;
-                    placed_lines[index].glyphs.push(glyph);
-                }
-                for mut span in add.actual {
-                    span.start += glyph_base;
-                    span.end += glyph_base;
-                    placed_lines[index].actual.push(span);
-                }
-                for mut used in add.uses {
-                    used.index += glyph_base;
-                    placed_lines[index].uses.push(used);
-                }
-                // G3 (law L-FORMCHECK): the merged line keeps the
-                // post's checkbox marks - the glyph indices rebase
-                // onto the receiving line like the spans and the uses.
-                for mut mark in add.checkboxes {
-                    mark.glyph_index += glyph_base;
-                    placed_lines[index].checkboxes.push(mark);
-                }
-                placed_lines[index].width_pt += add.width_pt;
-                if merged_compressed
-                    && placed_lines[index].width_pt > f64::from(box_w) / 20.0 + 1e-9
-                {
-                    placed_lines[index].compressed = true;
-                }
-                if from_image {
-                    // L-IMGLINE: the text starts at the edge of the image.
-                    stand_in_row(&mut placed_lines[index]);
-                    placed_lines[index].anchors.push(LineAnchor {
-                        glyph_index: glyph_base,
-                        x_offset_tw: round_twips(fill_pt),
-                    });
-                    // L-IMGSTRUT (R-43): no room is left below the image.
-                    if flow_lines[index].image_height_tw.is_some() {
-                        let metrics = &mut flow_lines[index].metrics;
-                        metrics.descent_pt = 0.0;
-                        metrics.single_tw = 0;
-                    }
-                }
-                // The merged line's last-line state follows the
-                // post's first line (the T29c v2 law).
-                placed_lines[index].last_line = add.last_line;
+                join_text(
+                    &mut flow_lines[index],
+                    &mut placed_lines[index],
+                    add,
+                    box_w,
+                    merged_compressed,
+                    from_image,
+                );
                 if let Some((ascent_pt, descent_pt)) = math_seats.join_text(
                     index,
                     (add_flow.metrics.ascent_pt, add_flow.metrics.descent_pt),
@@ -17506,6 +17482,201 @@ fn stand_in_row(line: &mut ComposedLine) {
         }
         pen_tw += image.dist_left_tw + image.width_tw + image.dist_right_tw;
     }
+}
+
+/// Append the text of `add` to a line that ends with a zone, or with an
+/// image when `from_image`; the caller merges the metrics.
+fn join_text(
+    flow: &mut LineFlow,
+    line: &mut ComposedLine,
+    add: ComposedLine,
+    box_width_tw: i32,
+    compressed: bool,
+    from_image: bool,
+) {
+    let fill_pt = line.width_pt;
+    let run_base = line.runs.len();
+    let glyph_base = line.glyphs.len();
+    line.runs.extend(add.runs);
+    for mut glyph in add.glyphs {
+        glyph.run += run_base;
+        line.glyphs.push(glyph);
+    }
+    for mut span in add.actual {
+        span.start += glyph_base;
+        span.end += glyph_base;
+        line.actual.push(span);
+    }
+    for mut used in add.uses {
+        used.index += glyph_base;
+        line.uses.push(used);
+    }
+    // G3 (law L-FORMCHECK): the merged line keeps the checkbox marks, on
+    // the glyphs of the receiving line.
+    for mut mark in add.checkboxes {
+        mark.glyph_index += glyph_base;
+        line.checkboxes.push(mark);
+    }
+    line.width_pt += add.width_pt;
+    if compressed && line.width_pt > f64::from(box_width_tw) / 20.0 + 1e-9 {
+        line.compressed = true;
+    }
+    if from_image {
+        // L-IMGLINE: the text starts at the edge of the image.
+        stand_in_row(line);
+        line.anchors.push(LineAnchor {
+            glyph_index: glyph_base,
+            x_offset_tw: round_twips(fill_pt),
+        });
+        // L-IMGSTRUT (R-43): no room is left below the image.
+        if flow.image_height_tw.is_some() {
+            flow.metrics.descent_pt = 0.0;
+            flow.metrics.single_tw = 0;
+        }
+    }
+    line.last_line = add.last_line;
+}
+
+/// Whether the inline images and the text of a part paragraph share their
+/// lines (law L-HFIMGTEXT, R-30). Tabs, notes and anchored objects keep the
+/// lines of their own.
+fn mixes_images_and_text(segments: &[&Segment<'_>]) -> bool {
+    let plain = |chunk: &Chunk<'_>| !chunk.tab && chunk.ptab.is_none() && chunk.note.is_none();
+    let inline = |image: &ImageRef| matches!(image.wrap, WrapKind::Inline) && !image.group_member;
+    segments.iter().any(|segment| segment.image.is_some())
+        && segments.iter().any(|segment| {
+            segment
+                .chunks
+                .iter()
+                .any(|chunk| !chunk.text.trim().is_empty())
+        })
+        && segments.iter().all(|segment| {
+            segment.image.as_ref().is_none_or(inline) && segment.chunks.iter().all(plain)
+        })
+}
+
+/// The lines of such a paragraph, by the laws of the cells (R-30). `intern`
+/// gives the picture of an image, `None` when it cannot be drawn.
+fn part_image_rows(
+    walk: &Walk<'_>,
+    segments: &[&Segment<'_>],
+    spacing: Option<LineSpacing>,
+    glue_final: bool,
+    table: &mut FontTable,
+    intern: &mut dyn FnMut(&ImageRef) -> Result<Option<usize>, EngineError>,
+) -> Result<SegmentLines, EngineError> {
+    let mut flows: Vec<LineFlow> = Vec::new();
+    let mut lines: Vec<ComposedLine> = Vec::new();
+    let mut after_text: Option<(usize, i32)> = None;
+    let mut after_image: Option<(usize, i32)> = None;
+    let mut blank_tw = 0;
+    for (number, segment) in segments.iter().enumerate() {
+        if segment.after_line_break || segment.after_page_break {
+            after_text = None;
+            after_image = None;
+        }
+        if let Some(image) = &segment.image {
+            let Some(index) = intern(image)? else {
+                let (flow, line) = walk.pilcrow(table)?;
+                flows.push(flow);
+                lines.push(line);
+                (after_text, after_image) = (None, None);
+                continue;
+            };
+            let (flow, line) = walk.image_line(
+                index,
+                emu_to_twips(image.dimensions.width.get()),
+                emu_to_twips(image.dimensions.height.get()),
+                emu_to_twips(image.dist_left.get()),
+                emu_to_twips(image.dist_right.get()),
+                image.src_rect,
+                spacing,
+                None,
+                table,
+            )?;
+            let blanks = std::mem::take(&mut blank_tw);
+            let joined = if let Some((at, width_tw)) = after_image {
+                join_image_row(
+                    &mut flows[at],
+                    &mut lines[at],
+                    &flow,
+                    &line,
+                    width_tw,
+                    blanks,
+                )
+            } else if let Some((at, width_tw)) = after_text.take() {
+                let joined = join_image_after_text(
+                    &mut flows[at],
+                    &mut lines[at],
+                    &flow,
+                    &line,
+                    width_tw,
+                    false,
+                );
+                after_image = joined.then_some((at, width_tw));
+                joined
+            } else {
+                false
+            };
+            if !joined {
+                after_image = Some((flows.len(), flow.box_width_tw));
+                flows.push(flow);
+                lines.push(line);
+            }
+            continue;
+        }
+        let blank = segment.chunks.is_empty() || segment.is_space_only();
+        if blank && !segment.closes_page && number > 0 && segments[number - 1].image.is_some() {
+            // L-IMGFLOW: before another image the blanks keep their width.
+            let next = segments.get(number + 1);
+            if segment.is_space_only() && next.is_some_and(|next| next.image.is_some()) {
+                blank_tw = walk.blanks_width_tw(&segment.chunks, table)?;
+            }
+            continue;
+        }
+        let last = glue_final && number + 1 == segments.len();
+        let mut texts = None;
+        if let Some((at, width_tw)) = after_image.take() {
+            let room_pt = (f64::from(width_tw) / 20.0 - lines[at].width_pt).max(0.0);
+            let (mut beside, fits, compressed) = compose_beside(
+                walk,
+                &segment.chunks,
+                &lines[at],
+                room_pt,
+                walk.compression(),
+                table,
+                last,
+            )?;
+            if fits {
+                let (flow, line) = beside.remove(0);
+                join_text(
+                    &mut flows[at],
+                    &mut lines[at],
+                    line,
+                    width_tw,
+                    compressed,
+                    true,
+                );
+                flows[at].metrics = merge_metrics(flows[at].metrics, flow.metrics);
+                texts = Some(beside);
+            } else {
+                lines[at].last_line = false;
+            }
+        }
+        let texts = match texts {
+            Some(texts) => texts,
+            None => compose_segment(walk, &segment.chunks, number, None, table, last)?,
+        };
+        for (flow, line) in texts {
+            flows.push(flow);
+            lines.push(line);
+        }
+        after_text = flows
+            .last()
+            .map(|flow| (flows.len() - 1, flow.box_width_tw));
+    }
+    settle_image_lines(&mut flows, &lines, spacing, walk.style_single_tw(table)?);
+    Ok(flows.into_iter().zip(lines).collect())
 }
 
 /// Join the image of `add` to a line of images (law L-IMGROW, R-30), behind
