@@ -498,3 +498,40 @@ fn an_sdt_wrapped_anchor_binds_the_flow_line_top() {
         );
     }
 }
+
+#[test]
+fn a_frame_without_a_width_is_as_wide_as_its_picture() {
+    // L-PARTFRAME (R-50): the frame hugs the picture, and stops at the
+    // width of the column (11906 - 2 x 720 = 10466).
+    let left = |width_tw: i32| {
+        let run = anchor_run("margin", 0, "paragraph", 0, width_tw, 360, "none");
+        let from = run.find("<wp:simplePos ").expect("the anchor");
+        let to = run.find("<wp:extent").expect("the extent");
+        let inline = format!("{}{}", &run[..from], &run[to..])
+            .replace("<wp:wrapNone/>", "")
+            .replace("</wp:anchor>", "</wp:inline>");
+        let open = inline.find("<wp:anchor").expect("the anchor");
+        let end = open + inline[open..].find('>').expect("its end");
+        let inline = format!(
+            r#"{}<wp:inline distT="0" distB="0" distL="0" distR="0">{}"#,
+            &inline[..open],
+            &inline[end + 1..]
+        );
+        let framed = format!(
+            r#"<w:p><w:pPr><w:framePr w:vAnchor="page" w:hAnchor="page" w:xAlign="center" w:y="9000"/></w:pPr>{inline}</w:p><w:p><w:r><w:t>FF</w:t></w:r></w:p>"#
+        );
+        let part = footer_xml(None).replace("<w:p><w:r><w:t>FF</w:t></w:r></w:p>", &framed);
+        let dir = TempDir::new("hf-footer-img-frame");
+        let composed = compose_fixture(&dir, &part);
+        let page = &composed.document.pages[0];
+        page.lines
+            .iter()
+            .flat_map(|line| &line.images)
+            .next()
+            .expect("the picture")
+            .x_tw
+            .get()
+    };
+    assert_eq!(left(2000), (11_906 - 2000) / 2);
+    assert_eq!(left(10_900), 720);
+}
