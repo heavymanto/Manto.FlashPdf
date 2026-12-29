@@ -180,3 +180,15 @@ fn a_line_that_starts_past_the_cell_is_not_drawn_and_the_row_keeps_its_height() 
     let short = turned(&par("", "a"), "top", 100);
     assert_eq!(spot(&lines, "fine"), spot(&short, "fine"));
 }
+
+#[test]
+fn a_paragraph_without_room_past_its_spacing_is_not_drawn() {
+    let two = |after: i32| {
+        let ppr = format!(r#"<w:spacing w:before="0" w:after="{after}"/>"#);
+        let cell = par(&ppr, "ab") + &par(&ppr, "cd");
+        let lines = turned(&cell, "top", 2000);
+        lines.iter().any(|(t, _, _)| t.trim() == "cd")
+    };
+    // 684 tw of room: the second starts at 480, and 300 more pass the edge.
+    assert_eq!((two(200), two(300)), (true, false));
+}
