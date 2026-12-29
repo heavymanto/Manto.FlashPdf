@@ -78,6 +78,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 rotated: false,
+                downward: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
@@ -225,6 +226,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
         corner_radius_tw: Twips::new(0),
         lines: vec![RenderLine {
             rotated: false,
+            downward: false,
             math: Vec::new(),
             baseline_tw: Twips::new(300),
             images: vec![pdf_out::RenderImage {

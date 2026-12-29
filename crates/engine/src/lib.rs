@@ -55,6 +55,7 @@ mod picture_bullet;
 pub mod script;
 mod shadow;
 mod tiff;
+mod vertical_page;
 mod wmf;
 mod xmltree;
 
@@ -184,6 +185,7 @@ impl Engine {
         let styles = Styles::from_package(&package)?;
         hidden_mark::drop_empty_marks(&mut model, &styles);
         frame_box::box_frames(&mut model, &styles);
+        let unturned = vertical_page::stand_upright(&mut model, &styles);
         compose::keep_side_margins(&mut model, &styles);
         let cleared = clear_break::split_document(&mut model, &styles);
         // G3 L-FONTTABLE (b): the document font context - the
@@ -256,6 +258,7 @@ impl Engine {
             &pages,
             &mut walked,
         )?;
+        walked.fallback_reasons.extend(unturned);
         let decision = fallback_decision(&model, std::mem::take(&mut walked.fallback_reasons));
         // C3a (G3, law L-LN): the line-numbering context of the
         // assembly - the effective declaration and the text left
@@ -291,7 +294,7 @@ impl Engine {
                 .collect(),
             default_font,
         };
-        let document = assemble_document(
+        let mut document = assemble_document(
             &walked.section_sizes,
             &walked.lines,
             &pages,
@@ -307,6 +310,12 @@ impl Engine {
             &line_numbers,
             &pgframe::section_frames(&model),
         )?;
+        for (page, placed) in document.pages.iter_mut().zip(&pages) {
+            let section = model.sections.get(placed.section);
+            if section.is_some_and(vertical_page::is_turned) {
+                vertical_page::turn_page(page);
+            }
+        }
         Ok(Composed {
             document,
             decision,

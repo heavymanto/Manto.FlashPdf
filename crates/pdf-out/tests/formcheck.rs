@@ -47,6 +47,7 @@ fn document(checkboxes: Vec<RenderCheckBox>) -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 rotated: false,
+                downward: false,
                 math: Vec::new(),
                 checkboxes,
                 baseline_tw: Twips::new(896),

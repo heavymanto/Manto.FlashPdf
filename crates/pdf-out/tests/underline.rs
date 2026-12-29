@@ -135,6 +135,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 rotated: false,
+                downward: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
@@ -220,6 +221,50 @@ fn an_underlined_run_draws_one_stroke_at_the_law_geometry() {
     assert!(
         (stroke.points[0].1 - 740.889).abs() < 1e-6 && (stroke.points[1].1 - 740.889).abs() < 1e-6,
         "one tenth below the baseline, trunc3 residue: {stroke:?}"
+    );
+}
+
+#[test]
+fn the_underline_and_the_highlight_turn_with_the_line() {
+    // `sonda548.py`: below the text is right of a line that runs up and
+    // left of one that runs down.
+    let turned = |downward: bool| {
+        let mut document = underlined_document(true);
+        let line = &mut document.pages[0].lines[0];
+        (line.rotated, line.downward) = (true, downward);
+        line.runs[0].highlight = Some(Color {
+            r: 1.0,
+            g: 1.0,
+            b: 0.0,
+        });
+        let bytes = render(&document).expect("render must succeed");
+        let content = support::Emitted::new(bytes).content_streams()[0].clone();
+        let points = support::strokes(&content)[0].points.clone();
+        let fill = String::from_utf8_lossy(&content)
+            .lines()
+            .find(|line| line.ends_with(" re"))
+            .expect("the highlight is drawn")
+            .split(' ')
+            .take(4)
+            .map(|number| number.parse::<f64>().expect("a number"))
+            .collect::<Vec<_>>();
+        (points, fill)
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+    let start = 741.889;
+    let (up, fill) = turned(false);
+    assert!(near(up[0].0, 73.0) && near(up[1].0, 73.0), "{up:?}");
+    assert!(
+        near(up[0].1, start) && near(up[1].1, start + 6.05),
+        "{up:?}"
+    );
+    assert!(near(fill[1], start) && near(fill[3], 6.05), "{fill:?}");
+    let (down, fill) = turned(true);
+    assert!(near(down[0].0, 71.0) && near(down[1].0, 71.0), "{down:?}");
+    assert!(near(down[1].1, start - 6.05), "{down:?}");
+    assert!(
+        near(fill[1], start - 6.05) && near(fill[3], 6.05),
+        "{fill:?}"
     );
 }
 

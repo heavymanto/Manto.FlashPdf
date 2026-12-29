@@ -959,12 +959,30 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 color4(color.g) as f32,
                 color4(color.b) as f32,
             );
-            content.rect(
-                run_start as f32,
-                ylaw.y(y_raw - descent_pt) as f32,
-                round4(x - run_start) as f32,
-                round4(ascent_pt + descent_pt) as f32,
-            );
+            let (length, across) = (round4(x - run_start), round4(ascent_pt + descent_pt));
+            if line.rotated {
+                // The box turns with the text: the pen starts at the
+                // baseline and the descent is left of a line running down.
+                let start = ylaw.y(round4(height - baseline));
+                let (left, bottom) = if line.downward {
+                    (run_start - descent_pt, start - length)
+                } else {
+                    (run_start - ascent_pt, start)
+                };
+                content.rect(
+                    round4(left) as f32,
+                    round4(bottom) as f32,
+                    across as f32,
+                    length as f32,
+                );
+            } else {
+                content.rect(
+                    run_start as f32,
+                    ylaw.y(y_raw - descent_pt) as f32,
+                    length as f32,
+                    across as f32,
+                );
+            }
             content.fill_nonzero();
             content.restore_state();
         }
@@ -997,19 +1015,19 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
             let slant = slant(synthetic);
 
             let mut x = round4(run.x_tw.to_points());
-            let run_start = x;
+            let mut run_start = x;
             // C3c (G3, law L-BTLR, stage 4): the ROTATED line - the
             // run's x is the VERTICAL baseline (the assembly baked
             // the ascent into it) and the pen starts at the line's y
             // (the content floor) advancing UP by each glyph's
             // advance: one Tm `[0 1 -1 0 e f]` per glyph, the measured
-            // LibreOffice form. The GPOS x-offset and the underline
-            // do not ride the rotation (declared lacunae, zero
-            // measured instances).
+            // LibreOffice form. The strokes of the run
+            // turn with it (L-TBRL).
             let rotated = line.rotated;
             let vertical_x = x;
             if rotated {
                 x = y;
+                run_start = y;
             }
             // T22g (ratifica differita): the ActualText spans. A
             // decomposition group opens a `/Span` before its base
@@ -1041,7 +1059,16 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 } else {
                     x
                 };
-                if rotated {
+                if rotated && line.downward {
+                    content.set_text_matrix([
+                        0.0,
+                        -(run.text_scale as f32),
+                        1.0,
+                        -slant,
+                        vertical_x as f32,
+                        round4(2.0 * x - emit_x) as f32,
+                    ]);
+                } else if rotated {
                     content.set_text_matrix([
                         0.0,
                         run.text_scale as f32,
@@ -1065,7 +1092,11 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     .get(glyph.id)
                     .expect("pass 1 validated every used glyph");
                 content.show(Str(&cid.to_be_bytes()));
-                x = round4(x + glyph.advance_pt);
+                x = if rotated && line.downward {
+                    round4(x - glyph.advance_pt)
+                } else {
+                    round4(x + glyph.advance_pt)
+                };
                 if open_until == Some(index + 1) {
                     content.end_marked_content();
                     open_until = None;
@@ -1074,16 +1105,32 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
 
             end_synthetic(&mut content, synthetic);
 
+            // A stroke along the run, `offset` above its baseline.
+            let along = |width_pt: f64, offset: f64, color: Color| {
+                if !rotated {
+                    let y = ylaw.y(y_raw + offset);
+                    return PageStroke {
+                        width_pt,
+                        from: (run_start, y),
+                        to: (x, y),
+                        color,
+                    };
+                }
+                let side = if line.downward { offset } else { -offset };
+                let across = round4(vertical_x + side);
+                PageStroke {
+                    width_pt,
+                    from: (across, run_start),
+                    to: (across, x),
+                    color,
+                }
+            };
+
             // The underline law stroke, in the run color, spanning
             // the run extent.
             if run.underline && !run.glyphs.is_empty() {
                 let geometry = underline_geometry(&context.document.fonts[run.font], run.size_pt);
-                strokes.push(PageStroke {
-                    width_pt: geometry.thickness_pt,
-                    from: (run_start, ylaw.y(y_raw + geometry.offset_pt)),
-                    to: (x, ylaw.y(y_raw + geometry.offset_pt)),
-                    color: run.color,
-                });
+                strokes.push(along(geometry.thickness_pt, geometry.offset_pt, run.color));
             }
 
             // DOCX-NEW causa 19 (REVISIONI-MARCHE): the
@@ -1096,12 +1143,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 for (width, offset) in
                     revision_mark_strokes(mark.kind, &context.document.fonts[run.font], run.size_pt)
                 {
-                    strokes.push(PageStroke {
-                        width_pt: width,
-                        from: (run_start, ylaw.y(y_raw + offset)),
-                        to: (x, ylaw.y(y_raw + offset)),
-                        color: mark.color,
-                    });
+                    strokes.push(along(width, offset, mark.color));
                 }
             }
         }

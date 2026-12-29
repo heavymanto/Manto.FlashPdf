@@ -200,6 +200,7 @@ impl OpenSection {
             grid_line_pitch: props.grid_line_pitch,
             line_numbering: props.line_numbering,
             page_borders: props.page_borders,
+            text_direction: props.text_direction,
             body: std::mem::take(&mut self.body),
         }
     }

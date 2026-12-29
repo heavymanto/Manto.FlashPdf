@@ -53,6 +53,7 @@ fn textbox_document() -> RenderDocument {
             // exactly like in production.
             lines: vec![RenderLine {
                 rotated: false,
+                downward: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(1500),
                 images: Vec::new(),
@@ -96,6 +97,7 @@ fn textbox_document() -> RenderDocument {
                 corner_radius_tw: Twips::new(0),
                 lines: vec![RenderLine {
                     rotated: false,
+                    downward: false,
                     math: Vec::new(),
                     // Relative to the box top (the RenderTextbox
                     // contract): 300 tw = 15 pt down from the top.

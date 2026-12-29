@@ -93,6 +93,7 @@ fn math_document(fonts: Vec<RenderFont>, math: RenderMath) -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 rotated: false,
+                downward: false,
                 math: vec![math],
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),

@@ -62,11 +62,40 @@ l'ultima riga (caso `j`); celle unite che contengono tabelle e celle ruotate res
   comincerebbe oltre il bordo.
 
 Casi reali: L5-214 da C a B, L5-219 con tutte le parole. **Residui**: immagini e formule restano diritte; nelle
-intestazioni il testo resta orizzontale (dichiarato in `FallbackDecision`); `tbRl` non è trattato.
+intestazioni il testo resta orizzontale (dichiarato in `FallbackDecision`).
 
 **Cella ruotata divisa fra due pagine: misurata, non fatta** (`sonda453.py`, 54 casi, solo L5-219). LibreOffice spezza il testo sull'altezza
 delle righe della prima pagina; se lì non entra nella larghezza della cella, lo porta tutto sulla seconda e lo spezza di nuovo. Noi lo spezziamo
 sull'altezza dell'intera unione e lo lasciamo sulla prima. I pezzi di una riga ruotata sono scritti nel PDF nell'ordine di lettura.
+
+## 2-ter-A. L-TBRL — il testo che scende (`w:textDirection tbRl`)
+
+`sonda547.py`, 77 casi su 77 (gli stessi delle sonde 255-258, girati in `tbRl`). **Non** è lo specchio di `btLr` (14 casi su 77): è la
+cella diritta normale ruotata di 90° in senso orario.
+
+- Il testo si spezza sull'altezza delle righe che la cella copre, meno bordo e margini, e scorre dal soffitto verso il basso; la
+  cella non dà altezza alla riga.
+- Le linee vanno da destra a sinistra; `vAlign` in alto è il lato destro, in basso il sinistro.
+- `before`, `after` e interlinea agiscono come in una cella diritta (nessuna specchiatura).
+- Le linee **non contano il line gap** del carattere: in Liberation Serif 10 il passo è 222 tw e non 231.
+- Non si disegna una linea che comincia oltre il bordo sinistro, né un paragrafo le cui spaziature non lasciano posto.
+- Sottolineatura, barrature di revisione ed evidenziatura girano con la riga, anche in `btLr` (prima restavano orizzontali).
+
+Una cella `tbRl` con testo cinese, giapponese o coreano (i caratteri stanno in piedi nella colonna) o con una tabella dentro resta
+orizzontale, con il motivo «vertical cell text». `tbRlV`, `lrTbV` e `tbLrV` non sono misurati.
+
+## 2-ter-B. L-TBRLPAGE — la sezione che scende (`w:sectPr/w:textDirection tbRl`)
+
+`sonda548.py`, 27 casi. La pagina è quella diritta con i **lati scambiati**, ruotata in senso orario: il margine alto del testo è il
+destro della pagina, il sinistro è l'alto, il destro il basso, il basso il sinistro. Le righe non contano il line gap; con
+`docGrid` il passo è quello della griglia. Una sezione che cambia verso apre sempre una pagina.
+
+Noi la giriamo solo se contiene puro testo e il documento non ha testate: 22 casi su 27 uguali. **Lacune**: tabelle, bordi, sfondi, immagini,
+note e caratteri orientali (la sezione resta orizzontale e lo dichiara con «w:textDirection»); testate e piè di pagina, che LibreOffice lascia
+orizzontali sulla pagina vera; Calibri a 10,5 pt senza altri caratteri nella riga, 0,75 pt di passo in meno del riferimento.
+
+Casi reali: L5-109 (cella) e L5-108 (sezione), righe allo stesso posto entro 0,15 pt. Test: `engine/tests/cell_tbrl.rs`,
+`engine/tests/section_tbrl.rs`, `pdf-out/tests/underline.rs`.
 
 ## 2-quater. L-VALIGN-EACHPIECE — `vAlign` nelle righe divise fra due pagine
 
