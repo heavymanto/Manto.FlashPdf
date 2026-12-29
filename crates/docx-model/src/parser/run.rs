@@ -1592,21 +1592,23 @@ fn text_warp(
     let preset = scanner.attribute(element, "prst")?.unwrap_or_default();
     let mut adjust = None;
     let depth = scanner.depth;
-    while !empty {
-        match scanner.next()? {
-            Event::Start(ref guide) | Event::Empty(ref guide)
-                if guide.name().as_ref() == "a:gd" =>
-            {
-                let name = scanner.attribute(guide, "name")?;
-                if matches!(name.as_deref(), Some("adj" | "adj1")) {
-                    adjust = scanner
-                        .attribute(guide, "fmla")?
-                        .and_then(|formula| formula.strip_prefix("val ")?.trim().parse().ok());
+    if !empty {
+        loop {
+            match scanner.next()? {
+                Event::Start(ref guide) | Event::Empty(ref guide)
+                    if guide.name().as_ref() == "a:gd" =>
+                {
+                    let name = scanner.attribute(guide, "name")?;
+                    if matches!(name.as_deref(), Some("adj" | "adj1")) {
+                        adjust = scanner
+                            .attribute(guide, "fmla")?
+                            .and_then(|formula| formula.strip_prefix("val ")?.trim().parse().ok());
+                    }
                 }
+                Event::End(_) if scanner.depth < depth => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
             }
-            Event::End(_) if scanner.depth < depth => break,
-            Event::Eof => return Err(scanner.xml_error()),
-            _ => {}
         }
     }
     let bends = !preset.is_empty() && preset != "textNoShape";
