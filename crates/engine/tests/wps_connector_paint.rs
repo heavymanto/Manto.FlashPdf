@@ -380,3 +380,47 @@ fn a_block_arrow_replaces_its_fallback_twin() {
     assert_eq!(drawn.len(), 1, "{drawn:?}");
     assert_eq!(drawn[0].len(), 7);
 }
+
+#[test]
+fn a_color_follows_its_modifiers() {
+    // L-INKMOD (R-29), `sonda561.py`: the levels LibreOffice writes.
+    let ink = |color: &str, modifiers: &[(&str, i32)]| {
+        let children: String = modifiers
+            .iter()
+            .map(|(name, value)| format!(r#"<a:{name} val="{value}"/>"#))
+            .collect();
+        let shape = CONNECTOR_WSP.replace(
+            r#"<a:srgbClr val="4F81BD"/>"#,
+            &format!(r#"<a:srgbClr val="{color}">{children}</a:srgbClr>"#),
+        );
+        let composed = compose(body_with(&shape), &TempDir::new("wpsconn-inkmod"));
+        let page = &composed.document.pages[0];
+        let stroke = page.freeforms.iter().find_map(|f| f.stroke).expect("ink");
+        [stroke.r, stroke.g, stroke.b].map(|level| (level * 255.0).round() as u8)
+    };
+    let (dim, lift) = (("lumMod", 20_000), ("lumOff", 80_000));
+    assert_eq!(ink("4F81BD", &[dim, lift]), [220, 230, 242]);
+    assert_eq!(ink("BBE0E3", &[("shade", 50_000)]), [138, 165, 167]);
+    assert_eq!(ink("4F81BD", &[("tint", 50_000)]), [194, 204, 225]);
+    let both = [("shade", 80_000), ("lumMod", 75_000)];
+    assert_eq!(ink("4F81BD", &both), [53, 88, 128]);
+    assert_eq!(ink("4F81BD", &[("satMod", 105_000)]), [76, 129, 192]);
+    assert_eq!(ink("4F81BD", &[("alpha", 50_000)]), [79, 129, 189]);
+}
+
+#[test]
+fn a_connector_turns_around_the_centre_of_its_box() {
+    // L-LINETURN (R-29), `sonda561.py`: clockwise, after the flips. The
+    // vertical line of 500 tw turns around (0, 250).
+    let turned = |attributes: &str| {
+        let shape = CONNECTOR_WSP
+            .replace("<a:xfrm>", &format!("<a:xfrm {attributes}>"))
+            .replace(r#"<a:tailEnd type="triangle"/>"#, "");
+        drawn("wpsconn-turn", &shape)[0].clone()
+    };
+    assert_eq!(turned(r#"rot="5400000""#), [(250, 250), (-250, 250)]);
+    assert_eq!(turned(r#"rot="16200000""#), [(-250, 250), (250, 250)]);
+    assert_eq!(turned(r#"rot="10800000""#), [(0, 500), (0, 0)]);
+    let flipped = turned(r#"rot="5400000" flipV="1""#);
+    assert_eq!(flipped, [(-250, 250), (250, 250)]);
+}
