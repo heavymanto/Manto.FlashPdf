@@ -92,10 +92,19 @@ fn text(word: &str) -> String {
 }
 
 /// Page 1 of a document whose header holds these runs, over one body line.
-fn compose(dir: &TempDir, ppr: &str, runs: &str) -> Composed {
+fn compose(dir: &TempDir, mode: u32, ppr: &str, runs: &str) -> Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let mut spec = DocxSpec::a4(&["corpo"])
         .with_styles(&styles())
+        .with_settings(&format!(
+            concat!(
+                r#"<w:settings xmlns:w="{}"><w:compat><w:compatSetting w:name="compatibilityMode" "#,
+                r#"w:uri="http://schemas.microsoft.com/office/word" w:val="{}"/>"#,
+                r#"</w:compat></w:settings>"#
+            ),
+            support::W_NS,
+            mode
+        ))
         .with_sectpr(concat!(
             r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/>"#,
             r#"<w:pgSz w:w="11906" w:h="16838"/>"#,
@@ -123,8 +132,12 @@ fn compose(dir: &TempDir, ppr: &str, runs: &str) -> Composed {
 /// The baselines of the page, the left edges of the texts of the header
 /// and the ones of its images.
 fn seats(ppr: &str, runs: &str) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
+    seats_in(14, ppr, runs)
+}
+
+fn seats_in(mode: u32, ppr: &str, runs: &str) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
     let dir = TempDir::new("header-image-text");
-    let composed = compose(&dir, ppr, runs);
+    let composed = compose(&dir, mode, ppr, runs);
     let page = &composed.document.pages[0];
     let lines: Vec<_> = page
         .lines
@@ -181,4 +194,53 @@ fn the_side_distances_take_no_room_beside_the_text() {
     assert_ne!(far, near);
     let ppr = r#"<w:jc w:val="center"/>"#;
     assert_eq!(seats(ppr, &far), seats(ppr, &near));
+}
+
+#[test]
+fn the_images_of_a_header_stand_at_the_tab_stops() {
+    // L-HFTABIMG (R-30, probe 530, L4-71): the images, 720 wide, start at
+    // the margin, sit across the center stop and end at the right one, all
+    // on one line.
+    let ppr = concat!(
+        r#"<w:tabs><w:tab w:val="center" w:pos="4536"/>"#,
+        r#"<w:tab w:val="right" w:pos="9072"/></w:tabs>"#
+    );
+    let tab = "<w:r><w:tab/></w:r>";
+    let image = inline_run();
+    let (baselines, _, images) = seats(ppr, &[image, tab, image, tab, image].concat());
+    assert_eq!(baselines.len(), 2, "one line in the header, one below");
+    assert_eq!(images, [720, 720 + 4536 - 360, 720 + 9072 - 720]);
+    // Texts and images take the stops alike.
+    let word = text("word");
+    let (baselines, texts, images) = seats(ppr, &[&word, tab, image, tab, &word].concat());
+    assert_eq!(baselines.len(), 2);
+    assert_eq!(images, [720 + 4536 - 360]);
+    assert!(texts.iter().any(|x| (9300..9792).contains(x)), "{texts:?}");
+}
+
+#[test]
+fn a_tab_past_the_margin_goes_on_below_in_mode_15_only() {
+    // L-HFTABIMG (R-30, probe 532): the text box is 10466 wide, the last
+    // image ends at 10400 and no default stop is left before the margin.
+    let ppr = r#"<w:tabs><w:tab w:val="right" w:pos="10400"/></w:tabs>"#;
+    let tab = "<w:r><w:tab/></w:r>";
+    let image = inline_run();
+    let plain = [image, tab, image].concat();
+    let tail = [image, tab, image, tab].concat();
+    let word = [&tail, text("word").as_str()].concat();
+    let body = |mode: u32, runs: &str| *seats_in(mode, ppr, runs).0.last().unwrap();
+    assert_eq!(body(14, &tail), body(14, &plain));
+    assert!(body(15, &tail) > body(15, &plain));
+    let (_, texts, images) = seats_in(15, ppr, &word);
+    assert_eq!(images, [720, 720 + 10400 - 720]);
+    assert!(
+        texts[0] < 11120,
+        "the word is below, at the right stop: {texts:?}"
+    );
+    let (baselines, texts, _) = seats_in(14, ppr, &word);
+    assert_eq!(baselines.len(), 2);
+    assert!(
+        texts[0] > 11120,
+        "the word stays past the margin: {texts:?}"
+    );
 }

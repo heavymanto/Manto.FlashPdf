@@ -77,12 +77,27 @@ Documenti: L4-125 e L2-020 da B ad A. Test: `float_beside.rs`.
 **Lacune:** `w:topFromText` non si legge (nessun documento del corpus lo usa): se supera `tblpY` LibreOffice fa scendere il testo di
 una riga in più. Con `vertAnchor="page"` LibreOffice manda il testo sotto la tabella, noi no (L-PAGINE-DRIFT).
 
+## 7. L-FLOATCLEAR e L-FLOATPAGEX — tabelle nel margine e ancorate alla pagina (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+- **L-FLOATCLEAR.** Una tabella flottante tutta fuori dalla colonna di testo, distanze `leftFromText` e `rightFromText` comprese, non
+  sposta nulla: testo, paragrafi vuoti e tabelle restano dove sarebbero senza di lei. Non è una barriera neppure per chi segue: se prima
+  c'era un'altra flottante, conta ancora quella. Con `vertAnchor="margin"` la sua posizione parte dal margine superiore.
+- **L-FLOATPAGEX.** Con `horzAnchor="page"` e `vertAnchor="text"` vale la legge 1: cambia solo l'origine, il bordo della pagina invece
+  del margine.
+
+Si applica nelle sezioni a una colonna. Evidenza: `sonda534.py`, da 42 a 114 casi su 172; `sonda533.py`, 10 su 10. Documento: L4-90 (testo
+14,5 pt più in basso su ogni pagina, ora 0,0). Test: `float_beside.rs`.
+
 ## Lacune dichiarate
+
+- **Tabella ancorata alla pagina o al margine in verticale** che entra nella colonna: LibreOffice tiene il testo accanto, noi lo mandiamo
+  sotto o, con `horzAnchor="margin"` e `vertAnchor="page"`, non lo spostiamo. Con `vertAnchor="margin"` contiamo ancora dal testo.
+- **Tabella oltre il bordo sinistro della pagina**: LibreOffice la riporta al bordo, noi no.
 
 - **Tabella centrata** che incontra una flottante staccata dal margine: LibreOffice la lascia al suo posto (`sonda372.py`, 2 casi).
 - **Testo sui due lati** di una flottante centrata: LibreOffice riempie la stessa riga a sinistra e a destra (`sonda370.py`).
 - **Rientro sporgente** accanto alla flottante: LibreOffice lo conserva, noi no (`sonda370.py`, casi `rien`).
-- `tblpXSpec="left"` e `"right"`, `horzAnchor="page"` con testo accanto: misurati in `sonda370.py`, non ancora fatti.
+- `tblpXSpec="left"` e `"right"`: misurati in `sonda370.py`, non ancora fatti.
 
 - Se la prima parola entra ma una successiva no, LibreOffice manda sotto solo il resto; noi l'intero
   paragrafo.

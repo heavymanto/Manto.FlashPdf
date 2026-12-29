@@ -3743,7 +3743,15 @@ pub(crate) fn compose_document(
                 let mut table_composed = false;
                 float_lanes = None;
                 if let Block::Table(docx_table) = block {
-                    let lanes = FloatLanes::of(docx_table, wrap_width.0, styles, legacy_cellmar);
+                    let column_left_tw = (section.columns == ColumnLayout::Single)
+                        .then(|| section.page.margins.left.get());
+                    let lanes = FloatLanes::of(
+                        docx_table,
+                        wrap_width.0,
+                        column_left_tw,
+                        styles,
+                        legacy_cellmar,
+                    );
                     // R-40: the page break around the opening cell.
                     let after_break = block_index > 0
                         && matches!(section.body[block_index - 1], Block::Paragraph(_));
@@ -3900,14 +3908,24 @@ pub(crate) fn compose_document(
                                 let scaled = scale_grid_to(&tables[index].grid, i64::from(width));
                                 tables[index].grid = scaled;
                             }
+                            // L-FLOATCLEAR: outside the text column the
+                            // table leaves the text alone, and counts its
+                            // place from the top margin.
+                            let clear = column_left_tw.is_some_and(|left_tw| {
+                                clears_column(&tables[index], props, wrap_width.0, left_tw)
+                            });
+                            let from_margin_tw = (clear
+                                && props.vert_anchor == docx_model::VertAnchor::Margin)
+                                .then(|| section.page.margins.top.get());
                             tables[index].top_float = Some(layout::TopFloat {
                                 width_tw: successor_width,
                                 x_tw: centred_x
                                     .or(props.tblp_x.map(|tw| tw.get()))
                                     .unwrap_or_default(),
-                                y_tw: props.tblp_y.get(),
+                                y_tw: props.tblp_y.get() + from_margin_tw.unwrap_or(0),
                                 x_page: props.horz_anchor == docx_model::HorzAnchor::Page,
-                                y_page: props.vert_anchor == docx_model::VertAnchor::Page,
+                                y_page: props.vert_anchor == docx_model::VertAnchor::Page
+                                    || from_margin_tw.is_some(),
                                 // L-ROWFIT-BOTTOM: the page height feeds
                                 // the translated-body clamp (layout law).
                                 page_height_tw: document.sections[section_index].page.height.get(),
@@ -3918,9 +3936,11 @@ pub(crate) fn compose_document(
                             // C3c (law L-TFPUSH): the first content
                             // paragraph after this float anchors
                             // below its exit.
-                            pending_float_push = true;
-                            float_blocks = !has_side_room(&tables[index], props, wrap_width.0);
-                            if let Some(lanes) = lanes {
+                            if !clear {
+                                pending_float_push = true;
+                                float_blocks = !has_side_room(&tables[index], props, wrap_width.0);
+                            }
+                            if let Some(lanes) = lanes.filter(|_| !clear) {
                                 let height_tw = tables[index]
                                     .rows
                                     .iter()
@@ -8567,6 +8587,29 @@ fn compose_hf_lines(
             let (flow, placed) = walk.pilcrow(table)?;
             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
             continue;
+        }
+        if has_tabs && paragraph.runs.iter().all(images_follow_the_tabs) {
+            let listed = segments_with(paragraph, values, None, true, false);
+            let stops = PartStops {
+                declared: &resolved.tabs,
+                grid_tw: grid_tw.unwrap_or(709),
+                box_left_tw: thread.left_tw,
+                wraps: document.compatibility_mode.is_some_and(|mode| mode >= 15),
+            };
+            let lines = part_tab_images(
+                &walk,
+                &listed,
+                &stops,
+                resolved.line_spacing,
+                table,
+                &mut |image| images.intern(package, image, name, fallback_reasons),
+            )?;
+            if !lines.is_empty() {
+                for (flow, line) in lines {
+                    stack.push(StackUnit::Line(Box::new((rhythm_index, flow, line))));
+                }
+                continue;
+            }
         }
         if mixes_images_and_text(&kept) {
             let lines = part_image_rows(
@@ -17579,6 +17622,178 @@ fn join_text(
     line.last_line = add.last_line;
 }
 
+/// Whether the images of a run are all inline ones, which stand at the tab
+/// stops of a part (law L-HFTABIMG, R-30); a positional tab has its own path.
+fn images_follow_the_tabs(run: &Run) -> bool {
+    run.content.iter().all(|content| match content {
+        RunContent::Image(image) => matches!(image.wrap, WrapKind::Inline) && !image.group_member,
+        RunContent::PositionalTab(_) => false,
+        RunContent::Hyperlink(link) => link.runs.iter().all(images_follow_the_tabs),
+        _ => true,
+    })
+}
+
+/// The stops of a part paragraph, from the left margin.
+struct PartStops<'a> {
+    declared: &'a [TabStop],
+    grid_tw: i32,
+    box_left_tw: i32,
+    /// Whether a tab with no room left goes on below (mode 15).
+    wraps: bool,
+}
+
+impl PartStops<'_> {
+    /// The first stop after `pen_tw`, both from the left of the box.
+    fn after(&self, pen_tw: i32) -> (i32, TabAlignment) {
+        let pen_tw = pen_tw + self.box_left_tw;
+        let served = |stop: &&TabStop| {
+            use TabAlignment::{Center, Left, Right};
+            stop.position.get() > pen_tw && matches!(stop.alignment, Left | Center | Right)
+        };
+        let next = self.declared.iter().filter(served);
+        let (stop_tw, alignment) = next
+            .map(|stop| (stop.position.get(), stop.alignment))
+            .min_by_key(|(stop_tw, _)| *stop_tw)
+            .unwrap_or((
+                (pen_tw.max(0) / self.grid_tw + 1) * self.grid_tw,
+                TabAlignment::Left,
+            ));
+        (stop_tw - self.box_left_tw, alignment)
+    }
+}
+
+/// The lines of a part paragraph with images and tabs (law L-HFTABIMG,
+/// R-30): between two tabs texts and images make one block, which stands at
+/// its stop like a word. No line when the paragraph has another shape, or a
+/// block does not fit its line.
+fn part_tab_images(
+    walk: &Walk<'_>,
+    segments: &[Segment<'_>],
+    stops: &PartStops<'_>,
+    spacing: Option<LineSpacing>,
+    table: &mut FontTable,
+    intern: &mut dyn FnMut(&ImageRef) -> Result<Option<usize>, EngineError>,
+) -> Result<SegmentLines, EngineError> {
+    let [segment] = segments else {
+        return Ok(Vec::new());
+    };
+    let chunks = &segment.chunks;
+    let plain = matches!(walk.alignment, Alignment::Left | Alignment::Justify)
+        && segment.math.is_none()
+        && chunks.iter().any(|chunk| chunk.image.is_some())
+        && chunks.iter().all(|chunk| chunk.note.is_none());
+    if !plain {
+        return Ok(Vec::new());
+    }
+    let (mut flow, mut line) = walk.pilcrow(table)?;
+    let mut filled = false;
+    let mut pen_tw = 0;
+    let mut above: SegmentLines = Vec::new();
+    for (number, block) in chunks.split(|chunk| chunk.tab).enumerate() {
+        // The pieces of the block: an image each, and the texts between them.
+        let mut pieces: SegmentLines = Vec::new();
+        for piece in block.chunk_by(|a, b| a.image.is_none() && b.image.is_none()) {
+            if let Some(image) = &piece[0].image {
+                let Some(index) = intern(image)? else {
+                    return Ok(Vec::new());
+                };
+                pieces.push(walk.image_line(
+                    index,
+                    emu_to_twips(image.dimensions.width.get()),
+                    emu_to_twips(image.dimensions.height.get()),
+                    0,
+                    0,
+                    image.src_rect,
+                    spacing,
+                    None,
+                    table,
+                )?);
+            } else {
+                let mut text = compose_segment(walk, piece, 1, None, table, false)?;
+                if text.len() != 1 {
+                    return Ok(Vec::new());
+                }
+                pieces.append(&mut text);
+            }
+        }
+        let width_tw: i32 = pieces
+            .iter()
+            .map(|(_, piece)| round_twips(piece.width_pt))
+            .sum();
+        // A right stop may stand past the margin.
+        let mut end_tw = walk.box_width_tw;
+        if number > 0 {
+            let (mut stop_tw, mut alignment) = stops.after(pen_tw);
+            let past = stop_tw > walk.box_width_tw && alignment == TabAlignment::Left;
+            if past && stops.wraps {
+                line.width_pt = f64::from(pen_tw) / 20.0;
+                line.last_line = false;
+                let below = walk.pilcrow(table)?;
+                above.push((
+                    std::mem::replace(&mut flow, below.0),
+                    std::mem::replace(&mut line, below.1),
+                ));
+                filled = false;
+                pen_tw = 0;
+                (stop_tw, alignment) = stops.after(pen_tw);
+            }
+            let start_tw = match alignment {
+                TabAlignment::Center => stop_tw - width_tw / 2,
+                TabAlignment::Right => stop_tw - width_tw,
+                _ => stop_tw,
+            };
+            if alignment == TabAlignment::Right {
+                end_tw = end_tw.max(stop_tw);
+            } else if past && !stops.wraps {
+                end_tw = i32::MAX;
+            }
+            pen_tw = start_tw.max(pen_tw);
+        }
+        if pen_tw + width_tw > end_tw {
+            return Ok(Vec::new());
+        }
+        for (add_flow, mut add) in pieces {
+            let add_tw = round_twips(add.width_pt);
+            if let Some(mut image) = add.images.pop() {
+                image.x_offset_tw = Some(pen_tw);
+                line.images.push(image);
+                if !filled {
+                    flow = add_flow;
+                } else if flow.image_height_tw.is_none() {
+                    let ascent_pt = add_flow.metrics.ascent_pt;
+                    flow.metrics.ascent_pt = flow.metrics.ascent_pt.max(ascent_pt);
+                } else {
+                    flow.metrics = merge_metrics(flow.metrics, add_flow.metrics);
+                    flow.image_height_tw = flow.image_height_tw.max(add_flow.image_height_tw);
+                }
+            } else {
+                line.anchors.push(LineAnchor {
+                    glyph_index: line.glyphs.len(),
+                    x_offset_tw: pen_tw,
+                });
+                if flow.image_height_tw.is_some() {
+                    flow.metrics.descent_pt = 0.0;
+                    flow.metrics.single_tw = 0;
+                }
+                flow.metrics = if filled {
+                    merge_metrics(flow.metrics, add_flow.metrics)
+                } else {
+                    add_flow.metrics
+                };
+                let box_tw = walk.box_width_tw;
+                join_text(&mut flow, &mut line, add, box_tw, false, false);
+            }
+            filled = true;
+            pen_tw += add_tw;
+        }
+    }
+    line.width_pt = f64::from(pen_tw) / 20.0;
+    above.push((flow, line));
+    let (mut flows, lines): (Vec<_>, Vec<_>) = above.into_iter().unzip();
+    settle_image_lines(&mut flows, &lines, spacing, walk.style_single_tw(table)?);
+    Ok(flows.into_iter().zip(lines).collect())
+}
+
 /// Whether the inline images and the text of a part paragraph share their
 /// lines (law L-HFIMGTEXT, R-30). Tabs, notes and anchored objects keep the
 /// lines of their own.
@@ -18036,6 +18251,32 @@ fn bottom_gap_tw(props: &docx_model::FloatingTableProps) -> i32 {
     props.bottom_from_text.map_or(0, |gap| gap.get().max(0))
 }
 
+/// Whether a floating table stands outside the text column with its
+/// clearance (law L-FLOATCLEAR). The column starts `column_left_tw` after
+/// the page edge.
+fn clears_column(
+    table: &ComposedTable,
+    props: &docx_model::FloatingTableProps,
+    column_tw: i32,
+    column_left_tw: i32,
+) -> bool {
+    if props.tblp_x_spec_center {
+        return false;
+    }
+    let Some(x_tw) = props.tblp_x.map(|x| x.get()) else {
+        return false;
+    };
+    let origin_tw = match props.horz_anchor {
+        docx_model::HorzAnchor::Page => column_left_tw,
+        _ => 0,
+    };
+    let left_tw = x_tw + table.left_offset_tw - origin_tw;
+    let right_tw = left_tw + table.grid.iter().map(|column| column.get()).sum::<i32>();
+    let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
+    let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
+    left_tw - left_gap_tw >= column_tw || right_tw + right_gap_tw <= 0
+}
+
 /// Whether a line fits on either side of a floating table (law
 /// L-FLOATBARRIER). Only the column-anchored tables are measured.
 fn has_side_room(
@@ -18126,11 +18367,24 @@ const MIN_BOX_TEXT_LANE_TW: i32 = 200;
 impl FloatLanes {
     /// `None` when neither side of the table has room for a line, or the
     /// table is not of the measured shape.
-    fn of(table: &Table, column_tw: i32, styles: &Styles, legacy_cellmar: bool) -> Option<Self> {
+    ///
+    /// L-FLOATPAGEX: a table placed on the page counts from its edge,
+    /// `column_left_tw` before the single text column.
+    fn of(
+        table: &Table,
+        column_tw: i32,
+        column_left_tw: Option<i32>,
+        styles: &Styles,
+        legacy_cellmar: bool,
+    ) -> Option<Self> {
         let props = table.props.floating.as_ref()?;
+        let origin_tw = match props.horz_anchor {
+            docx_model::HorzAnchor::Page => column_left_tw.filter(|_| !props.tblp_x_spec_center)?,
+            _ => 0,
+        };
         let in_text = is_column_float(table)
             || (is_text_float(table)
-                && props.horz_anchor == docx_model::HorzAnchor::Margin
+                && props.horz_anchor != docx_model::HorzAnchor::AnchorText
                 && !props.horz_anchor_absent);
         if !in_text {
             return None;
@@ -18144,7 +18398,7 @@ impl FloatLanes {
         let table_left_tw = if props.tblp_x_spec_center {
             (column_tw - grid_tw) / 2
         } else {
-            props.tblp_x.map_or(0, |x| x.get()) - shift_tw
+            props.tblp_x.map_or(0, |x| x.get()) - shift_tw - origin_tw
         };
         let left_gap_tw = props.left_from_text.map_or(0, |gap| gap.get());
         let right_gap_tw = props.right_from_text.map_or(0, |gap| gap.get());
