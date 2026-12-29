@@ -499,3 +499,35 @@ fn a_table_in_the_margin_keeps_the_reach_of_the_one_before() {
     assert_eq!(two(""), (2, 1));
     assert_eq!(two(&anchored("page", "page", 9906 + 180, 1000)), (2, 1));
 }
+
+/// A table of the margin on one side of the column, its first cell text.
+fn sided_float(attributes: &str, words: &str) -> String {
+    margin_float(4000, 0, 2)
+        .replace(r#"w:tblpX="0""#, attributes)
+        .replacen("<w:p/>", &par("", words), 1)
+}
+
+#[test]
+fn a_float_stands_on_the_side_it_names() {
+    // L-FLOATSIDE (R-21), `sonda545.py`; carrier L5-144, page 26.
+    let left_of = |attributes: &str| {
+        let body = par("", "<w:t>top</w:t>") + &sided_float(attributes, WORD) + &par("", WORD);
+        let mut lefts: Vec<i32> = (compose(&body).document.pages[0].lines.iter())
+            .filter(|line| !line.runs.is_empty())
+            .map(|line| line.runs[0].x_tw.get() - 1000)
+            .collect();
+        lefts.sort_unstable();
+        lefts
+    };
+    let plain = left_of(r#"w:tblpX="0""#);
+    // The cell's own margin, then the column (9906) less table and gap.
+    let cell = plain[1] - plain[0];
+    let near = |x: i32, y: i32| assert!((x - y).abs() <= 3, "{x} for {y}");
+    let right = left_of(r#"w:tblpXSpec="right""#);
+    near(right[2], plain[0] + cell + 9906 - 4000 - 180);
+    near(right[1], plain[0]);
+    assert_eq!(left_of(r#"w:tblpX="900" w:tblpXSpec="right""#), right);
+    let left = left_of(r#"w:tblpXSpec="left""#);
+    near(left[1], plain[0] + cell + 180);
+    near(left[2], plain[0] + 180 + 4000 + 180);
+}
