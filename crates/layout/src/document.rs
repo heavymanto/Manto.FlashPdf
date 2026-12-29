@@ -327,7 +327,10 @@ fn table_height_tw(doc: &Document, ti: usize) -> i32 {
         };
         let content_top = bottom_tw + rule_tw + row.margin_top_tw;
         let placed = place_row_lines(&doc.tables, ti, ri, 0, content_top, i32::MAX, true, &[]);
-        let declared_tw = row.tr_height.map_or(0, |height| height.val.get());
+        let declared_tw = row.tr_height.map_or(0, |height| match height.rule {
+            HeightRule::Exact => height.val.get() + row.margin_bottom_tw,
+            _ => height.val.get(),
+        });
         bottom_tw = (placed.content_bottom + row.margin_bottom_tw)
             .max(bottom_tw.saturating_add(declared_tw));
     }
@@ -2713,10 +2716,9 @@ fn declared_box_tw(
     let tr = tables[ti].rows[ri].tr_height?;
     match tr.rule {
         HeightRule::Auto => None,
-        // T28j lacuna: under `exact` the declared box is the whole
-        // row (the T28c law L3 verbatim) - the cell margins do not
-        // inflate it (zero measured instances of the combination).
-        HeightRule::Exact => Some(tr.val.get()),
+        // L-EXACTMARGIN (R-32): the exact height holds the border and the
+        // top margin, the bottom margin of the cells adds to it.
+        HeightRule::Exact => Some(tr.val.get() + tables[ti].rows[ri].margin_bottom_tw),
         HeightRule::AtLeast => {
             let h = tr.val.get();
             let dry = place_row_lines(tables, ti, ri, left_tw, content_top, i32::MAX, true, &[]);
@@ -7906,8 +7908,9 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                                     exit_lead_tw(&para.line_rule, &l.metrics, para.lead_single_tw)
                                 })
                             });
-                        // The borders between a nested departing row and
-                        // the bottom of this one: the exit adds them.
+                        // The borders and the margin between the text of a
+                        // nested departing row and the bottom of this one:
+                        // the exit adds them.
                         let nested_bands_tw = match &dep {
                             Some((
                                 _,
@@ -7917,6 +7920,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             )) if *inner != ti => {
                                 exit_border_pile_tw(doc, &host_of, *inner, *row)
                                     - table.border_bottom_tw
+                                    + doc.tables[*inner].rows[*row].margin_bottom_tw
                             }
                             _ => 0,
                         };
