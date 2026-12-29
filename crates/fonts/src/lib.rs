@@ -50,6 +50,6 @@ pub use embedded::{EmbeddedFont, deobfuscate_odttf, embedded_face};
 pub use store::FontStore;
 pub use types::{
     ClassResolution, FaceInfo, FontError, FontFace, FontMetrics, FontNote, FontOrigin, FontReport,
-    FontResolution, FontStoreError, FontStyle, GlyphInk, MissingFonts, PostMetrics, ResolvedFamily,
-    SelectedFont, Substitution, VMetrics, WinMetrics,
+    FontResolution, FontStoreError, FontStyle, GlyphContours, GlyphInk, MissingFonts, PostMetrics,
+    ResolvedFamily, SelectedFont, Substitution, VMetrics, WinMetrics,
 };

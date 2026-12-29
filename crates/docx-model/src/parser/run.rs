@@ -24,13 +24,13 @@ use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
     BreakKind, CheckBox, Color, Connector, FieldRef, FontHint, FootnoteId, LineEnd, LineEndShape,
-    LineEndSize, PositionalTab, PtabAlignment, PtabRelative, Run, RunContent, Shadow, Textbox,
-    TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign, VmlFreeform,
-    VmlGroupTransform, VmlLine, VmlStroke, WpgLine,
+    LineEndSize, PositionalTab, PtabAlignment, PtabRelative, Run, RunContent, RunProps, Shadow,
+    TextWarp, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign,
+    VmlFreeform, VmlGroupTransform, VmlLine, VmlStroke, WpgLine,
 };
 use crate::{
-    AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, RelativeFrom, WrapKind,
-    image::PosOrAlign,
+    Alignment, AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, ParagraphProps,
+    RelativeFrom, WrapKind, image::PosOrAlign,
 };
 use mantoconvert_units::{Emu, HalfPoints};
 
@@ -1553,11 +1553,15 @@ pub(crate) fn rgb(value: &str) -> Option<Color> {
     })
 }
 
-/// Whether a `wps:bodyPr` holds `a:spAutoFit`; its content is consumed.
-fn fits_its_text(scanner: &mut Scanner<'_>, empty: bool) -> Result<bool, ModelError> {
-    let mut fits = false;
+/// Whether a `wps:bodyPr` holds `a:spAutoFit`, and the preset that bends
+/// its text; its content is consumed.
+fn body_children(
+    scanner: &mut Scanner<'_>,
+    empty: bool,
+) -> Result<(bool, Option<TextWarp>), ModelError> {
+    let (mut fits, mut warp) = (false, None);
     if empty {
-        return Ok(fits);
+        return Ok((fits, warp));
     }
     loop {
         let event = scanner.next()?;
@@ -1565,14 +1569,48 @@ fn fits_its_text(scanner: &mut Scanner<'_>, empty: bool) -> Result<bool, ModelEr
         match event {
             Event::Start(child) | Event::Empty(child) => {
                 fits |= child.name().as_ref() == "a:spAutoFit";
-                scanner.skip_content(child_empty)?;
+                if child.name().as_ref() == "a:prstTxWarp" {
+                    warp = text_warp(scanner, &child, child_empty)?;
+                } else {
+                    scanner.skip_content(child_empty)?;
+                }
             }
             Event::End(_) => break,
             Event::Eof => return Err(scanner.xml_error()),
             _ => {}
         }
     }
-    Ok(fits)
+    Ok((fits, warp))
+}
+
+/// Reads one `a:prstTxWarp` and consumes its content (L-WORDART).
+fn text_warp(
+    scanner: &mut Scanner<'_>,
+    element: &BytesStart<'_>,
+    empty: bool,
+) -> Result<Option<TextWarp>, ModelError> {
+    let preset = scanner.attribute(element, "prst")?.unwrap_or_default();
+    let mut adjust = None;
+    let depth = scanner.depth;
+    while !empty {
+        match scanner.next()? {
+            Event::Start(ref guide) | Event::Empty(ref guide)
+                if guide.name().as_ref() == "a:gd" =>
+            {
+                let name = scanner.attribute(guide, "name")?;
+                if matches!(name.as_deref(), Some("adj" | "adj1")) {
+                    adjust = scanner
+                        .attribute(guide, "fmla")?
+                        .and_then(|formula| formula.strip_prefix("val ")?.trim().parse().ok());
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    let bends = !preset.is_empty() && preset != "textNoShape";
+    Ok(bends.then_some(TextWarp { preset, adjust }))
 }
 
 /// The uniform color a run shading paints (R-35, law L-RUNSHD); `None`
@@ -1947,8 +1985,14 @@ fn parse_pict(
                     // not a box; its fill never paints (the frame is
                     // marked and the subtree is consumed as before).
                     "v:textpath" => {
+                        let string = scanner.attribute(element, "string")?;
+                        let style = scanner.attribute(element, "style")?;
                         if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
                             shape.text_path = true;
+                            if let (Some(art), Some(text)) = (&mut shape.word_art, string) {
+                                art.paragraphs =
+                                    word_art_lines(&text, &style.unwrap_or_default(), art.fill);
+                            }
                         }
                         scanner.skip_content(element_empty)?;
                     }
@@ -2595,6 +2639,8 @@ struct ShapeFrame {
     paragraphs: Vec<Paragraph>,
     image_rid: Option<String>,
     text_path: bool,
+    /// The WordArt a floating shape turns into with a `v:textpath`.
+    word_art: Option<Box<Textbox>>,
 }
 
 /// Open one typed shape frame (L-VMLRECT): a top-level shape carries
@@ -2639,6 +2685,10 @@ fn open_shape_frame(
         // outer shape owns the anchor).
         Some(VmlFrame::Shape(_)) => {}
     }
+    let word_art = match &style {
+        Some(style) if frames.is_empty() => word_art_box(scanner, element, style, &position)?,
+        _ => None,
+    };
     let mut fill: Option<Color> = None;
     let mut stroke: Option<Color> = None;
     let mut stroke_width_tw = 0;
@@ -2673,7 +2723,139 @@ fn open_shape_frame(
         paragraphs: Vec::new(),
         image_rid: None,
         text_path: false,
+        word_art,
     })
+}
+
+/// The box of the WordArt a floating shape may hold (L-WORDART): the axes
+/// and the turn come from its style, the paint defaults are those of VML,
+/// white with a black line.
+fn word_art_box(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    style: &str,
+    position: &TextboxPosition,
+) -> Result<Option<Box<Textbox>>, ModelError> {
+    let value = |key: &str| {
+        let mut pairs = style.split(';').filter_map(|part| part.split_once(':'));
+        pairs
+            .find(|(name, _)| name.trim() == key)
+            .map(|(_, value)| value.trim())
+    };
+    if value("position") != Some("absolute") {
+        return Ok(None);
+    }
+    let mut position = position.clone();
+    position.v_align = value("mso-position-vertical")
+        .filter(|keyword| matches!(*keyword, "top" | "center" | "bottom"))
+        .map(str::to_string);
+    position.rotation_60000 = value("rotation").map_or(0, vml_turn);
+    position.text_warp = Some(TextWarp {
+        preset: "textPlain".to_string(),
+        adjust: None,
+    });
+    let paint = |on: &str, color: &str, default: Color| -> Result<Option<Color>, ModelError> {
+        if !vml_on_off(scanner.attribute(element, on)?.as_deref(), true) {
+            return Ok(None);
+        }
+        let declared = scanner.attribute(element, color)?;
+        Ok(Some(
+            declared.and_then(|raw| named_ink(&raw)).unwrap_or(default),
+        ))
+    };
+    let (white, black) = (
+        Color {
+            r: 255,
+            g: 255,
+            b: 255,
+        },
+        Color { r: 0, g: 0, b: 0 },
+    );
+    let weight = scanner.attribute(element, "strokeweight")?;
+    Ok(Some(Box::new(Textbox {
+        paragraphs: Vec::new(),
+        blocks: Vec::new(),
+        position,
+        fill: paint("filled", "fillcolor", white)?,
+        stroke: paint("stroked", "strokecolor", black)?,
+        stroke_width_tw: weight.map_or(15, |raw| parse_vml_measure(&raw)),
+        prst_geom: None,
+    })))
+}
+
+/// A VML `rotation`, degrees or 65,536ths of one (`fd`), in 60,000ths.
+fn vml_turn(raw: &str) -> i64 {
+    let (number, unit) = match raw.strip_suffix("fd") {
+        Some(number) => (number, 60_000.0 / 65_536.0),
+        None => (raw, 60_000.0),
+    };
+    let turn = number.trim().parse::<f64>().unwrap_or(0.0) * unit;
+    if turn.is_finite() {
+        turn.round() as i64
+    } else {
+        0
+    }
+}
+
+/// A paint color with the names of HTML 4 (L-WORDART).
+fn named_ink(raw: &str) -> Option<Color> {
+    let name = raw.split_whitespace().next()?;
+    let (r, g, b) = match name.to_ascii_lowercase().as_str() {
+        "silver" => (192, 192, 192),
+        "gray" => (128, 128, 128),
+        "red" => (255, 0, 0),
+        "maroon" => (128, 0, 0),
+        "yellow" => (255, 255, 0),
+        "olive" => (128, 128, 0),
+        "lime" => (0, 255, 0),
+        "green" => (0, 128, 0),
+        "aqua" => (0, 255, 255),
+        "teal" => (0, 128, 128),
+        "blue" => (0, 0, 255),
+        "navy" => (0, 0, 128),
+        "fuchsia" => (255, 0, 255),
+        "purple" => (128, 0, 128),
+        _ => return parse_vml_paint_color(raw),
+    };
+    Some(Color { r, g, b })
+}
+
+/// The lines of a `v:textpath/@string`, in the font its style names.
+fn word_art_lines(text: &str, style: &str, fill: Option<Color>) -> Vec<Paragraph> {
+    let mut props = RunProps {
+        bold: Some(false),
+        italic: Some(false),
+        // The size only sets the pitch of the lines: the box rules.
+        font_size: Some(HalfPoints::new(72)),
+        color: fill,
+        ..RunProps::default()
+    };
+    for (key, value) in style.split(';').filter_map(|part| part.split_once(':')) {
+        let value = value.trim();
+        match key.trim() {
+            "font-family" => {
+                props.font_family = Some(value.trim_matches(['"', '\'']).to_string());
+            }
+            "font-style" => props.italic = Some(value == "italic"),
+            "font-weight" => props.bold = Some(value == "bold"),
+            _ => {}
+        }
+    }
+    let lines = text.trim_matches(['\r', '\n']).split('\n');
+    lines
+        .map(|line| Paragraph {
+            props: ParagraphProps {
+                alignment: Some(Alignment::Center),
+                ..ParagraphProps::default()
+            },
+            runs: vec![Run {
+                props: props.clone(),
+                content: vec![RunContent::Text(line.trim_end_matches('\r').to_string())],
+                ..Run::default()
+            }],
+            ..Paragraph::default()
+        })
+        .collect()
 }
 
 /// Open one `v:group` frame (L-VMLRECT): the group's own style is
@@ -2868,6 +3050,13 @@ fn finish_shape(
     suppress_images: bool,
     top_level: bool,
 ) -> bool {
+    if shape.text_path
+        && let Some(art) = shape.word_art
+        && !art.paragraphs.is_empty()
+    {
+        run.content.push(RunContent::WordArt(art));
+        return true;
+    }
     // L-PICT round 6 (law L-PICT-FRAME): a plain frame (no content,
     // painted) is an outline - the golden draws it as a path. L-VML-FILL:
     // a top-level filled frame paints its box even without a stroke (the
@@ -3485,7 +3674,8 @@ fn parse_wps_choice(
                         // room to share out.
                         position.no_wrap =
                             scanner.attribute(element, "wrap")?.as_deref() == Some("none");
-                        position.fits_text = fits_its_text(scanner, element_empty)?;
+                        (position.fits_text, position.text_warp) =
+                            body_children(scanner, element_empty)?;
                         if !position.fits_text {
                             position.text_bottom_anchored = anchor.as_deref() == Some("b");
                             position.text_middle_anchored = anchor.as_deref() == Some("ctr");
@@ -4153,6 +4343,7 @@ fn collect_wpg_group(
                                 paragraphs: Vec::new(),
                                 image_rid: None,
                                 text_path: false,
+                                word_art: None,
                             }))];
                             let mut child = (0i64, 0i64, 0i64, 0i64);
                             let mut has_text = false;
@@ -4792,6 +4983,7 @@ fn parse_alternate_content(
         }
         textbox.position.fits_text |= wps.position.fits_text;
         textbox.position.no_wrap |= wps.position.no_wrap;
+        textbox.position.text_warp = wps.position.text_warp.clone();
         textbox.position.effect_extent = wps.position.effect_extent;
         // L-BOXALIGN (R-29): the Choice owns the alignments; the style of
         // the twin names the horizontal ones alone.

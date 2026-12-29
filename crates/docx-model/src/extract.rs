@@ -122,7 +122,7 @@ fn run_text(run: &Run, text: &mut String) {
             // G3 (lotto 30, law L-VMFREEFORM): the painted shape is
             // pure drawing (the `f*`/`S` statements carry no text op)
             // - the channel reads nothing.
-            RunContent::VmlFreeform(_) => {}
+            RunContent::VmlFreeform(_) | RunContent::WordArt(_) => {}
             // L-CONNECTOR-MAP2: a connector is pure drawing - no text.
             RunContent::Connector(_) => {}
         }

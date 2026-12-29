@@ -13,7 +13,7 @@
 //! and reads the serif default. The mark behind the name keeps the two
 //! apart through the style cascade.
 
-use docx_model::{Block, Document, Paragraph, Run, RunContent};
+use docx_model::Document;
 use docx_styles::Styles;
 
 /// A character that no family name holds and that draws nothing.
@@ -55,51 +55,11 @@ pub(crate) fn mark_named(document: &mut Document, styles: &Styles) {
         return;
     }
     document.font_table.extend(marked);
-    for section in &mut document.sections {
-        mark_blocks(&mut section.body, &families);
-    }
-    for part in document.header_footer_parts.values_mut() {
-        mark_blocks(&mut part.blocks, &families);
-    }
-    for note in document.footnotes.iter_mut().chain(&mut document.endnotes) {
-        for paragraph in &mut note.paragraphs {
-            mark_paragraph(paragraph, &families);
+    crate::run_walk::each_run(document, &mut |run| {
+        if let Some(name) = &mut run.props.font_family
+            && families.contains(&name.trim().to_lowercase())
+        {
+            *name = format!("{}{MARK}", name.trim());
         }
-    }
-}
-
-fn mark_blocks(blocks: &mut [Block], families: &[String]) {
-    for block in blocks {
-        match block {
-            Block::Paragraph(paragraph) => mark_paragraph(paragraph, families),
-            Block::Table(table) => {
-                let cells = table.rows.iter_mut().flat_map(|row| &mut row.cells);
-                cells.for_each(|cell| mark_blocks(&mut cell.content, families));
-            }
-            _ => {}
-        }
-    }
-}
-
-fn mark_paragraph(paragraph: &mut Paragraph, families: &[String]) {
-    for run in paragraph.mark.iter_mut().chain(&mut paragraph.runs) {
-        mark_run(run, families);
-    }
-}
-
-fn mark_run(run: &mut Run, families: &[String]) {
-    if let Some(name) = &mut run.props.font_family
-        && families.contains(&name.trim().to_lowercase())
-    {
-        *name = format!("{}{MARK}", name.trim());
-    }
-    for content in &mut run.content {
-        match content {
-            RunContent::Hyperlink(link) => {
-                link.runs.iter_mut().for_each(|run| mark_run(run, families));
-            }
-            RunContent::Textbox(shape) => mark_blocks(&mut shape.blocks, families),
-            _ => {}
-        }
-    }
+    });
 }

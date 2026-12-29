@@ -8554,7 +8554,10 @@ fn compose_hf_lines(
         let mut part_freeforms: Vec<docx_model::VmlFreeform> = Vec::new();
         collect_part_freeforms(paragraph, &mut part_freeforms);
         for freeform in part_freeforms {
-            let normalized = normalize_freeform(&freeform, 0, section_index, 0);
+            let mut normalized = normalize_freeform(&freeform, 0, section_index, 0);
+            if normalized.position.v_relative == docx_model::TextboxRelative::Margin {
+                crate::box_align::settle_in_part(&mut normalized.position, page);
+            }
             let behind_text = normalized.position.z_index < 0;
             let h_base = match normalized.position.h_relative {
                 docx_model::TextboxRelative::Page => Some(0),
@@ -10171,7 +10174,7 @@ fn without_gap(mut metrics: LineMetrics, gap_tw: i32) -> LineMetrics {
 }
 
 /// Whether the machine has the family itself.
-fn is_present(store: &FontStore, family: &str) -> bool {
+pub(crate) fn is_present(store: &FontStore, family: &str) -> bool {
     let resolved = store.resolve(family);
     resolved.substituted.is_none() && resolved.origin != FontOrigin::LastResort
 }
