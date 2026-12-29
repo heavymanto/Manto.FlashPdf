@@ -3737,8 +3737,11 @@ pub(crate) fn compose_document(
             let wrap_width = wrap_widths[section_index - usize::from(before_turn)];
             let Block::Paragraph(paragraph) = block else {
                 // N2-1 stage B: a table block closes the region
-                // (the flow cursor only walks paragraphs).
-                wrap_bands = None;
+                // (the flow cursor only walks paragraphs). A float right
+                // behind another one still counts it (L-FLOATSIDE).
+                let above = (float_lanes.take().zip(wrap_bands.take())).filter(|_| {
+                    block_index > 0 && matches!(section.body[block_index - 1], Block::Table(_))
+                });
                 // T17e: an in-vocabulary table is parsed (T17a),
                 // composed (T17c), interleaved (T17d) and rendered
                 // - the walk no longer owns a `Feature::Table`
@@ -3749,7 +3752,6 @@ pub(crate) fn compose_document(
                 // reference of a composed table renders, so only the
                 // dangling ones keep the honest reason).
                 let mut table_composed = false;
-                float_lanes = None;
                 if let Block::Table(docx_table) = block {
                     let column_left_tw = (section.columns == ColumnLayout::Single)
                         .then(|| section.page.margins.left.get());
@@ -3957,8 +3959,18 @@ pub(crate) fn compose_document(
                                     .map(declared_row_height)
                                     .sum::<i32>()
                                     + bottom_gap_tw(props);
-                                wrap_bands = Some(lanes.region(props.tblp_y.get(), height_tw));
-                                float_lanes = Some(lanes);
+                                let mut region = lanes.region(props.tblp_y.get(), height_tw);
+                                let mut free = Some(lanes);
+                                if let Some((other, bands)) = above {
+                                    free = free.and_then(|lanes| lanes.between(&other));
+                                    region.region_top_tw =
+                                        region.region_top_tw.min(bands.region_top_tw);
+                                    region.region_bottom_tw =
+                                        region.region_bottom_tw.max(bands.region_bottom_tw);
+                                }
+                                float_blocks |= free.is_none();
+                                wrap_bands = free.is_some().then_some(region);
+                                float_lanes = free;
                             }
                         }
                         blocks.push(FlowBlock::Table(index));
@@ -18451,6 +18463,25 @@ impl FloatLanes {
             right: (right_tw, column_tw - right_tw),
         };
         (lanes.left.1.max(lanes.right.1) >= MIN_LANE_TW).then_some(lanes)
+    }
+
+    /// The room two floating tables of the same height leave, the first
+    /// two lanes of it (law L-FLOATSIDE).
+    fn between(&self, other: &Self) -> Option<Self> {
+        let mut lanes: Vec<(i32, i32)> = Vec::new();
+        for (left_tw, width_tw) in [self.left, self.right] {
+            for (other_left_tw, other_width_tw) in [other.left, other.right] {
+                let start_tw = left_tw.max(other_left_tw);
+                let end_tw = (left_tw + width_tw).min(other_left_tw + other_width_tw);
+                if end_tw - start_tw >= MIN_LANE_TW {
+                    lanes.push((start_tw, end_tw - start_tw));
+                }
+            }
+        }
+        lanes.sort_unstable();
+        let left = *lanes.first()?;
+        let right = lanes.get(1).copied().unwrap_or((left.0 + left.1, 0));
+        Some(FloatLanes { left, right })
     }
 
     /// The region the table covers, from the first line top of the
