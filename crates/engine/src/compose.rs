@@ -9503,7 +9503,8 @@ fn compose_hf_lines(
                         .iter()
                         .map(|glyph| round_twips(glyph.advance_pt))
                         .sum();
-                    flow.box_left_tw + ink.min(flow.box_width_tw)
+                    let pictures: i32 = line.images.iter().map(|image| image.width_tw).sum();
+                    flow.box_left_tw + (ink + pictures).min(flow.box_width_tw)
                 })
                 .max()
                 .unwrap_or(0),
