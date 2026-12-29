@@ -35,12 +35,9 @@
 //!   = body + 10), where the ordinary bottom compares the box alone,
 //!   inclusive (the rowfit_decl pin - two measured knives, two
 //!   compares);
-//! - the L4-141 falsification (the first delivery's regression, hunt
-//!   `l4141_strokes.txt`): a MULTI-LINE row SPLITS at the ordinary
-//!   area bottom (the golden's Greek row, 522.0) even though it
-//!   would fit whole below it - the translated limit is a WHOLE-ROW
-//!   accommodation, the split machinery always reads the ordinary
-//!   bottom;
+//! - errata (law L-FLOATDEPTH, R-32): the limit holds for split rows and
+//!   nested tables too, and only up to mode 14 (the engine passes a page
+//!   height of zero from mode 15 on, `engine/tests/page_float_bottom.rs`);
 //! - a `tblpY` above the text top keeps the ordinary text bottom (the
 //!   P5 probe: 47 rows, cut at 770 - the clamp's lower arm);
 //! - `vertAnchor="margin"`/`"text"` floats keep the ordinary bottom

@@ -3936,7 +3936,13 @@ pub(crate) fn compose_document(
                                     || from_margin_tw.is_some(),
                                 // L-ROWFIT-BOTTOM: the page height feeds
                                 // the translated-body clamp (layout law).
-                                page_height_tw: document.sections[section_index].page.height.get(),
+                                // L-FLOATDEPTH (R-32): from mode 15 on the
+                                // table stops at the text bottom.
+                                page_height_tw: if legacy_cellmar {
+                                    section.page.height.get()
+                                } else {
+                                    0
+                                },
                                 table_gap_tw: (!props.tblp_x_spec_center)
                                     .then(|| props.right_from_text.map_or(0, |gap| gap.get())),
                                 bottom_gap_tw: bottom_gap_tw(props),

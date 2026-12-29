@@ -7107,75 +7107,25 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             col_hi,
                         )
                     };
-                    let mut fit_bottom = area_bottom;
-                    // G3 (law L-ROWFIT-BOTTOM, `TMP\g3\rowfit-bottom\`):
-                    // a PAGE-anchored top-level float opens at the
-                    // page-absolute `tblpY` and its rows fit against
-                    // the BODY AREA TRANSLATED to that anchor -
-                    // `clamp(tblpY + body, area_bottom, page_height)`
-                    // with the body read from the RAW section margins
-                    // (`text_bottom - text_top`). The L2-042 golden
-                    // keeps four species rows past the 770 pt text
-                    // bottom (last stroke 832.5, the caption chasing
-                    // them to page 2) while the ordinary cut closed
-                    // page 1 at 756; the tblpY sweep keeps a CONSTANT
-                    // row count (the limit translates with the
-                    // anchor); the capA/capB asymmetric-margin probes
-                    // cap the limit at the PHYSICAL page bottom (a
-                    // `text_top + text_bottom` reading falsified by
-                    // capA's 42 rows, a footer reading by the 832.5
-                    // stroke over the 806.6 footer line); a `tblpY`
-                    // ABOVE the text top keeps the ordinary bottom
-                    // (the P5 probe - the clamp's floor arm). The
-                    // extension scopes to the GENUINE `tblpY` opening
-                    // only: a continuation fragment anchors at the
-                    // plain area top (L-TBLROW-CONT, the step4 probe
-                    // A) and keeps the ordinary bottom, and so do the
-                    // `margin`/`text` anchors (the P4 probe, declared
-                    // box included). Header/footer clamps and the
-                    // note floor stay in force (the `min` below) -
-                    // their interaction with a below-margin float is
-                    // a declared lacuna (zero census instances).
-                    // G3 (law L-ROWFIT-BOTTOM, `TMP\g3\rowfit-bottom\`):
-                    // a PAGE-anchored top-level float's stint that
-                    // opened at the page-absolute `tblpY` carries a
-                    // TRANSLATED whole-row limit: `min(tblpY + body,
-                    // page_height) - own band - 1`, the body read
-                    // from the RAW section margins. The limit serves
-                    // ONLY the rows that would otherwise move WHOLE
-                    // (no line placed against the ordinary bottom -
-                    // the retry below): the L2-042 golden keeps four
-                    // single-line species rows past the 770 pt text
-                    // bottom (last stroke 832.5) while the L4-141
-                    // golden SPLITS its multi-line Greek row AT the
-                    // area bottom (522.0) even though the whole row
-                    // would fit the translated area - the split
-                    // machinery always reads the ordinary bottom, the
-                    // translated knife is a whole-row accommodation.
-                    // The knife itself (the pitch sweep,
-                    // `step7_strokes.txt`): the row's declared box
-                    // PLUS its own bottom band stays STRICTLY below
-                    // the translated limit (the probe row with
-                    // `box + band == tblpY + body` moves - the only
-                    // reachable knife grid: 320 + 310 x 44 = body +
-                    // 10), where the ordinary bottom compares the box
-                    // alone, inclusive (the rowfit_decl pin - two
-                    // measured knives, two compares). Below the area
-                    // bottom there is no extension (the P5 probe);
-                    // `margin`/`text` anchors and continuation
-                    // stints never read it (the P4 probe;
-                    // L-TBLROW-CONT).
-                    let rowfit_ext = match (top_float, y_page_anchor) {
+                    // L-FLOATDEPTH (R-32), errata of L-ROWFIT-BOTTOM: a
+                    // table placed on the page of an old document reaches
+                    // down for a whole text area from its `tblpY`, to the
+                    // page bottom at most: rows, lines and nested tables
+                    // alike. A row and its bottom band stay strictly
+                    // above that limit. The rest on the next page keeps
+                    // the ordinary bottom, and so does a table that starts
+                    // above the text.
+                    let mut fit_bottom = match (top_float, y_page_anchor) {
                         (Some(f), Some(anchor)) => {
                             let body_tw = frame.text_bottom_tw - frame.text_top_tw;
                             let capped = (anchor + body_tw).min(f.page_height_tw);
                             if capped > area_bottom {
-                                Some(capped - doc.tables[ti].rows[active].border_bottom_tw - 1)
+                                capped - 1
                             } else {
-                                None
+                                area_bottom
                             }
                         }
-                        _ => None,
+                        _ => area_bottom,
                     };
                     if !doc.notes.refs.is_empty() || !cell_flows.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
@@ -7336,70 +7286,6 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         current.len() == column.start || page_only_header,
                         cursor,
                     );
-                    // G3 (law L-ROWFIT-BOTTOM): the whole-row
-                    // RETRY against the translated limit, covering
-                    // BOTH whole-move shapes. A row that placed NO
-                    // line against the ordinary bottom (condition 3)
-                    // re-places against `rowfit_ext` (the L2-042
-                    // species rows, their ink below the text area);
-                    // a row whose lines all placed but whose
-                    // declared box overflows the ordinary bottom
-                    // (condition 4) only re-reads the box test
-                    // against `ext` (the tblpY sweep's last kept
-                    // rows, sw1900/sw2100). In both shapes the row
-                    // STAYS when every line and the box fit inside
-                    // `ext`. A row that placed some line and still
-                    // overflows never retries - its split reads the
-                    // ordinary bottom (the L4-141 Greek row, split
-                    // at the area even though it would fit whole
-                    // below it).
-                    if !header_copy
-                        && !slot_pass
-                        && let Some(ext) = rowfit_ext
-                        && ext > row_fit_bottom
-                    {
-                        let box_fits = declared_box.is_none_or(|box_h| b + box_h <= ext);
-                        if placement.lines.is_empty() {
-                            let retry = place_row_lines(
-                                &doc.tables,
-                                ti,
-                                active,
-                                left_tw,
-                                content_top,
-                                ext,
-                                current.len() == column.start || page_only_header,
-                                cursor,
-                            );
-                            if box_fits
-                                && retry.remaining.is_empty()
-                                && !retry.trailing_split
-                                && !retry.lines.is_empty()
-                            {
-                                placement = retry;
-                            }
-                        } else if box_fits
-                            && placement.remaining.is_empty()
-                            && !placement.trailing_split
-                            && declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
-                        {
-                            // The condition-4 shape: the placement is
-                            // already complete - only the box test
-                            // moves to the translated limit.
-                        }
-                        if box_fits
-                            && placement.remaining.is_empty()
-                            && !placement.trailing_split
-                            && !placement.lines.is_empty()
-                        {
-                            // The downstream L-ATSPLIT condition 4
-                            // must not undo the retry: the box fits
-                            // `ext` by the test above, so the
-                            // extended `fit_bottom` (ext + band +
-                            // 1) keeps the whole-move closed.
-                            fit_bottom = fit_bottom
-                                .max(ext + doc.tables[ti].rows[active].border_bottom_tw + 1);
-                        }
-                    }
                     if placement.after_falls
                         && let Some(floor) = split_floor
                     {
