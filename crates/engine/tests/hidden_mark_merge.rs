@@ -219,3 +219,61 @@ fn a_run_in_drops_the_page_break_that_ends_the_paragraph_above() {
     assert_eq!(of(RUN_IN, "mark-break-runin"), [vec![one, two]]);
     assert_eq!(of(HIDDEN, "mark-break-vanish"), [vec![one], vec![two]]);
 }
+
+/// One cell in a table of its own.
+fn boxed(content: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid>"#,
+            r#"<w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr>"#,
+            r#"<w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl>"#
+        ),
+        content
+    )
+}
+
+/// A paragraph with nothing but its mark.
+fn bare(ppr: &str) -> String {
+    format!("<w:p><w:pPr>{ppr}</w:pPr></w:p>")
+}
+
+/// The baselines of the lines with text on the first page.
+fn texts_of(body: &str, tag: &str) -> Vec<i32> {
+    let lines = lines_of(body, tag).into_iter();
+    lines.filter(|line| line.1 > 0).map(|line| line.0).collect()
+}
+
+#[test]
+fn an_empty_paragraph_with_a_hidden_mark_takes_no_room() {
+    // L-HIDDENEMPTY (R-48), `sonda542.py`, `sonda543.py`.
+    let spaced = |mark: &str| {
+        bare(&format!(
+            r#"<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/><w:spacing w:before="200" w:after="300"/>{mark}"#
+        ))
+    };
+    let (a, b) = (plain("a", ""), plain("b", ""));
+    let bodies: [&dyn Fn(&str) -> String; 6] = [
+        &|gone| format!("{a}{gone}{b}"),
+        &|gone| format!("{gone}{a}{b}"),
+        &|gone| format!("{a}{gone}{gone}{}{b}", boxed(&a)),
+        &|gone| format!("{}{gone}{b}", boxed(&a)),
+        &|gone| boxed(&format!("{a}{gone}{b}")) + &a,
+        &|gone| boxed(&format!("{}{gone}{b}", boxed(&a))) + &a,
+    ];
+    for (index, body) in bodies.iter().enumerate() {
+        let tag = format!("mark-empty-{index}");
+        let without = texts_of(&body(""), &tag);
+        assert_eq!(texts_of(&body(&spaced(HIDDEN)), &tag), without, "{index}");
+        assert_ne!(texts_of(&body(&spaced("")), &tag), without, "{index}");
+    }
+}
+
+#[test]
+fn an_empty_hidden_paragraph_hands_its_page_break_on() {
+    let body = plain("a", "") + &bare(&format!("{NEW_PAGE}{HIDDEN}")) + &plain("b", "");
+    let one = (1, false);
+    assert_eq!(pages_of(&body, "mark-empty-pbb"), [vec![one], vec![one]]);
+    // Alone in its cell the paragraph stays: the row needs one.
+    let alone = plain("a", "") + &boxed(&bare(HIDDEN)) + &plain("b", "");
+    assert_eq!(texts_of(&alone, "mark-empty-cell").len(), 2);
+}
