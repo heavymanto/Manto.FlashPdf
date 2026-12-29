@@ -6569,6 +6569,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                 let pages_before = pages.len();
                 let last_before = last;
                 let column_before = column.current;
+                let float_top_before = float_top_tw;
 
                 // ADV1 (errata of the T22a degradation, papers of
                 // 26-27 Nov 2026): the table THREADS through the
@@ -8374,7 +8375,24 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         let page_anchored_no_spill = top_float
                             .is_some_and(|f| f.y_page && !f.x_page)
                             && pages.len() == pages_before;
-                        if !page_anchored_no_spill {
+                        // L-FLOATCLEAR (R-21): outside the column the table
+                        // is no barrier, the one of an earlier float stays.
+                        let sides_tw = top_float.map(|f| {
+                            let left = if f.x_page {
+                                f.x_tw + table.left_offset_tw
+                            } else {
+                                frame.column_left_tw(column.current) + table.left_offset_tw + f.x_tw
+                            };
+                            (left, left + table.grid.iter().sum::<i32>())
+                        });
+                        let column_left = frame.column_left_tw(column.current);
+                        let outside = pages.len() == pages_before
+                            && sides_tw.is_some_and(|(left, right)| {
+                                left >= column_left + frame.column_width_tw || right <= column_left
+                            });
+                        if outside {
+                            float_top_tw = float_top_before;
+                        } else if !page_anchored_no_spill {
                             // L-FLOATEXIT: `w:bottomFromText` lowers it all.
                             if let Some(float) = top_float
                                 && let Some(LastUnit::Cell { baseline_tw, .. }) = &mut last
@@ -8401,15 +8419,11 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         // park never cross a column; G3 L-PGFLOAT:
                         // a page-anchored X reads the page edge
                         // here too).
-                        float_sides_tw = top_float.and_then(|f| {
-                            let left = if f.x_page {
-                                f.x_tw + table.left_offset_tw
-                            } else {
-                                frame.column_left_tw(column.current) + table.left_offset_tw + f.x_tw
-                            };
-                            let gap = f.table_gap_tw?;
-                            Some((left, left + table.grid.iter().sum::<i32>(), gap))
-                        });
+                        if !outside {
+                            float_sides_tw = sides_tw.and_then(|(left, right)| {
+                                Some((left, right, top_float?.table_gap_tw?))
+                            });
+                        }
                     }
                 }
                 // L-FLOATUP (R-22): the lines a raised table meets go below it.
