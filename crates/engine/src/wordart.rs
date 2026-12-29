@@ -35,6 +35,8 @@ struct Lettering {
     /// The widest advance of a line and the height of the letters.
     advance: f64,
     size: f64,
+    /// From the ascent of the first line to the descent of the last.
+    height: f64,
     lines: usize,
     alignment: Alignment,
 }
@@ -112,12 +114,17 @@ fn outlines(
     store: &FontStore,
     paint: Option<(Option<Color>, Option<Color>, i32)>,
 ) -> Option<Vec<RunContent>> {
-    let position = &shape.position;
-    let (width, height) = (f64::from(position.width_tw), f64::from(position.height_tw));
-    if position.inline || width <= 0.0 || height <= 0.0 {
+    let mut position = shape.position.clone();
+    if position.inline || position.width_tw <= 0 || position.height_tw <= 0 {
         return None;
     }
     let mut text = lettering(shape, styles, store)?;
+    if paint.is_some() && position.fits_text && text.advance > 0.0 {
+        // Without a trim the text path keeps the shape of its line.
+        let height = f64::from(position.width_tw) * text.height / text.advance;
+        position.height_tw = height.round().clamp(1.0, 200_000.0) as i32;
+    }
+    let (width, height) = (f64::from(position.width_tw), f64::from(position.height_tw));
     let bend = Bend::new(warp, &text, (width, height))?;
     let turn = (position.rotation_60000 as f64 / 60_000.0).to_radians();
     let (sin, cos) = turn.sin_cos();
@@ -164,7 +171,7 @@ fn lettering(shape: &Textbox, styles: &Styles, store: &FontStore) -> Option<Lett
     }
     // The last line has the baseline at 0 once all of them are down.
     let mut lines: Vec<(Vec<Ink>, f64)> = Vec::new();
-    let (mut size, mut baseline) = (0.0_f64, 0.0);
+    let (mut size, mut baseline, mut line_height) = (0.0_f64, 0.0, 0.0_f64);
     let mut alignment = Alignment::Center;
     for host in hosts {
         alignment = styles.resolve_paragraph(host).alignment.unwrap_or_default();
@@ -176,6 +183,7 @@ fn lettering(shape: &Textbox, styles: &Styles, store: &FontStore) -> Option<Lett
             continue;
         }
         size = size.max(line.size);
+        line_height = line_height.max(line.height);
         if !lines.is_empty() {
             baseline += line.size;
         }
@@ -206,6 +214,7 @@ fn lettering(shape: &Textbox, styles: &Styles, store: &FontStore) -> Option<Lett
         inks,
         advance,
         size,
+        height: line_height + baseline,
         lines: count,
         alignment,
     })
@@ -226,6 +235,7 @@ struct Line {
     pieces: Vec<Ink>,
     pen: f64,
     size: f64,
+    height: f64,
 }
 
 impl Line {
@@ -260,7 +270,11 @@ impl Line {
                 }
                 let face = match &face {
                     Some(face) => face,
-                    None => face.insert(load(store, &props)?),
+                    None => {
+                        let (loaded, line_em) = load(store, &props)?;
+                        self.height = self.height.max(line_em * size);
+                        face.insert(loaded)
+                    }
                 };
                 let glyph = face.glyph_contours(character)?;
                 contours.extend(glyph.contours.into_iter().map(|contour| {
@@ -283,7 +297,8 @@ impl Line {
     }
 }
 
-fn load(store: &FontStore, props: &docx_model::RunProps) -> Option<FontFace> {
+/// The face of a run and the height of its line, in ems.
+fn load(store: &FontStore, props: &docx_model::RunProps) -> Option<(FontFace, f64)> {
     let family = props.font_family.as_deref().unwrap_or_default();
     let family = match crate::named_font::plain_name(family) {
         Some(name) if crate::compose::is_present(store, name) => name,
@@ -293,7 +308,11 @@ fn load(store: &FontStore, props: &docx_model::RunProps) -> Option<FontFace> {
         bold: props.bold.unwrap_or(false),
         italic: props.italic.unwrap_or(false),
     };
-    store.load(&store.select(family, style)).ok()
+    let selected = store.select(family, style);
+    let (metrics, line) = (&selected.metrics, &selected.metrics.hhea);
+    let line_em = f64::from(i32::from(line.ascender) - i32::from(line.descender))
+        / f64::from(metrics.units_per_em.max(1));
+    Some((store.load(&selected).ok()?, line_em))
 }
 
 /// How a preset maps the text on its box.

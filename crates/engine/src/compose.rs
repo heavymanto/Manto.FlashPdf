@@ -786,7 +786,10 @@ fn cell_anchor_freeforms(
             // L5-230: the margin of a drawing in a cell is the cell's.
             if shape.position.h_relative == docx_model::TextboxRelative::Margin {
                 let cell_left_tw = entry.left_tw + shape.column_left_rel_tw;
-                let room_tw = shape.content_width_tw - shape.position.width_tw;
+                let room_tw = match shape.position.outside_cell {
+                    true => i32::MAX,
+                    false => shape.content_width_tw - shape.position.width_tw,
+                };
                 x_tw = cell_left_tw + shape.position.left_tw.min(room_tw);
             }
             if shape.position.v_relative == docx_model::TextboxRelative::Margin {

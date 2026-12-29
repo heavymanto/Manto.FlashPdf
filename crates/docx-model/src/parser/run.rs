@@ -1987,9 +1987,11 @@ fn parse_pict(
                     "v:textpath" => {
                         let string = scanner.attribute(element, "string")?;
                         let style = scanner.attribute(element, "style")?;
+                        let trim = scanner.attribute(element, "trim")?;
                         if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
                             shape.text_path = true;
                             if let (Some(art), Some(text)) = (&mut shape.word_art, string) {
+                                art.position.fits_text = !vml_on_off(trim.as_deref(), false);
                                 art.paragraphs =
                                     word_art_lines(&text, &style.unwrap_or_default(), art.fill);
                             }
@@ -2750,6 +2752,10 @@ fn word_art_box(
         .filter(|keyword| matches!(*keyword, "top" | "center" | "bottom"))
         .map(str::to_string);
     position.rotation_60000 = value("rotation").map_or(0, vml_turn);
+    position.outside_cell = !vml_on_off(
+        scanner.attribute(element, "o:allowincell")?.as_deref(),
+        true,
+    );
     position.text_warp = Some(TextWarp {
         preset: "textPlain".to_string(),
         adjust: None,
@@ -3555,6 +3561,10 @@ fn parse_wps_choice(
                         // EMU verbatim (absent = 0, the ECMA
                         // default). The anchor stays transparent -
                         // its children flow as their own events.
+                        position.outside_cell = !vml_on_off(
+                            scanner.attribute(element, "layoutInCell")?.as_deref(),
+                            true,
+                        );
                         // L-ZORDER (R-17): the stacking height, below
                         // zero when the shape lies behind the text.
                         let height = scanner
@@ -4984,6 +4994,7 @@ fn parse_alternate_content(
         textbox.position.fits_text |= wps.position.fits_text;
         textbox.position.no_wrap |= wps.position.no_wrap;
         textbox.position.text_warp = wps.position.text_warp.clone();
+        textbox.position.outside_cell = wps.position.outside_cell;
         textbox.position.effect_extent = wps.position.effect_extent;
         // L-BOXALIGN (R-29): the Choice owns the alignments; the style of
         // the twin names the horizontal ones alone.

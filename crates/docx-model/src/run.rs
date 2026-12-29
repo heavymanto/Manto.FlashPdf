@@ -539,6 +539,9 @@ pub struct TextboxPosition {
     /// L-WORDART (R-49, I-02 amendment): the `a:prstTxWarp` that bends the
     /// text of the box; `None` for a plain one (`textNoShape`).
     pub text_warp: Option<TextWarp>,
+    /// L-WORDART (I-02 amendment): `wp:anchor/@layoutInCell` off, a shape
+    /// anchored in a cell may leave it.
+    pub outside_cell: bool,
     /// L-FRAMEBOX (R-29, I-02 amendment): `height_tw` is the least height
     /// of a box that fits its text (a frame with a height of its own).
     pub least_height: bool,
