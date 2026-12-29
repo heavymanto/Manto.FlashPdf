@@ -101,10 +101,19 @@ fn lrtb_is_the_plain_default() {
 }
 
 #[test]
-fn unknown_directions_keep_the_honest_reason() {
-    // `tbRl` and friends stay outside the measured subset - the
-    // honest `Feature::Table` reason, reading as none.
+fn tbrl_enters_the_cell_vocabulary() {
+    // L-TBRL (R-18): the engine turns the text clockwise.
     let document = cell_table("tbRl");
+    let table = first_table(&document);
+    assert!(table.rows[0].cells[0].text_direction.is_some());
+    assert!(!features(&document).contains(&&Feature::Table));
+}
+
+#[test]
+fn unknown_directions_keep_the_honest_reason() {
+    // `tbRlV` and friends stay outside the measured subset - the
+    // honest `Feature::Table` reason, reading as none.
+    let document = cell_table("tbRlV");
     let table = first_table(&document);
     assert_eq!(table.rows[0].cells[0].text_direction, None);
     assert!(
