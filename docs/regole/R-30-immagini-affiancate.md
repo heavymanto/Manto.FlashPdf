@@ -101,3 +101,12 @@ comincia al bordo dell'immagine e un paragrafo centrato conta solo la larghezza 
 dichiarano distanze e ne ricevevano 9 pt per lato.
 
 Evidenza: `sonda529.py`, da 12 a 30 casi su 36 (gli altri 6 sono allineati a destra e distano 0,2 pt). Test: `engine/tests/imgline.rs`.
+
+## L-CELLCLIP — immagini più grandi della cella (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+Un'immagine in linea si vede **solo dentro il riquadro della sua cella**, margini compresi: quello che esce a destra o a sinistra (rientro
+negativo) è tagliato. Posizione e dimensione non cambiano, e nemmeno l'altezza della riga. Se la riga ha altezza `exact` è tagliata
+anche in basso, al fondo della riga. In una tabella annidata vale la cella interna. Prima l'immagine usciva dalla tabella.
+
+Evidenza: `sonda531.py`, da 3 a 39 casi su 39. Documento: L4-114 pag. 7, segnalato dall'utente. Test: `engine/tests/cell_images.rs`.
+**Lacuna:** tabelle nelle testate e nei piè di pagina, immagini ancorate.
