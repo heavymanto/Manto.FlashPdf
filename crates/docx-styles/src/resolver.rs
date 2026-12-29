@@ -48,8 +48,7 @@ use crate::error::StylesError;
 use crate::numbering::NumberingInstance;
 use crate::part::{self, Declaration, RawStyle, StylesPart};
 use crate::report::{StyleNote, StyleReport, StyleType, ThemeSlot};
-use crate::theme::Theme;
-use crate::theme::theme_font_langs;
+use crate::theme::{Theme, ThemeFontLangs, theme_font_langs};
 use crate::xml::{Scanner, attribute, attribute_u32};
 
 /// The names of the styles of the note marks (`w:style/w:name`).
@@ -76,6 +75,9 @@ pub struct Styles {
     /// docDefaults (empty when the styles part is missing).
     base_paragraph: CascadeParagraph,
     base_run: CascadeRun,
+    /// Whether a table style takes the size of a text of `Normal` at 11
+    /// or 12 points (L-NORMALSIZE, R-44).
+    table_size_over_normal: bool,
     /// G3 L-FONTTABLE (b): the raw font graph, document order - one
     /// node per parsed style with its own ascii slot declaration and
     /// its `basedOn` parent (the merge chains are precomputed per
@@ -319,13 +321,14 @@ impl Styles {
         // by those languages. The settings part is
         // optional - unreadable or absent means no binding, never
         // a construction error.
-        let langs = pkg
+        let (langs, table_size_over_normal) = pkg
             .settings_part()
             .and_then(|part| {
                 let xml = read_as_text(pkg, &part.name).ok()?;
-                Some(theme_font_langs(&xml, &part.name))
+                let langs = theme_font_langs(&xml, &part.name);
+                Some((langs, !overrides_table_style_size(&xml, &part.name)))
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| (ThemeFontLangs::default(), true));
         let theme = match pkg.theme_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
@@ -541,6 +544,7 @@ impl Styles {
             default_table,
             base_paragraph: defaults.paragraph,
             base_run: defaults.run,
+            table_size_over_normal,
             font_slots,
             font_slots_by_id,
             numberings,
@@ -927,7 +931,20 @@ impl Styles {
             cascade.color = Some(color);
         }
         if let Some(entry) = self.paragraph_entry(paragraph.style_id.as_deref()) {
+            let below = cascade.font_size;
             cascade.overlay(&entry.run_chain);
+            if self.table_size_over_normal
+                && cond.style_id.is_some()
+                && matches!(
+                    entry.run_chain.font_size.map(HalfPoints::get),
+                    Some(22 | 24)
+                )
+                && self
+                    .default_entry(self.default_paragraph.as_deref())
+                    .is_some_and(|normal| std::ptr::eq(normal, entry))
+            {
+                cascade.font_size = below;
+            }
         }
         match run.style_id.as_deref() {
             None => self.overlay_default_character(&mut cascade),
@@ -959,13 +976,14 @@ impl Styles {
 
     /// The table style `table` names, when it declares text properties of
     /// its own (L-TBLSTYLETEXT): neither a parent of it, nor the default
-    /// table style, nor a style without `w:name` counts.
+    /// table style, nor a style without `w:name` counts. Under
+    /// L-NORMALSIZE the style counts even when it declares none.
     fn style_text(&self, table: &Table) -> TableCondProps {
         let named = table.style_id.as_ref().filter(|id| {
             self.entries.get(*id).is_some_and(|entry| {
                 entry.style_type == StyleType::Table
                     && entry.name.is_some()
-                    && entry.own_run != CascadeRun::default()
+                    && (self.table_size_over_normal || entry.own_run != CascadeRun::default())
             })
         });
         TableCondProps {
@@ -1399,6 +1417,28 @@ fn hyperlink_merge(paragraph: &Paragraph, run: &Run) -> bool {
         }
     }
     false
+}
+
+/// Whether `compatSetting` declares
+/// `overrideTableStyleFontSizeAndJustification` at 1 (L-NORMALSIZE).
+fn overrides_table_style_size(xml: &str, part: &str) -> bool {
+    let mut scanner = Scanner::new(xml, part);
+    loop {
+        match scanner.next() {
+            Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
+                let read = |name| attribute(&scanner, &element, name).ok().flatten();
+                if element.name().as_ref() == "w:compatSetting"
+                    && read("w:name").as_deref()
+                        == Some("overrideTableStyleFontSizeAndJustification")
+                {
+                    return read("w:val").is_some_and(|value| value.trim() == "1");
+                }
+            }
+            // quick-xml keeps answering Eof once the input is over.
+            Ok(Event::Eof) | Err(_) => return false,
+            Ok(_) => continue,
+        }
+    }
 }
 
 /// Read one part as UTF-8 text (the encoding every Word part of

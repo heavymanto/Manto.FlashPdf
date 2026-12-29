@@ -43,6 +43,10 @@ Contano solo le dichiarazioni dello stile nominato da `w:tblStyle`:
 Evidenza: `sonda442.py` (43 su 45), `sonda443.py` (33 su 35), `sonda444.py` (49 su 62), `sonda445.py` (27 su 28); i casi mancanti sono tutti la prima
 lacuna. Documenti: L2-027 da B ad A, L2-050. Test: `table_style_text.rs`.
 
-**Lacune:** se le impostazioni non dichiarano `overrideTableStyleFontSizeAndJustification` a 1, e `Normal` dichiara proprio 11 o 12 punti, vince
-il corpo della tabella (non per gli stili di paragrafo derivati da `Normal`); lo stesso con lo stile di carattere predefinito a 12
-punti. Nessun documento del corpus è in questo caso.
+**L-NORMALSIZE (29 dic 2026, da L2-19):** se le impostazioni non dichiarano `overrideTableStyleFontSizeAndJustification` a 1 (assente o 0), e
+`Normal` dichiara proprio 11 o 12 punti, nelle celle di una tabella che nomina uno stile il corpo di `Normal` non conta: vale
+quello dello stile di tabella, altrimenti quello di docDefaults, altrimenti 10 punti. Non cambia nulla per ogni altro corpo di
+`Normal` (anche 11,5), per gli stili di paragrafo derivati da `Normal`, per le tabelle senza stile e per il corpo scritto sul testo.
+Il modo di compatibilità non conta. Evidenza: `sonda525.py` (da 67 a 91 casi uguali su 91). Test: `table_style_text.rs`.
+
+**Lacune:** lo stesso con lo stile di carattere predefinito a 12 punti.
