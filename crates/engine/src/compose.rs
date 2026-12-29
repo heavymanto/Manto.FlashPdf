@@ -11528,7 +11528,9 @@ fn compose_cell_blocks(
                 )? {
                     Some(index) => {
                         blocks.push(layout::CellBlock::Table(index));
-                        after_table = true;
+                        // L-NESTTAIL: only the paragraph that closes
+                        // the cell collapses.
+                        after_table = at + 2 == cell.content.len();
                     }
                     None => after_table = false,
                 }
@@ -11544,8 +11546,17 @@ fn compose_cell_blocks(
 /// the same condition that routes the walk to the pilcrow path.
 /// DOCX-NEW causa 16: a placeholder that resolves to live text (a
 /// part PAGE cell) is NOT empty - the values the caller carries
-/// decide, mirroring `compose_cell_paragraph`.
+/// decide, mirroring `compose_cell_paragraph`. A tab or a line break is
+/// content too (L-NESTTAIL).
 fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bool {
+    let filled = |run: &docx_model::Run| {
+        run.content
+            .iter()
+            .any(|content| matches!(content, RunContent::Tab | RunContent::Break(_)))
+    };
+    if paragraph.runs.iter().any(filled) {
+        return false;
+    }
     segments_with(paragraph, values.as_ref(), None, false, true)
         .iter()
         .all(|segment| {
@@ -13098,10 +13109,11 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                             + border_bottom_tw(prev_para.border_bottom.as_ref())
                     }
                     // LN3: the paragraph anchors one ascent below
-                    // the nested footprint end - like a normal
-                    // cell paragraph, no spacing term (declared,
-                    // zero measured instances with before > 0).
-                    Some(CellBlock::Table(_)) => bottom + ascent_tw(&first.metrics),
+                    // the nested footprint end plus its own before
+                    // (`sonda526.py`).
+                    Some(CellBlock::Table(_)) => {
+                        bottom + para.spacing_before_tw.max(0) + ascent_tw(&first.metrics)
+                    }
                 };
                 let mut prev_line = &first.metrics;
                 let prev_rule = &para.line_rule;
@@ -13142,7 +13154,7 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                 trailing_after = 0;
                 let nested = &tables[t];
                 let bt = table_border_tw(nested);
-                let rows_sum: i32 = nested.rows.iter().map(|row| row.height_tw).sum();
+                let rows_sum: i32 = nested.rows.iter().map(declared_row_height).sum();
                 let b = match prev {
                     None => 0,
                     Some(CellBlock::Paragraph(prev_pp)) => {

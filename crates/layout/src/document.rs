@@ -2594,13 +2594,12 @@ fn departing_line<'a>(
 fn exit_border_pile_tw(doc: &Document, host_of: &[Option<usize>], table: usize, row: usize) -> i32 {
     let mut pile = doc.tables[table].rows[row].cells_bottom_tw;
     for cell in &doc.tables[table].rows[row].cells {
-        for block in &cell.blocks {
-            if let CellBlock::Table(nested) = block
-                && doc.tables[*nested].floating_y_tw.is_none()
-                && let Some(last) = doc.tables[*nested].rows.last()
-            {
-                pile += last.border_bottom_tw;
-            }
+        // L-NESTEXIT: only the table that closes its cell.
+        if let Some(CellBlock::Table(nested)) = cell.blocks.last()
+            && doc.tables[*nested].floating_y_tw.is_none()
+            && let Some(last) = doc.tables[*nested].rows.last()
+        {
+            pile += last.border_bottom_tw;
         }
     }
     let mut current = table;
@@ -3749,19 +3748,37 @@ fn place_nested_rows(
         );
         let split = !remaining.is_empty();
         let stuck = split && lines.is_empty() && deeper.is_empty();
-        if stuck || (!forced && (trailing_split || (split && table.rows[ri].cant_split))) {
+        // L-NESTHEIGHT: a whole row takes its declared height, as in a
+        // table of the body.
+        let own_bt = match e_prev {
+            Some(_) => table.rows[ri].cells_own_top_tw,
+            None => table.entry_bt_tw,
+        };
+        let declared_box = (!split && cursor.is_empty())
+            .then(|| declared_box_tw(tables, ti, ri, left_tw, content_top, bt, own_bt))
+            .flatten();
+        let overflows = !floating
+            && declared_box.is_some_and(|box_tw| {
+                b.saturating_add(box_tw)
+                    .saturating_add(table.border_bottom_tw)
+                    > bottom
+            });
+        if stuck
+            || (!forced && (overflows || trailing_split || (split && table.rows[ri].cant_split)))
+        {
             rest = Some((ri, cursor.to_vec()));
             break;
         }
-        // T28f laws VF1/VF2: the vAlign shift reads the nested
-        // row's natural content box (the declared `trHeight` does
-        // not apply here - the T28c nested lacuna; the bottom
-        // margin never enters, probe4).
-        let centering_box = content_bottom - content_top;
-        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines);
         // T28j law L5: the row's content bottom includes its
         // bottom margin.
-        let content_bottom = content_bottom + table.rows[ri].margin_bottom_tw;
+        let content_bottom = match declared_box {
+            Some(box_tw) => b + box_tw,
+            None => content_bottom + table.rows[ri].margin_bottom_tw,
+        };
+        // T28f laws VF1/VF2: the text aligns in the row without its
+        // border and margins (probe4).
+        let centering_box = content_bottom - table.rows[ri].margin_bottom_tw - content_top;
+        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines);
         let height = content_bottom - b;
         out.push(NestedRow {
             table: ti,
@@ -7889,6 +7906,20 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                                     exit_lead_tw(&para.line_rule, &l.metrics, para.lead_single_tw)
                                 })
                             });
+                        // The borders between a nested departing row and
+                        // the bottom of this one: the exit adds them.
+                        let nested_bands_tw = match &dep {
+                            Some((
+                                _,
+                                LastUnit::Cell {
+                                    table: inner, row, ..
+                                },
+                            )) if *inner != ti => {
+                                exit_border_pile_tw(doc, &host_of, *inner, *row)
+                                    - table.border_bottom_tw
+                            }
+                            _ => 0,
+                        };
                         // L-TBLADJ-SLACK: an exact box below the
                         // text's own height cuts it, for what
                         // follows the table too.
@@ -7906,7 +7937,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             (content_bottom
                                 .wrapping_sub(table.rows[active].margin_bottom_tw)
                                 .wrapping_sub(dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
-                                .wrapping_sub(dep_lead_tw))
+                                .wrapping_sub(dep_lead_tw)
+                                .wrapping_sub(nested_bands_tw))
                             .max(0)
                         } else {
                             // G3 (law L-EXIT-AUTOBOX,
@@ -7935,12 +7967,10 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             // guiding, the vAlign shifts zero)
                             // keeps slack 0 and the measured
                             // exitbis/T17d/T28p exits stay put.
-                            // Only the HOST winner carries the
-                            // law: a nested departing table keeps
-                            // the departing arithmetic (the host
-                            // margins lacuna, T22i - zero
-                            // measured instances; the census
-                            // found no certified exposure).
+                            // L-NESTHEIGHT: a nested departing row
+                            // reads it too, less the borders the
+                            // exit adds below it; a floating table
+                            // escapes the row.
                             dep.as_ref().map_or(0, |(bottom, unit)| match unit {
                                 LastUnit::Cell {
                                     table: dep_table,
@@ -7949,7 +7979,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                                     paragraph: dep_para,
                                     line: dep_line,
                                     ..
-                                } if *dep_table == ti => {
+                                } if doc.tables[*dep_table].floating_y_tw.is_none() => {
                                     let t = &doc.tables[*dep_table];
                                     let para =
                                         &t.rows[*dep_row].cells[*dep_cell].paragraphs[*dep_para];
@@ -7966,7 +7996,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                                         - table.rows[active].margin_bottom_tw
                                         - *bottom
                                         - lead
-                                        - after)
+                                        - after
+                                        - nested_bands_tw)
                                         .max(0)
                                 }
                                 _ => 0,
