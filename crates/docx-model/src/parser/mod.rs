@@ -364,6 +364,9 @@ pub(crate) struct ParseContext {
     /// L-TOCLINK): the TOC result spans many paragraphs, so its state
     /// lives on the context, not in the per-paragraph `FieldState`.
     toc_open: bool,
+    /// The `w:after` the open paragraph declares itself, in twips: its
+    /// inline VML pictures keep it below them (L-VMLAFTER, R-30).
+    pub(crate) space_after_tw: i32,
 }
 
 impl ParseContext {
@@ -380,6 +383,7 @@ impl ParseContext {
             revision_mark_in_rpr: false,
             toc_headings: Vec::new(),
             toc_open: false,
+            space_after_tw: 0,
         }
     }
 
@@ -397,6 +401,7 @@ impl ParseContext {
             revision_mark_in_rpr: false,
             toc_headings: Vec::new(),
             toc_open: false,
+            space_after_tw: 0,
         }
     }
 

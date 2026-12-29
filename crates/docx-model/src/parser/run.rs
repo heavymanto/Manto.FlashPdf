@@ -2896,11 +2896,17 @@ fn finish_shape(
         && shape.position.height_tw > 0
         && let Some(relationship) = context.relationship(&rid)
     {
+        // L-VMLAFTER (R-30): the picture stands on the `w:after` its
+        // paragraph declares; a member of a group does not. The box grows
+        // downwards and the negative crop keeps the picture at its top.
+        let space_tw = if top_level { context.space_after_tw } else { 0 };
+        let height_tw = i64::from(shape.position.height_tw);
+        let below = i64::from(space_tw) * 100_000 / height_tw;
         run.content.push(RunContent::Image(ImageRef {
             part: relationship.target.clone(),
             dimensions: Dimensions {
                 width: Emu::new(i64::from(shape.position.width_tw) * 635),
-                height: Emu::new(i64::from(shape.position.height_tw) * 635),
+                height: Emu::new((height_tw + i64::from(space_tw)) * 635),
             },
             wrap: WrapKind::Inline,
             // VML carries no wrap distances: the reference default
@@ -2910,7 +2916,10 @@ fn finish_shape(
             // VML `v:imagedata` has no srcRect vocabulary (its own
             // crop attribute stays out of perimeter, zero measured
             // instances on the carriers).
-            src_rect: None,
+            src_rect: (space_tw > 0).then(|| SrcRect {
+                bottom: i32::try_from(-below).unwrap_or(i32::MIN / 2),
+                ..SrcRect::default()
+            }),
             group_member: !top_level,
         }));
         return true;

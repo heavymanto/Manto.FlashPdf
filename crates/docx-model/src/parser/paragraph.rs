@@ -53,6 +53,8 @@ pub(crate) fn parse_paragraph(
         ..Paragraph::default()
     };
     let mut section_props = None;
+    // A paragraph inside a textbox leaves the one around it as it was.
+    let outer_space_tw = std::mem::take(&mut context.space_after_tw);
     // Complex-field state, shared by every run of the paragraph
     // (R-13 par. 5; the part-mode placeholder law since T20b): see
     // [`FieldState`].
@@ -75,6 +77,7 @@ pub(crate) fn parse_paragraph(
                             paragraph.props = props.props;
                             paragraph.props.tabs = props.tabs;
                             paragraph.mark = props.mark;
+                            context.space_after_tw = declared_space_after_tw(&paragraph.props);
                             // Causa 19: the pilcrow del/ins read by
                             // parse_ppr raises the bar flag too.
                             changed |= paragraph.props.mark_revision;
@@ -271,7 +274,17 @@ pub(crate) fn parse_paragraph(
     if paragraph.runs.iter().all(closes_control) {
         paragraph.runs.clear();
     }
+    context.space_after_tw = outer_space_tw;
     Ok((paragraph, section_props))
+}
+
+/// The space after the paragraph an inline VML picture repeats below
+/// itself (L-VMLAFTER): the declared number, not the automatic one.
+fn declared_space_after_tw(props: &ParagraphProps) -> i32 {
+    match (props.after_autospacing, props.spacing_after) {
+        (Some(true), _) | (_, None) => 0,
+        (_, Some(space)) => space.get().max(0),
+    }
 }
 
 /// Append paragraph-level run content to the last run, opening one

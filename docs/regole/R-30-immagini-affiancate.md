@@ -125,3 +125,20 @@ Evidenza: `sonda530.py`, da 16 a 52 casi su 93; con fermate dichiarate 36 testat
 **Lacune:** blocchi che non entrano nella riga (LibreOffice manda a capo l'ultimo, noi teniamo le righe separate di prima); paragrafi
 allineati al centro o a destra; la griglia senza fermate dichiarate, 709 contro 720 twip; nel corpo, immagini a fermate centrate, immagine e
 testo nello stesso blocco, tabulazione finale oltre il margine in modalità 15 (anche nelle testate di solo testo).
+
+## L-VMLAFTER — lo spazio sotto un'immagine VML in linea (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+Da L4-129. Un'immagine VML in linea (`v:shape` con `v:imagedata`, dentro `w:pict` o `w:object`) tiene sotto di sé il `w:after` che il suo
+paragrafo **dichiara direttamente**: l'immagine sta in cima al proprio riquadro e il testo accanto scende di quella distanza. Lo spazio
+dopo il paragrafo resta com'è, quindi il paragrafo seguente scende del doppio. Vale nel corpo, nelle celle, nelle testate, dentro un
+collegamento e con ogni interlinea.
+
+Non contano: `w:before`; la spaziatura che viene da uno stile o dai valori predefiniti; i membri di un gruppo VML; le immagini `w:drawing`.
+Non dipende dalla presenza di `v:shapetype` (prima ipotesi, smentita da `sonda539.py`).
+
+Evidenza: `sonda540.py` (67 casi uguali su 80, controllando anche la posizione dell'immagine), `sonda541.py` (34 su 34) e `sonda541c.py`
+per le celle (8 su 8; prima della correzione 2). Test: `engine/tests/vml_image_space.rs`.
+
+**Lacune:** con la spaziatura automatica (`w:beforeAutospacing`, `w:afterAutospacing`) LibreOffice mette i 14 pt sotto l'immagine e non
+sopra, qui il contrario: nel corpo il testo torna, l'immagine no, e nelle testate mancano. `w:contextualSpacing` nelle testate non è
+applicato. Un'immagine sola, più bassa del segno di paragrafo, in una testata: LibreOffice non conta l'altezza del segno (3,3 pt).
