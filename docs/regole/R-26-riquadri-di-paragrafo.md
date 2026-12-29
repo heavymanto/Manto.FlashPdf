@@ -39,7 +39,7 @@
 Evidenza: `sonda140.py` (63 casi), `sonda141.py` (23 coppie), `sonda142.py` (tagli di pagina), 17 colori.
 Test: `engine/tests/para_box.rs`.
 
-**Lacune dichiarate:** bordi laterali e sfondo valgono nel corpo del documento, non dentro note, celle,
+**Lacune dichiarate:** bordi laterali e sfondo valgono nel corpo del documento e nelle celle (L-CELLBOX), non dentro note,
 riquadri di testo e testatine; un paragrafo **tagliato** dalla pagina non si chiude in fondo e non riapre il bordo
 alto (LibreOffice sì, e il bordo occupa spazio); per `w:between` vedi L-PBDRBETWEEN; un
 bordo `nil` con `w:space` occupa spazio in LibreOffice, da noi no; il bordo inferiore non conta nella
@@ -74,4 +74,20 @@ Uno stile più vicino al paragrafo, con un suo `w:pBdr` senza `w:between`, non c
 `sonda435.py`, `sonda436.py`. Documento: L4-106.
 
 **Lacune:** un `w:between` vero (`single`…) scritto dal paragrafo non si disegna e il suo spazio (`w:space` più
-spessore) non si conta: nel corpus non c'è. Nelle celle di tabella non è stato misurato. Prima riga della tabella: se un terzo paragrafo lo scrive subito sotto chi lo eredita, LibreOffice separa anche i primi due; noi no.
+spessore) non si conta: nel corpus non c'è. Nelle celle di tabella non è stato misurato: vi applichiamo la tabella qui sopra. Prima riga della tabella: se un terzo paragrafo lo scrive subito sotto chi lo eredita, LibreOffice separa anche i primi due; noi no.
+
+## L-CELLBOX — riquadri dentro le celle (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+In una cella valgono le stesse leggi del corpo: L-PBDRBOX, L-PBDRSIDE e L-PARASHD. Prima si contava solo lo spazio del bordo inferiore
+fra due paragrafi e non si disegnava niente.
+
+1. Il bordo alto e quello basso occupano `w:space + spessore` anche contro i bordi della cella: il primo paragrafo scende, l'ultimo
+   allunga la riga. Con `w:vAlign` si centra il contenuto, bordi compresi.
+2. Tra due paragrafi resta fuori dal riquadro il maggiore fra `after` e `before`; due riquadri uguali e vicini ne formano uno solo.
+3. I lati stanno fuori dal testo, nel margine della cella: il testo non si sposta e non va a capo prima.
+4. Lo sfondo del paragrafo sta sopra quello della cella e decide lui il colore del testo automatico.
+
+Evidenza: `sonda535.py`, da 0 a 44 casi su 45 (nell'ultimo i lati sono spezzati in altri punti, il disegno è lo stesso). Test:
+`engine/tests/cell_box.rs`. Documenti: L4-91, L5-60.
+**Lacune:** riquadri nelle tabelle di testate e piè di pagina (lo spazio si conta, i fili non si disegnano) e nelle celle con testo ruotato;
+due paragrafi di uno stile con `w:contextualSpacing` e bordi diversi; la prosecuzione su un'altra pagina, come nel corpo.
