@@ -264,8 +264,10 @@ Da L4-92. Una tabella dentro una cella segue le stesse leggi di una tabella del 
   spazio o un a capo lo rendono non vuoto. Prima il primo paragrafo vuoto spariva sempre.
 - **L-NESTEXIT.** Sotto la tabella che la ospita si somma il bordo della tabella annidata solo se questa chiude la cella; con un
   paragrafo sotto conta solo il bordo della tabella esterna.
+- **L-EXACTMARGIN** (da L4-100, vale per ogni tabella). Con `w:hRule="exact"` la riga è alta quanto dichiara **più il margine
+  inferiore** delle celle; il bordo e il margine superiore stanno dentro l'altezza. Con un minimo si aggiungono entrambi, come prima.
 
-Evidenza: `sonda526.py` (da 11 a 74 casi uguali su 76). Test: `table_composition.rs`.
+Evidenza: `sonda526.py` (da 11 a 74 casi uguali su 76), `sonda528.py` (da 61 a 82 su 84). Test: `table_composition.rs`.
 
 **Lacune:** un paragrafo vuoto che contiene solo un segnalibro resta, in LibreOffice (qui sparisce: il modello non porta i
 segnalibri); un'altezza `exact` più bassa del testo taglia le righe annidate; il pezzo di una riga annidata divisa fra due pagine
