@@ -8574,6 +8574,7 @@ fn compose_hf_lines(
                 declared: &resolved.tabs,
                 grid_tw: grid_tw.unwrap_or(709),
                 box_left_tw: thread.left_tw,
+                wraps: document.compatibility_mode.is_some_and(|mode| mode >= 15),
             };
             let lines = part_tab_images(
                 &walk,
@@ -17617,6 +17618,8 @@ struct PartStops<'a> {
     declared: &'a [TabStop],
     grid_tw: i32,
     box_left_tw: i32,
+    /// Whether a tab with no room left goes on below (mode 15).
+    wraps: bool,
 }
 
 impl PartStops<'_> {
@@ -17639,10 +17642,10 @@ impl PartStops<'_> {
     }
 }
 
-/// The line of a part paragraph with images and tabs (law L-HFTABIMG,
+/// The lines of a part paragraph with images and tabs (law L-HFTABIMG,
 /// R-30): between two tabs texts and images make one block, which stands at
-/// its stop like a word. No line when the paragraph has another shape, or
-/// does not fit one.
+/// its stop like a word. No line when the paragraph has another shape, or a
+/// block does not fit its line.
 fn part_tab_images(
     walk: &Walk<'_>,
     segments: &[Segment<'_>],
@@ -17665,9 +17668,8 @@ fn part_tab_images(
     let (mut flow, mut line) = walk.pilcrow(table)?;
     let mut filled = false;
     let mut pen_tw = 0;
-    let mut below = None;
-    let blocks: Vec<&[Chunk<'_>]> = chunks.split(|chunk| chunk.tab).collect();
-    for (number, block) in blocks.iter().enumerate() {
+    let mut above: SegmentLines = Vec::new();
+    for (number, block) in chunks.split(|chunk| chunk.tab).enumerate() {
         // The pieces of the block: an image each, and the texts between them.
         let mut pieces: SegmentLines = Vec::new();
         for piece in block.chunk_by(|a, b| a.image.is_none() && b.image.is_none()) {
@@ -17701,19 +17703,29 @@ fn part_tab_images(
         // A right stop may stand past the margin.
         let mut end_tw = walk.box_width_tw;
         if number > 0 {
-            let (stop_tw, alignment) = stops.after(pen_tw);
+            let (mut stop_tw, mut alignment) = stops.after(pen_tw);
+            let past = stop_tw > walk.box_width_tw && alignment == TabAlignment::Left;
+            if past && stops.wraps {
+                line.width_pt = f64::from(pen_tw) / 20.0;
+                line.last_line = false;
+                let below = walk.pilcrow(table)?;
+                above.push((
+                    std::mem::replace(&mut flow, below.0),
+                    std::mem::replace(&mut line, below.1),
+                ));
+                filled = false;
+                pen_tw = 0;
+                (stop_tw, alignment) = stops.after(pen_tw);
+            }
             let start_tw = match alignment {
                 TabAlignment::Center => stop_tw - width_tw / 2,
                 TabAlignment::Right => stop_tw - width_tw,
                 _ => stop_tw,
             };
-            // A last tab with no room left opens a line of its own.
-            if stop_tw > walk.box_width_tw && number + 1 == blocks.len() && pieces.is_empty() {
-                below = Some(walk.pilcrow(table)?);
-                break;
-            }
             if alignment == TabAlignment::Right {
                 end_tw = end_tw.max(stop_tw);
+            } else if past && !stops.wraps {
+                end_tw = i32::MAX;
             }
             pen_tw = start_tw.max(pen_tw);
         }
@@ -17756,13 +17768,9 @@ fn part_tab_images(
         }
     }
     line.width_pt = f64::from(pen_tw) / 20.0;
-    line.last_line = below.is_none();
-    let (mut flows, mut lines) = (vec![flow], vec![line]);
+    above.push((flow, line));
+    let (mut flows, lines): (Vec<_>, Vec<_>) = above.into_iter().unzip();
     settle_image_lines(&mut flows, &lines, spacing, walk.style_single_tw(table)?);
-    if let Some((flow, line)) = below {
-        flows.push(flow);
-        lines.push(line);
-    }
     Ok(flows.into_iter().zip(lines).collect())
 }
 
