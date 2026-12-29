@@ -297,3 +297,14 @@ Evidenza: `sonda519.py` 81 su 81 (prima 2), `sonda520.py` 40 su 40 (prima 2), `s
 38 su 50 (prima 3). **Lacune:** un gemello VML con distanze, rientri o adattamento diversi dalla forma moderna (i 12 casi della
 509; Word li scrive uguali); caselle allineate dentro le celle, che conservano il loro motivo.
 Test: `box_align.rs`, `docx-model/tests/class_skip.rs`.
+
+## L-BOXNOWRAP: la casella che non va a capo
+
+Stato: ratificata (29 dic 2026, delega del committente). Sonda `sonda549.py`, LibreOffice 26.2.7.3.
+
+Con `wps:bodyPr/@wrap="none"` il testo non va a capo alla larghezza della casella: la casella prende la larghezza della riga più lunga
+più i margini interni, se è maggiore di quella dichiarata, e il testo va a capo solo alla larghezza del testo della pagina. Il lato
+sinistro resta fermo e l'allineamento vale nella casella allargata.
+
+**Lacuna dichiarata**: con `a:spAutoFit` anche il testo accanto dovrebbe vedere la casella allargata; qui vede quella dichiarata, e il
+riquadro disegnato resta quello dichiarato.

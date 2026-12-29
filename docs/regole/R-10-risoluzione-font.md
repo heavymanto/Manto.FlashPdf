@@ -428,3 +428,14 @@ vengono da lì, le lettere che gli mancano da Segoe UI. Grassetto e corsivo segu
 **Lacuna:** anche una famiglia di nome `Symbolic` fa lo stesso; altri nomi simili non misurati.
 
 Test: `engine/tests/script_slot.rs`.
+
+## L-NAMEDFONT — nome scritto accanto al tema (29 dicembre 2026)
+
+Stato: ratificata (29 dic 2026, delega del committente). Sonda `sonda549.py`, LibreOffice 26.2.7.3.
+
+Con Aptos mancante, lo stesso documento può usare due sostituti: il riferimento al **tema** legge il carattere con grazie di ripiego,
+il **nome scritto** in `w:rFonts` legge la classe della `fontTable` (`swiss`: Liberation Sans, grassetto Arial Black). Prima un
+nome raggiunto dal tema seguiva ovunque la riga del tema. Vale per Aptos e Aptos Display, le famiglie di cui la riga del tema è
+misurata; se il carattere è installato o incorporato non cambia nulla.
+
+**Lacuna dichiarata**: un nome scritto in uno **stile** o nei predefiniti del documento segue ancora la riga del tema.
