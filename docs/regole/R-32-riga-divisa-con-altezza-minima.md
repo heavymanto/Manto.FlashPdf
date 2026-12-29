@@ -272,3 +272,23 @@ Evidenza: `sonda526.py` (da 11 a 74 casi uguali su 76), `sonda528.py` (da 61 a 8
 **Lacune:** un paragrafo vuoto che contiene solo un segnalibro resta, in LibreOffice (qui sparisce: il modello non porta i
 segnalibri); un'altezza `exact` più bassa del testo taglia le righe annidate; il pezzo di una riga annidata divisa fra due pagine
 non riceve l'altezza dichiarata.
+
+## L-FLOATDEPTH — fin dove scende una tabella flottante ancorata alla pagina (29 dicembre 2026, LibreOffice 26.2.7.3)
+
+Da L4-91. Una tabella flottante con `w:vertAnchor="page"` comincia a `w:tblpY` dal bordo della pagina. Il suo fondo dipende da
+`compatibilityMode`:
+
+- **modalità 14 o precedente:** scende per un'altezza intera dell'area di testo a partire da `tblpY`, quindi anche dentro il margine
+  inferiore, ma mai oltre il bordo della pagina. Vale per **ogni contenuto**: righe intere, righe divise fra due pagine, tabelle annidate;
+- **modalità 15:** si ferma al fondo normale del testo;
+- se `tblpY` sta sopra il testo vale il fondo normale, e così per il pezzo che continua sulla pagina dopo e per le ancore `text` e `margin`.
+
+**Errata di L-ROWFIT-BOTTOM** (nata in `layout`, mai descritta qui): applicava il fondo spostato in ogni modalità, ma solo alle righe
+che entravano intere; una riga divisa si fermava sempre al margine.
+
+Evidenza: `sonda536.py` (da 30 a 34 casi uguali su 54) e `sonda537.py` (da 34 a 56 su 64). Con l'ancora alla pagina le righe cadono
+tutte sulla pagina giusta: gli scarti rimasti riguardano solo l'ordine fra due paragrafi alla stessa altezza circa. Test:
+`engine/tests/page_float_bottom.rs`, `layout/tests/rowfit_bottom.rs`.
+
+**Lacuna:** con `w:vertAnchor="margin"` LibreOffice parte dal margine superiore della pagina; qui la tabella parte ancora dal testo
+(12 casi di `sonda536.py`).
