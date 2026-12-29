@@ -4267,13 +4267,15 @@ pub(crate) fn compose_document(
                 })
             }
             let has_tabs = paragraph.runs.iter().any(run_has_tab);
-            // The grid fires when the paragraph DECLARES no stop at all (a
-            // declared center stop keeps the space mirror, the T18c
-            // control) and, law L-TABGRID, past the last declared stop
-            // when all of them are left stops.
-            if has_tabs && left_stops.len() == resolved.tabs.len() {
+            // L-CENTERTAB (R-05).
+            let center_stops = crate::center_tab::stops(&resolved.tabs, &paragraph.runs);
+            // The grid fires when the paragraph DECLARES no stop at all
+            // and, law L-TABGRID, past the last declared stop when all of
+            // them are left stops or one is a center stop.
+            let only_left = left_stops.len() == resolved.tabs.len();
+            if has_tabs && (only_left || !center_stops.is_empty()) {
                 let filo_tw = filo(&document.sections[section_index]).0;
-                let declared = left_stops.iter().map(|stop| stop.position.get()).max();
+                let declared = resolved.tabs.iter().map(|stop| stop.position.get()).max();
                 left_stops.extend(
                     (1..)
                         .map(|k| k * 720)
@@ -5314,10 +5316,7 @@ pub(crate) fn compose_document(
                         section.page.margins.left.get(),
                         &right_stops,
                         &left_stops,
-                        // G3 (law L-HFTAB): the body keeps the frozen
-                        // T18c vocabulary - no center stops, no grid
-                        // past the last stop.
-                        &[],
+                        &center_stops,
                         None,
                         &segment.chunks,
                         number,
@@ -18893,6 +18892,50 @@ fn merge_ink(mark: &mut Option<LineMetrics>, line: LineMetrics, ink: LineMetrics
     }
 }
 
+/// The lines of a text behind a tab after its first one, on the thread box
+/// of the paragraph (its left edge and its width), never on the box of the
+/// line that carries the tab (L-TABWRAP).
+fn continuation_lines(
+    shaped: &ShapedText,
+    rest: &[shaping::Line],
+    alignment: Alignment,
+    (line_runs, line_checkboxes): (&[LineRun], &CheckBoxRuns),
+    (left_tw, width_tw): (i32, i32),
+    table: &mut FontTable,
+) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    let mut lines = Vec::with_capacity(rest.len());
+    for (index, line) in rest.iter().enumerate() {
+        let runs = drawn_runs(shaped, line, line_runs);
+        let (glyphs, actual, uses) = collect_glyphs(shaped, line, 0, &runs, table)?;
+        let composed = ComposedLine {
+            centre_pt: Some(line.centre_pt),
+            alignment,
+            last_line: index + 1 == rest.len(),
+            compressed: line.compressed,
+            marker: None,
+            anchors: Vec::new(),
+            runs,
+            checkboxes: checkbox_marks(&glyphs, 0, 0, line_checkboxes),
+            glyphs,
+            actual,
+            uses,
+            images: Vec::new(),
+            math: Vec::new(),
+            width_pt: line.width_pt,
+        };
+        let flow = LineFlow {
+            metrics: line.metrics,
+            box_left_tw: left_tw,
+            box_width_tw: width_tw,
+            page_break_after: false,
+            column_break_after: false,
+            image_height_tw: None,
+        };
+        lines.push((flow, composed));
+    }
+    Ok(lines)
+}
+
 /// Breaks the text after a tab (law L-TABSQUEEZE, R-03): the line of the
 /// tab keeps its natural spaces, the following ones read the justified
 /// budget of the paragraph.
@@ -19245,7 +19288,7 @@ fn tab_segment(
         // serves a leading tab (nothing before it) when the pen sits on
         // it - the >= applies to that case only; the grid, the declared
         // stops and the later tabs keep the strict >.
-        let leading_tab = pre.is_empty() && group_index == 0;
+        let leading_tab = pre.is_empty() && group_index == 0 && center_stops.is_empty();
         let left_stop = left_stops
             .iter()
             .filter(|stop| {
@@ -19325,6 +19368,9 @@ fn tab_segment(
             (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
         });
         // L-CELLTAB (R-34): a nearer center or right stop serves first.
+        let center_stop = center_stop.filter(|center| {
+            !aligned.is_some_and(|(_, _, stop)| stop.position.get() < center.position.get())
+        });
         let left_stop = left_stop.filter(|left| {
             let nearer = |stop: TabStop| stop.position.get() < left.position.get();
             !center_stop.is_some_and(nearer) && !aligned.is_some_and(|(_, _, stop)| nearer(stop))
@@ -19510,55 +19556,16 @@ fn tab_segment(
                         // last: the justify exemption moves to the
                         // final continuation.
                         cur_composed.last_line = false;
-                        let last_index = rest.len() - 1;
-                        for (index, line) in rest.iter().enumerate() {
-                            let post_runs = drawn_runs(shaped, line, &post_line_runs);
-                            let mut cont = ComposedLine {
-                                centre_pt: None,
-                                alignment: cur_composed.alignment,
-                                last_line: index == last_index,
-                                compressed: line.compressed,
-                                marker: None,
-                                anchors: Vec::new(),
-                                runs: post_runs.clone(),
-                                glyphs: Vec::new(),
-                                actual: Vec::new(),
-                                uses: Vec::new(),
-                                images: Vec::new(),
-                                math: Vec::new(),
-                                width_pt: line.width_pt,
-                                checkboxes: Vec::new(),
-                            };
-                            let (glyphs, spans, uses) =
-                                collect_glyphs(shaped, line, 0, &post_runs, table)?;
-                            cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_checkboxes);
-                            cont.glyphs = glyphs;
-                            cont.actual = spans;
-                            cont.uses = uses;
-                            if index == last_index {
-                                wrapped_last = Some((line.width_pt, cont_left_tw));
-                            }
-                            if index == last_index {
-                                wrapped_last = Some((line.width_pt, cont_left_tw));
-                            }
-                            wrapped_conts.push((
-                                LineFlow {
-                                    metrics: line.metrics,
-                                    // C3c (L-TABWRAP): the continuation
-                                    // box is the paragraph's own thread
-                                    // box (the style's `w:ind left` -
-                                    // L2-035's Bibliography hangs its
-                                    // references at 504 tw), never the
-                                    // pre line's first-line box.
-                                    box_left_tw: cont_left_tw,
-                                    box_width_tw: cont_width_tw,
-                                    page_break_after: false,
-                                    column_break_after: false,
-                                    image_height_tw: None,
-                                },
-                                cont,
-                            ));
-                        }
+                        let conts = continuation_lines(
+                            shaped,
+                            rest,
+                            cur_composed.alignment,
+                            (&post_line_runs, &post_checkboxes),
+                            (cont_left_tw, cont_width_tw),
+                            table,
+                        )?;
+                        wrapped_last = conts.last().map(|(_, line)| (line.width_pt, cont_left_tw));
+                        wrapped_conts.extend(conts);
                     }
                 }
             }
@@ -19606,46 +19613,60 @@ fn tab_segment(
                 pen_pt = pen_pt.max(f64::from(stop_x_tw - box_left_tw) / 20.0);
             }
         } else if let Some(stop) = center_stop {
+            // L-CENTERTAB (R-05): the text gives way to what stands before
+            // the tab, and wraps when the rest of the line cannot hold it.
             let stop_x_tw = margin_left_tw + stop.position.get();
-            let post_start_tw = stop_x_tw - round_twips(post_width_pt / 2.0);
-            if pen_tw <= post_start_tw {
-                if let Some((shaped, line)) = &post {
-                    let start = push_post(
-                        cur_composed,
-                        table,
+            let start_of = |width_pt: f64| (stop_x_tw - round_twips(width_pt / 2.0)).max(pen_tw);
+            let mut end_pt =
+                f64::from(start_of(post_width_pt) - box_left_tw) / 20.0 + post_width_pt;
+            if let Some((shaped, whole)) = &post {
+                let room_pt = f64::from(cur_flow.box_width_tw - (pen_tw - box_left_tw)) / 20.0;
+                let cont_pt = f64::from(cont_width_tw) / 20.0;
+                let broken = if post_width_pt > room_pt {
+                    break_after_tab(walk, shaped, room_pt.max(1.0), cont_pt)
+                } else {
+                    Vec::new()
+                };
+                let (line, rest) = match broken.split_first() {
+                    Some((first, rest)) if first.break_kind != shaping::BreakKind::EmergencyCut => {
+                        (first, rest)
+                    }
+                    _ => (whole, &[][..]),
+                };
+                // The blanks that end the paragraph hang, unless justified.
+                let ends =
+                    group_index + 1 == groups.len() && cur_composed.alignment != Alignment::Justify;
+                let start_tw = start_of(if ends { line.centre_pt } else { line.width_pt });
+                let start = push_post(
+                    cur_composed,
+                    table,
+                    shaped,
+                    line,
+                    &post_line_runs,
+                    &post_checkboxes,
+                )?;
+                cur_composed.anchors.push(LineAnchor {
+                    glyph_index: start,
+                    x_offset_tw: start_tw - box_left_tw,
+                });
+                line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                end_pt = f64::from(start_tw - box_left_tw) / 20.0 + line.width_pt;
+                if !rest.is_empty() {
+                    cur_composed.last_line = false;
+                    let conts = continuation_lines(
                         shaped,
-                        line,
-                        &post_line_runs,
-                        &post_checkboxes,
-                    )?;
-                    cur_composed.anchors.push(LineAnchor {
-                        glyph_index: start,
-                        x_offset_tw: post_start_tw - box_left_tw,
-                    });
-                    line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
-                }
-                // The pen resumes at the post's ink end.
-                pen_pt = f64::from(post_start_tw - box_left_tw) / 20.0 + post_width_pt;
-            } else {
-                // The degeneration of the right-stop law: a post that
-                // would start left of the pen glues at the pen (zero
-                // advance).
-                if let Some((shaped, line)) = &post {
-                    let start = push_post(
-                        cur_composed,
+                        rest,
+                        cur_composed.alignment,
+                        (&post_line_runs, &post_checkboxes),
+                        (cont_left_tw, cont_width_tw),
                         table,
-                        shaped,
-                        line,
-                        &post_line_runs,
-                        &post_checkboxes,
                     )?;
-                    cur_composed.anchors.push(LineAnchor {
-                        glyph_index: start,
-                        x_offset_tw: pen_tw - box_left_tw,
-                    });
-                    line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                    wrapped_last = conts.last().map(|(_, line)| (line.width_pt, cont_left_tw));
+                    wrapped_conts.extend(conts);
                 }
             }
+            // The pen resumes at the end of the text.
+            pen_pt = end_pt;
         } else {
             match aligned {
                 Some((stop_x_tw, post_start_tw, stop)) => {

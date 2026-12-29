@@ -510,25 +510,58 @@ fn wrapped_pre_places_the_tab_on_the_last_line() {
     assert_eq!(runs[2].x_tw.get(), 3280, "the post anchor is the same stop");
 }
 
-#[test]
-fn center_tab_keeps_the_space_mirror() {
-    // Control (out of the measured vocabulary: every corpus stop is
-    // right): a center stop keeps the T10 space mirror - the tab is
-    // one space of the tab run, everything sequential.
+/// The page x of every placed run that is not a blank, line by line.
+fn centred(ppr: &str, texts: &[&str]) -> Vec<Vec<i32>> {
     let dir = TempDir::new("tab-center");
-    let runs = plain_line(
-        &dir,
-        r#"<w:tabs><w:tab w:val="center" w:pos="3000"/></w:tabs>"#,
-        RPR,
-    );
-    assert_eq!(runs.len(), 3, "pre, mirrored space, post");
-    assert_eq!(runs[1].glyphs.len(), 1);
-    assert_eq!(runs[1].glyphs[0].advance_pt, 2.75);
+    let runs: Vec<String> = texts.iter().map(|text| text_run(RPR, text)).collect();
+    let stops = r#"<w:tabs><w:tab w:val="center" w:pos="2000"/><w:tab w:val="right" w:pos="3400"/></w:tabs>"#;
+    let body = para(&format!("{stops}{ppr}"), &runs.join(&tab_run(RPR)));
+    let composed = compose(&dir, &body, &[]);
+    let lines = &composed.document.pages[0].lines;
+    let ink = |run: &&pdf_out::PlacedRun| !run.glyphs.is_empty();
+    let place = |line: &pdf_out::RenderLine| {
+        line.runs
+            .iter()
+            .filter(ink)
+            .map(|run| run.x_tw.get())
+            .collect()
+    };
+    lines.iter().map(place).collect()
+}
+
+#[test]
+fn a_center_tab_centres_its_text_on_the_stop() {
+    // L-CENTERTAB (R-05): 110 tw a letter, the column at 720.
+    assert_eq!(centred("", &["aa", "bbbb"]), [[720, 720 + 2000 - 220]]);
+    let right = 720 + 3400 - 220;
+    assert_eq!(centred("", &["aa", "bbbb", "cc"]), [[720, 2500, right]]);
+    // The alignment of the paragraph then moves the line whole.
+    let half = (PAGE_W - 2 * 720 - 3400) / 2;
+    let moved = centred(r#"<w:jc w:val="center"/>"#, &["aa", "bbbb", "cc"]);
+    let shift = moved[0][0] - 720;
+    assert_eq!(moved, [[720 + shift, 2500 + shift, right + shift]]);
+    // The line rounds its width up by some twips.
+    assert!((half - 8..=half).contains(&shift), "{shift} for {half}");
+}
+
+#[test]
+fn a_center_tab_gives_way_to_the_text_before_it() {
+    let pre = "aaaaaaaaaaaaaa";
+    let glued = 720 + 14 * 110;
+    assert_eq!(centred("", &[pre, "bbbbbbbbbb"]), [[720, glued]]);
+    // The next tab starts from the end of that text.
+    let right = 720 + 3400 - 220;
     assert_eq!(
-        runs[2].x_tw.get(),
-        1217,
-        "the post flows after pre + space (720 + 2 + 495)"
+        centred("", &[pre, "bbbbbbbbbb", "cc"]),
+        [[720, glued, right]]
     );
+}
+
+#[test]
+fn a_text_wider_than_the_line_wraps_behind_a_center_tab() {
+    let lines = centred("", &["", &["bbbbb"; 9].join(" ")]);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!((720..723).contains(&lines[1][0]), "{lines:?}");
 }
 
 #[test]
