@@ -736,6 +736,8 @@ fn cell_anchor_textboxes(
     page: &layout::Page,
     tables: &[ComposedTable],
     frame: &layout::SectionFrame,
+    remap: &[usize],
+    race: &mut LabelRace,
 ) -> Vec<pdf_out::RenderTextbox> {
     let mut out = Vec::new();
     for entry in &page.tables {
@@ -749,7 +751,12 @@ fn cell_anchor_textboxes(
             let Some((x_tw, y_tw)) = shape.seat_tw(entry, frame) else {
                 continue;
             };
-            out.push(pdf_out::RenderTextbox {
+            let lines = shape
+                .lines
+                .iter()
+                .map(|entry| cell_box_line(entry, shape.position.inset_left_tw, remap, race))
+                .collect();
+            let rendered = pdf_out::RenderTextbox {
                 x_tw: mantoconvert_units::Twips::new(x_tw),
                 y_tw: mantoconvert_units::Twips::new(y_tw),
                 width_tw: mantoconvert_units::Twips::new(shape.position.width_tw),
@@ -759,11 +766,42 @@ fn cell_anchor_textboxes(
                 stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
                 dash: stroke_dash(shape.position.line_dash.as_deref(), shape.stroke_width_tw),
                 corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(&shape.position)),
-                lines: Vec::new(),
+                lines,
+            };
+            out.extend(match shape.lines.is_empty() {
+                true => vec![rendered],
+                false => turned(rendered, shape.position.rotation_60000),
             });
         }
     }
     out
+}
+
+/// One line of the text of a box in a cell (L-CELLBOXTEXT, R-29), in box
+/// space, its fonts moved to the table of the document.
+fn cell_box_line(
+    entry: &TextboxLine,
+    inset_left_tw: i32,
+    remap: &[usize],
+    race: &mut LabelRace,
+) -> pdf_out::RenderLine {
+    let left_tw = inset_left_tw + entry.box_left_tw;
+    let width_tw = entry.box_width_tw.max(1);
+    let extra = race.refine(&entry.line, |font| remap[font]);
+    let mut runs = crate::align::place_line_reanchors(&entry.line, left_tw, width_tw, &extra);
+    for run in &mut runs {
+        run.font = remap[run.font];
+    }
+    let first = entry.line.runs.first();
+    pdf_out::RenderLine {
+        rotated: false,
+        downward: false,
+        baseline_tw: Twips::new(first.map_or(0, |run| run.baseline_offset_tw)),
+        runs,
+        images: Vec::new(),
+        math: Vec::new(),
+        checkboxes: place_checkboxes(&entry.line, left_tw, width_tw),
+    }
 }
 
 /// The drawings of one page's table cells (L-BLOCKARROW, R-29), on the
@@ -1844,8 +1882,10 @@ pub fn assemble_document(
                 }
             }
             let mut drawings = page.freeforms.clone();
+            let mut cell_boxes = Vec::new();
             if !page.tables.is_empty() {
                 let frame = &layout_doc.sections[page.section];
+                cell_boxes = cell_anchor_textboxes(page, tables, frame, &remap, &mut race);
                 drawings.extend(cell_anchor_freeforms(page, tables, frame));
             }
             let mut shadows = Vec::new();
@@ -2092,11 +2132,7 @@ pub fn assemble_document(
                     // page without tables never touches the section list
                     // (the synthetic assembly probes may carry a page
                     // whose section index exceeds the probe's sections).
-                    .chain(if page.tables.is_empty() {
-                        Vec::new()
-                    } else {
-                        cell_anchor_textboxes(page, tables, &layout_doc.sections[page.section])
-                    })
+                    .chain(cell_boxes)
                     .collect(),
                 // G3 (lotto 30, law L-VMFREEFORM): the painted
                 // freeforms - the body's (placed by the layout, the
@@ -3365,6 +3401,8 @@ pub struct CellAnchorShape {
     /// The outline of a drawing (a line, a block arrow) that stands on
     /// the same seat; `None` for a box or a picture.
     pub freeform: Option<layout::Freeform>,
+    /// L-CELLBOXTEXT (R-29): the text of a box, on the fonts of the cells.
+    pub(crate) lines: Vec<TextboxLine>,
 }
 
 impl CellAnchorShape {
@@ -11943,6 +11981,7 @@ fn compose_cell_blocks(
                 width_pt,
                 upper,
                 at + 1 == cell.content.len(),
+                section,
             )?;
             list_auto = Some(list);
             blocks.push(layout::CellBlock::Paragraph(paragraphs.len()));
@@ -12446,6 +12485,7 @@ fn compose_cell_paragraph(
     upper: Option<(&ComposedCellParagraph, ListAuto)>,
     // Whether the paragraph is the last block of its cell.
     closes_cell: bool,
+    section: usize,
 ) -> Result<(ComposedCellParagraph, ListAuto), EngineError> {
     // C3c (G3, law L-BTLR, stage 2): the ROTATED cell (`btLr` -
     // the L5-219 matrix headers) breaks its text against the
@@ -12502,6 +12542,7 @@ fn compose_cell_paragraph(
             stroke_width_tw: 0,
             image: None,
             freeform: Some(drawing),
+            lines: Vec::new(),
         });
     }
     let numbered = resolved
@@ -12994,7 +13035,27 @@ fn compose_cell_paragraph(
                     let aligned =
                         textbox.position.h_align.is_some() || textbox.position.v_align.is_some();
                     if rect && !aligned {
+                        // L-CELLBOXTEXT (R-29): the text of the box, laid out
+                        // like the one of a box of the body.
+                        let (lines, needed_tw) = compose_textbox(
+                            textbox,
+                            section,
+                            ctx.styles,
+                            ctx.shaper,
+                            ctx.store,
+                            fonts,
+                            ctx.images.package,
+                            ctx.images.table,
+                            &mut ctx.images.reasons,
+                            ctx.legacy_cellmar,
+                            ctx.glue_modern,
+                            ctx.cell_compression,
+                            ctx.numbering.default_tab_stop,
+                            ctx.values.as_ref(),
+                            ctx.seat.content_width_tw,
+                        )?;
                         let mut position = textbox.position.clone();
+                        crate::box_align::grow(&mut position, needed_tw, holds_only_text(textbox));
                         if position.horizontal_rule {
                             position.width_tw = ctx.seat.content_width_tw;
                         }
@@ -13010,6 +13071,7 @@ fn compose_cell_paragraph(
                             stroke_width_tw: textbox.stroke_width_tw,
                             image: None,
                             freeform: None,
+                            lines,
                         });
                     } else {
                         let why = if rect && aligned {
@@ -13073,6 +13135,7 @@ fn compose_cell_paragraph(
                             stroke_width_tw: 0,
                             image: Some(index),
                             freeform: None,
+                            lines: Vec::new(),
                         });
                     }
                 }
