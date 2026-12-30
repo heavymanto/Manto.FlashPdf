@@ -164,3 +164,87 @@ fn a_table_row_takes_the_room_of_its_border_style() {
         );
     }
 }
+
+/// L-RELIEF (R-19): `outset` and `inset` take a dark line of 15 twips, a
+/// gap and a light line, both the declared pen less 7 twips.
+#[test]
+fn a_table_row_takes_the_room_of_its_relief() {
+    let bare = row_pitch("nil", 8);
+    for style in ["outset", "inset"] {
+        for (size, room) in [(2, 17), (3, 17), (4, 21), (8, 41), (12, 61), (24, 121)] {
+            assert_eq!(row_pitch(style, size) - bare, room, "{style} {size}");
+        }
+    }
+}
+
+/// The two lines of a relief: the dark one has half the declared colour,
+/// and an inner vertical turns the pair round.
+#[test]
+fn a_relief_draws_a_dark_line_and_a_light_one() {
+    let cell = r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>ab</w:t></w:r></w:p></w:tc>"#;
+    for (style, dark_first) in [("outset", true), ("inset", false)] {
+        let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"]
+            .iter()
+            .map(|side| border(side, style, 8).replace("auto", "C0C0C0"))
+            .collect();
+        let composed = compose(&format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/><w:tblBorders>{borders}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{cell}{cell}</w:tr></w:tbl>"#
+        ));
+        let table = &composed.document.pages[0].tables[0];
+        let is_dark = |color: Option<pdf_out::Color>| color.expect("a colour").r < 0.5;
+        let across: Vec<(i32, bool)> = table
+            .horizontals
+            .iter()
+            .map(|line| (line.thickness_tw.get(), is_dark(line.color)))
+            .collect();
+        let pair = |dark: bool| {
+            if dark {
+                [(15, true), (13, false)]
+            } else {
+                [(13, false), (15, true)]
+            }
+        };
+        assert_eq!(across, [pair(dark_first), pair(dark_first)].concat());
+        let first = &table.horizontals[0];
+        let second = &table.horizontals[1];
+        assert_eq!(
+            second.top_tw.get() + second.thickness_tw.get() - first.top_tw.get(),
+            41
+        );
+        let mut down: Vec<(i32, i32, bool)> = table
+            .verticals
+            .iter()
+            .map(|line| {
+                (
+                    line.x_tw.get(),
+                    line.thickness_tw.get(),
+                    is_dark(line.color),
+                )
+            })
+            .collect();
+        down.sort_unstable();
+        let down: Vec<(i32, bool)> = down.into_iter().map(|line| (line.1, line.2)).collect();
+        let wanted = [pair(dark_first), pair(!dark_first), pair(dark_first)].concat();
+        assert_eq!(down, wanted, "{style}");
+    }
+}
+
+/// Where two borders meet the relief weighs all the room it takes.
+#[test]
+fn a_relief_weighs_its_whole_room() {
+    let table = |size: u32| {
+        let row = |sides: &str| {
+            format!(
+                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:tcBorders>{sides}</w:tcBorders></w:tcPr><w:p><w:r><w:t>ab</w:t></w:r></w:p></w:tc></w:tr>"#
+            )
+        };
+        let above = row(&border("bottom", "outset", 8));
+        let below = row(&border("top", "single", size));
+        let composed = compose(&format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>{above}{below}</w:tbl>"#
+        ));
+        composed.document.pages[0].tables[0].horizontals.len()
+    };
+    assert_eq!(table(12), 2, "the relief wins");
+    assert_eq!(table(24), 1, "the thicker line wins");
+}
