@@ -525,6 +525,8 @@ più, niente altezza del loro corpo, niente sottolineatura né sfondo.
 
 Nel corpo, con la modalità 15 e senza `compatibilityMode` la legge non vale: gli spazi non separabili pesano come lettere.
 
+**Errata** di L-NBSPGLUE: nelle celle in modalità 14 la coda non resta sulla riga, sparisce (`nbsp_glue_gates.rs`, da 22 a 20 glifi).
+
 Evidenza: `sonda582.py`, `sonda584.py`, `sonda585.py`. Codice: `engine/src/cell_tail.rs`. Test: `engine/tests/cell_tail.rs`.
 Documento: L4-48 («(per 100,000 women)» andava a capo).
 **Lacune:** una cella con una sola tabulazione è alta quanto il corpo della tabulazione, da noi quanto il segno; le celle dentro caselle
