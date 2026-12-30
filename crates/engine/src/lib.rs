@@ -196,7 +196,8 @@ impl Engine {
         frame_box::box_frames(&mut model, &styles);
         let unturned = vertical_page::stand_upright(&mut model, &styles);
         compose::keep_side_margins(&mut model, &styles);
-        let cleared = clear_break::split_document(&mut model, &styles);
+        let mut cleared = clear_break::split_document(&mut model, &styles);
+        let hidden_numbers = hidden_mark::take_counted(&mut model, &styles, &mut cleared);
         // G3 L-FONTTABLE (b): the document font context - the
         // fontTable voices, the theme-reached families and the
         // style-chain inheritance - installed on THIS thread for the
@@ -221,6 +222,7 @@ impl Engine {
                 &self.shaper,
                 &package,
                 &cleared,
+                &hidden_numbers,
                 parted,
                 above,
                 &plan.runs,

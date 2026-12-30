@@ -3758,6 +3758,8 @@ pub(crate) fn compose_document(
     // L-BRCLEAR: the paragraphs a clearing break opened, as (section,
     // block) indices.
     cleared: &std::collections::BTreeSet<(usize, usize)>,
+    // L-HIDDENCOUNT: the numbers the hidden items take before a block.
+    hidden_numbers: &crate::hidden_mark::HiddenNumbers,
     // L-BANDPAGE: the paragraphs that reach a later page than the object the
     // walk would run them beside, with their first line there.
     parted: &std::collections::BTreeMap<usize, usize>,
@@ -3993,6 +3995,13 @@ pub(crate) fn compose_document(
         // L-COLWRAP: the column the explicit breaks lead to.
         let mut column = 0usize;
         for (block_index, block) in section.body.iter().enumerate() {
+            for hidden in hidden_numbers
+                .get(&(section_index, block_index))
+                .into_iter()
+                .flatten()
+            {
+                take_number(hidden, styles, &mut numbering_counters, &mut fired_resets);
+            }
             let before_turn = block_index < turning_blocks[section_index]
                 && section.columns == ColumnLayout::Single
                 && document.sections[section_index - 1].columns == ColumnLayout::Single;
@@ -15825,6 +15834,30 @@ fn next_number(
     }
     let start = instance.levels.get(&ilvl).map_or(1, |level| level.start);
     *counters.entry(ilvl).or_insert(start)
+}
+
+/// Takes the number of a list item that is not drawn (law L-HIDDENCOUNT,
+/// R-48).
+fn take_number(
+    numbering: &docx_model::NumberingRef,
+    styles: &Styles,
+    counters: &mut HashMap<u32, BTreeMap<u32, u32>>,
+    fired_resets: &mut std::collections::HashSet<u32>,
+) {
+    let (num_id, ilvl) = (numbering.num_id, numbering.level);
+    let Some(instance) = styles.numbering_instance(num_id) else {
+        return;
+    };
+    let marks = instance.levels.get(&ilvl).is_some_and(|level| {
+        level.num_fmt.is_counter()
+            || matches!(level.num_fmt, NumberingFormat::Literal)
+            || (matches!(level.num_fmt, NumberingFormat::Bullet) && !level.lvl_text.is_empty())
+    });
+    if marks {
+        let counters = counters.entry(instance.abstract_id).or_default();
+        let value = next_number(counters, fired_resets, instance, num_id, ilvl);
+        advance_number(counters, ilvl, value);
+    }
 }
 
 /// Moves the counter past the number just used and restarts the levels below.
