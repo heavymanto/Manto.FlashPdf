@@ -21,6 +21,7 @@
 //! The paint order of the page is bitmaps, then shapes, then text:
 //! inside each class the call order is kept.
 
+use docx_model::LineDash;
 use fonts::{FontOrigin, FontStore};
 use mantoconvert_units::Twips;
 use pdf_out::{
@@ -98,7 +99,7 @@ pub(crate) struct Text {
 #[derive(Debug, Clone)]
 enum Op {
     Fill(Vec<Subpath>, Color),
-    Stroke(Vec<Subpath>, Color, f64),
+    Stroke(Vec<Subpath>, Color, f64, Option<LineDash>),
     Text(Text),
 }
 
@@ -149,9 +150,20 @@ impl Figure {
     }
 
     pub(crate) fn stroke(&mut self, paths: Vec<Subpath>, color: Color, width: f64) {
+        self.stroke_dashed(paths, color, width, None);
+    }
+
+    /// Strokes the paths with dashes, if any (law L-DASH, R-29).
+    pub(crate) fn stroke_dashed(
+        &mut self,
+        paths: Vec<Subpath>,
+        color: Color,
+        width: f64,
+        dash: Option<LineDash>,
+    ) {
         let paths: Vec<Subpath> = paths.into_iter().filter(|p| p.points.len() > 1).collect();
         if !paths.is_empty() {
-            self.ops.push(Op::Stroke(paths, color, width));
+            self.ops.push(Op::Stroke(paths, color, width, dash));
         }
     }
 
@@ -177,9 +189,12 @@ impl Figure {
         let mut lines = Vec::new();
         for op in &self.ops {
             match op {
-                Op::Fill(paths, color) => freeforms.push(freeform(paths, Some(*color), None)),
-                Op::Stroke(paths, color, width) => {
-                    freeforms.push(freeform(paths, None, Some((*color, *width))));
+                Op::Fill(paths, color) => {
+                    freeforms.push(freeform(paths, Some(*color), None, None));
+                }
+                Op::Stroke(paths, color, width, dash) => {
+                    let stroke = Some((*color, *width));
+                    freeforms.push(freeform(paths, None, stroke, dash.as_ref()));
                 }
                 Op::Text(text) => {
                     if let Some((line, background)) = place(text, &mut table, store, shaper)? {
@@ -228,37 +243,39 @@ impl Figure {
 
 /// One page shape. The page model closes every stroked subpath, so an
 /// open polyline walks back over itself: the closing edge then lies on
-/// its first segment and adds no ink.
+/// its first segment and adds no ink. A dashed one stays open.
 fn freeform(
     paths: &[Subpath],
     fill: Option<Color>,
     stroke: Option<(Color, f64)>,
+    dash: Option<&LineDash>,
 ) -> RenderFreeform {
-    let subpaths: Vec<Vec<(Twips, Twips)>> = paths
+    let (subpaths, subpaths_closed): (Vec<Vec<(Twips, Twips)>>, Vec<bool>) = paths
         .iter()
         .map(|path| {
             let mut points: Vec<(Twips, Twips)> =
                 path.points.iter().map(|&(x, y)| (tw(x), tw(y))).collect();
             points.dedup();
-            if stroke.is_some() && !path.closed && points.len() > 2 {
+            if stroke.is_some() && dash.is_none() && !path.closed && points.len() > 2 {
                 let back: Vec<_> = points[1..points.len() - 1].iter().rev().copied().collect();
                 points.extend(back);
             }
-            points
+            (points, path.closed || dash.is_none())
         })
-        .filter(|points| points.len() > 1)
-        .collect();
+        .filter(|(points, _)| points.len() > 1)
+        .unzip();
+    let width_tw = stroke.map_or(Twips::new(0), |(_, width)| tw(width));
     RenderFreeform {
         x_tw: Twips::new(0),
         y_tw: Twips::new(0),
         width_tw: Twips::new(0),
         height_tw: Twips::new(0),
-        subpaths_closed: vec![true; subpaths.len()],
+        subpaths_closed,
         subpaths,
         fill,
         stroke: stroke.map(|(color, _)| color),
-        stroke_width_tw: stroke.map_or(Twips::new(0), |(_, width)| tw(width)),
-        dash: None,
+        stroke_width_tw: width_tw,
+        dash: crate::compose::stroke_dash(dash, width_tw.get()),
         behind_text: true,
     }
 }
@@ -399,6 +416,7 @@ fn place(
                 closed: true,
             }],
             Some(color),
+            None,
             None,
         )
     });

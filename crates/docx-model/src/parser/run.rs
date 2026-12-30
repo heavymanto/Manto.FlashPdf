@@ -30,8 +30,8 @@ use crate::run::{
     VmlFreeform, VmlGroupTransform, VmlLine, VmlStroke, WpgLine,
 };
 use crate::{
-    Alignment, AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, ParagraphProps,
-    RelativeFrom, WrapKind, image::PosOrAlign,
+    Alignment, AnchorAxis, AnchorPosition, AnchorWrap, Feature, LineCap, LineDash, Paragraph,
+    ParagraphProps, RelativeFrom, WrapKind, image::PosOrAlign,
 };
 use mantoconvert_units::{Emu, HalfPoints};
 
@@ -3290,6 +3290,41 @@ fn block_arrow(
     Some(outline.into_iter().map(place).collect())
 }
 
+/// The `a:ln/@cap` of a dashed line (law L-DASH, R-29).
+fn line_cap(raw: Option<&str>) -> LineCap {
+    match raw {
+        Some("rnd") => LineCap::Round,
+        Some("sq") => LineCap::Square,
+        _ => LineCap::Flat,
+    }
+}
+
+/// The pattern of an `a:custDash` (law L-DASH, R-29).
+fn parse_custom_dash(
+    scanner: &mut Scanner<'_>,
+    empty: bool,
+    cap: LineCap,
+) -> Result<Option<LineDash>, ModelError> {
+    let mut pairs = Vec::new();
+    if empty {
+        return Ok(None);
+    }
+    let depth = scanner.depth;
+    loop {
+        match scanner.next()? {
+            Event::Start(ref element) | Event::Empty(ref element)
+                if element.name().as_ref() == "a:ds" =>
+            {
+                let ink = scanner.attribute_u32(element, "d")?.unwrap_or(0);
+                pairs.push((ink, scanner.attribute_u32(element, "sp")?.unwrap_or(0)));
+            }
+            Event::End(_) if scanner.depth < depth => return Ok(LineDash::custom(&pairs, cap)),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
 /// One `a:headEnd` or `a:tailEnd` (L-LINEEND). `none` and the open
 /// `arrow`, which no document of the corpus carries, answer `None`.
 fn read_line_end(
@@ -3408,6 +3443,7 @@ fn parse_wps_choice(
     // The `a:ln/a:tailEnd` triangle of the shape (L-CONNECTOR-MAP2).
     let mut line_start: Option<LineEnd> = None;
     let mut line_end: Option<LineEnd> = None;
+    let mut line_dash: Option<LineDash> = None;
     let mut flip_h = false;
     let mut flip_v = false;
     let mut style_line: Option<u32> = None;
@@ -3838,6 +3874,9 @@ fn parse_wps_choice(
                                                 .and_then(|raw| raw.parse::<i64>().ok())
                                                 .map(|emu| (emu / 635) as i32)
                                                 .unwrap_or(0);
+                                            let cap = line_cap(
+                                                scanner.attribute(element, "cap")?.as_deref(),
+                                            );
                                             stroke = Some(Color { r: 0, g: 0, b: 0 });
                                             if !inner_empty {
                                                 let ln_depth = scanner.depth;
@@ -3869,6 +3908,22 @@ fn parse_wps_choice(
                                                                     stroke = None;
                                                                     scanner
                                                                         .skip_content(ln_empty)?;
+                                                                }
+                                                                "a:prstDash" => {
+                                                                    line_dash = scanner
+                                                                        .attribute(element, "val")?
+                                                                        .and_then(|name| {
+                                                                            LineDash::preset(
+                                                                                &name, cap,
+                                                                            )
+                                                                        });
+                                                                    scanner
+                                                                        .skip_content(ln_empty)?;
+                                                                }
+                                                                "a:custDash" => {
+                                                                    line_dash = parse_custom_dash(
+                                                                        scanner, ln_empty, cap,
+                                                                    )?;
                                                                 }
                                                                 "a:headEnd" => {
                                                                     line_start = read_line_end(
@@ -4048,6 +4103,7 @@ fn parse_wps_choice(
     // no-fallback path reads `served`.
     position.inline = inline_shape;
     position.rotation_60000 = rotation_60000;
+    position.line_dash = line_dash;
     let served = seen_shape
         || wrap != AnchorWrap::None
         || inline_shape
@@ -5060,6 +5116,8 @@ fn parse_alternate_content(
         textbox.position.text_warp = wps.position.text_warp.clone();
         textbox.position.outside_cell = wps.position.outside_cell;
         textbox.position.effect_extent = wps.position.effect_extent;
+        // L-DASH: the twin names its dashes in another way.
+        textbox.position.line_dash = wps.position.line_dash.clone();
         // L-BOXALIGN (R-29): the Choice owns the alignments; the style of
         // the twin names the horizontal ones alone.
         let seat = &wps.position;
