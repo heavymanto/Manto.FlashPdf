@@ -294,6 +294,7 @@ impl Shaper {
                 metrics_exempt: run.text.bytes().all(|b| b == b' ')
                     && !blank_blocked.get(run_index).copied().unwrap_or(false),
                 compression_space_pt: run.compression_space_pt,
+                space_pt: space_width_pt(&face, run, size),
                 // G3 (lotto 19, law L-NOBREAKHYPHEN): the element's
                 // own chunk rides its flag (a missing entry reads
                 // breakable, so every other caller is unchanged).
@@ -623,4 +624,15 @@ fn declares_east_asian(face: &rustybuzz::Face) -> bool {
             u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]])
         });
     ranges & EAST_ASIAN != 0
+}
+
+/// The width of a space of `run`, from the face when the run does not set it.
+fn space_width_pt(face: &rustybuzz::Face<'_>, run: &ShapeRun, size: f64) -> f64 {
+    let em = run.space_advance_em.unwrap_or_else(|| {
+        let advance = face
+            .glyph_index(' ')
+            .and_then(|glyph| face.glyph_hor_advance(glyph));
+        f64::from(advance.unwrap_or(0)) / f64::from(face.units_per_em())
+    });
+    em * size * f64::from(run.scale_percent) / 100.0
 }

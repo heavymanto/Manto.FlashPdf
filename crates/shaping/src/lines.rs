@@ -24,8 +24,8 @@ use crate::hyphen::{HyphenMark, is_address};
 use unicode_linebreak::linebreaks;
 
 use crate::types::{
-    BreakKind, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_SPACE_WEIGHT, K_PUNCT_PREFIX_CHARS, Line,
-    LineMetrics, ShapedText, TailGlue,
+    BreakKind, K_JUSTIFY_SPACE_WEIGHT, K_PUNCT_PREFIX_CHARS, Line, LineMetrics, ShapedText,
+    TailGlue,
 };
 
 fn is_opening(character: char) -> bool {
@@ -314,18 +314,24 @@ impl ShapedText {
     /// (law L-WIDEFIT, R-03): up to a twip when they are wider than
     /// 0.577 em on average, nothing otherwise.
     fn wide_fit_pt(&self, start: usize, end: usize) -> f64 {
-        const WIDE_EM: f64 = 0.577;
         const TWIP_PT: f64 = 0.05;
-        let ems: f64 = self.glyphs[start..end]
-            .iter()
-            .map(|glyph| self.runs[glyph.run].size_pt)
-            .sum();
-        if self.width_between(start, end) > WIDE_EM * ems {
+        if self.is_wide(start, end) {
             // The margin keeps a whole twip out whatever the sums round to.
             TWIP_PT - 1e-6
         } else {
             0.0
         }
+    }
+
+    /// Whether the glyphs `[start, end)` are wider than 0.577 em on average
+    /// (laws L-WIDEFIT and L-WIDEEND, R-03).
+    fn is_wide(&self, start: usize, end: usize) -> bool {
+        const WIDE_EM: f64 = 0.577;
+        let ems: f64 = self.glyphs[start..end]
+            .iter()
+            .map(|glyph| self.runs[glyph.run].size_pt)
+            .sum();
+        self.width_between(start, end) > WIDE_EM * ems
     }
 
     /// The width of the mark that closes `[start, end)` past the margin
@@ -422,11 +428,12 @@ impl ShapedText {
             // paragraph, a pre-15 mode) the ordinary break follows.
             // MODE-15 (errata T28x-e): the paragraph-end budget is
             // a QUARTER of the space advance sum (the V-words flip,
-            // 0.25 exact) and the ellipsis cliff zeroes it (the
-            // L1-001 dotted module wraps even at a 0.1 pt deficit).
+            // 0.25 exact).
             // L-SPACEWEIGH holds here too: the line without its last word
-            // is weighed like in the middle of a paragraph.
+            // is weighed like in the middle of a paragraph. L-WIDEEND: a
+            // remainder of wide glyphs never squeezes.
             if end_budget
+                && !self.is_wide(start, end)
                 && self.width_between(start, total) + self.italic_room_pt(start, end)
                     <= width_pt
                         + self.space_budget(
@@ -629,8 +636,7 @@ impl ShapedText {
                     // T28x-e + MODE-15 (the errata): a justified
                     // piece may lean on the compression budget of
                     // its own spaces - the quarter cap, halved
-                    // against the alternative stretch, zeroed past
-                    // the ellipsis cliff.
+                    // against the alternative stretch.
                     // Only a piece that overflows is squeezed: the
                     // italic room alone never asks for it (L-SLANTFIT).
                     let budget = if piece > width_pt {
@@ -993,15 +999,34 @@ impl ShapedText {
         let mut sum = 0.0;
         for index in start..end {
             let glyph = &self.glyphs[index];
-            if self.text.is_char_boundary(glyph.byte_start)
-                && self.text[glyph.byte_start..].starts_with(' ')
-            {
+            if self.is_plain_space(index) {
                 sum += self.runs[glyph.run]
                     .compression_space_pt
                     .unwrap_or(self.prefix[index + 1] - self.prefix[index]);
             }
         }
         sum
+    }
+
+    /// How many space glyphs `[start, end)` holds.
+    fn space_count(&self, start: usize, end: usize) -> usize {
+        (start..end).filter(|&at| self.is_plain_space(at)).count()
+    }
+
+    /// Whether the glyph is a U+0020.
+    fn is_plain_space(&self, index: usize) -> bool {
+        self.text
+            .get(self.glyphs[index].byte_start..)
+            .is_some_and(|text| text.starts_with(' '))
+    }
+
+    /// The width of a space in the run of the last letter of `[start, end)`
+    /// (law L-LASTSPACE, R-03).
+    fn last_space_pt(&self, start: usize, end: usize) -> f64 {
+        let last = self.text_end(start, end).saturating_sub(1).max(start);
+        let run = &self.runs[self.glyphs[last].run];
+        run.compression_space_pt
+            .unwrap_or(run.space_pt + run.tracking_pt)
     }
 
     /// The justified-compression budget of a MID-PARAGRAPH space
@@ -1014,8 +1039,7 @@ impl ShapedText {
     /// width of the piece WITHOUT its last word - the alternative
     /// line the wrap would produce, computable from the prefix sums
     /// (the previous space opportunity inside the line closes that
-    /// alternative piece). The ellipsis cliff zeroes the budget
-    /// (section 2.3). A piece without an inner space carries no
+    /// alternative piece). A piece without an inner space carries no
     /// budget (its space sum is zero).
     // The budget reads the whole break context (the opportunity
     /// table, the line's bounds and the thread) straight from the
@@ -1039,9 +1063,11 @@ impl ShapedText {
         if spaces <= 0.0 {
             return 0.0;
         }
-        if self.ellipsis_cliff(start, carrier) {
-            return 0.0;
-        }
+        // L-LASTSPACE: the line counts its spaces, all as wide as one of
+        // the text that closes it.
+        let space_pt = self.last_space_pt(start, carrier);
+        let counted = |end: usize| self.space_count(start, end) as f64 * space_pt;
+        let spaces = counted(carrier);
         let mut budget = compression * spaces;
         for prev in opportunities[..index].iter().rev() {
             if prev.pos <= start_byte {
@@ -1067,7 +1093,7 @@ impl ShapedText {
             }
             // L-SPACEWEIGH: a last word in a portion of its own, or cut
             // by one, is not weighed.
-            let alternative = self.space_advance_sum(start, prev_carrier);
+            let alternative = counted(prev_carrier);
             let bound = self.portions.partition_point(|&at| at < prev_carrier);
             if alternative > 0.0 && self.portions.get(bound).is_some_and(|&at| at < carrier) {
                 break;
@@ -1084,31 +1110,6 @@ impl ShapedText {
             break;
         }
         budget
-    }
-
-    /// The ellipsis cliff (MODE-15, errata T28x-e, verbale
-    /// `TMP\g3\mode15\verbale.md` section 2.3): `true` when the
-    /// `...` advance of `[start, end)` dominates the piece's spaces
-    /// past [`K_JUSTIFY_ELLIPSIS_CLIFF`] - LibreOffice compresses
-    /// no space of such a piece (the dotted module of L1-001 wraps
-    /// even at a 0.1 pt deficit, while the same shape one dot
-    /// lighter compresses). A piece without spaces never cliffs
-    /// (its budget is zero anyway).
-    fn ellipsis_cliff(&self, start: usize, end: usize) -> bool {
-        let spaces = self.space_advance_sum(start, end);
-        if spaces <= 0.0 {
-            return false;
-        }
-        let mut ellipsis = 0.0;
-        for index in start..end {
-            let glyph = &self.glyphs[index];
-            if self.text.is_char_boundary(glyph.byte_start)
-                && self.text[glyph.byte_start..].starts_with('\u{2026}')
-            {
-                ellipsis += self.prefix[index + 1] - self.prefix[index];
-            }
-        }
-        ellipsis / spaces >= K_JUSTIFY_ELLIPSIS_CLIFF
     }
 
     /// R-03 par. 4.1 opportunities, ascending by position: every

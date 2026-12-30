@@ -20225,7 +20225,8 @@ fn continuation_lines(
 
 /// Breaks the text after a tab (law L-TABSQUEEZE, R-03): the line of the
 /// tab keeps its natural spaces, the following ones read the justified
-/// budget of the paragraph.
+/// budget of the paragraph. When that first line joins more than one format
+/// the budget still decides its last word (law L-TABOVER, R-03).
 fn break_after_tab(
     walk: &Walk<'_>,
     shaped: &ShapedText,
@@ -20234,7 +20235,18 @@ fn break_after_tab(
 ) -> Vec<shaping::Line> {
     let glue = walk.tail_glue(true);
     let compression = walk.compression();
-    let lines = shaped.break_lines_tail_glue_with(first_width_pt, rest_width_pt, 0.0, glue);
+    let broken = |budget: f64| {
+        shaped.break_lines_tail_glue_with(first_width_pt, rest_width_pt, budget, glue)
+    };
+    let joins_formats = |line: &shaping::Line| {
+        let run_at = |index: usize| shaped.glyph(index).run;
+        (line.glyph_start..line.glyph_end).any(|index| run_at(index) != run_at(line.glyph_start))
+    };
+    let mut lines = broken(compression);
+    match lines.first_mut() {
+        Some(first) if first.compressed && joins_formats(first) => first.compressed = false,
+        _ => lines = broken(0.0),
+    }
     let second = lines.get(1).map(|line| line.glyph_start);
     match second {
         Some(second) if compression > 0.0 => lines

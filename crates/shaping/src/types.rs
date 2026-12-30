@@ -57,8 +57,7 @@ pub const K_PUNCT_PREFIX_CHARS: usize = 66;
 /// stay inside), so the old flat 0.22 (itself the second taratura
 /// of the original 0.15 bracket) rises to the measured 0.25. The
 /// MID-PARAGRAPH regime weighs the same quarter against the
-/// alternative stretch ([`K_JUSTIFY_SPACE_WEIGHT`]) and the ellipsis
-/// cliff ([`K_JUSTIFY_ELLIPSIS_CLIFF`]) can zero the whole budget.
+/// alternative stretch ([`K_JUSTIFY_SPACE_WEIGHT`]).
 /// The corpus generator writes mode 14, so the certified gates
 /// never fire it. Zero disables it: ragged lines and the pre-15
 /// compatibility modes break at the natural width.
@@ -73,16 +72,9 @@ pub const K_JUSTIFY_COMPRESSION: f64 = 0.25;
 /// the stretch read before (0.481-0.50) was its value on long words.
 pub const K_JUSTIFY_SPACE_WEIGHT: f64 = 0.592;
 
-/// The ellipsis cliff of the justified-compression budget (MODE-15,
-/// verbale `TMP\g3\mode15\verbale.md` section 2.3): when the `...`
-/// advance of the piece dominates its spaces - `ellipsis_ink /
-/// space_advance_sum` past this threshold - the budget is ZERO and
-/// the line breaks at the natural width. Measured bracket: the P-H
-/// probe compresses at 13.1 (23 dots over 7 spaces), the dotted
-/// module of L1-001 wraps at 13.7 (24 dots over 7 spaces, even at a
-/// 0.1 pt deficit); the exact cut inside (13.1, 13.7] is not
-/// bisected (declared lacuna - the midpoint reads; every real
-/// carrier of the G3 census sits far above, the letter far below).
+/// Retired: no line reads it. It was the threshold of an ellipsis law that
+/// `sonda615.py` disproved - what keeps a dotted paragraph end from squeezing
+/// is the width of its glyphs (L-WIDEEND, R-03).
 pub const K_JUSTIFY_ELLIPSIS_CLIFF: f64 = 13.4;
 
 /// A run ready for shaping (I-05): already resolved by the style and
@@ -408,6 +400,8 @@ pub(crate) struct RunInfo {
     /// What a space of the run counts for in the justified
     /// compression, when not its own advance (L-JUSTLATIN).
     pub(crate) compression_space_pt: Option<f64>,
+    /// The width of a space of the run, whether its text has one or not.
+    pub(crate) space_pt: f64,
     /// G3 (lotto 19, law L-NOBREAKHYPHEN): the run carries the
     /// non-breaking hyphen - a '-' (U+002D) that is never a division
     /// point of R-03 par. 4.1. The flag travels parallel to the
