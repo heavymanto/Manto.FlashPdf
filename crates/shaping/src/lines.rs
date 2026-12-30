@@ -1563,12 +1563,14 @@ impl ShapedText {
             ascent = nominal_ascent;
             descent = nominal_descent;
         }
+        let text_end = self.text_end(start, end);
         Line {
             glyph_start: start,
             glyph_end: end,
             text: self.text[first..last].to_string(),
             width_pt: self.width_between(start, end),
-            centre_pt: self.width_between(start, self.text_end(start, end)),
+            // L-SLANTPLACE (R-05): the placement reads the room too.
+            centre_pt: self.width_between(start, text_end) + self.italic_room_pt(start, text_end),
             break_kind: kind,
             compressed,
             hyphen: None,

@@ -8247,6 +8247,9 @@ fn compose_hf_lines(
         /// L-PARTFRAME: the paragraph's `w:framePr` when it leaves the
         /// flow of the part; its lines then take no stack line.
         frame: Option<docx_model::FrameProps>,
+        /// L-PARTEXTRA (R-33): the standard line a multiple spacing adds
+        /// to below the last line.
+        lead_single_tw: i32,
         /// G3 (law L-LN3-bis): whether this paragraph's lines join
         /// the hf numbering (the pStyle discriminant, computed
         /// once here where the styles closure is at hand).
@@ -8463,6 +8466,7 @@ fn compose_hf_lines(
                         border: None,
                         border_top: None,
                         frame: None,
+                        lead_single_tw: 0,
                         // A table group's cell lines stay out of the
                         // hf numbering (an unmeasured shape, zero
                         // instances in the park).
@@ -8561,6 +8565,7 @@ fn compose_hf_lines(
             border: drawn_rule(&resolved.border_bottom),
             border_top: drawn_rule(&resolved.border_top),
             frame: block_frame,
+            lead_single_tw: part_lead_single_tw(styles, paragraph),
             numbered,
         });
         // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
@@ -9279,7 +9284,12 @@ fn compose_hf_lines(
             let (last_extra, last_after) = match &stack[last] {
                 StackUnit::Line(inner) => {
                     let (rhythm, flow, _) = &**inner;
-                    let extra = trailing_extra_tw(rhythms[*rhythm].rule, &flow.metrics);
+                    let ParaRhythm {
+                        rule,
+                        lead_single_tw,
+                        ..
+                    } = rhythms[*rhythm];
+                    let extra = part_extra_tw(rule, &flow.metrics, lead_single_tw);
                     (extra, rhythms[*rhythm].after_tw.max(0))
                 }
                 StackUnit::Table(_) => (0, 0),
@@ -9315,15 +9325,16 @@ fn compose_hf_lines(
         // line=360 auto`) left the body pinned at the bare margin -
         // LibreOffice pushes it below `anchor + before + line box +
         // after` = 1282 tw (the uniform dy -21.2 pt of the bisect).
-        // The extra is `trunc((line - 240) / 240 * single)` of the
-        // last line, exactly where `line_advance_tw` puts it. The
+        // The extra is `trunc((line - 240) / 240 * single)` of a
+        // standard line (L-PARTEXTRA), below the last one. The
         // `before` arrives with the baselines
         // (L-HEADER-BEFORE). A table group reads 0 on both
         // terms (its rhythm carries `before 0`, `Exact 0`).
         HfKind::Header => {
             let last_extra = match stack.last() {
                 Some(StackUnit::Line(inner)) => {
-                    trailing_extra_tw(rhythms[inner.0].rule, last_metrics)
+                    let rhythm = &rhythms[inner.0];
+                    part_extra_tw(rhythm.rule, last_metrics, rhythm.lead_single_tw)
                 }
                 _ => 0,
             };
@@ -9407,7 +9418,11 @@ fn compose_hf_lines(
                 }
                 if let Some(border) = rhythms[rhythm].border.as_ref().filter(|_| trails[j] > 0) {
                     let below_tw = descent_tw(&flow.metrics)
-                        + trailing_extra_tw(rhythms[rhythm].rule, &flow.metrics);
+                        + part_extra_tw(
+                            rhythms[rhythm].rule,
+                            &flow.metrics,
+                            rhythms[rhythm].lead_single_tw,
+                        );
                     rule(
                         border,
                         baselines[j] + below_tw + round_twips(border.space_pt as f64),
@@ -19302,6 +19317,27 @@ fn trailing_extra_tw(rule: LineRule, metrics: &LineMetrics) -> i32 {
     }
 }
 
+/// [`trailing_extra_tw`] in a header or footer: a multiple spacing adds its
+/// share of a standard line, not of the text (law L-PARTEXTRA, R-33). An
+/// image line already holds its own (L-HFTRAIL).
+fn part_extra_tw(rule: LineRule, metrics: &LineMetrics, lead_single_tw: i32) -> i32 {
+    match rule {
+        LineRule::Auto { line } if line >= 240 && metrics.single_tw > 0 => {
+            (f64::from(line - 240) / 240.0 * f64::from(lead_single_tw)).trunc() as i32
+        }
+        _ => trailing_extra_tw(rule, metrics),
+    }
+}
+
+/// The standard line of a header or footer paragraph: at the size of its
+/// style, or of its mark when it holds no text (law L-PARTEXTRA, R-33).
+fn part_lead_single_tw(styles: &Styles, paragraph: &Paragraph) -> i32 {
+    let empty = paragraph.runs.iter().all(|run| run.content.is_empty());
+    let mark = paragraph.mark.as_ref().filter(|_| empty);
+    let probe = mark.cloned().unwrap_or_default();
+    standard_single_tw(styles, &Default::default(), paragraph, &probe)
+}
+
 /// Where a line of `next` metrics starts below the ones a paragraph has
 /// already, from the top of the paragraph (law L-HRULE, R-17).
 fn rule_line_top_tw(lines: &[LineFlow], next: &LineMetrics, rule: &LineRule) -> i32 {
@@ -20222,9 +20258,15 @@ fn tab_segment(
         // The aligned placement needs a stop right of the pen whose
         // post start the pen has not passed; everything else
         // degenerates to the zero-advance glue.
+        // L-ENDHANG (R-05): the blanks that end the paragraph hang.
+        let ends = group_index + 1 == groups.len() && walk.alignment != Alignment::Justify;
+        let end_width_pt = match &post {
+            Some((_, line)) if ends => line.centre_pt,
+            _ => post_width_pt,
+        };
         let aligned = right_stop.and_then(|stop| {
             let stop_x_tw = margin_left_tw + stop.position.get();
-            let post_start_tw = stop_x_tw - round_twips(post_width_pt);
+            let post_start_tw = stop_x_tw - round_twips(end_width_pt);
             (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
         });
         // L-CELLTAB (R-34): a nearer center or right stop serves first.

@@ -27,7 +27,8 @@
 //! auto-line extra sitting BELOW the baseline (the same side our own
 //! `line_advance_tw` puts it) - so the baseline reads
 //! `anchor - after - descent - rule_extra` with
-//! `rule_extra = trunc((line - 240) / 240 * single)` for auto lines
+//! `rule_extra = trunc((line - 240) / 240 * standard)` (the standard
+//! line of the style, 253 tw at 11 pt: L-PARTEXTRA, R-33) for auto lines
 //! at or above single.
 //!
 //! Fixture arithmetic: probe face at 11 pt (ascent 176 tw, descent
@@ -130,12 +131,12 @@ fn after_lifts_the_footer_by_the_full_after() {
 fn auto_line_extra_lifts_the_footer_below_the_baseline() {
     // The auto-line extra sits BELOW the baseline (the same side
     // `line_advance_tw` puts it): line 276 adds
-    // trunc(36 / 240 * 220) = 33 - 16478 - 44 - 33 = 16401 (today
+    // trunc(36 / 240 * 253) = 37 - 16478 - 44 - 37 = 16397 (today
     // the footer ignores the line and stays at 16434).
     let dir = TempDir::new("ftr-line");
     let baselines = footer_baselines(&dir, &footer(0, 276));
     assert!(
-        baselines.contains(&16401),
+        baselines.contains(&16397),
         "the line extra must lift the footer: {baselines:?}"
     );
 }
@@ -143,12 +144,12 @@ fn auto_line_extra_lifts_the_footer_below_the_baseline() {
 #[test]
 fn after_and_line_lift_together() {
     // The L3-26 shape (Normal inherits after=200 line=276 into the
-    // Footer style): 16478 - 44 - 200 - 33 = 16201 - the 11.85 pt
+    // Footer style): 16478 - 44 - 200 - 37 = 16197 - the 11.85 pt
     // the golden master measures (today 16434).
     let dir = TempDir::new("ftr-both");
     let baselines = footer_baselines(&dir, &footer(200, 276));
     assert!(
-        baselines.contains(&16201),
+        baselines.contains(&16197),
         "after + line must lift the footer together: {baselines:?}"
     );
 }

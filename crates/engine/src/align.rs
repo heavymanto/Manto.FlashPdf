@@ -908,6 +908,9 @@ fn place_line_law(
     let centre_slack_pt = box_width_pt - line.centre_pt.unwrap_or(line.width_pt);
     let shift_pt = match line.alignment {
         Alignment::Center => centre_slack_pt / 2.0,
+        // L-ENDHANG (R-05): the blanks that end the line hang. A line that
+        // took a zone or an image after its text keeps the whole width.
+        Alignment::Right if line.math.is_empty() && line.images.is_empty() => centre_slack_pt,
         Alignment::Right => slack_pt,
         _ => 0.0,
     };
