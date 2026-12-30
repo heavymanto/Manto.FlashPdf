@@ -450,7 +450,7 @@ fn a_vml_box_without_a_position_stands_in_the_line() {
         (shape.x_tw.get(), shape.y_tw.get(), last.expect("a line"))
     };
     let (x_tw, y_tw, last) = below("vml-inline", "");
-    assert_eq!((x_tw, y_tw), (TEXT_LEFT_TW, TEXT_TOP_TW));
+    assert_eq!((x_tw, y_tw), (TEXT_LEFT_TW + 180, TEXT_TOP_TW));
     assert_eq!(last, TEXT_TOP_TW + 1000 + ASCENT_11PT_TW);
     let (_, _, last) = below("vml-floating", "position:absolute;");
     assert_eq!(last, TEXT_TOP_TW + STRUT_TW + ASCENT_11PT_TW);

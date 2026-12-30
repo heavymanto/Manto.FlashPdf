@@ -8883,6 +8883,44 @@ fn compose_hf_lines(
                     let mut position = textbox.position.clone();
                     crate::box_align::grow(&mut position, needed_tw, holds_only_text(textbox));
                     crate::box_align::settle_in_part(&mut position, page);
+                    // L-VMLINLINE (R-43): a shape alone in the line of a part
+                    // takes its room there, with its effect extents.
+                    let seated = textbox.position.inline
+                        && kept.iter().all(|other| {
+                            let blank = |chunk: &Chunk<'_>| chunk.text.trim().is_empty();
+                            other.math.is_none()
+                                && other.chunks.iter().all(blank)
+                                && (other.image.is_none() || std::ptr::eq(*other, *segment))
+                        });
+                    if seated {
+                        let extents = position.effect_extent.map(|e| emu_to_twips(e.get()));
+                        let [left_tw, top_tw, right_tw, bottom_tw] = extents;
+                        if is_vml_character(textbox) {
+                            position.height_tw = textbox.position.height_tw;
+                        }
+                        let room_tw = left_tw + position.width_tw + right_tw;
+                        let single_tw = part_lead_single_tw(styles, paragraph);
+                        let high_tw = (top_tw + position.height_tw + bottom_tw).max(single_tw);
+                        let seat = (0, room_tw, high_tw, 0, 0, None);
+                        let (flow, mut line) = walk.part_image_group_line(&[seat], table)?;
+                        line.images.clear();
+                        let slack_tw = flow.box_width_tw - room_tw;
+                        let before_tw = match line.alignment {
+                            Alignment::Center => slack_tw / 2,
+                            Alignment::Right => slack_tw,
+                            _ => 0,
+                        };
+                        position.left_tw =
+                            page.margins.left.get() + flow.box_left_tw + before_tw + left_tw;
+                        position.top_tw = top_tw;
+                        // The anchor of the first header line stands above
+                        // the `before` (L-HFANCHOR).
+                        if matches!(kind, HfKind::Header) && stack.is_empty() {
+                            position.top_tw += rhythms[rhythm_index].before_tw.max(0);
+                        }
+                        position.v_relative = docx_model::TextboxRelative::Line;
+                        stack.push(StackUnit::Line(Box::new((rhythm_index, flow, line))));
+                    }
                     let page_textbox = position.v_relative == docx_model::TextboxRelative::Page;
                     let part_textbox = HfPartTextbox {
                         x_tw: position.left_tw,
@@ -8909,7 +8947,11 @@ fn compose_hf_lines(
                         textboxes_pending.push((
                             rhythm_index,
                             part_textbox,
-                            textbox.position.top_tw,
+                            if seated {
+                                position.top_tw
+                            } else {
+                                textbox.position.top_tw
+                            },
                         ));
                     }
                     // G3 (lotto 30, law HF-FOOTER-IMG companion):
@@ -8921,7 +8963,7 @@ fn compose_hf_lines(
                         segment.chunks.is_empty()
                             || segment.chunks.iter().all(|chunk| chunk.sdt_edge.is_some())
                     });
-                    if only_anchor && lineless(number) {
+                    if !seated && only_anchor && lineless(number) {
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                     }
@@ -12933,7 +12975,11 @@ fn compose_cell_paragraph(
                 // typed reason (the L5-230 arrows). An anchored
                 // IMAGE stays the blind reason's territory (the
                 // declared lacuna of the L-CELLIMG law).
-                WrapKind::Textbox(textbox) if !textbox.position.inline => {
+                // A VML box in the line of a cell keeps the anchored path, the
+                // declared gap of L-VMLINLINE.
+                WrapKind::Textbox(textbox)
+                    if !textbox.position.inline || is_vml_character(textbox) =>
+                {
                     let rect = textbox
                         .prst_geom
                         .as_deref()
@@ -17264,6 +17310,13 @@ fn segments_without_math<'a>(list: &'a [Segment<'a>]) -> Vec<&'a Segment<'a>> {
         kept.push(segment);
     }
     kept
+}
+
+/// Whether a box is a VML shape in the line, by the room it keeps on its
+/// sides and nowhere else (L-VMLINLINE, R-43).
+fn is_vml_character(textbox: &docx_model::Textbox) -> bool {
+    let room = textbox.position.effect_extent.map(|extent| extent.get());
+    textbox.position.inline && textbox.prst_geom.is_none() && room == [114_300, 0, 114_300, 0]
 }
 
 /// Move the anchored objects of a paragraph before its text, on the page

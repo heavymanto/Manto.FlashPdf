@@ -232,6 +232,11 @@ enum NameToken {
     Narrow,
 }
 
+/// The family of a missing sans in bold, and the one of its bold italic
+/// (L-FONTWEIGHT, R-10).
+const HEAVY_SANS: &str = "Arial Black";
+const HEAVY_SANS_ITALIC: &str = "Segoe UI Black";
+
 /// The glued suffixes the token scan peels off the first word.
 const GLUED_TOKEN_SUFFIXES: [(&str, NameToken); 7] = [
     ("semibold", NameToken::Bold),
@@ -697,7 +702,7 @@ impl FontStore {
         // `select`, M1) - a token that switched the family decided.
         let token = name_token(family);
         let target = match (decision, token) {
-            (ClassResolution::Swiss { .. }, Some(NameToken::Bold)) => "Arial Black",
+            (ClassResolution::Swiss { .. }, Some(NameToken::Bold)) => HEAVY_SANS,
             (ClassResolution::Swiss { .. }, Some(NameToken::Light)) => "Calibri Light",
             (ClassResolution::Swiss { .. }, Some(NameToken::Narrow)) => "Arial Narrow",
             (ClassResolution::Swiss { fixed_pitch: true }, None) => "Consolas",
@@ -709,7 +714,9 @@ impl FontStore {
             (ClassResolution::SerifDefault, None) => "Liberation Serif",
         };
         let mut resolved = self.substituted(family, target)?;
-        if token.is_none() {
+        // L-FONTWEIGHT (R-10): a light name keeps its class, and its bold
+        // usage reads the bold family of it.
+        if matches!(token, None | Some(NameToken::Light)) {
             resolved.class = Some(decision);
         }
         Some(resolved)
@@ -831,6 +838,16 @@ impl FontStore {
             && let Some(bold_resolved) = self.substituted(family, bold_family)
         {
             resolved = bold_resolved;
+        }
+        // L-FONTWEIGHT: the heavy sans takes its italic from Segoe UI Black.
+        let heavy = |hit: &Substitution| hit.original == family && hit.replacement == HEAVY_SANS;
+        if style.italic
+            && context::current().is_some()
+            && resolved.substituted.as_ref().is_some_and(heavy)
+            && let Some(italic) = self.substituted(family, HEAVY_SANS_ITALIC)
+            && italic.faces.iter().any(|face| face.style.italic)
+        {
+            resolved = italic;
         }
         // The notes of the final resolution (the `resolve`
         // semantics, replayed on the possibly overridden family).
@@ -1087,8 +1104,8 @@ fn name_token(family: &str) -> Option<NameToken> {
 /// One separated token word.
 fn separated_token(word: &str) -> Option<NameToken> {
     match word.to_lowercase().as_str() {
-        "bold" | "boldmt" | "black" | "semibold" | "demi" => Some(NameToken::Bold),
-        "light" => Some(NameToken::Light),
+        "bold" | "boldmt" | "black" | "semibold" | "demi" | "heavy" => Some(NameToken::Bold),
+        "light" | "extralight" | "ultralight" | "semilight" => Some(NameToken::Light),
         "cn" | "narrow" | "condensed" => Some(NameToken::Narrow),
         _ => None,
     }
