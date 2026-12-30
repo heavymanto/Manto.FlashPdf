@@ -337,3 +337,39 @@ Lacuna: linee con `cx="0"`, ribaltate e ruotate di un angolo non multiplo di 45�
 **Frecce a due punte.** `leftRightArrow` e `upDownArrow` come le altre frecce a blocco, con una punta per lato lunga al massimo metà freccia.
 
 Documento: L5-107. Prova: `engine/tests/wps_connector_paint.rs`.
+
+## L-DASH: le linee tratteggiate dei disegni (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+`a:ln/a:prstDash` dà una sequenza di tratti e vuoti misurata in spessori della linea. Il primo pezzo comincia all'inizio della linea.
+
+| `val` | Tratti e vuoti |
+|---|---|
+| `dot` | 1 3 |
+| `dash` | 4 3 |
+| `lgDash` | 8 3 |
+| `dashDot` | 4 3 1 3 |
+| `lgDashDot` | 8 3 1 3 |
+| `lgDashDotDot` | 8 3 1 3 1 3 |
+| `sysDash` | 3 1 |
+| `sysDot` | 1 1 |
+| `sysDashDot` | 3 1 1 1 |
+| `sysDashDotDot` | 3 1 1 1 1 1 |
+
+- `solid` e i valori sconosciuti danno una linea continua.
+- `a:custDash`: ogni `a:ds` è un tratto (`d`) e un vuoto (`sp`), in centomillesimi dello spessore.
+- Con `cap="rnd"` o `cap="sq"` ogni tratto perde 0,99 spessori e ogni vuoto li guadagna; le estremità sono tonde o quadre.
+- Vale per le linee, per il contorno dei riquadri e per le linee delle serie dei grafici, legenda compresa.
+- Una linea aperta tratteggiata non va richiusa: il ritorno riempirebbe i vuoti.
+
+Evidenza: `sonda592.py`, 90 casi, 66 uguali (gli altri sono le lacune qui sotto). Documenti: L5-107 (cinque tratteggi uguali a LibreOffice),
+L5-119, L5-207. Test: `docx-model/tests/line_dash.rs`, `pdf-out/tests/vml_freeform.rs`, `engine/tests/wps_connector_paint.rs`,
+`engine/tests/chart.rs`. Interfacce: I-02 (`LineDash`, `LineCap`, `TextboxPosition::line_dash`) e I-07 (`StrokeDash`, `DashCap`, `dash`).
+
+**Lacune:**
+
+- linee di spessore zero: LibreOffice usa 1,3475 pt come misura del tratteggio, noi le disegniamo continue;
+- `v:stroke/@dashstyle` senza la metà DrawingML: LibreOffice riconosce solo `dash`, `dot` e le sequenze di numeri, e di queste conta solo
+  quanti sono;
+- linee dentro un gruppo, griglie, assi e bordi dei grafici: sempre continue;
+- `cap` di una linea continua: sempre estremità piatte;
+- un riquadro senza testo e senza la metà VML non viene disegnato, tratteggiato o no.
