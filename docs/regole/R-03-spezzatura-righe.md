@@ -563,5 +563,6 @@ più basso; con 14–24 spazi e un'ultima parola corta il confronto scende fino 
 - Se senza l'ultima parola resta **una parola sola** gli spazi non si stringono, nemmeno con un tratto nuovo.
 
 Evidenza: `sonda597.py` (3594 casi su 3600, prima 2384; Calibri, Times New Roman, Arial, Georgia, corpi 9–13, passi di 1 twip) e
-`sonda598.py` (4922 su 5040, prima 4687). Documento: L5-144. Test: `shaping/tests/mode15_compression.rs`.
+`sonda598.py` (4922 su 5040, prima 4687). `sonda603.py` (2145 su 2160): lo stesso in cella e con 39 parole di due lettere, dove il
+margine è 100 twip e non 522; due prove del motore davano per buono il quarto e sono state riscritte su queste forme. Documento: L5-144. Test: `shaping/tests/mode15_compression.rs`.
 **Lacuna:** ultima parola con trattino e più di 20 spazi: LibreOffice si ferma da 3 a 15 twip prima.
