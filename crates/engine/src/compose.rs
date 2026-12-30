@@ -2478,17 +2478,14 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         let below_cells = band_cells(below);
         let mut columns = vec![ColumnBorder::NONE; n];
         for (start, end, cell) in &below_cells {
-            let top = stronger(
-                &above_cells
-                    .iter()
-                    .find(|(s, e, _)| *s < *end && *e > *start)
-                    .map(|(_, _, c)| c.borders.bottom.clone())
-                    .unwrap_or(None),
-                &cell.borders.top,
-            );
-            let resolution = ColumnBorder::of(&top);
-            for column in &mut columns[*start..*end] {
-                *column = resolution;
+            columns[*start..*end].fill(ColumnBorder::of(&cell.borders.top));
+            // L-WIDEBELOW (R-19): every cell above draws over its columns.
+            for (s, e, over) in &above_cells {
+                let shared = (*s).max(*start)..(*e).min(*end);
+                if !shared.is_empty() {
+                    let top = stronger(&over.borders.bottom, &cell.borders.top);
+                    columns[shared].fill(ColumnBorder::of(&top));
+                }
             }
         }
         // The vMerge suppression: a Continue cell's columns drop.
@@ -2514,7 +2511,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                      columns: &[ColumnBorder],
                      edges: &[EdgeBorder],
                      y: i32,
-                     exterior: bool| {
+                     side: BoundarySide| {
         let mut column = 0usize;
         while column < n {
             let resolution = columns[column];
@@ -2528,43 +2525,34 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 column += 1;
             }
             let last = column - 1;
-            let (x0, x1) = if exterior {
+            let ends = |outer: bool| {
                 (
                     if first == 0 {
-                        left - edges[0].thickness_tw / 2
+                        left - edges[0].corner_tw(side, outer)
                     } else {
                         x_edges[first] - edges[first].thickness_tw / 2
                     },
                     if last == n - 1 {
-                        right + edges[n].thickness_tw / 2
-                    } else {
-                        x_edges[last + 1] + edges[last + 1].thickness_tw / 2
-                    },
-                )
-            } else {
-                (
-                    if first == 0 {
-                        left + edges[0].thickness_tw / 2
-                    } else {
-                        x_edges[first] - edges[first].thickness_tw / 2
-                    },
-                    if last == n - 1 {
-                        right - edges[n].thickness_tw / 2
+                        right + edges[n].corner_tw(side, outer)
                     } else {
                         x_edges[last + 1] + edges[last + 1].thickness_tw / 2
                     },
                 )
             };
-            let pen = |top: i32| RenderTableStroke {
-                x0_tw: Twips::new(x0),
-                x1_tw: Twips::new(x1),
-                top_tw: Twips::new(top),
-                thickness_tw: Twips::new(thickness),
-                color: resolution.color,
+            let pen = |top: i32, outer: bool| {
+                let (x0, x1) = ends(outer);
+                RenderTableStroke {
+                    x0_tw: Twips::new(x0),
+                    x1_tw: Twips::new(x1),
+                    top_tw: Twips::new(top),
+                    thickness_tw: Twips::new(thickness),
+                    color: resolution.color,
+                }
             };
-            push_horizontal(horizontals, pen(y), resolution.relief);
+            let first_outer = side != BoundarySide::Closing || !resolution.double;
+            push_horizontal(horizontals, pen(y, first_outer), resolution.relief);
             if resolution.double {
-                horizontals.push(pen(y + 2 * thickness));
+                horizontals.push(pen(y + 2 * thickness, side == BoundarySide::Closing));
             }
         }
     };
@@ -2643,9 +2631,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         for (start, end, pen, inside) in runs {
             let mut columns = vec![ColumnBorder::NONE; n];
             columns[start..end].fill(pen);
-            let room = pen.thickness_tw * if pen.double { 3 } else { 1 };
+            let room = pen.pens_tw();
             let top = if inside { y } else { y - room / 2 };
-            push_runs(horizontals, &columns, &edges, top, true);
+            let side = match closing {
+                true => BoundarySide::Closing,
+                false => BoundarySide::Top,
+            };
+            push_runs(horizontals, &columns, &edges, top, side);
         }
     };
     if reopened && !goes_on && first.row != 0 {
@@ -2668,7 +2660,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         } else {
             vec![ColumnBorder::NONE; n]
         };
-        push_runs(&mut horizontals, &columns, &edges, b_first, true);
+        push_runs(
+            &mut horizontals,
+            &columns,
+            &edges,
+            b_first,
+            BoundarySide::Top,
+        );
     }
     // The interior boundaries.
     for pair in fragment.rows.windows(2) {
@@ -2682,7 +2680,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 edges[edge] = above[edge];
             }
         }
-        push_runs(&mut horizontals, &columns, &edges, pair[1].top_tw, false);
+        push_runs(
+            &mut horizontals,
+            &columns,
+            &edges,
+            pair[1].top_tw,
+            BoundarySide::Interior,
+        );
     }
     // The fragment end: closing, cut and bottom are one law - the
     // last fragment row's resolved bottoms.
@@ -2700,7 +2704,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         } else {
             vec![ColumnBorder::NONE; n]
         };
-        push_runs(&mut horizontals, &columns, &edges, e_last, true);
+        push_runs(
+            &mut horizontals,
+            &columns,
+            &edges,
+            e_last,
+            BoundarySide::Closing,
+        );
     }
 
     if goes_on && !reopened && first.row == 0 && last.row != 0 {
@@ -2728,9 +2738,30 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                     .unwrap_or(0)
             })
             .unwrap_or(0);
+        // What the second pens of the table's top and bottom take at one of
+        // its sides (L-DOUBLEV, R-19).
+        let second_tw = |edge: usize, top: bool| {
+            let row = if top { first.row } else { last.row };
+            let cells = band_cells(row);
+            let cell = if edge == 0 {
+                cells.first()
+            } else {
+                cells.last()
+            };
+            let border = cell.map(|(_, _, cell)| match top {
+                true => ColumnBorder::of(&cell.borders.top),
+                false => ColumnBorder::of(&cell.borders.bottom),
+            });
+            border.map_or(0, |border| border.pens_tw() - border.thickness_tw)
+        };
         // Outer left and right: one stroke per contiguous run of
         // equal resolution (thickness AND color), per band.
         for &edge_index in &[0usize, n] {
+            let corners = OuterEdge {
+                right: edge_index == n,
+                top: (b_first, second_tw(edge_index, true)),
+                bottom: (e_last + closing_max, second_tw(edge_index, false)),
+            };
             let mut pending: Option<(i32, i32, i32, EdgeInk)> = None;
             for (bi, &(model_row, top)) in bands.iter().enumerate() {
                 let edges = band_edges(model_row);
@@ -2754,7 +2785,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         } else {
                             0
                         };
-                        push_vertical(
+                        push_edge(
                             &mut verticals,
                             RenderTableVertical {
                                 x_tw: Twips::new(x_edges[edge_index]),
@@ -2763,8 +2794,8 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                                 thickness_tw: Twips::new(*st),
                                 color: sc.0,
                             },
-                            sc.1,
-                            false,
+                            *sc,
+                            Some(&corners),
                         );
                         pending = (thickness > 0).then_some((y0, y1, thickness, color));
                     }
@@ -2773,7 +2804,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 }
             }
             if let Some((sy0, sy1, st, sc)) = pending.take() {
-                push_vertical(
+                push_edge(
                     &mut verticals,
                     RenderTableVertical {
                         x_tw: Twips::new(x_edges[edge_index]),
@@ -2782,8 +2813,8 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         thickness_tw: Twips::new(st),
                         color: sc.0,
                     },
-                    sc.1,
-                    false,
+                    sc,
+                    Some(&corners),
                 );
             }
         }
@@ -2819,7 +2850,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         }
                         _ => {
                             if let Some((sy0, sy1, st, sc)) = pending.take() {
-                                push_vertical(
+                                push_edge(
                                     &mut verticals,
                                     RenderTableVertical {
                                         x_tw: Twips::new(x_edge),
@@ -2828,8 +2859,8 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                                         thickness_tw: Twips::new(st),
                                         color: sc.0,
                                     },
-                                    sc.1,
-                                    true,
+                                    sc,
+                                    None,
                                 );
                             }
                             pending = Some((
@@ -2848,7 +2879,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                     // The stroke stops here: it dips below this
                     // band's top border (the pending end already
                     // sits at this band's top).
-                    push_vertical(
+                    push_edge(
                         &mut verticals,
                         RenderTableVertical {
                             x_tw: Twips::new(x_edge),
@@ -2857,13 +2888,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                             thickness_tw: Twips::new(st),
                             color: sc.0,
                         },
-                        sc.1,
-                        true,
+                        sc,
+                        None,
                     );
                 }
             }
             if let Some((sy0, sy1, st, sc)) = pending.take() {
-                push_vertical(
+                push_edge(
                     &mut verticals,
                     RenderTableVertical {
                         x_tw: Twips::new(x_edge),
@@ -2872,8 +2903,8 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         thickness_tw: Twips::new(st),
                         color: sc.0,
                     },
-                    sc.1,
-                    true,
+                    sc,
+                    None,
                 );
             }
         }
@@ -3103,6 +3134,11 @@ impl ColumnBorder {
         color: None,
     };
 
+    /// The room of the pens and of the gap between them.
+    fn pens_tw(&self) -> i32 {
+        self.thickness_tw * if self.double { 3 } else { 1 }
+    }
+
     /// The resolution of one resolved border side.
     fn of(border: &Option<docx_model::Border>) -> ColumnBorder {
         ColumnBorder {
@@ -3120,21 +3156,36 @@ impl ColumnBorder {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct EdgeBorder {
     thickness_tw: i32,
+    double: bool,
     relief: Option<Relief>,
     color: Option<pdf_out::Color>,
 }
 
 /// What draws an edge apart from its thickness: bands with the same ink
 /// make one stroke.
-type EdgeInk = (Option<pdf_out::Color>, Option<Relief>);
+type EdgeInk = (Option<pdf_out::Color>, Option<Relief>, bool);
 
 impl EdgeBorder {
+    /// How far past the edge a horizontal border goes: the outer strokes
+    /// close the corner, the inner ones stop inside it (L-DOUBLEV, R-19).
+    fn corner_tw(&self, side: BoundarySide, outer: bool) -> i32 {
+        let pen = self.thickness_tw;
+        match (side, self.double) {
+            (BoundarySide::Interior, false) => -(pen / 2),
+            (BoundarySide::Interior, true) => -(3 * pen / 2),
+            (_, false) => pen / 2,
+            (_, true) if outer => 3 * pen / 2,
+            (_, true) => -(pen / 2),
+        }
+    }
+
     fn ink(&self) -> EdgeInk {
-        (self.color, self.relief)
+        (self.color, self.relief, self.double)
     }
 
     const NONE: EdgeBorder = EdgeBorder {
         thickness_tw: 0,
+        double: false,
         relief: None,
         color: None,
     };
@@ -3143,9 +3194,57 @@ impl EdgeBorder {
     fn of(border: &Option<docx_model::Border>) -> EdgeBorder {
         EdgeBorder {
             thickness_tw: side_border_tw(border),
+            double: border.as_ref().is_some_and(|b| is_double(&b.style)),
             relief: Relief::of_side(border),
             color: border_color(border),
         }
+    }
+}
+
+/// Which horizontal border of a table a stroke draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BoundarySide {
+    Top,
+    Interior,
+    Closing,
+}
+
+/// The corners of one side of a table: the ends of the first horizontal
+/// pens and the room of the second ones.
+struct OuterEdge {
+    right: bool,
+    top: (i32, i32),
+    bottom: (i32, i32),
+}
+
+/// Draws one vertical border; a double one has its pens at a whole pen from
+/// the edge, and at a corner each meets its own (law L-DOUBLEV, R-19).
+fn push_edge(
+    out: &mut Vec<RenderTableVertical>,
+    stroke: RenderTableVertical,
+    (_, relief, double): EdgeInk,
+    outer: Option<&OuterEdge>,
+) {
+    if !double {
+        push_vertical(out, stroke, relief, outer.is_none());
+        return;
+    }
+    let pen = stroke.thickness_tw.get();
+    for right in [false, true] {
+        let mut pen_stroke = stroke.clone();
+        let shift = if right { pen } else { -pen };
+        pen_stroke.x_tw = Twips::new(stroke.x_tw.get() + shift);
+        if let Some(edge) = outer {
+            let (y0, y1) = (stroke.y0_tw.get(), stroke.y1_tw.get());
+            if right == edge.right {
+                if y1 == edge.bottom.0 {
+                    pen_stroke.y1_tw = Twips::new(y1 + edge.bottom.1);
+                }
+            } else if y0 == edge.top.0 {
+                pen_stroke.y0_tw = Twips::new(y0 + edge.top.1);
+            }
+        }
+        out.push(pen_stroke);
     }
 }
 
@@ -11386,9 +11485,9 @@ fn compose_table<'w>(
             let top = if ri == 0 {
                 cell.borders.top.clone()
             } else {
-                // The boundary conflict with the cell above
-                // covering these columns.
-                let above = rows[ri - 1]
+                // The boundary conflict with the cells above
+                // covering these columns (L-WIDEBELOW, R-19).
+                rows[ri - 1]
                     .cells
                     .iter()
                     .scan(0usize, |ac, c| {
@@ -11397,9 +11496,11 @@ fn compose_table<'w>(
                         *ac = e;
                         Some((s, e, c))
                     })
-                    .find(|(s, e, _)| *s < end && *e > column)
-                    .and_then(|(s, _, c)| shown_bottom(&rows, ri - 1, s, c));
-                stronger(&above, &cell.borders.top)
+                    .filter(|(s, e, _)| *s < end && *e > column)
+                    .map(|(s, _, c)| shown_bottom(&rows, ri - 1, s, c))
+                    .fold(cell.borders.top.clone(), |top, above| {
+                        stronger(&above, &top)
+                    })
             };
             border_top_tw = border_top_tw.max(side_pitch_tw(&top));
             cells_top_tw = cells_top_tw.max(side_pitch_tw(&top));
