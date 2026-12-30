@@ -35,6 +35,7 @@
 
 mod body;
 mod fonttable;
+mod ink;
 mod math;
 mod notes;
 mod paragraph;

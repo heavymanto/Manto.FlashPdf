@@ -16813,8 +16813,16 @@ fn collect_connector(
     let across = |flip: bool, size: i32| if flip { (size, 0) } else { (0, size) };
     let (from_x, to_x) = across(connector.flip_h, width);
     let (from_y, to_y) = across(connector.flip_v, height);
-    let start = (f64::from(from_x), f64::from(from_y));
-    let stop = (f64::from(to_x), f64::from(to_y));
+    // L-LINETURN (R-29): the line turns clockwise around the centre.
+    let centre = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+    let (sin, cos) = (connector.position.rotation_60000 as f64 / 60_000.0)
+        .to_radians()
+        .sin_cos();
+    let turned = |x: i32, y: i32| {
+        let (x, y) = (f64::from(x) - centre.0, f64::from(y) - centre.1);
+        (centre.0 + x * cos - y * sin, centre.1 + x * sin + y * cos)
+    };
+    let (start, stop) = (turned(from_x, from_y), turned(to_x, to_y));
     let thickness = f64::from(stroke_width_tw);
     let first = line_end(connector.start, start, stop, thickness);
     let last = line_end(connector.end, stop, start, thickness);
@@ -16840,11 +16848,11 @@ fn collect_connector(
         height_tw: height,
         shadow: None,
     };
-    let seat = |end: &Option<LineEndInk>, bare| match end {
+    let seat = |end: &Option<LineEndInk>, bare: (f64, f64)| match end {
         Some((_, joint)) => *joint,
-        None => bare,
+        None => (bare.0.round() as i32, bare.1.round() as i32),
     };
-    let line = vec![seat(&first, (from_x, from_y)), seat(&last, (to_x, to_y))];
+    let line = vec![seat(&first, start), seat(&last, stop)];
     if shadow.is_some() {
         let mut cast = part(line.clone(), None, Some(ink), stroke_width_tw);
         cast.shadow = shadow;
@@ -16902,7 +16910,7 @@ fn line_end(
     let (outline, joint) = match end.shape {
         LineEndShape::Triangle => (
             vec![at(0.0, 0.0), at(length, half), at(length, -half)],
-            length * 14.0 / 15.0,
+            length - half * 2.0 / 15.0,
         ),
         LineEndShape::Stealth => (
             vec![
@@ -16911,7 +16919,7 @@ fn line_end(
                 at(length * 0.6, 0.0),
                 at(length, -half),
             ],
-            length * 0.54,
+            length - half * 2.0 / 15.0,
         ),
         LineEndShape::Diamond => (
             vec![

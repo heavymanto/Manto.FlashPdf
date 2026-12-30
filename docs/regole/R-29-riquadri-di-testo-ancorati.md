@@ -57,7 +57,7 @@ Test: `wrap_beside.rs`, `anchored_box.rs`.
 Nei colori di sfondo e contorno `lt1`/`bg1` è bianco e `dk1`/`tx1` è nero (valore di tutti i temi del corpus).
 `a:lumMod` moltiplica la luminosità e `a:lumOff` la somma, nell'ordine del file; il livello si arrotonda
 all'intero: bianco al 95% = 242, all'85% = 217, nero 65% + 35% = 89 (sonda `sonda59.py`).
-Non coperti: gli altri colori del tema (`accent1`…, `tx2`), `shade`, `tint`, i temi con altri bianco e nero.
+Non coperti: gli altri colori del tema (`accent1`…, `tx2`), i temi con altri bianco e nero. Per gli altri modificatori: L-INKMOD.
 
 ## L-BOXUNDER
 
@@ -80,8 +80,8 @@ Test: `anchored_box.rs`. Casi reali: L5-182, L5-202, L5-203, L5-229.
 lati, quindi va a capo prima (L5-196: da 34,6% a 100% di righe uguali).
 
 **Estremità delle linee** (`a:headEnd`, `a:tailEnd`). Lunghezza e larghezza sono 2, 3 o 5 volte lo spessore (`sm`, `med`,
-`lg`); sotto 1,98 pt lo spessore conta 1,98. Il triangolo finisce sull'estremo e la linea si ferma ai 14/15 della
-punta; rombo e ovale sono centrati sull'estremo. `flipH` e `flipV` scelgono la diagonale. Senza `a:ln/@w` lo spessore
+`lg`); sotto 1,98 pt lo spessore conta 1,98. Triangolo e `stealth` finiscono sull'estremo e la linea si ferma
+a lunghezza meno 1/15 della larghezza (`sonda562.py`); rombo e ovale sono centrati sull'estremo. `flipH` e `flipV` scelgono la diagonale. Senza `a:ln/@w` lo spessore
 è quello della linea `a:lnRef/@idx` del tema: L5-201 è a 2 pt; i 2,5 pt fissi di prima comprendevano l'ombra.
 
 **Frecce a blocco** (`downArrow`, `upArrow`, `leftArrow`, `rightArrow`, senza testo e senza rotazione): asta larga `adj1`
@@ -321,3 +321,19 @@ Stato: ratificata (29 dic 2026, delega del committente). Sonde `sonda559.py` e `
 
 Il margine dell'angolo, `r * (1 - sqrt(1/2))`, vale anche in basso: il testo centrato sta dove starebbe in un rettangolo, quello in basso
 sale di un margine. Documento: L5-107 (il diagramma di pagina 1). Prova: `engine/tests/roundrect_inset.rs`.
+
+## L-INKMOD, L-LINETURN e le frecce a due punte
+
+Stato: ratificata (30 dic 2026, delega del committente). Sonde `sonda561.py` e `sonda562.py`, LibreOffice 26.2.7.3.
+
+**Colori.** I figli di `a:srgbClr`, `a:sysClr` e del bianco/nero del tema agiscono nell'ordine del file, su sfondo, contorno e linee.
+`lumMod` moltiplica la luminosità HSL, `lumOff` la somma, `satMod` moltiplica la saturazione, ogni volta entro 0–1. `shade` moltiplica i canali
+elevati a 2,3; `tint` fa lo stesso e aggiunge il complemento; poi si torna indietro e si tronca al livello intero. Alla fine si arrotonda.
+93 colori su 96 esatti, gli altri a un livello (2,3 è ricavato dalle misure: 2,2 e 2,4 sbagliano fino a 3 livelli). Gli altri modificatori non cambiano nulla.
+
+**Linee ruotate.** `a:xfrm/@rot` gira la linea in senso orario attorno al centro del suo riquadro, dopo i ribaltamenti: 105 casi su 108.
+Lacuna: linee con `cx="0"`, ribaltate e ruotate di un angolo non multiplo di 45° (spostate fino a 6 pt).
+
+**Frecce a due punte.** `leftRightArrow` e `upDownArrow` come le altre frecce a blocco, con una punta per lato lunga al massimo metà freccia.
+
+Documento: L5-107. Prova: `engine/tests/wps_connector_paint.rs`.
