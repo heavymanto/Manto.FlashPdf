@@ -4103,7 +4103,7 @@ fn parse_wps_choice(
     // no-fallback path reads `served`.
     position.inline = inline_shape;
     position.rotation_60000 = rotation_60000;
-    position.line_dash = line_dash;
+    position.line_dash = line_dash.map(Box::new);
     let served = seen_shape
         || wrap != AnchorWrap::None
         || inline_shape

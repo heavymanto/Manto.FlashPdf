@@ -589,7 +589,7 @@ pub struct TextboxPosition {
     pub horizontal_rule: bool,
     /// The dashes of the outline; `None` is a solid line (law L-DASH,
     /// R-29).
-    pub line_dash: Option<crate::LineDash>,
+    pub line_dash: Option<Box<crate::LineDash>>,
 }
 
 /// The preset that bends the text of a box (L-WORDART).

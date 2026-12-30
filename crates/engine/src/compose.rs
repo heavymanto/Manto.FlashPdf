@@ -757,7 +757,7 @@ fn cell_anchor_textboxes(
                 fill: shape.fill.map(|color| fill_color(Some(color))),
                 stroke: shape.stroke.map(|color| fill_color(Some(color))),
                 stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
-                dash: stroke_dash(shape.position.line_dash.as_ref(), shape.stroke_width_tw),
+                dash: stroke_dash(shape.position.line_dash.as_deref(), shape.stroke_width_tw),
                 corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(&shape.position)),
                 lines: Vec::new(),
             });
@@ -847,7 +847,7 @@ fn render_freeform(freeform: &layout::Freeform) -> pdf_out::RenderFreeform {
         stroke: freeform.stroke.map(|color| fill_color(Some(color))),
         stroke_width_tw: twips(freeform.stroke_width_tw),
         dash: stroke_dash(
-            freeform.position.line_dash.as_ref(),
+            freeform.position.line_dash.as_deref(),
             freeform.stroke_width_tw,
         ),
         behind_text: freeform.position.z_index < 0,
@@ -1989,7 +1989,7 @@ pub fn assemble_document(
                                 b: c.b as f64 / 255.0,
                             }),
                             stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
-                            dash: stroke_dash(tb.position.line_dash.as_ref(), tb.stroke_width_tw),
+                            dash: stroke_dash(tb.position.line_dash.as_deref(), tb.stroke_width_tw),
                             corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(
                                 &tb.position,
                             )),
@@ -4803,7 +4803,7 @@ pub(crate) fn compose_document(
                                 stroke: textbox.stroke,
                                 stroke_width_tw: textbox.stroke_width_tw,
                                 dash: stroke_dash(
-                                    textbox.position.line_dash.as_ref(),
+                                    textbox.position.line_dash.as_deref(),
                                     textbox.stroke_width_tw,
                                 ),
                                 corner_radius_tw: corner_radius_tw(&textbox.position),
@@ -8710,7 +8710,7 @@ fn compose_hf_lines(
                 stroke: normalized.stroke,
                 stroke_width_tw: normalized.stroke_width_tw,
                 dash: stroke_dash(
-                    normalized.position.line_dash.as_ref(),
+                    normalized.position.line_dash.as_deref(),
                     normalized.stroke_width_tw,
                 ),
                 behind_text,
@@ -8893,7 +8893,7 @@ fn compose_hf_lines(
                         stroke: textbox.stroke,
                         stroke_width_tw: textbox.stroke_width_tw,
                         dash: stroke_dash(
-                            textbox.position.line_dash.as_ref(),
+                            textbox.position.line_dash.as_deref(),
                             textbox.stroke_width_tw,
                         ),
                         corner_radius_tw: corner_radius_tw(&textbox.position),
