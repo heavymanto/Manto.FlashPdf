@@ -424,11 +424,20 @@ impl ShapedText {
             // a QUARTER of the space advance sum (the V-words flip,
             // 0.25 exact) and the ellipsis cliff zeroes it (the
             // L1-001 dotted module wraps even at a 0.1 pt deficit).
+            // L-SPACEWEIGH holds here too: the line without its last word
+            // is weighed like in the middle of a paragraph.
             if end_budget
-                && compression > 0.0
-                && !self.ellipsis_cliff(start, total)
                 && self.width_between(start, total) + self.italic_room_pt(start, end)
-                    <= width_pt + compression * self.space_advance_sum(start, total)
+                    <= width_pt
+                        + self.space_budget(
+                            &opportunities,
+                            opportunities.len(),
+                            start,
+                            self.glyphs[start].byte_start,
+                            total,
+                            width_pt,
+                            compression,
+                        )
             {
                 lines.push(self.line(start, total, BreakKind::ParagraphEndCompressed, true));
                 break;
@@ -1058,14 +1067,14 @@ impl ShapedText {
             }
             // L-SPACEWEIGH: a last word in a portion of its own, or cut
             // by one, is not weighed.
+            let alternative = self.space_advance_sum(start, prev_carrier);
             let bound = self.portions.partition_point(|&at| at < prev_carrier);
-            if self.portions.get(bound).is_some_and(|&at| at < carrier) {
+            if alternative > 0.0 && self.portions.get(bound).is_some_and(|&at| at < carrier) {
                 break;
             }
             // L-SPACEWEIGH: `natural / squeezed - 1` against the
             // weighed `stretched / natural - 1`, solved for the squeeze.
             let weighed = K_JUSTIFY_SPACE_WEIGHT * stretch.max(0.0);
-            let alternative = self.space_advance_sum(start, prev_carrier);
             // One word alone has no space to stretch, and nothing squeezes.
             budget = if alternative > 0.0 {
                 budget.min(spaces * weighed / (alternative + weighed))
