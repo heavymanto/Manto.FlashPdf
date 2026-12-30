@@ -325,3 +325,18 @@ Test: `engine/tests/tab_stops.rs`.
 **Lacune:** fermate `decimal`; puntini guida davanti a un testo centrato; fermate sul margine destro o oltre; una tabulazione che
 non sta sulla riga e riparte su quella nuova, se le fermate sono anche a destra o centrate; lo spazio dell'a capo, che LibreOffice
 conta nel centrare la prima riga (1,3 pt); i paragrafi con immagini o formule in linea, che conservano lo spazio semplice.
+
+## L-ENDHANG e L-SLANTPLACE — dove finisce una riga a destra o al centro (30 dicembre 2026)
+
+Sonde `567`, `570`, `571` (LibreOffice 26.2.7.3), nel corpo, nelle celle e in testata; caso reale L4-141.
+
+- **L-ENDHANG.** Gli spazi in fondo alla riga non contano: la riga a destra finisce col suo ultimo carattere visibile, come
+  già quella centrata. Vale per uno o più spazi, anche in un tratto a parte, prima di un a capo manuale, e per il testo che
+  chiude il paragrafo dopo una tabulazione a destra. Lo spazio fisso (U+00A0) invece conta.
+- **L-SLANTPLACE.** Con `compatibilityMode` ≥ 15 il margine di L-SLANTFIT (R-03: un dodicesimo dell'altezza naturale di riga,
+  in twip interi) vale anche per il posto: se l'ultimo carattere visibile è corsivo, la riga a destra si ferma prima di quel
+  margine e quella centrata si sposta della metà. Uguale dopo una tabulazione a destra o al centro. A sinistra non cambia nulla.
+
+**Lacune:** righe a destra o al centro che contengono una tabulazione (lo spazio finale e il corsivo non contano ancora);
+spazio fisso in fondo a una cella in modalità 14 o precedente (in LibreOffice lì non conta); righe con immagini o equazioni
+dopo il testo; testo da destra a sinistra non misurato.

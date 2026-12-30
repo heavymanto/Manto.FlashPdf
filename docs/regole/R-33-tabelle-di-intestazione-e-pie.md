@@ -62,3 +62,18 @@ pagine della sezione.
 **Lacuna:** una `v:shape` senza il suo `v:shapetype` in LibreOffice ha il testo 4,3 pt più dentro.
 
 Casi reali: L5-227, L4-091. Test: `engine/tests/hf_box_fields.rs`.
+
+## Supplemento dell'interlinea multipla (L-PARTEXTRA)
+
+Sonde `566`, `568`, `569`, `571`, `572` (LibreOffice 26.2.7.3, 30 dicembre 2026), caso reale L4-141.
+
+- Sotto l'ultima riga di testata o piè di pagina l'interlinea multipla aggiunge `⌊(multiplo − 1) × riga standard⌋`. La riga
+  standard è 2355/2048 del corpo (253 twip a 11 punti), **qualunque sia il carattere**; il corpo è quello dello **stile** del
+  paragrafo, non quello del testo.
+- Se l'ultimo paragrafo è vuoto conta il corpo del segno di paragrafo.
+- È la stessa misura di L-HFTRAIL per le righe di sola immagine.
+
+**Errata di L-HEADER-FLOOR e L-FOOTER-AFTER:** usavano la riga del testo. Con lo stesso corpo e Times New Roman o Arial il
+risultato non cambia; con Calibri, o con un testo più grande o più piccolo dello stile, sì.
+
+Scarto residuo: un twip in alcuni casi. Non misurati: paragrafi di soli spazi o sole tabulazioni.
