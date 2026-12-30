@@ -344,3 +344,18 @@ Sonde `567`, `570`, `571` (LibreOffice 26.2.7.3), nel corpo, nelle celle e in te
 **Lacune:** spazio fisso in fondo a una cella in modalità 14 o precedente (in LibreOffice lì non conta); righe con immagini o
 equazioni dopo il testo; soli spazi dopo una tabulazione al centro; due tabulazioni con una sola fermata a destra, nel corpo;
 testo da destra a sinistra non misurato.
+
+### L-ENDFIELD — lo spazio subito dopo un campo (30 dicembre 2026)
+
+Sonda 576. Se l'ultimo testo della riga che chiude il paragrafo è il valore
+di un campo (numero di pagina, totale delle pagine, data), il **primo** spazio
+che lo segue conta nella larghezza letta dall'allineamento a destra e al
+centro; gli altri sporgono come al solito. In quel caso il margine corsivo di
+L-SLANTPLACE non si aggiunge. Vale in modalità 14 e 15, anche dopo una
+tabulazione. Un segnalibro, un collegamento o un controllo di contenuto non
+hanno questo effetto; testo dopo il campo riporta alla regola generale.
+
+**Lacune.** La regola è applicata nelle testate e nei piè di pagina, dove il
+campo è riconoscibile nel modello. Nel corpo il risultato memorizzato arriva
+come testo comune e lo spazio sporge (uno spazio di differenza). Le righe
+interne di un paragrafo non sono state misurate.
