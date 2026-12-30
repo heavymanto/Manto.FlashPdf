@@ -59,6 +59,7 @@ mod relief;
 mod run_walk;
 pub mod script;
 mod shadow;
+mod text_area;
 mod tiff;
 mod vertical_page;
 mod wmf;
@@ -211,7 +212,7 @@ impl Engine {
                 .map(|name| name.to_string_lossy().into_owned()),
         );
         let walk = |parted: &BTreeMap<usize, usize>,
-                    above: &BTreeMap<usize, i32>,
+                    above: &BTreeMap<usize, compose::FirstLineDown>,
                     plan: &columns::ColumnPlan| {
             compose::compose_document(
                 &model,
@@ -230,7 +231,7 @@ impl Engine {
         let mut pages = paginate(&walked.layout)?;
         // L-PAGEWRAP (R-29): an object placed on the page meets the lines at
         // its own height, wherever its paragraph stands.
-        let above = compose::first_lines_down(&walked.page_wraps, &pages);
+        let above = compose::first_lines_down(&walked.page_wraps, &walked.layout.sections, &pages);
         if !above.is_empty() {
             walked = walk(&BTreeMap::new(), &above, &plan)?;
             pages = paginate(&walked.layout)?;

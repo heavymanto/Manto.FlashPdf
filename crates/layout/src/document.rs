@@ -415,6 +415,16 @@ fn effective_area(
     (top, bottom)
 }
 
+/// The frame of a finished page with the text area it really has: the
+/// margins of a tall header or footer (law L-TALLMARGIN, R-29).
+fn page_frame(pages: &[Page], index: usize, doc: &Document) -> SectionFrame {
+    let section = pages[index].section;
+    let opens = index == 0 || pages[index - 1].section != section;
+    let mut frame = doc.sections[section].clone();
+    (frame.text_top_tw, frame.text_bottom_tw) = effective_area(&frame, opens, index as u32 + 1);
+    frame
+}
+
 /// One composed paragraph (I-06): properties resolved by the
 /// style layer plus its broken lines (I-05). No `PartialEq`:
 /// `shaping::LineRule` (I-05) carries none and T11 never compares
@@ -4130,6 +4140,7 @@ fn assign_anchored_images(
 
     // Calculate absolute position for each image and add to page
     for (page_idx, images) in images_by_page {
+        let margins = page_frame(pages, page_idx, doc);
         let page = &mut pages[page_idx];
         let frame = &doc.sections[page.section];
         for (image_index, img) in images {
@@ -4145,7 +4156,7 @@ fn assign_anchored_images(
                 }
             });
             let lead_tw = leads[img.paragraph_index];
-            let mut positioned = position_anchored_image(img, frame, doc, page, lead_tw);
+            let mut positioned = position_anchored_image(img, frame, &margins, doc, page, lead_tw);
             if let Some(y_tw) = barrier_y {
                 positioned.y_tw = y_tw;
             }
@@ -4283,6 +4294,7 @@ fn assign_textboxes(
 
     // Calculate absolute position for each textbox and add to page
     for (page_idx, textboxes) in textboxes_by_page {
+        let margins = page_frame(pages, page_idx, doc);
         let page = &mut pages[page_idx];
         let frame = &doc.sections[page.section];
         for (textbox_index, mut tb) in textboxes {
@@ -4344,7 +4356,7 @@ fn assign_textboxes(
                     None => docx_model::PosOrAlign::Offset(tb.position.top_tw),
                 },
             };
-            tb.y_tw = resolve_vertical(&v_axis, origin_tw, frame);
+            tb.y_tw = resolve_vertical(&v_axis, origin_tw, &margins);
 
             // N2-5 stage B (law L-WPS3, the L-W5 mirror): a barrier
             // shape stays at its NATURAL anchor - the anchor
@@ -4413,6 +4425,7 @@ fn assign_freeforms(pages: &mut [Page], doc: &Document, leads: &[i32]) {
         // there (the census: zero parseable instances in the park).
     }
     for (page_idx, freeforms) in by_page {
+        let margins = page_frame(pages, page_idx, doc);
         let page = &mut pages[page_idx];
         let frame = &doc.sections[page.section];
         for mut freeform in freeforms {
@@ -4473,7 +4486,7 @@ fn assign_freeforms(pages: &mut [Page], doc: &Document, leads: &[i32]) {
                     None => docx_model::PosOrAlign::Offset(freeform.position.top_tw),
                 },
             };
-            freeform.y_tw = resolve_vertical(&v_axis, origin_tw, frame);
+            freeform.y_tw = resolve_vertical(&v_axis, origin_tw, &margins);
             pages[page_idx].freeforms.push(freeform);
         }
     }
@@ -4483,6 +4496,7 @@ fn assign_freeforms(pages: &mut [Page], doc: &Document, leads: &[i32]) {
 fn position_anchored_image(
     img: AnchoredImage,
     frame: &SectionFrame,
+    margins: &SectionFrame,
     doc: &Document,
     page: &Page,
     lead_tw: i32,
@@ -4509,7 +4523,7 @@ fn position_anchored_image(
     let width_tw = (img.position.extent_cx / 635) as i32;
     let x_tw = resolve_horizontal(&img.position.horizontal, frame, img.section_index, width_tw);
     // Resolve vertical position
-    let y_tw = resolve_vertical(&img.position.vertical, origin_tw, frame);
+    let y_tw = resolve_vertical(&img.position.vertical, origin_tw, margins);
     // Convert extent from EMU to twips (1 twip = 635 EMU)
     let height_tw = (img.position.extent_cy / 635) as i32;
 
@@ -5533,7 +5547,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         let object = barrier.image_index.or(barrier.textbox_index).is_some();
                         let mut region_base = match barrier.v_origin {
                             BarrierOrigin::Paragraph => para_top - leads[pi] + barrier.offset_tw,
-                            BarrierOrigin::Margin => frame.text_top_tw + barrier.offset_tw,
+                            BarrierOrigin::Margin => area_top + barrier.offset_tw,
                             BarrierOrigin::Page => barrier.offset_tw,
                         };
                         // L-SEATUP (R-45): an object past the page end

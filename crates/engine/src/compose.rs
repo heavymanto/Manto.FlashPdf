@@ -1884,9 +1884,9 @@ pub fn assemble_document(
             let mut drawings = page.freeforms.clone();
             let mut cell_boxes = Vec::new();
             if !page.tables.is_empty() {
-                let frame = &layout_doc.sections[page.section];
-                cell_boxes = cell_anchor_textboxes(page, tables, frame, &remap, &mut race);
-                drawings.extend(cell_anchor_freeforms(page, tables, frame));
+                let frame = crate::text_area::page_frame(&layout_doc.sections, pages, index);
+                cell_boxes = cell_anchor_textboxes(page, tables, &frame, &remap, &mut race);
+                drawings.extend(cell_anchor_freeforms(page, tables, &frame));
             }
             let mut shadows = Vec::new();
             for drawing in &drawings {
@@ -1927,7 +1927,11 @@ pub fn assemble_document(
                     .chain(if page.tables.is_empty() {
                         Vec::new()
                     } else {
-                        cell_anchor_images(page, tables, &layout_doc.sections[page.section])
+                        {
+                            let sections = &layout_doc.sections;
+                            let frame = crate::text_area::page_frame(sections, pages, index);
+                            cell_anchor_images(page, tables, &frame)
+                        }
                     })
                     // T28x-g: the section's header floats render
                     // page-absolute. G3 (law L-HF-SLOT): only the
@@ -3660,13 +3664,15 @@ pub(crate) fn compose_document(
     parted: &std::collections::BTreeMap<usize, usize>,
     // L-PAGEWRAP: how far below the top of the text the first line of the
     // `page_wraps` paragraphs stands.
-    above: &std::collections::BTreeMap<usize, i32>,
+    above: &std::collections::BTreeMap<usize, FirstLineDown>,
     // L-COLFLOW: the columns the paragraphs stand in; without an entry the
     // explicit column breaks tell.
     column_runs: &crate::columns::ColumnRuns,
 ) -> Result<WalkOutput, EngineError> {
     let mut beside: Vec<(usize, usize)> = Vec::new();
     let mut page_wraps: Vec<(usize, i32)> = Vec::new();
+    // L-TALLMARGIN: the boxes aligned between the margins, with their seat.
+    let mut margin_seats: Vec<(usize, i32)> = Vec::new();
     let mut sections: Vec<SectionFrame> = document
         .sections
         .iter()
@@ -4893,6 +4899,9 @@ pub(crate) fn compose_document(
                         // The text keeps clear of the grown box.
                         let anchor = anchor_position_of_textbox(&position);
                         let frame = &sections[section_index];
+                        if let Some(seat) = crate::text_area::margin_seat(&position) {
+                            margin_seats.push((all_textboxes.len(), seat));
+                        }
                         crate::box_align::settle(
                             &mut position,
                             &document.sections[section_index].page,
@@ -4934,7 +4943,7 @@ pub(crate) fn compose_document(
                                 }
                                 match wrap_region_of(
                                     &anchor,
-                                    above_tw.copied().unwrap_or(0),
+                                    above_tw.copied().unwrap_or_default(),
                                     line_rule(resolved.line_spacing),
                                     walk.box_left_tw,
                                     walk.box_width_tw,
@@ -5073,7 +5082,7 @@ pub(crate) fn compose_document(
                                         }
                                         match wrap_region_of(
                                             &position,
-                                            above_tw.copied().unwrap_or(0),
+                                            above_tw.copied().unwrap_or_default(),
                                             line_rule(resolved.line_spacing),
                                             walk.box_left_tw,
                                             walk.box_width_tw,
@@ -6298,6 +6307,15 @@ pub(crate) fn compose_document(
             even_footer_top_tw: slot_clamp(&even_footer),
             even_active: document.even_and_odd_headers,
         };
+        // L-TALLMARGIN: the layout seats the boxes below the header, and
+        // the room between the margins is the one that is left.
+        let lost_tw = crate::text_area::lost_tw(&sections[section_index]);
+        for &(index, seat) in &margin_seats {
+            let textbox = &mut all_textboxes[index];
+            if textbox.section_index == section_index {
+                textbox.position.top_tw -= seat * lost_tw / 2;
+            }
+        }
         // T28x-g: the section's floating images - the
         // deduplicated union of the six slots (a part composed for
         // two slots lands twice; the same coordinates mean the same
@@ -18724,7 +18742,7 @@ fn lacks_side_room(
 fn wrap_region_of(
     position: &docx_model::AnchorPosition,
     // L-PAGEWRAP: where the first line stands below the top of the text.
-    above_tw: i32,
+    down: FirstLineDown,
     rule: LineRule,
     box_left_tw: i32,
     box_width_tw: i32,
@@ -18739,8 +18757,8 @@ fn wrap_region_of(
     };
     let v_off = match position.vertical.relative_from {
         RelativeFrom::Paragraph => *v_off,
-        RelativeFrom::Margin => *v_off - above_tw,
-        RelativeFrom::Page => *v_off - text_top_tw - above_tw,
+        RelativeFrom::Margin => *v_off - down.area_tw,
+        RelativeFrom::Page => *v_off - text_top_tw - down.margin_tw,
         RelativeFrom::Column => return None,
     };
     let img_width_tw = emu_to_twips(position.extent_cx);
@@ -19261,25 +19279,43 @@ impl Side {
     }
 }
 
+/// How far below the top margin a first line stands, and how far below the
+/// top of the text that a tall header leaves (law L-TALLMARGIN, R-29).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct FirstLineDown {
+    margin_tw: i32,
+    area_tw: i32,
+}
+
 /// How far below the top of the text the first lines of the given
 /// paragraphs stand, the ones at the top left out (law L-PAGEWRAP, R-29).
 pub(crate) fn first_lines_down(
     paragraphs: &[(usize, i32)],
+    sections: &[SectionFrame],
     pages: &[Page],
-) -> std::collections::BTreeMap<usize, i32> {
-    let mut lines = pages.iter().flat_map(|page| &page.lines);
+) -> std::collections::BTreeMap<usize, FirstLineDown> {
+    let mut lines = pages.iter().enumerate().flat_map(|(index, page)| {
+        let top_tw = crate::text_area::page_frame(sections, pages, index).text_top_tw;
+        page.lines.iter().map(move |line| (line, top_tw))
+    });
     let mut above = std::collections::BTreeMap::new();
     for &(paragraph, text_top_tw) in paragraphs {
         // The paragraphs come in document order, as the lines do.
         if above.contains_key(&paragraph) {
             continue;
         }
-        let Some(first) = lines.find(|line| line.paragraph == paragraph && line.line == 0) else {
+        let Some(first) = lines.find(|(line, _)| line.paragraph == paragraph && line.line == 0)
+        else {
             break;
         };
-        above.insert(paragraph, first.box_tw.y0_tw - text_top_tw);
+        let (line, area_top_tw) = first;
+        let down = FirstLineDown {
+            margin_tw: line.box_tw.y0_tw - text_top_tw,
+            area_tw: line.box_tw.y0_tw - area_top_tw,
+        };
+        above.insert(paragraph, down);
     }
-    above.retain(|_, above_tw| *above_tw > 0);
+    above.retain(|_, down| down.margin_tw > 0);
     above
 }
 
