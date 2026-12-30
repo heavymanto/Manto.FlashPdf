@@ -395,3 +395,64 @@ fn the_end_of_a_paragraph_is_weighed_too() {
     assert_eq!(lines(297.0 - 4.0), 1);
     assert_eq!(lines(297.0 - 8.0), 2);
 }
+
+#[test]
+fn a_wide_paragraph_end_never_squeezes() {
+    // L-WIDEEND (R-03, `sonda612.py`): glyphs wider than 0.577 em on average
+    // leave the last line its natural spaces; more text after it does not.
+    let words = |wide: u16, tail: &str| {
+        let mut spec = tnr_face();
+        for glyph in &mut spec.glyphs {
+            if glyph.0.is_ascii_uppercase() {
+                glyph.1 = wide;
+            }
+        }
+        let shaped = shape_one(&spec, &format!("{}{tail}", ["ABCD"; 12].join(" ")));
+        // 48 letters and 11 spaces, 5 pt over the thread.
+        let room = f64::from(wide) * 0.012 * 48.0 + 33.0 - 5.0;
+        let lines = shaped.break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION);
+        lines[0].text.split_whitespace().count()
+    };
+    // The averages are 0.576 and 0.580 em.
+    assert_eq!(words(650, ""), 12);
+    assert_eq!(words(655, ""), 11);
+    assert_eq!(words(655, " ABCD ABCD"), 12);
+}
+
+#[test]
+fn the_quarter_counts_the_space_of_the_last_portion() {
+    // L-LASTSPACE (R-03, `sonda614.py`): every space of the line weighs as
+    // much as one of the text that closes it.
+    let shaped = |sizes: [f64; 2]| {
+        let run = |(text, size_pt): (&str, f64)| ShapeRun {
+            text: text.to_string(),
+            face: face(&tnr_face()),
+            size_pt,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+            compression_space_pt: None,
+        };
+        let head = "ABCD ".repeat(8);
+        Shaper::new()
+            .shape(&[run((&head, sizes[0])), run(("ABCDEFGHIJ", sizes[1]))])
+            .expect("the fixture face shapes")
+            .with_portions(&[true, true])
+    };
+    let one_line = |sizes: [f64; 2], over_pt: f64| {
+        let room = 8.0 * 2.25 * sizes[0] + 5.0 * sizes[1] - over_pt;
+        shaped(sizes)
+            .break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION)
+            .len()
+            == 1
+    };
+    // Eight spaces: a quarter is 6 pt at 12 pt and 8 pt at 16 pt.
+    assert!(one_line([16.0, 12.0], 5.9));
+    assert!(!one_line([16.0, 12.0], 6.1));
+    assert!(one_line([12.0, 16.0], 7.9));
+    assert!(!one_line([12.0, 16.0], 8.1));
+}

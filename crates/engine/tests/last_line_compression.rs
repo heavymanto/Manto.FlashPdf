@@ -501,3 +501,39 @@ fn a_line_after_a_tab_squeezes_too() {
     let filo = 720 + 10466;
     assert!(end <= filo + 6, "squeezed to the filo: {end} vs {filo}");
 }
+
+#[test]
+fn a_tab_line_of_two_formats_runs_past_the_margin() {
+    // L-TABOVER (R-03, `sonda612.py` and `sonda613.py`): the line of the tab
+    // takes a word a quarter of its spaces would make room for, and draws it
+    // with natural spaces; in one format it fits or wraps.
+    let dir = TempDir::new("tab-over");
+    // 20 double-letter words and one of 12 letters after the tab: 20 spaces
+    // of 55 tw, a quarter is 275 tw.
+    let line_ends = |color: &str, tail: &str, over_tw: i32| {
+        let run = |props: &str, text: &str| {
+            format!(r#"<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+        };
+        let body = format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs><w:jc w:val="both"/></w:pPr>{}<w:r><w:tab/></w:r>{}{}{}</w:p>"#,
+            run("", "A"),
+            run("", &"AA ".repeat(10)),
+            run(color, &format!("{}{}", "AA ".repeat(10), "A".repeat(12))),
+            run(color, tail),
+        );
+        let natural = 720 + 52 * 110 + 20 * 55;
+        let composed = compose_justify(&dir, &body, natural - over_tw, false);
+        let lines = &composed.document.pages[0].lines;
+        (lines.len(), line_end_tw(&lines[0]) - 720 - natural)
+    };
+    let red = r#"<w:color w:val="FF0000"/>"#;
+    let (count, past) = line_ends(red, "", 200);
+    assert_eq!(count, 1);
+    assert!(past.abs() <= 3, "natural spaces: {past}");
+    let (count, past) = line_ends(red, " AA AA", 200);
+    assert_eq!(count, 2);
+    assert!(past.abs() <= 3, "natural spaces: {past}");
+    // Past the quarter, and in one format, the word wraps.
+    assert_eq!(line_ends(red, "", 290).0, 2);
+    assert_eq!(line_ends("", "", 200).0, 2);
+}
