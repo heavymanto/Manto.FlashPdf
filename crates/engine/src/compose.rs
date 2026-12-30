@@ -11808,10 +11808,14 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 // in-cell anchors of this row carry their box - the row
                 // measures at least posOffsetV + extent. Paragraph-relative
                 // anchors are a declared gap (unmeasured definition).
+                // A box or a drawing that no text wraps leaves the row alone.
                 anchor_footprint_tw: composed
                     .cell_shapes
                     .iter()
                     .filter(|shape| shape.row == ri)
+                    .filter(|shape| {
+                        shape.image.is_some() || shape.position.wrap != docx_model::AnchorWrap::None
+                    })
                     .filter(|shape| {
                         shape.position.v_relative == docx_model::TextboxRelative::Margin
                     })
