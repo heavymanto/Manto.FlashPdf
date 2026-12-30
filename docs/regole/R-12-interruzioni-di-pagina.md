@@ -212,3 +212,22 @@ Corpus (`probe3-report.txt`, allineamento ¶→righe 26/26 sulla fetta):
   nuova.
 - **f-14** (2 sezioni): `sectPr` nel pPr di una ¶ vuota → sezione 2 (formato ridotto,
   limite inferiore 524,40) inizia a pagina nuova dal top ✓ D9/D1.
+
+## 8. L-CHAINTOP — una catena più lunga della pagina (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Precisa D6 (§4.6) su pagine a una colonna:
+
+- La catena di paragrafi `w:keepNext` che non entra va **intera** in pagina nuova, qualunque sia la sua lunghezza.
+- Una catena che **apre già la pagina** non si sposta più, nemmeno in parte: riempie la pagina e continua su quelle dopo.
+- Un paragrafo `w:keepNext` non si spezza mai tra due pagine, come se avesse `w:keepLines`, con o senza controllo vedove. Fa eccezione
+  quello che apre la pagina e da solo non ci sta.
+
+Errata: prima la catena in cima si spostava lasciando il solo primo paragrafo, e lo ripeteva a ogni pagina.
+
+Evidenza: `sonda599.py` (156 casi su 156, prima 58) e `sonda600.py` (102 su 112, prima 57), modalità 14 e 15. Documento: L5-60, da 180 a
+178 pagine come LibreOffice. Test: `layout/tests/keepnext_chain.rs`.
+
+**Lacune:**
+- con più colonne resta la regola precedente (ADV1-C, L-KEEPCOL);
+- se in `styles.xml` manca del tutto `w:pPrDefault` e nessuno dichiara `w:widowControl`, LibreOffice non applica il controllo vedove
+  (`sonda602.py`, 140 casi su 144); noi sì. È la causa dei 10 scarti della `sonda600.py`. Tra i documenti reali: L6-86 e L6-87, di una pagina.
