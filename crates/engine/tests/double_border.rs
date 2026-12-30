@@ -383,3 +383,79 @@ fn a_merged_cell_shows_the_bottom_of_its_last_row_under_its_first() {
         vec![896, 1359, 1589, 1819]
     );
 }
+
+/// The strokes of the only table: x, top, bottom, thickness.
+fn verticals(composed: &Composed) -> Vec<(i32, i32, i32, i32)> {
+    let strokes = &composed.document.pages[0].tables[0].verticals;
+    let of = |v: &pdf_out::RenderTableVertical| {
+        let (top, bottom) = (v.y0_tw.get(), v.y1_tw.get());
+        (v.x_tw.get(), top, bottom, v.thickness_tw.get())
+    };
+    strokes.iter().map(of).collect()
+}
+
+#[test]
+fn a_double_vertical_border_draws_two_pens() {
+    // L-DOUBLEV (R-19, sonda609.py): the pens stand a whole pen away from
+    // the edge; at a double corner the outer meets the outer.
+    let side =
+        |name: &str| format!(r#"<w:{name} w:val="double" w:sz="8" w:space="0" w:color="auto"/>"#);
+    let frame = ["top", "left", "bottom", "right"].map(side).concat();
+    let borders = format!("<w:tcBorders>{frame}</w:tcBorders>");
+    let dir = TempDir::new("double-vertical");
+    let composed = fixture(
+        &dir,
+        &table(&[4000], &row(&cell_pr(&para("alpha"), &borders))),
+    );
+    let across = horizontals(&composed);
+    assert_eq!(across.len(), 4, "{across:?}");
+    let (top, bottom) = (across[0].2, across[3].2 + 20);
+    let (left, right) = (across[0].0 + 30, across[0].1 - 30);
+    // The outer pens of the frame, then the inner ones.
+    assert_eq!(across[0].0, across[3].0);
+    assert_eq!((across[1].0, across[1].1), (left + 10, right - 10));
+    assert_eq!((across[2].0, across[2].1), (left + 10, right - 10));
+    assert_eq!(
+        verticals(&composed),
+        vec![
+            (left - 20, top, bottom, 20),
+            (left + 20, top + 40, bottom - 40, 20),
+            (right - 20, top + 40, bottom - 40, 20),
+            (right + 20, top, bottom, 20),
+        ]
+    );
+}
+
+#[test]
+fn a_wide_cell_meets_the_bottoms_of_all_the_cells_above() {
+    // L-WIDEBELOW (R-19, sonda609.py): the row makes room for the thickest
+    // bottom above it, and every column draws its own.
+    let thick = concat!(
+        r#"<w:tcBorders><w:bottom w:val="single" w:sz="24" w:space="0" w:color="auto"/>"#,
+        r#"</w:tcBorders>"#
+    );
+    let wide = row(&cell_pr(&para("wide"), r#"<w:gridSpan w:val="3"/>"#));
+    let below = |thick_at: Option<usize>| {
+        let above: String = (0..3)
+            .map(|at| cell_pr(&para("a"), if Some(at) == thick_at { thick } else { "" }))
+            .collect();
+        let dir = TempDir::new("wide-below");
+        let rows = row(&above) + &wide;
+        let composed = fixture(&dir, &table(&[2000, 2000, 2000], &rows));
+        let line = *baselines(&composed).last().expect("the wide line");
+        let pens: Vec<(i32, i32, i32, i32)> = horizontals(&composed)
+            .into_iter()
+            .filter(|stroke| stroke.3 == 60)
+            .collect();
+        (line, pens)
+    };
+    let (plain, none) = below(None);
+    assert!(none.is_empty());
+    for at in 0..3 {
+        let (line, pens) = below(Some(at));
+        assert_eq!(line, plain + 50, "the thick bottom over column {at}");
+        assert_eq!(pens.len(), 1, "{pens:?}");
+        let width = pens[0].1 - pens[0].0;
+        assert!((1980..=2020).contains(&width), "one column: {width}");
+    }
+}
