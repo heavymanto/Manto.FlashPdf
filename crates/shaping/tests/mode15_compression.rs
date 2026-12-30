@@ -19,12 +19,10 @@
 //! per-space fraction - LibreOffice reads three measured regimes,
 //! all penna-exact on the flip curves:
 //!
-//! 1. **the ellipsis cliff**: when the `...` advance of the piece
-//!    dominates its spaces (`ellipsis_ink / space_advance_sum`
-//!    past a threshold bracketed in (13.1, 13.7] by the probes -
-//!    P-H compresses at 13.1, the dotted module wraps at 13.7) the
-//!    budget is ZERO. This is why the L1-001 dotted PA module never
-//!    compresses, even at a 0.1 pt deficit;
+//! 1. **the wide end** (L-WIDEEND): a remainder whose glyphs are wider
+//!    than 0.577 em on average closes the paragraph at its natural width.
+//!    The dotted L1-001 module is one: it was read as an ellipsis law
+//!    of its own until `sonda615.py`;
 //! 2. **the paragraph end** (the remainder closes the paragraph as
 //!    ONE line - the T30d territory): `squeeze <= 1/4 x
 //!    space_advance_sum` (measured 0.25 exact on V-words, 0.244-0.246
@@ -98,37 +96,29 @@ fn dotted(long: usize) -> String {
 }
 
 #[test]
-fn the_ellipsis_cliff_refuses_the_dotted_paragraph_end() {
-    // 24 dots: natural 381 pt (360 of words + 21 of spaces), thread
-    // 378.8 - a 2.2 pt deficit the old flat budget (0.22 x 21 =
-    // 4.62) happily compressed into ONE line. The measured law: the
-    // ratio 288/21 = 13.7 is past the cliff, the budget is ZERO and
-    // the paragraph wraps (the golden master renders the module on
-    // TWO lines, stretching 6.12).
-    let shaped = shape_one(&tnr_face(), &dotted(14));
-    let broken = shaped.break_lines_justify_with(378.8, 378.8, K_JUSTIFY_COMPRESSION);
-    assert_eq!(broken.len(), 2, "the cliff kills the budget");
-    assert_eq!(broken[0].text.chars().filter(|c| *c == ' ').count(), 6);
-    assert!(broken[0].text.ends_with("GH"), "line 1: {}", broken[0].text);
-    assert_eq!(broken[0].break_kind, shaping::BreakKind::Space);
-    assert_eq!(broken[1].text, "KLMN");
-    assert_eq!(broken[1].break_kind, shaping::BreakKind::ParagraphEnd);
-}
-
-#[test]
-fn below_the_cliff_the_dotted_paragraph_still_compresses() {
-    // The ok side of the cliff (the P-H probe): 23 dots, ratio
-    // 276/21 = 13.1 - below the threshold. The same 2.2 pt deficit
-    // now sits inside the paragraph-end budget (1/4 x 21 = 5.25):
-    // ONE compressed line, the T30d close.
-    let shaped = shape_one(&tnr_face(), &dotted(13));
-    let broken = shaped.break_lines_justify_with(366.8, 366.8, K_JUSTIFY_COMPRESSION);
-    assert_eq!(broken.len(), 1, "one line closes the paragraph");
-    assert_eq!(
-        broken[0].break_kind,
-        shaping::BreakKind::ParagraphEndCompressed,
-        "the compressed close"
-    );
+fn a_dotted_paragraph_end_wraps_and_a_dotted_line_squeezes() {
+    // L-WIDEEND (`sonda615.py`): the dots of the L1-001 module make its end
+    // wide, and nothing else about them counts. 2.2 pt over the thread, with
+    // 21 pt of spaces: the end wraps, the same line squeezes when more text
+    // follows it, however many the dots.
+    for long in [13, 14, 30] {
+        let natural = shape_one(&tnr_face(), &dotted(long)).break_lines(f64::INFINITY)[0].width_pt;
+        let room = natural - 2.2;
+        let broken = |tail: &str| {
+            shape_one(&tnr_face(), &format!("{}{tail}", dotted(long))).break_lines_justify_with(
+                room,
+                room,
+                K_JUSTIFY_COMPRESSION,
+            )
+        };
+        let end = broken("");
+        assert_eq!(end.len(), 2, "{long} dots");
+        assert!(end[0].text.ends_with("GH"), "line 1: {}", end[0].text);
+        assert_eq!(end[1].text, "KLMN");
+        let inside = broken(" ABCD ABCD");
+        assert!(inside[0].text.ends_with("KLMN"), "{long} dots inside");
+        assert!(inside[0].compressed);
+    }
 }
 
 #[test]
