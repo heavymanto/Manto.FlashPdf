@@ -254,6 +254,7 @@ pub(crate) fn parse_run(
     };
     // The format of the field this run closes (law L-FIELDFORMAT).
     let mut field_format = None;
+    let mut declared_vanish = None;
     loop {
         let event = scanner.next()?;
         let empty = matches!(event, Event::Empty(_));
@@ -264,6 +265,7 @@ pub(crate) fn parse_run(
                     // Run properties (style, formatting): T08.
                     "w:rPr" => {
                         parse_rpr(scanner, context, &mut run, empty)?;
+                        declared_vanish = context.declared_vanish;
                     }
                     // DOCX-NEW causa 18 (L-DELTEXT): inside a tracked
                     // deletion the standard carries the text in
@@ -592,6 +594,12 @@ pub(crate) fn parse_run(
             _ => {}
         }
     }
+    // L-STYLEHIDDEN (R-48): the styles hide a run that says nothing.
+    run.hidden = declared_vanish.unwrap_or_else(|| {
+        context
+            .hidden_styles
+            .hides_run(run.style_id.as_deref(), context.paragraph_hidden)
+    });
     if let Some((style_id, props)) = field_format
         && matches!(run.content[..], [RunContent::Field(_)])
     {
@@ -1242,6 +1250,7 @@ pub(crate) fn parse_rpr(
     run: &mut Run,
     empty: bool,
 ) -> Result<(), ModelError> {
+    context.declared_vanish = None;
     if empty {
         return Ok(());
     }
@@ -1265,6 +1274,7 @@ pub(crate) fn parse_rpr(
                     // does not print it (golden L5-210 `Betreff:`).
                     "w:vanish" => {
                         run.hidden = on_off(scanner, &element)?;
+                        context.declared_vanish = Some(run.hidden);
                         scanner.skip_content(empty)?;
                     }
                     "w:specVanish" => {

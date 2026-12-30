@@ -55,6 +55,9 @@ pub(crate) fn parse_paragraph(
     let mut section_props = None;
     // A paragraph inside a textbox leaves the one around it as it was.
     let outer_space_tw = std::mem::take(&mut context.space_after_tw);
+    let hidden = context.hidden_styles.hides_paragraph(None);
+    let outer_hidden = std::mem::replace(&mut context.paragraph_hidden, hidden);
+    let mut mark_vanish = None;
     // Complex-field state, shared by every run of the paragraph
     // (R-13 par. 5; the part-mode placeholder law since T20b): see
     // [`FieldState`].
@@ -77,6 +80,10 @@ pub(crate) fn parse_paragraph(
                             paragraph.props = props.props;
                             paragraph.props.tabs = props.tabs;
                             paragraph.mark = props.mark;
+                            mark_vanish = props.mark_vanish;
+                            context.paragraph_hidden = context
+                                .hidden_styles
+                                .hides_paragraph(paragraph.style_id.as_deref());
                             context.space_after_tw = declared_space_after_tw(&paragraph.props);
                             // Causa 19: the pilcrow del/ins read by
                             // parse_ppr raises the bar flag too.
@@ -274,6 +281,19 @@ pub(crate) fn parse_paragraph(
     if paragraph.runs.iter().all(closes_control) {
         paragraph.runs.clear();
     }
+    // L-STYLEHIDDEN (R-48): a paragraph hidden by its style that shows no
+    // text is empty and hidden. With visible text its mark stays.
+    if context.paragraph_hidden
+        && mark_vanish.is_none()
+        && paragraph
+            .runs
+            .iter()
+            .all(|run| run.hidden && run.content.is_empty())
+    {
+        paragraph.runs.clear();
+        paragraph.mark.get_or_insert_with(Run::default).hidden = true;
+    }
+    context.paragraph_hidden = outer_hidden;
     context.space_after_tw = outer_space_tw;
     Ok((paragraph, section_props))
 }
@@ -317,6 +337,7 @@ fn parse_ppr(
         section: None,
         props: ParagraphProps::default(),
         mark: None,
+        mark_vanish: None,
     };
 
     loop {
@@ -497,6 +518,7 @@ fn parse_ppr(
                             // never carries them, CT_RPr has no such
                             // child).
                             props.props.mark_revision = context.take_revision_mark_in_rpr();
+                            props.mark_vanish = context.declared_vanish;
                             props.mark = Some(mark);
                         }
                     }
@@ -532,6 +554,8 @@ struct ParagraphProperties {
     /// The paragraph-mark run (T28m law M1): `w:pPr/w:rPr` parsed
     /// with the run parser.
     mark: Option<Run>,
+    /// The `w:vanish` that mark declares itself.
+    mark_vanish: Option<bool>,
 }
 
 /// Parse `w:pBdr` (I-02 amendment, 11 Nov 2026): only the bottom
