@@ -443,6 +443,10 @@ fn only_the_last_portion_makes_a_paragraph_end_wide() {
     let parts = |first: &str, last: &str| kept_words(900, &[&format!("{first} "), last], 5.0);
     assert_eq!(parts(&wide, &narrow), 12);
     assert_eq!(parts(&narrow, &wide), 11);
+    // A last portion of one word asks the text before it too.
+    let long = |words: &str| [words; 3].join(" ");
+    assert_eq!(parts(&long(&narrow), "ABCDABCD"), 19);
+    assert_eq!(parts(&long(&wide), "ABCDABCD"), 18);
 }
 
 #[test]
@@ -463,14 +467,17 @@ fn the_quarter_counts_the_space_of_the_last_portion() {
             space_advance_em: None,
             compression_space_pt: None,
         };
-        let head = "ABCD ".repeat(8);
+        let head = "ABCD ".repeat(5);
         Shaper::new()
-            .shape(&[run((&head, sizes[0])), run(("ABCDEFGHIJ", sizes[1]))])
+            .shape(&[
+                run((&head, sizes[0])),
+                run(("ABCD ABCD ABCD ABCDEFGHIJ", sizes[1])),
+            ])
             .expect("the fixture face shapes")
             .with_portions(&[true, true])
     };
     let one_line = |sizes: [f64; 2], over_pt: f64| {
-        let room = 8.0 * 2.25 * sizes[0] + 5.0 * sizes[1] - over_pt;
+        let room = 11.25 * sizes[0] + 11.75 * sizes[1] - over_pt;
         shaped(sizes)
             .break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION)
             .len()

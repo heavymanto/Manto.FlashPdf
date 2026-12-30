@@ -323,8 +323,30 @@ impl ShapedText {
         }
     }
 
+    /// Whether the last line `[start, end)` keeps its spaces natural (law
+    /// L-WIDEEND, R-03): its last portion has a thread, a quarter of the
+    /// spaces of the line included, with more than half the height of a line
+    /// for each glyph. One word alone in its portion asks the same of the
+    /// thread for the text before it.
+    fn is_wide_end(&self, start: usize, end: usize, width_pt: f64, compression: f64) -> bool {
+        let bound = self.portions.partition_point(|&at| at < end);
+        let from = self.portions[..bound]
+            .last()
+            .map_or(start, |&at| at.max(start));
+        let half_lines_pt = |from: usize, end: usize| -> f64 {
+            self.glyphs[from..end]
+                .iter()
+                .map(|glyph| f64::from(self.runs[glyph.run].single_tw) / 40.0)
+                .sum()
+        };
+        let room_pt = width_pt - self.width_between(start, from)
+            + compression * self.counted_spaces_pt(start, end, end);
+        let one_word = !(from..end).any(|at| self.is_plain_space(at));
+        room_pt > half_lines_pt(from, end) && (!one_word || width_pt > half_lines_pt(start, from))
+    }
+
     /// Whether the glyphs `[start, end)` are wider than 0.577 em on average
-    /// (laws L-WIDEFIT and L-WIDEEND, R-03).
+    /// (law L-WIDEFIT, R-03).
     fn is_wide(&self, start: usize, end: usize) -> bool {
         const WIDE_EM: f64 = 0.577;
         let ems: f64 = self.glyphs[start..end]
@@ -431,9 +453,9 @@ impl ShapedText {
             // 0.25 exact).
             // L-SPACEWEIGH holds here too: the line without its last word
             // is weighed like in the middle of a paragraph. L-WIDEEND: a
-            // remainder of wide glyphs never squeezes.
+            // thread with room for wide glyphs squeezes nothing.
             if end_budget
-                && !self.is_wide(start, end)
+                && !self.is_wide_end(start, end, width_pt, compression)
                 && self.width_between(start, total) + self.italic_room_pt(start, end)
                     <= width_pt
                         + self.space_budget(
@@ -1008,9 +1030,11 @@ impl ShapedText {
         sum
     }
 
-    /// How many space glyphs `[start, end)` holds.
-    fn space_count(&self, start: usize, end: usize) -> usize {
-        (start..end).filter(|&at| self.is_plain_space(at)).count()
+    /// The spaces of `[start, end)`, each as wide as one of the text that
+    /// closes the line at `close` (law L-LASTSPACE, R-03).
+    fn counted_spaces_pt(&self, start: usize, end: usize, close: usize) -> f64 {
+        let spaces = (start..end).filter(|&at| self.is_plain_space(at)).count();
+        spaces as f64 * self.last_space_pt(start, close)
     }
 
     /// Whether the glyph is a U+0020.
@@ -1020,8 +1044,7 @@ impl ShapedText {
             .is_some_and(|text| text.starts_with(' '))
     }
 
-    /// The width of a space in the run of the last letter of `[start, end)`
-    /// (law L-LASTSPACE, R-03).
+    /// The width of a space in the run of the last letter of `[start, end)`.
     fn last_space_pt(&self, start: usize, end: usize) -> f64 {
         let last = self.text_end(start, end).saturating_sub(1).max(start);
         let run = &self.runs[self.glyphs[last].run];
@@ -1065,8 +1088,7 @@ impl ShapedText {
         }
         // L-LASTSPACE: the line counts its spaces, all as wide as one of
         // the text that closes it.
-        let space_pt = self.last_space_pt(start, carrier);
-        let counted = |end: usize| self.space_count(start, end) as f64 * space_pt;
+        let counted = |end: usize| self.counted_spaces_pt(start, end, carrier);
         let spaces = counted(carrier);
         let mut budget = compression * spaces;
         for prev in opportunities[..index].iter().rev() {
