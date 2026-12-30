@@ -464,3 +464,17 @@ testo era grassetto e corsivo per proprietà sue; i due documenti non cambiano.
 `TimesNewRomanPS-BoldMT`, `-ItalicMT` e `-BoldItalicMT` impongono invece lo stile del nome; da noi solo il primo legge Bodoni MT Black. Nessuno di questi nomi compare nei documenti di prova.
 
 Test: `fonts/tests/near_name.rs`, `fonts/tests/g3_fonttable_struct.rs`.
+
+## L-FONTWEIGHT: il peso nel nome di un carattere assente
+
+30 dicembre 2026, LibreOffice 26.2.7.3, `sonda593.py` (90 nomi in quattro stili, 203→266 su 360). Completa le parole nel nome di
+L-FONTTABLE §2.4:
+
+- `ExtraLight`, `UltraLight` e `Semilight` valgono come `Light`; `Heavy` vale come `Bold`;
+- il **grassetto** di un nome leggero segue la classe, come senza la parola: Arial Black per `swiss`, Bodoni MT Black per le altre;
+- il **corsivo** di Arial Black, chiesto da un nome `swiss` in grassetto o pesante, è Segoe UI Black corsivo.
+
+Casi reali: L5-132, L5-144, L5-145 (`EC Square Sans Pro Light` in grassetto). Test: `the_weight_of_a_missing_name_yields_to_bold`.
+
+**Lacune**: corsivo dei nomi leggeri con grazie (Calibri Light o Bookman Old Style in LibreOffice); `Light Condensed`; la classe
+`script`, che qui LibreOffice tratta come quella con grazie; un `altName` installato con la stessa parola di peso (Corbel Light).
