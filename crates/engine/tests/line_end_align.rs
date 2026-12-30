@@ -11,7 +11,8 @@
 //! L-ENDHANG (R-05): the blanks that end a line stay out of the width a
 //! right alignment reads, as they do for the centre. L-SLANTPLACE (R-05):
 //! from compatibility mode 15 on, the room of an italic line end
-//! (L-SLANTFIT) counts when the line is placed.
+//! (L-SLANTFIT) counts when the line is placed. L-ENDFIELD (R-05): one
+//! blank right after the field that ends a line counts.
 
 mod support;
 
@@ -24,6 +25,15 @@ const ITALIC: &str = r#"<w:rPr><w:i/></w:rPr>"#;
 
 /// Where the last run with letters of the only line of the document starts.
 fn start(mode: &str, ppr: &str, runs: &str) -> i32 {
+    start_in(false, mode, ppr, runs)
+}
+
+/// The same line in the header of the page.
+fn start_in_header(mode: &str, ppr: &str, runs: &str) -> i32 {
+    start_in(true, mode, ppr, runs)
+}
+
+fn start_in(header: bool, mode: &str, ppr: &str, runs: &str) -> i32 {
     let dir = TempDir::new("line-end-align");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let mut italic = FaceSpec::probe();
@@ -48,8 +58,20 @@ fn start(mode: &str, ppr: &str, runs: &str) -> i32 {
     );
     let spec = DocxSpec::a4(&[])
         .with_styles(&styles)
-        .with_settings(&settings)
-        .with_extra_body(&format!("<w:p><w:pPr>{ppr}</w:pPr>{runs}</w:p>"));
+        .with_settings(&settings);
+    let paragraph = format!("<w:p><w:pPr>{ppr}</w:pPr>{runs}</w:p>");
+    let spec = if header {
+        let part = format!(r#"<w:hdr xmlns:w="{}">{paragraph}</w:hdr>"#, support::W_NS);
+        let section = concat!(
+            r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/>"#,
+            r#"<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440""#,
+            r#" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>"#,
+            r#"</w:sectPr>"#
+        );
+        spec.with_header(&part).with_sectpr(section)
+    } else {
+        spec.with_extra_body(&paragraph)
+    };
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let composed = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
@@ -58,7 +80,9 @@ fn start(mode: &str, ppr: &str, runs: &str) -> i32 {
     .compose(&docx)
     .expect("the fixture composes");
     let lines = &composed.document.pages[0].lines;
-    assert_eq!(lines.len(), 1, "the fixture holds one line");
+    if !header {
+        assert_eq!(lines.len(), 1, "the fixture holds one line");
+    }
     let runs = lines[0].runs.iter();
     runs.filter(|run| run.glyphs.len() >= 4)
         .map(|run| run.x_tw.get())
@@ -151,4 +175,44 @@ fn a_line_with_a_tab_ends_like_the_others() {
         assert_eq!(line(jc, "", "ABAB "), word);
         assert_eq!(line(jc, ITALIC, "ABAB"), word - ROOM_TW / share);
     }
+}
+
+/// A word ending in the number of the page, the field of the footer of
+/// L4-076, and what follows it.
+fn numbered(rpr: &str, rest: &str) -> String {
+    let field = |inner: &str| format!("<w:r>{rpr}{inner}</w:r>");
+    [
+        run(rpr, "ABAB"),
+        field(r#"<w:fldChar w:fldCharType="begin"/>"#),
+        field("<w:instrText>PAGE</w:instrText>"),
+        field(r#"<w:fldChar w:fldCharType="separate"/>"#),
+        run(rpr, "1"),
+        field(r#"<w:fldChar w:fldCharType="end"/>"#),
+        rest.to_string(),
+    ]
+    .concat()
+}
+
+#[test]
+fn one_blank_after_a_field_counts() {
+    // Probe 576: 60 tw of 12 pt blank on the right, half of it centred.
+    for mode in ["14", "15"] {
+        for (jc, share) in [(RIGHT, 1), (CENTER, 2)] {
+            let at = |rest: &str| start_in_header(mode, jc, &numbered("", rest));
+            let bare = at("");
+            let one = at(&run("", " "));
+            assert_eq!(bare - one, 55 / share);
+            assert_eq!(at(&run("", "   ")), one);
+            // Text after the field ends the line as usual.
+            let word = at(&run("", "A"));
+            assert_eq!(at(&run("", "A ")), word);
+        }
+    }
+}
+
+#[test]
+fn a_blank_after_an_italic_field_drops_its_room() {
+    let bare = start_in_header("15", RIGHT, &numbered(ITALIC, ""));
+    let blank = start_in_header("15", RIGHT, &numbered(ITALIC, &run("", " ")));
+    assert_eq!(bare - blank, 55 - ROOM_TW);
 }
