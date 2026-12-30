@@ -388,8 +388,9 @@ fn the_end_of_a_paragraph_is_weighed_too() {
 
 #[test]
 fn a_wide_paragraph_end_never_squeezes() {
-    // L-WIDEEND (R-03, `sonda612.py`): glyphs wider than 0.577 em on average
-    // leave the last line its natural spaces; more text after it does not.
+    // L-WIDEEND (R-03, `sonda616.py`): a thread that gives every glyph of the
+    // last line 0.577 em, a quarter of the spaces included, leaves them
+    // natural; more text after the line does not.
     let words = |wide: u16, tail: &str| {
         let mut spec = tnr_face();
         for glyph in &mut spec.glyphs {
@@ -403,10 +404,11 @@ fn a_wide_paragraph_end_never_squeezes() {
         let lines = shaped.break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION);
         lines[0].text.split_whitespace().count()
     };
-    // The averages are 0.576 and 0.580 em.
-    assert_eq!(words(650, ""), 12);
-    assert_eq!(words(655, ""), 11);
-    assert_eq!(words(655, " ABCD ABCD"), 12);
+    // 59 glyphs: 408.5 pt at 0.577 em. The threads are 407.8 and 410.7 with
+    // the 8.25 of the quarter.
+    assert_eq!(words(645, ""), 12);
+    assert_eq!(words(650, ""), 11);
+    assert_eq!(words(650, " ABCD ABCD"), 12);
 }
 
 #[test]
