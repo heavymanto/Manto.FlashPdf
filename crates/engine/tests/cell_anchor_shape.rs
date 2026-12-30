@@ -297,3 +297,22 @@ fn unpainted_choice_keeps_the_twin_unpainted() {
         "no Choice paint, no stamped paint"
     );
 }
+
+/// L-CELLBOXTEXT (R-29, `sonda596.py`): the text of an anchored box of a
+/// cell is drawn in the box, like the one of a box of the body.
+#[test]
+fn the_text_of_a_box_in_a_cell_is_drawn() {
+    let body = anchored_shape("rect", RECT_PAINT, RECT_FALLBACK).replace(
+        r#"<w:txbxContent><w:p/></w:txbxContent>"#,
+        r#"<w:txbxContent><w:p><w:r><w:t>Inside</w:t></w:r></w:p></w:txbxContent>"#,
+    );
+    let composed = compose("cellshape-text", &body);
+    let shape = &composed.document.pages[0].textboxes[0];
+    assert_eq!(shape.lines.len(), 1);
+    let run = &shape.lines[0].runs[0];
+    assert_eq!(run.glyphs.len(), 6);
+    // The host line and the box share one face, in the merged table.
+    assert!(run.font < composed.document.fonts.len());
+    // The top inset (72) and the ascent (176) below the top of the box.
+    assert_eq!(shape.lines[0].baseline_tw.get(), 72 + 176);
+}
