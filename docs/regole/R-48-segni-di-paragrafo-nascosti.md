@@ -36,7 +36,7 @@ Test: `engine/tests/hidden_mark_merge.rs`. Codice: `engine/src/hidden_mark.rs`, 
 
 **Lacune:**
 
-- una voce vuota e nascosta di un elenco **numerato**: LibreOffice non la disegna ma ne conta il numero; noi le diamo ancora la riga. Se
+- una voce vuota e nascosta di un elenco **numerato** in una cella o in una testata (nel corpo vedi L-HIDDENCOUNT): LibreOffice non la disegna ma ne conta il numero; noi le diamo ancora la riga. Se
   l'elenco ha solo punti elenco la voce sparisce (30 dicembre 2026, `sonda589.py`, documento L4-48);
 - una cella che contiene solo paragrafi nascosti è alta zero, da noi tiene una riga; lo stesso per un corpo che ha solo una tabella e
   un paragrafo nascosto;
@@ -70,3 +70,30 @@ paragrafo non conta.
 
 Documenti: L4-48 («Top of Form»), L5-55, L5-76. Test: `engine/tests/hidden_by_style.rs`. Codice:
 `docx-model/src/parser/hidden_styles.rs`, interno al lettore: nessuna interfaccia cambia.
+
+## Errata a L-RUNIN e L-HIDDENEMPTY: testo tutto nascosto (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente). Un paragrafo con il segno nascosto (solo `w:vanish`) il cui testo è **tutto nascosto**, anche dentro un collegamento, vale come
+vuoto: non c'è, e il paragrafo seguente tiene il proprio stile, numero, rientri e spazi. Vale nel corpo e nelle celle. Basta uno spazio
+visibile perché torni L-RUNIN (comanda il primo).
+
+Evidenza: `sonda627.py` (43 casi su 58, prima 21; gli altri sono le lacune sotto). Documenti: L4-125, L4-131 (68 e 80 note nascoste), L4-48.
+
+## L-HIDDENCOUNT — la voce nascosta di un elenco conta (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente). Una voce di elenco numerato vuota o tutta nascosta, con il segno nascosto, non si disegna ma **prende il suo numero** e fa ripartire i
+livelli sotto. Vale prima di un paragrafo, di una tabella e da una sezione all'altra. Chiude, nel corpo, la prima lacuna di L-HIDDENEMPTY.
+
+Evidenza: `sonda628.py` (24 casi su 30, prima 0). **Lacune:** nelle celle e nelle testate la voce tiene la riga; il numero del secondo paragrafo
+unito da L-RUNIN non si conta (`sonda627.py`, casi `numB_*`).
+
+## L-HIDDENPITCH — niente interlinea fissa sotto un testo nascosto (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente). Un paragrafo che ha del testo nascosto e non mostra altro che spazi prende la riga **naturale** al posto dell'interlinea esatta o minima.
+Lo stesso per il paragrafo senza testo che segue uno sparito **con testo nascosto** (non se quello sparito era vuoto). L'interlinea
+multipla vale sempre.
+
+Evidenza: `sonda629.py` (123 casi su 126, gli altri sono celle con solo testo nascosto, che LibreOffice fa alte zero). Documenti: L4-48
+pagina 24, L4-125 pagina 17.
+
+Test delle tre leggi: `engine/tests/hidden_mark_merge.rs`. Codice: `engine/src/hidden_mark.rs`; nessuna interfaccia cambia.

@@ -566,3 +566,44 @@ Evidenza: `sonda597.py` (3594 casi su 3600, prima 2384; Calibri, Times New Roman
 `sonda598.py` (4922 su 5040, prima 4687). `sonda603.py` (2145 su 2160): lo stesso in cella e con 39 parole di due lettere, dove il
 margine è 100 twip e non 522; due prove del motore davano per buono il quarto e sono state riscritte su queste forme. Documento: L5-144. Test: `shaping/tests/mode15_compression.rs`.
 **Lacuna:** ultima parola con trattino e più di 20 spazi: LibreOffice si ferma da 3 a 15 twip prima.
+
+## L-WIDEEND — la fine di un paragrafo con lettere larghe non si stringe (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente). **Smentisce** la vecchia regola dei puntini (`K_JUSTIFY_ELLIPSIS_CLIFF`: la costante pubblica resta ma nessuno la usa più).
+
+A fine paragrafo giustificato (modalità 15) gli spazi restano naturali, e l'ultima parola va a capo, quando nell'**ultimo tratto** di
+formato della riga vale: stanza rimasta per il tratto + un quarto di tutti gli spazi della riga > somma, su ogni carattere del
+tratto, di metà dell'altezza di riga naturale del suo carattere.
+
+- Se l'ultimo tratto è **una parola sola**, serve anche che il testo prima sia largo: larghezza della riga > stessa somma sul testo prima.
+- Nelle righe interne non vale.
+
+Evidenza: `sonda616.py` (1197 casi su 1200), `sonda617.py` (3937 su 3960), `sonda618.py` (898 su 900); 36 combinazioni di carattere e
+corpo su 36. `sonda598.py` sale a 4981 su 5040. Test: `shaping/tests/mode15_compression.rs`.
+
+## L-LASTSPACE — di quale carattere è lo spazio che si stringe (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente). Il quarto si conta con lo spazio del carattere che **chiude la riga**, per ogni spazio della riga, anche dentro il paragrafo.
+Evidenza: `sonda612.py`, `sonda613.py`, `sonda614.py`. Test: `the_quarter_counts_the_space_of_the_last_portion`.
+
+## L-TAILBLANK — gli spazi in fondo al paragrafo non pesano (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente). Gli spazi normali dopo l'ultima parola di un paragrafo giustificato non contano né nella larghezza da stringere né nel quarto:
+la soglia è la stessa con 0, 1, 2 o 5 spazi, anche in grassetto. Lo spazio unificatore invece conta come una lettera.
+Evidenza: `sonda630.py` (18 soglie su 18 entro 4 twip, prima 6). Documento: L4-125. Test: `the_blanks_that_close_a_paragraph_weigh_nothing`.
+
+**Lacuna voluta:** LibreOffice mette nel quarto anche gli spazi del **testo nascosto** che precede nella riga (`sonda631.py`: 15 twip per
+spazio). Con una nota nascosta lunga la riga esce dal margine (L4-131 pagina 9). Non è copiato.
+
+## L-TABOVER — completamento di L-TABSQUEEZE (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente). La riga della tabulazione che unisce **più tratti** di formato tiene l'ultima parola se entra nel quarto degli spazi, ma si disegna con
+gli spazi naturali e sfora il margine. Con un tratto solo la parola va a capo. I tratti sono quelli di L-PORTIONFIT, non i run.
+Evidenza: `sonda619.py`, `sonda620.py`, `sonda621.py`, `sonda626.py`. Test: `engine/tests/last_line_compression.rs`.
+**Lacuna:** il `w:bookmarkEnd` di un segnalibro aperto molti paragrafi prima da noi divide il testo, in LibreOffice a volte no
+(`sonda623.py`, `sonda625.py`; L4-125 e L4-131, una riga di pagina 1).
+
+## Errata a L-PORTIONFIT: il run con tabulazione (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Un run che **finisce** con del testo continua nel run uguale che segue, anche se prima del testo ha una tabulazione, un'immagine o altro;
+solo ciò che sta fra i due testi li divide. Evidenza: `sonda626.py`. Test: `docx-model/tests/run_portions.rs`.
