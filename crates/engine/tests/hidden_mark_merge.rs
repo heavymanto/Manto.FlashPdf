@@ -296,3 +296,59 @@ fn the_hidden_paragraph_a_floating_table_hangs_from_keeps_its_line() {
     let below = format!("{empty}{hidden}");
     assert_eq!(body(&below, "mark-float-below"), anchored);
 }
+
+/// The lines of a body whose first list has a bullet at level 0 and whose
+/// second one counts.
+fn listed(body: &str, tag: &str) -> Vec<(i32, usize)> {
+    let level = |id: u32, format: &str, text: &str| {
+        format!(
+            concat!(
+                r#"<w:abstractNum w:abstractNumId="{0}"><w:lvl w:ilvl="0"><w:start w:val="1"/>"#,
+                r#"<w:numFmt w:val="{1}"/><w:lvlText w:val="{2}"/></w:lvl></w:abstractNum>"#,
+            ),
+            id, format, text
+        )
+    };
+    let numbering = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="{}">{}{}"#,
+            r#"<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#,
+            r#"<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#,
+        ),
+        support::W_NS,
+        level(0, "bullet", "a"),
+        level(1, "decimal", "%1a"),
+    );
+    let dir = TempDir::new(tag);
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles())
+        .with_numbering(&numbering);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let lines = composed.document.pages[0].lines.iter();
+    lines
+        .map(|line| (line.baseline_tw.get(), line.runs.len()))
+        .collect()
+}
+
+#[test]
+fn an_empty_hidden_item_of_a_bullet_list_is_gone() {
+    // `sonda589.py`; carrier L4-48.
+    let item = |list: u32| {
+        bare(&format!(
+            r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{list}"/></w:numPr>{HIDDEN}"#
+        ))
+    };
+    let (a, b) = (plain("a", ""), plain("b", ""));
+    let body = |mid: &str, tag: &str| listed(&format!("{a}{mid}{b}"), tag);
+    let without = body("", "mark-item-none");
+    assert_eq!(body(&item(1), "mark-item-bullet"), without);
+    // Declared gap: a number still counts, so its item keeps the line.
+    assert_ne!(body(&item(2), "mark-item-number"), without);
+}
