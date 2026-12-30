@@ -81,13 +81,20 @@ fn cell_table(text: &str, cell_tw: i32) -> String {
 
 #[test]
 fn a_justified_cell_line_takes_the_paragraph_end_budget() {
-    // "AA AA" on the probe face at 11 pt: 4 x 500 + 250 units = 2250
-    // units = 24.75 pt = 495 tw. A 487 tw cell is overfull by 8 tw,
-    // inside the quarter budget of the single space (0.25 x 250
-    // units x 11 pt = 13.75 tw): the cell must keep ONE line.
+    // "AA AA AA" on the probe face at 11 pt: 6 letters x 110 tw + 2
+    // spaces x 55 tw = 770 tw. A 754 tw cell is overfull by 16 tw,
+    // inside the quarter of its spaces (27.5 tw): ONE line.
+    assert_eq!(cell_lines("AA AA AA", 754), 1);
+    // Erratum of L-SPACEWEIGH (`sonda603.py`): without its last word the
+    // line has no space to stretch, and nothing squeezes.
+    assert_eq!(cell_lines("AA AA", 487), 2);
+}
+
+/// The lines of a justified text in a cell of that width.
+fn cell_lines(text: &str, cell_tw: i32) -> usize {
     let dir = TempDir::new("cell-compress");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    let body = cell_table("AA AA", 487);
+    let body = cell_table(text, cell_tw);
     let spec = DocxSpec::a4(&[])
         .with_extra_body(&body)
         .with_styles(&styles())
@@ -98,10 +105,9 @@ fn a_justified_cell_line_takes_the_paragraph_end_budget() {
     })
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
-    let lines: usize = composed.tables[0].rows[0].cells[0]
+    composed.tables[0].rows[0].cells[0]
         .paragraphs
         .iter()
         .map(|paragraph| paragraph.lines.len())
-        .sum();
-    assert_eq!(lines, 1, "the cell line takes the paragraph-end budget");
+        .sum()
 }

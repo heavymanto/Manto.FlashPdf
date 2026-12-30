@@ -320,10 +320,11 @@ fn line_end_tw(line: &pdf_out::RenderLine) -> i32 {
     run.x_tw.get() + (advances * 20.0).round() as i32
 }
 
-/// 39 double-letter words on the probe face: 6 letters x 110 tw +
-/// 38 spaces x 55 tw = 10670 tw natural.
+/// 34 double-letter words and one of 12 letters on the probe face: 80
+/// letters x 110 tw + 34 spaces x 55 tw = 10670 tw natural. The long last
+/// word leaves the quarter of the spaces as the only bound.
 fn wide_text() -> String {
-    "AA ".repeat(39).trim_end().to_string()
+    format!("{}{}", "AA ".repeat(34), "A".repeat(12))
 }
 
 #[test]
@@ -355,6 +356,27 @@ fn the_overfull_last_line_renders_compressed_to_the_filo() {
         end >= filo - 120,
         "the compression is to the need, not the floor: {end} vs {filo}"
     );
+}
+
+#[test]
+fn a_short_last_word_is_weighed_against_the_shorter_line() {
+    // Erratum of L-SPACEWEIGH (`sonda603.py`): 39 words of two letters squeeze
+    // by 100 tw at most, so the same 204 tw overfull wraps in LibreOffice.
+    let dir = TempDir::new("compr-last-short");
+    let text = "AA ".repeat(39);
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>"#,
+            r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        text.trim_end()
+    );
+    let lines = |thread_tw: i32| {
+        let composed = compose_justify(&dir, &body, thread_tw, false);
+        composed.document.pages[0].lines.len()
+    };
+    assert_eq!(lines(10466), 2);
+    assert_eq!(lines(10670 - 60), 1);
 }
 
 #[test]

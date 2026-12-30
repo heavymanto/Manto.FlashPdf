@@ -6263,7 +6263,12 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                     // How many lines of the paragraph stay on this
                     // page.
                     let mut keep = k;
-                    if k > 0 && para.keep_lines {
+                    // L-CHAINTOP (R-12): a keepNext paragraph is not split
+                    // either, unless it opens the page.
+                    let chained = para.keep_with_next
+                        && frame.column_count == 1
+                        && first_on_column.is_some_and(|position| position > 0);
+                    if k > 0 && (para.keep_lines || chained) {
                         // D7: never split.
                         keep = 0;
                     } else if k > 0
@@ -6316,6 +6321,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                     if let Some(start) = refused {
                         split = start;
                     }
+                    // The block of the paragraph alone, without its chain.
+                    let alone = split;
                     if keep == 0 && split > 0 {
                         while let Placed::Line(trailing) = &current[split - 1] {
                             let prev_para = &doc.paragraphs[trailing.paragraph];
@@ -6331,9 +6338,13 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                                 break;
                             };
                             if prev_first == 0 {
-                                // ADV1: the chain stops here - the
-                                // next step would start at the
-                                // page's first item.
+                                // ADV1: the next step would start at the
+                                // page's first item. L-CHAINTOP: a chain
+                                // that opens the page stays there; between
+                                // columns it stops one step earlier.
+                                if frame.column_count == 1 {
+                                    split = alone;
+                                }
                                 break;
                             }
                             if prev_first == column.start && column.start > 0 {
@@ -6393,6 +6404,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                     // chain alone moves, the paragraph follows) never
                     // reaches this check.
                     if keep < k
+                        && !(chained && split < alone)
                         && !block_fits_fresh_page(
                             doc,
                             &line_pairs(&current[split..]),

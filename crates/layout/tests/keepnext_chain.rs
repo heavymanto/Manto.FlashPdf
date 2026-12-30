@@ -25,10 +25,9 @@
 //! The laws pinned here (R-12 D6 refinement, column-scoped like the
 //! T22a widow/keep law):
 //!
-//! - the chain never empties the column: the retreat stops when the
-//!   next chain step would start at the column's first item (the
-//!   column keeps its first paragraph; a broken keepNext beats an
-//!   empty page);
+//! - L-CHAINTOP (`sonda599.py`): a chain that already opens a page of
+//!   one column is not moved again, not even in part;
+//! - a keepNext paragraph is never split (`sonda600.py`);
 //! - the chain never crosses into a previous column of the same
 //!   page (T22a: keep decisions are per-column).
 //!
@@ -193,9 +192,8 @@ fn keepnext_chain_never_empties_the_page() {
     // 4500: 4600 > 4396 does not fit, the whole-move retreat fires
     // and the chain walks back through P2, P1 and P0. The last step
     // would set split = 0 - today the loop underflows `current[-1]`
-    // (the ADV1 panic). The law: the chain stops at the column's
-    // first paragraph - P0 stays on page 1 with its footnote, the
-    // rest moves to page 2.
+    // (the ADV1 panic). L-CHAINTOP, erratum of the first reading: the
+    // chain opens the page already, so P3 moves alone.
     let doc = note_document(
         vec![
             keep_next(lines(1)), // P0: title, baseline 1200
@@ -212,9 +210,9 @@ fn keepnext_chain_never_empties_the_page() {
         vec![frame()],
     );
     let pages = run(&doc);
-    assert_eq!(pages.len(), 2, "the block after the title moves");
-    // Page 1 keeps the title with its footnote area.
-    assert_eq!(pages[0].lines.len(), 1, "the title stays on page 1");
+    assert_eq!(pages.len(), 2, "the body line moves");
+    // Page 1 keeps the chain with the footnote area.
+    assert_eq!(pages[0].lines.len(), 11, "the chain stays on page 1");
     assert_eq!(pages[0].lines[0].paragraph, 0);
     assert_eq!(pages[0].lines[0].baseline_tw, 1200);
     assert_eq!(
@@ -222,13 +220,9 @@ fn keepnext_chain_never_empties_the_page() {
         1,
         "the footnote follows its reference"
     );
-    // Page 2 restarts the moved block at the page top: abstract,
-    // heading, body.
-    assert_eq!(pages[1].lines.len(), 11);
-    assert_eq!(pages[1].lines[0].paragraph, 1);
+    assert_eq!(pages[1].lines.len(), 1);
+    assert_eq!(pages[1].lines[0].paragraph, 3);
     assert_eq!(pages[1].lines[0].baseline_tw, 1200);
-    assert_eq!(pages[1].lines.last().unwrap().paragraph, 3);
-    assert_eq!(pages[1].lines.last().unwrap().baseline_tw, 4200);
 }
 
 #[test]
@@ -379,4 +373,41 @@ fn keepnext_chain_pulls_a_tall_trailing_paragraph() {
     assert_eq!(d_lines.len(), 26);
     assert_eq!(d_lines[0].line, 1);
     assert_eq!(d_lines[0].baseline_tw, 1200);
+}
+
+/// The paragraph and the line that open every page.
+fn openers(paragraphs: Vec<ParagraphFlow>) -> Vec<(usize, usize)> {
+    let notes = Notes::none(paragraphs.len());
+    let doc = Document {
+        notes,
+        ..note_document(paragraphs, Vec::new(), Vec::new(), vec![frame()])
+    };
+    let first = |page: &Page| (page.lines[0].paragraph, page.lines[0].line);
+    run(&doc).iter().map(first).collect()
+}
+
+#[test]
+fn a_chain_longer_than_a_page_moves_once() {
+    // 13 lines a page: two free ones, then 30 paragraphs in a chain. The
+    // chain opens the second page and flows from there (L5-60).
+    let mut paragraphs = vec![para(lines(1)), para(lines(1))];
+    paragraphs.extend((0..30).map(|_| keep_next(lines(1))));
+    paragraphs.push(para(lines(1)));
+    assert_eq!(openers(paragraphs), [(0, 0), (2, 0), (15, 0), (28, 0)]);
+}
+
+#[test]
+fn a_chained_paragraph_is_never_split() {
+    // Paragraphs of 5 lines, no widow control: two fill 10 of the 13 lines
+    // and the third would leave 3 of its own on the page.
+    let chained = || ParagraphFlow {
+        keep_with_next: true,
+        ..para_widow_off(lines(5))
+    };
+    let free = || para(lines(1));
+    let chain = vec![chained(), chained(), chained(), free()];
+    assert_eq!(openers(chain), [(0, 0), (2, 0)]);
+    // The whole chain moves first, whatever its length.
+    let behind = vec![free(), chained(), chained(), chained(), free()];
+    assert_eq!(openers(behind), [(0, 0), (1, 0), (3, 0)]);
 }

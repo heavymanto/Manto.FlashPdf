@@ -380,3 +380,18 @@ fn a_space_of_another_font_counts_as_the_latin_one() {
     assert_eq!((lines(None, 55.5), lines(Some(1.0), 55.5)), (1, 2));
     assert_eq!((lines(None, 54.5), lines(Some(4.0), 54.5)), (2, 1));
 }
+
+#[test]
+fn the_end_of_a_paragraph_is_weighed_too() {
+    // L-SPACEWEIGH at the paragraph end (`sonda597.py`; L5-144): 20 words of
+    // two letters, 19 spaces = 57 pt, natural 297. Without its last word the
+    // line stretches by 15 - x: the weighed bound is x = 5.4, far below the
+    // quarter of the spaces (14.25).
+    let shaped = shape_one(&tnr_face(), &["AB"; 20].join(" "));
+    let lines = |width_pt: f64| {
+        let broken = shaped.break_lines_justify_with(width_pt, width_pt, K_JUSTIFY_COMPRESSION);
+        broken.len()
+    };
+    assert_eq!(lines(297.0 - 4.0), 1);
+    assert_eq!(lines(297.0 - 8.0), 2);
+}
