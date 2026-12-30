@@ -20045,6 +20045,9 @@ fn tab_segment(
     // L-TABROW: the metrics of the current line's tabs: its height when
     // it carries no text and another line follows.
     let mut tab_row: Option<LineMetrics> = None;
+    // L-ENDHANG (R-05): what the end of the line leaves out of the width
+    // its alignment reads.
+    let mut hang_pt = 0.0;
     let mut group_index = 0;
     while group_index < groups.len() {
         let (tab_chunk, post_chunks) = &groups[group_index];
@@ -20216,6 +20219,7 @@ fn tab_segment(
                 };
                 if !metrics_flushed {
                     cur_composed.width_pt = pen_pt;
+                    cur_composed.centre_pt = Some(pen_pt);
                 }
                 metrics_flushed = true;
                 tab_row = Some(own);
@@ -20277,6 +20281,7 @@ fn tab_segment(
             let nearer = |stop: TabStop| stop.position.get() < left.position.get();
             !center_stop.is_some_and(nearer) && !aligned.is_some_and(|(_, _, stop)| nearer(stop))
         });
+        let by_right = left_stop.is_none() && center_stop.is_none() && aligned.is_some();
         if let Some(stop) = left_stop {
             let stop_x_tw = margin_left_tw + stop.position.get();
             if let Some((shaped, _unbroken)) = &post {
@@ -20313,6 +20318,7 @@ fn tab_segment(
                     cur_composed.last_line = false;
                     cur_flow.metrics = line_metrics;
                     cur_composed.width_pt = pen_pt;
+                    cur_composed.centre_pt = Some(pen_pt);
                     metrics_flushed = true;
                     mark = None;
                     moved = true;
@@ -20744,6 +20750,14 @@ fn tab_segment(
                 }
             }
         }
+        // A right stop leaves the pen at the end of the ink already; the
+        // blanks after a tab count when nothing else follows it.
+        let blank = post_chunks.iter().all(|chunk| chunk.text.trim().is_empty());
+        hang_pt = if by_right || blank || !wrapped_conts.is_empty() {
+            0.0
+        } else {
+            post_width_pt - end_width_pt
+        };
         // The line's metrics write-back: the pre line's accumulator
         // until the flow moves, the cursor line's own afterwards
         // (the moved iteration flushed the pre line inside the EOFL
@@ -20784,6 +20798,10 @@ fn tab_segment(
             .expect("compose_segment returns at least the pilcrow");
         flow.metrics = metrics;
         composed.width_pt = pen_pt;
+        // The tabs count, whatever the text before them measured.
+        if !groups.is_empty() {
+            composed.centre_pt = Some(pen_pt - hang_pt);
+        }
     }
     // C3c (L-TABWRAP): the wrapped continuations join the flow in
     // document order (a multi-tab paragraph whose FIRST tab wraps

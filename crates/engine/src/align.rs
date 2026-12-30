@@ -895,6 +895,17 @@ fn push_span(
     });
 }
 
+/// The width a line has for its alignment (law L-ENDHANG, R-05): the blanks
+/// that end it hang. A line that took a zone or an image after its text
+/// keeps the whole width.
+fn end_width_pt(line: &ComposedLine) -> f64 {
+    if line.math.is_empty() && line.images.is_empty() {
+        line.centre_pt.unwrap_or(line.width_pt)
+    } else {
+        line.width_pt
+    }
+}
+
 /// The T22g walk (see [`place_line_reanchors`]).
 fn place_line_law(
     line: &ComposedLine,
@@ -904,14 +915,10 @@ fn place_line_law(
 ) -> Vec<PlacedRun> {
     let mut placed = Vec::new();
     let box_width_pt = f64::from(box_width_tw) / 20.0;
-    let slack_pt = box_width_pt - line.width_pt;
     let centre_slack_pt = box_width_pt - line.centre_pt.unwrap_or(line.width_pt);
     let shift_pt = match line.alignment {
         Alignment::Center => centre_slack_pt / 2.0,
-        // L-ENDHANG (R-05): the blanks that end the line hang. A line that
-        // took a zone or an image after its text keeps the whole width.
-        Alignment::Right if line.math.is_empty() && line.images.is_empty() => centre_slack_pt,
-        Alignment::Right => slack_pt,
+        Alignment::Right => box_width_pt - end_width_pt(line),
         _ => 0.0,
     };
     // The numbering marker (T16c): a fixed prefix of the first line
@@ -1200,8 +1207,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
     if line.glyphs.is_empty() {
         return placed;
     }
-    let box_width_pt = f64::from(box_width_tw) / 20.0;
-    let slack_pt = box_width_pt - line.width_pt;
+    let slack_pt = f64::from(box_width_tw) / 20.0 - end_width_pt(line);
 
     // L-JTAB (G3): the anchored line participates in the T22g
     // integer e-rule - the per-glyph stretch vector (with the tab

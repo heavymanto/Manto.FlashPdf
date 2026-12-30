@@ -132,6 +132,11 @@ fn the_tabs_that_end_a_line_fill_it() {
         let tabbed = start("15", &format!("{stops}{jc}"), &(run("", "ABAB") + tab));
         // The line is 3000 tw wide instead of the 440 of the word.
         assert_eq!(word - tabbed, (3000 - 440) / share);
+        // So does a blank with nothing but the tab before it.
+        let runs = run("", "ABAB") + tab + &run("", " ");
+        let blank = start("15", &format!("{stops}{jc}"), &runs);
+        // An anchored line has no origin bias of 2 tw.
+        assert_eq!(word - blank, (3000 + 55 - 440 + share - 1) / share + 2);
     }
 }
 
