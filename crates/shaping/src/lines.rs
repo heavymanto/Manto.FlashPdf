@@ -455,22 +455,26 @@ impl ShapedText {
             // 0.25 exact).
             // L-SPACEWEIGH holds here too: the line without its last word
             // is weighed like in the middle of a paragraph. L-WIDEEND: a
-            // thread with room for wide glyphs squeezes nothing.
+            // thread with room for wide glyphs squeezes nothing. L-TAILBLANK:
+            // the blanks behind the last word weigh nothing here either.
             if end_budget
+                && end > start
                 && !self.is_wide_end(start, end, width_pt, compression)
-                && self.width_between(start, total) + self.italic_room_pt(start, end)
+                && self.width_between(start, end) + self.italic_room_pt(start, end)
                     <= width_pt
                         + self.space_budget(
                             &opportunities,
-                            opportunities.len(),
+                            opportunities.partition_point(|opportunity| {
+                                opportunity.pos <= self.glyphs[end - 1].byte_start
+                            }),
                             start,
                             self.glyphs[start].byte_start,
-                            total,
+                            end,
                             width_pt,
                             compression,
                         )
             {
-                lines.push(self.line(start, total, BreakKind::ParagraphEndCompressed, true));
+                lines.push(self.line(start, end, BreakKind::ParagraphEndCompressed, true));
                 break;
             }
 
