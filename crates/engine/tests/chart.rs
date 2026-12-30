@@ -303,6 +303,20 @@ fn the_legend_of_a_line_shows_its_marker() {
 }
 
 #[test]
+fn a_dashed_series_draws_its_line_and_its_key_in_dashes() {
+    // L-DASH (R-29); carriers L5-119, L5-207. The figure draws at 4x.
+    let legend = r#"<c:legend><c:legendPos val="r"/></c:legend>"#;
+    let dashed = scatter(r#" w="12700""#, NO_MARKER, legend).replace(
+        "</a:solidFill></a:ln>",
+        r#"</a:solidFill><a:prstDash val="sysDash"/></a:ln>"#,
+    );
+    let content = drawn(&dashed);
+    let patterns: Vec<&str> = content.lines().filter(|l| l.ends_with(" d")).collect();
+    assert_eq!(patterns, ["[12 4] 0 d"; 2]);
+    assert_eq!(red_strokes(&content), [1.0, 1.0]);
+}
+
+#[test]
 fn title_lines_advance_by_the_font_height_without_its_gap() {
     let paragraph = r#"<a:p><a:r><a:rPr sz="1800"/><a:t>ab</a:t></a:r></a:p>"#;
     let title = format!("<c:title><c:tx><c:rich>{paragraph}{paragraph}</c:rich></c:tx></c:title>");

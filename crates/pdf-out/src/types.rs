@@ -127,6 +127,24 @@ pub struct RenderFrameStroke {
     pub color: Option<Color>,
 }
 
+/// The dashes of a stroke (law L-DASH, R-29).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StrokeDash {
+    /// The inked pieces and the gaps by turns, in points.
+    pub lengths_pt: Vec<f64>,
+    /// How the pieces end.
+    pub cap: DashCap,
+}
+
+/// The end of a dash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DashCap {
+    #[default]
+    Flat,
+    Round,
+    Square,
+}
+
 /// A VML textbox ready for rendering (T22e): absolute position,
 /// background fill, optional border stroke, and text content as
 /// placed lines.
@@ -146,6 +164,9 @@ pub struct RenderTextbox {
     pub stroke: Option<Color>,
     /// Border stroke width in twips.
     pub stroke_width_tw: Twips,
+    /// The dashes of the stroke; `None` is a solid one. An open subpath
+    /// of a dashed freeform stays open.
+    pub dash: Option<StrokeDash>,
     /// The radius of the round corners, in twips; 0 is a plain rect.
     pub corner_radius_tw: Twips,
     /// The text lines inside the textbox, already positioned
@@ -184,6 +205,9 @@ pub struct RenderFreeform {
     pub stroke: Option<Color>,
     /// The stroke width in twips (the quantized strokeweight).
     pub stroke_width_tw: Twips,
+    /// The dashes of the stroke; `None` is a solid one. An open subpath
+    /// of a dashed freeform stays open.
+    pub dash: Option<StrokeDash>,
     /// Whether the shape paints BEHIND the document text (a
     /// negative z-index - the two L5-170 top-level shapes; the
     /// placement itself is the declared lacuna of the verbale

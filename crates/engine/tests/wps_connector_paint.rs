@@ -461,3 +461,44 @@ fn a_two_headed_arrow_paints_its_outline() {
     let long = r#"<a:gd name="adj1" fmla="val 50000"/><a:gd name="adj2" fmla="val 900000"/>"#;
     assert_eq!(outline("leftRightArrow", long)[1].0, width / 2);
 }
+
+/// The dashes of the connector or of the box that `shape` draws.
+fn dashes(tag: &str, shape: &str) -> Option<Vec<f64>> {
+    let composed = compose(body_with(shape), &TempDir::new(tag));
+    let page = &composed.document.pages[0];
+    let lines = page.freeforms.iter().map(|line| &line.dash);
+    let mut all = lines.chain(page.textboxes.iter().map(|text| &text.dash));
+    let dash = all.next().expect("a shape").as_ref();
+    dash.map(|dash| dash.lengths_pt.clone())
+}
+
+#[test]
+fn a_line_and_a_box_take_their_dashes() {
+    // L-DASH (R-29, `sonda592.py`); carrier L5-107.
+    let line = |dash: &str| {
+        let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+        CONNECTOR_WSP
+            .replace(r#"w="32512""#, r#"w="12700""#)
+            .replace(
+                r#"<a:solidFill><a:srgbClr val="4F81BD"/></a:solidFill>"#,
+                &format!("{red}{dash}"),
+            )
+            .replace(r#"<a:tailEnd type="triangle"/>"#, "")
+    };
+    let long = line(r#"<a:prstDash val="lgDash"/>"#);
+    assert_eq!(dashes("dash-line", &long), Some(vec![8.0, 3.0]));
+    assert_eq!(
+        dashes("dash-solid", &line(r#"<a:prstDash val="solid"/>"#)),
+        None
+    );
+    let custom = line(r#"<a:custDash><a:ds d="300000" sp="100000"/></a:custDash>"#);
+    assert_eq!(dashes("dash-custom", &custom), Some(vec![3.0, 1.0]));
+    // A box with text, its outline in the DrawingML half alone.
+    let text = "<wps:txbx><w:txbxContent><w:p><w:r><w:t>a</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/>";
+    let boxed = long
+        .replace(r#"cx="0" cy="317500""#, r#"cx="1270000" cy="635000""#)
+        .replace("straightConnector1", "rect")
+        .replace("wps:cNvCnPr", "wps:cNvSpPr")
+        .replace("<wps:bodyPr/>", text);
+    assert_eq!(dashes("dash-box", &boxed), Some(vec![8.0, 3.0]));
+}

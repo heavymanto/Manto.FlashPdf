@@ -94,6 +94,7 @@ fn textbox_document() -> RenderDocument {
                 }),
                 stroke: None,
                 stroke_width_tw: Twips::new(0),
+                dash: None,
                 corner_radius_tw: Twips::new(0),
                 lines: vec![RenderLine {
                     rotated: false,

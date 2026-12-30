@@ -223,6 +223,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
         fill: None,
         stroke: None,
         stroke_width_tw: Twips::new(0),
+        dash: None,
         corner_radius_tw: Twips::new(0),
         lines: vec![RenderLine {
             rotated: false,

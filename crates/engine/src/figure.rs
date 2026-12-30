@@ -258,6 +258,7 @@ fn freeform(
         fill,
         stroke: stroke.map(|(color, _)| color),
         stroke_width_tw: stroke.map_or(Twips::new(0), |(_, width)| tw(width)),
+        dash: None,
         behind_text: true,
     }
 }

@@ -757,6 +757,7 @@ fn cell_anchor_textboxes(
                 fill: shape.fill.map(|color| fill_color(Some(color))),
                 stroke: shape.stroke.map(|color| fill_color(Some(color))),
                 stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
+                dash: None,
                 corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(&shape.position)),
                 lines: Vec::new(),
             });
@@ -829,6 +830,7 @@ fn render_freeform(freeform: &layout::Freeform) -> pdf_out::RenderFreeform {
         fill: freeform.fill.map(|color| fill_color(Some(color))),
         stroke: freeform.stroke.map(|color| fill_color(Some(color))),
         stroke_width_tw: twips(freeform.stroke_width_tw),
+        dash: None,
         behind_text: freeform.position.z_index < 0,
     }
 }
@@ -1816,6 +1818,7 @@ pub fn assemble_document(
                         fill: tb.fill.map(|c| fill_color(Some(c))),
                         stroke: tb.stroke.map(|c| fill_color(Some(c))),
                         stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
+                        dash: None,
                         corner_radius_tw: mantoconvert_units::Twips::new(tb.corner_radius_tw),
                         lines,
                     });
@@ -1967,6 +1970,7 @@ pub fn assemble_document(
                                 b: c.b as f64 / 255.0,
                             }),
                             stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
+                            dash: None,
                             corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(
                                 &tb.position,
                             )),
@@ -2048,6 +2052,7 @@ pub fn assemble_document(
                                     stroke_width_tw: mantoconvert_units::Twips::new(
                                         tb.stroke_width_tw,
                                     ),
+                                    dash: None,
                                     corner_radius_tw: mantoconvert_units::Twips::new(
                                         tb.corner_radius_tw,
                                     ),
@@ -6593,6 +6598,7 @@ impl HfFreeform {
             fill: self.fill.map(|color| fill_color(Some(color))),
             stroke: self.stroke.map(|color| fill_color(Some(color))),
             stroke_width_tw: mantoconvert_units::Twips::new(self.stroke_width_tw),
+            dash: None,
             behind_text: self.behind_text,
         }
     }
