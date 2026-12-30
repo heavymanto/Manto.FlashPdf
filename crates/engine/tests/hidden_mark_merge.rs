@@ -298,26 +298,28 @@ fn the_hidden_paragraph_a_floating_table_hangs_from_keeps_its_line() {
 }
 
 /// The lines of a body whose first list has a bullet at level 0 and whose
-/// second one counts.
-fn listed(body: &str, tag: &str) -> Vec<(i32, usize)> {
-    let level = |id: u32, format: &str, text: &str| {
+/// second and third ones count, the third from its third number.
+fn listed(body: &str, tag: &str) -> Vec<String> {
+    let level = |id: u32, start: u32, format: &str, text: &str| {
         format!(
             concat!(
-                r#"<w:abstractNum w:abstractNumId="{0}"><w:lvl w:ilvl="0"><w:start w:val="1"/>"#,
+                r#"<w:abstractNum w:abstractNumId="{0}"><w:lvl w:ilvl="0"><w:start w:val="{3}"/>"#,
                 r#"<w:numFmt w:val="{1}"/><w:lvlText w:val="{2}"/></w:lvl></w:abstractNum>"#,
             ),
-            id, format, text
+            id, format, text, start
         )
     };
     let numbering = format!(
         concat!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="{}">{}{}"#,
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="{}">{}{}{}"#,
             r#"<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#,
-            r#"<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#,
+            r#"<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#,
+            r#"<w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#,
         ),
         support::W_NS,
-        level(0, "bullet", "a"),
-        level(1, "decimal", "%1a"),
+        level(0, 1, "bullet", "a"),
+        level(1, 1, "lowerLetter", "%1"),
+        level(2, 3, "lowerLetter", "%1"),
     );
     let dir = TempDir::new(tag);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
@@ -332,9 +334,7 @@ fn listed(body: &str, tag: &str) -> Vec<(i32, usize)> {
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
     let lines = composed.document.pages[0].lines.iter();
-    lines
-        .map(|line| (line.baseline_tw.get(), line.runs.len()))
-        .collect()
+    lines.map(|line| format!("{line:?}")).collect()
 }
 
 #[test]
@@ -349,6 +349,109 @@ fn an_empty_hidden_item_of_a_bullet_list_is_gone() {
     let body = |mid: &str, tag: &str| listed(&format!("{a}{mid}{b}"), tag);
     let without = body("", "mark-item-none");
     assert_eq!(body(&item(1), "mark-item-bullet"), without);
-    // Declared gap: a number still counts, so its item keeps the line.
-    assert_ne!(body(&item(2), "mark-item-number"), without);
+}
+
+#[test]
+fn an_empty_paragraph_below_a_hidden_text_reads_no_fixed_pitch() {
+    // L-HIDDENPITCH (R-48), `sonda629.py`; carrier L4-48 page 24.
+    let hidden = plain("nn", HIDDEN).replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>");
+    let (a, b) = (plain("a", ""), plain("b", ""));
+    let pitch = |rule: &str| format!(r#"<w:spacing w:line="720" w:lineRule="{rule}"/>"#);
+    let body = |mid: &str| texts_of(&format!("{a}{mid}{b}"), "mark-pitch");
+    let natural = body(&bare(""));
+    for rule in ["exact", "atLeast"] {
+        let fixed = bare(&pitch(rule));
+        assert_eq!(body(&(hidden.clone() + &fixed)), natural, "{rule}");
+        assert_ne!(body(&(bare(HIDDEN) + &fixed)), natural, "{rule}: no text");
+        let text = plain("c", &pitch(rule));
+        assert_eq!(
+            body(&(hidden.clone() + &text)),
+            body(&text),
+            "{rule}: with text"
+        );
+    }
+    // The hidden text of a paragraph that stays does the same, blanks with it.
+    for rule in ["exact", "atLeast"] {
+        let own = plain("nn", &pitch(rule)).replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>");
+        assert_eq!(body(&own), natural, "{rule}: own");
+        let blank = own.replace(
+            "</w:p>",
+            r#"<w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>"#,
+        );
+        assert_eq!(body(&blank).last(), natural.last(), "{rule}: blank");
+        let shown = own.replace("</w:p>", "<w:r><w:t>c</w:t></w:r></w:p>");
+        assert_eq!(
+            body(&shown),
+            body(&plain("c", &pitch(rule))),
+            "{rule}: shown"
+        );
+    }
+    let multiple = bare(&pitch("auto"));
+    assert_eq!(body(&(hidden + &multiple)), body(&multiple));
+}
+
+/// An item of the second or third list of `listed`.
+fn item(list: u32, mark: &str, text: &str) -> String {
+    plain(
+        text,
+        &format!(r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{list}"/></w:numPr>{mark}"#),
+    )
+}
+
+#[test]
+fn a_hidden_item_of_a_counting_list_only_counts() {
+    // L-HIDDENCOUNT (R-48), `sonda628.py`; carrier L4-125.
+    let gone = [
+        item(2, HIDDEN, "").replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>"),
+        bare(&format!(
+            r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr>{HIDDEN}"#
+        )),
+    ];
+    for (index, gone) in gone.iter().enumerate() {
+        let hidden = item(2, "", "a") + gone + &item(2, "", "b");
+        let third = item(2, "", "a") + &item(3, "", "b");
+        let tag = format!("mark-count-{index}");
+        assert_eq!(listed(&hidden, &tag), listed(&third, &tag), "{index}");
+        // Before a table, whose cells count on.
+        let hidden = item(2, "", "a") + gone + &boxed(&item(2, "", "b"));
+        let third = item(2, "", "a") + &boxed(&item(3, "", "b"));
+        assert_eq!(listed(&hidden, &tag), listed(&third, &tag), "{index}");
+    }
+}
+
+#[test]
+fn a_paragraph_with_hidden_text_alone_is_gone() {
+    // L-HIDDENEMPTY (R-48), `sonda627.py`; carrier L4-125: the heading below
+    // a hidden note keeps its own look.
+    let note = |ppr: &str| {
+        plain("nn", &format!("{ppr}{HIDDEN}")).replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>")
+    };
+    let spaced = format!(r#"{RIGHT}<w:spacing w:before="300" w:after="500"/>"#);
+    let (a, b) = (plain("a", ""), plain("b", ""));
+    let bodies: [&dyn Fn(&str) -> String; 4] = [
+        &|gone| format!("{a}{gone}{b}{a}"),
+        &|gone| format!("{a}{gone}{gone}{b}{a}"),
+        &|gone| format!("{a}{gone}{}", boxed(&b)),
+        &|gone| boxed(&format!("{a}{gone}{b}")) + &a,
+    ];
+    for (index, body) in bodies.iter().enumerate() {
+        let tag = format!("mark-note-{index}");
+        assert_eq!(
+            listed(&body(&note(&spaced)), &tag),
+            listed(&body(""), &tag),
+            "{index}"
+        );
+    }
+    // A link whose text is hidden shows nothing either (L4-125).
+    let link = note(&spaced)
+        .replace("<w:r>", r#"<w:hyperlink w:anchor="x"><w:r>"#)
+        .replace("</w:r>", "</w:r></w:hyperlink>");
+    assert_eq!(
+        listed(&bodies[0](&link), "mark-link"),
+        listed(&bodies[0](""), "mark-link")
+    );
+    // Text that shows, a blank even, makes the first paragraph rule.
+    let blank = plain(" ", &format!("{RIGHT}{HIDDEN}"));
+    let body = |mid: &str, tag: &str| listed(&format!("{a}{mid}{b}"), tag);
+    assert_ne!(body(&blank, "mark-blank"), body("", "mark-no-blank"));
 }

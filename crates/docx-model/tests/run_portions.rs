@@ -84,3 +84,19 @@ fn bookmarks_and_fields_open_a_portion() {
     );
     assert_eq!(opens(field), [true, true, true, false]);
 }
+
+#[test]
+fn a_tab_divides_only_what_it_stands_between() {
+    // L-PORTIONFIT erratum (`sonda626.py`): the text after a tab goes on into
+    // the next run; a tab at the end of a run divides them.
+    let run = |inner: &str| format!("<w:r>{inner}</w:r>");
+    let text = "<w:t>a</w:t>";
+    assert_eq!(
+        opens(&(run(&format!("<w:tab/>{text}")) + &run(text))),
+        [true, false]
+    );
+    assert_eq!(
+        opens(&(run(&format!("{text}<w:tab/>")) + &run(text))),
+        [true, true]
+    );
+}

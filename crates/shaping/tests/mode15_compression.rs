@@ -19,12 +19,10 @@
 //! per-space fraction - LibreOffice reads three measured regimes,
 //! all penna-exact on the flip curves:
 //!
-//! 1. **the ellipsis cliff**: when the `...` advance of the piece
-//!    dominates its spaces (`ellipsis_ink / space_advance_sum`
-//!    past a threshold bracketed in (13.1, 13.7] by the probes -
-//!    P-H compresses at 13.1, the dotted module wraps at 13.7) the
-//!    budget is ZERO. This is why the L1-001 dotted PA module never
-//!    compresses, even at a 0.1 pt deficit;
+//! 1. **the wide end** (L-WIDEEND): a remainder whose glyphs are wider
+//!    than 0.577 em on average closes the paragraph at its natural width.
+//!    The dotted L1-001 module is one: it was read as an ellipsis law
+//!    of its own until `sonda615.py`;
 //! 2. **the paragraph end** (the remainder closes the paragraph as
 //!    ONE line - the T30d territory): `squeeze <= 1/4 x
 //!    space_advance_sum` (measured 0.25 exact on V-words, 0.244-0.246
@@ -98,37 +96,29 @@ fn dotted(long: usize) -> String {
 }
 
 #[test]
-fn the_ellipsis_cliff_refuses_the_dotted_paragraph_end() {
-    // 24 dots: natural 381 pt (360 of words + 21 of spaces), thread
-    // 378.8 - a 2.2 pt deficit the old flat budget (0.22 x 21 =
-    // 4.62) happily compressed into ONE line. The measured law: the
-    // ratio 288/21 = 13.7 is past the cliff, the budget is ZERO and
-    // the paragraph wraps (the golden master renders the module on
-    // TWO lines, stretching 6.12).
-    let shaped = shape_one(&tnr_face(), &dotted(14));
-    let broken = shaped.break_lines_justify_with(378.8, 378.8, K_JUSTIFY_COMPRESSION);
-    assert_eq!(broken.len(), 2, "the cliff kills the budget");
-    assert_eq!(broken[0].text.chars().filter(|c| *c == ' ').count(), 6);
-    assert!(broken[0].text.ends_with("GH"), "line 1: {}", broken[0].text);
-    assert_eq!(broken[0].break_kind, shaping::BreakKind::Space);
-    assert_eq!(broken[1].text, "KLMN");
-    assert_eq!(broken[1].break_kind, shaping::BreakKind::ParagraphEnd);
-}
-
-#[test]
-fn below_the_cliff_the_dotted_paragraph_still_compresses() {
-    // The ok side of the cliff (the P-H probe): 23 dots, ratio
-    // 276/21 = 13.1 - below the threshold. The same 2.2 pt deficit
-    // now sits inside the paragraph-end budget (1/4 x 21 = 5.25):
-    // ONE compressed line, the T30d close.
-    let shaped = shape_one(&tnr_face(), &dotted(13));
-    let broken = shaped.break_lines_justify_with(366.8, 366.8, K_JUSTIFY_COMPRESSION);
-    assert_eq!(broken.len(), 1, "one line closes the paragraph");
-    assert_eq!(
-        broken[0].break_kind,
-        shaping::BreakKind::ParagraphEndCompressed,
-        "the compressed close"
-    );
+fn a_dotted_paragraph_end_wraps_and_a_dotted_line_squeezes() {
+    // L-WIDEEND (`sonda615.py`): the dots of the L1-001 module make its end
+    // wide, and nothing else about them counts. 2.2 pt over the thread, with
+    // 21 pt of spaces: the end wraps, the same line squeezes when more text
+    // follows it, however many the dots.
+    for long in [13, 14, 30] {
+        let natural = shape_one(&tnr_face(), &dotted(long)).break_lines(f64::INFINITY)[0].width_pt;
+        let room = natural - 2.2;
+        let broken = |tail: &str| {
+            shape_one(&tnr_face(), &format!("{}{tail}", dotted(long))).break_lines_justify_with(
+                room,
+                room,
+                K_JUSTIFY_COMPRESSION,
+            )
+        };
+        let end = broken("");
+        assert_eq!(end.len(), 2, "{long} dots");
+        assert!(end[0].text.ends_with("GH"), "line 1: {}", end[0].text);
+        assert_eq!(end[1].text, "KLMN");
+        let inside = broken(" ABCD ABCD");
+        assert!(inside[0].text.ends_with("KLMN"), "{long} dots inside");
+        assert!(inside[0].compressed);
+    }
 }
 
 #[test]
@@ -394,4 +384,132 @@ fn the_end_of_a_paragraph_is_weighed_too() {
     };
     assert_eq!(lines(297.0 - 4.0), 1);
     assert_eq!(lines(297.0 - 8.0), 2);
+}
+
+/// The words of the first line when `parts`, capitals `wide` thousandths of an
+/// em, close a paragraph `over_pt` past the thread.
+fn kept_words(wide: u16, parts: &[&str], over_pt: f64) -> usize {
+    let mut spec = tnr_face();
+    for glyph in &mut spec.glyphs {
+        if glyph.0.is_ascii_uppercase() {
+            glyph.1 = if glyph.0 > 'M' { 400 } else { wide };
+        }
+    }
+    let run = |text: &&str| ShapeRun {
+        text: (*text).to_string(),
+        face: face(&spec),
+        size_pt: SIZE_PT,
+        kern: false,
+        tracking_pt: 0.0,
+        scale_percent: 100,
+        advance_tw: None,
+        raise_tw: 0,
+        box_size_pt: None,
+        space_advance_em: None,
+        compression_space_pt: None,
+    };
+    let runs: Vec<ShapeRun> = parts.iter().map(run).collect();
+    let shaped = Shaper::new()
+        .shape(&runs)
+        .expect("the fixture face shapes")
+        .with_portions(&vec![true; runs.len()]);
+    let room = shaped.break_lines(f64::INFINITY)[0].width_pt - over_pt;
+    let lines = shaped.break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION);
+    lines[0].text.split_whitespace().count()
+}
+
+#[test]
+fn a_wide_paragraph_end_never_squeezes() {
+    // L-WIDEEND (R-03, `sonda616.py`, `sonda617.py`): a thread that gives
+    // every glyph of the last line half the height of a line, a quarter of
+    // the spaces included, leaves them natural.
+    let text = ["ABCD"; 12].join(" ");
+    let half_pt = f64::from(
+        shape_one(&tnr_face(), "A").break_lines(100.0)[0]
+            .metrics
+            .single_tw,
+    ) / 40.0;
+    // 48 letters and 11 spaces, 5 pt over the thread: 33 - 5 + 33 / 4.
+    let limit = (59.0 * half_pt - 36.25) / 48.0 / 12.0 * 1000.0;
+    assert_eq!(kept_words(limit as u16 - 2, &[&text], 5.0), 12);
+    assert_eq!(kept_words(limit as u16 + 2, &[&text], 5.0), 11);
+}
+
+#[test]
+fn the_blanks_that_close_a_paragraph_weigh_nothing() {
+    // L-TAILBLANK (R-03, `sonda630.py`): the last line squeezes with blanks
+    // behind it as without them.
+    let shaped = |tail: &str| shape_one(&tnr_face(), &format!("{}{tail}", letter_shape()));
+    let whole = shaped("").break_lines(f64::INFINITY)[0].width_pt;
+    let count = |tail: &str, over_pt: f64| {
+        let room = whole - over_pt;
+        let lines = shaped(tail).break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION);
+        (
+            lines.len(),
+            lines[0].compressed,
+            (lines[0].width_pt * 100.0).round(),
+        )
+    };
+    for tenth in 1..120 {
+        let over_pt = f64::from(tenth) / 10.0;
+        let bare = count("", over_pt);
+        for tail in [" ", "   "] {
+            assert_eq!(count(tail, over_pt), bare, "{tail:?} past {over_pt}");
+        }
+    }
+}
+
+#[test]
+fn only_the_last_portion_makes_a_paragraph_end_wide() {
+    // L-WIDEEND (`sonda618.py`): capitals past M are narrow here.
+    let wide = ["ABCD"; 6].join(" ");
+    let narrow = ["RSTU"; 6].join(" ");
+    let parts = |first: &str, last: &str| kept_words(900, &[&format!("{first} "), last], 5.0);
+    assert_eq!(parts(&wide, &narrow), 12);
+    assert_eq!(parts(&narrow, &wide), 11);
+    // A last portion of one word asks the text before it too.
+    let long = |words: &str| [words; 3].join(" ");
+    assert_eq!(parts(&long(&narrow), "ABCDABCD"), 19);
+    assert_eq!(parts(&long(&wide), "ABCDABCD"), 18);
+}
+
+#[test]
+fn the_quarter_counts_the_space_of_the_last_portion() {
+    // L-LASTSPACE (R-03, `sonda614.py`): every space of the line weighs as
+    // much as one of the text that closes it.
+    let shaped = |sizes: [f64; 2]| {
+        let run = |(text, size_pt): (&str, f64)| ShapeRun {
+            text: text.to_string(),
+            face: face(&tnr_face()),
+            size_pt,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+            advance_tw: None,
+            raise_tw: 0,
+            box_size_pt: None,
+            space_advance_em: None,
+            compression_space_pt: None,
+        };
+        let head = "ABCD ".repeat(5);
+        Shaper::new()
+            .shape(&[
+                run((&head, sizes[0])),
+                run(("ABCD ABCD ABCD ABCDEFGHIJ", sizes[1])),
+            ])
+            .expect("the fixture face shapes")
+            .with_portions(&[true, true])
+    };
+    let one_line = |sizes: [f64; 2], over_pt: f64| {
+        let room = 11.25 * sizes[0] + 11.75 * sizes[1] - over_pt;
+        shaped(sizes)
+            .break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION)
+            .len()
+            == 1
+    };
+    // Eight spaces: a quarter is 6 pt at 12 pt and 8 pt at 16 pt.
+    assert!(one_line([16.0, 12.0], 5.9));
+    assert!(!one_line([16.0, 12.0], 6.1));
+    assert!(one_line([12.0, 16.0], 7.9));
+    assert!(!one_line([12.0, 16.0], 8.1));
 }
