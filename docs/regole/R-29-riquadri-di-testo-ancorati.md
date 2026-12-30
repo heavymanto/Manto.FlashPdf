@@ -393,3 +393,27 @@ Misure: `sonda596.py`, LibreOffice 26.2.7.3. Casi reali: L4-72, L5-132, L5-145, 
 ancora verticale alla pagina in un riquadro moderno, che LibreOffice conta dal margine, e con `layoutInCell` acceso anche
 l'orizzontale dalla cella; margine interno sinistro di un riquadro VML senza bordo, 2,9 pt più stretto; riquadri inclinati; in L5-132 e
 L5-145 la scritta sta da 3 a 18 pt più in alto che in LibreOffice.
+
+## L-TALLMARGIN — il margine di una pagina con la testata alta
+
+Misura: `sonda604.py` e `sonda605.py` (LibreOffice 26.2.7.3).
+
+Una forma ancorata al **margine** (`relativeFrom="margin"`, `mso-position-vertical-relative:margin`) conta
+lo scostamento verticale da dove comincia davvero il testo della pagina: il margine dichiarato, oppure il
+fondo della testata quando questa è più alta. Lo stesso vale in basso con il piè di pagina.
+
+- Con uno scostamento la forma scende quanto il testo.
+- Allineata in alto scende quanto il testo; al centro della metà; in basso non si muove per la testata e
+  sale quanto il piè di pagina alto.
+- Il testo attorno (quadrato, sopra e sotto) segue la posizione vera della forma.
+- Vale allo stesso modo per le forme con scostamento dentro le celle di una tabella.
+- Conta la testata della pagina: prima, pari o normale.
+- Le forme ancorate alla **pagina** o al **paragrafo** non cambiano.
+
+Esito: `sonda605` 32 su 32; in `sonda604` tutte le forme moderne (`wps`) del corpo e quelle con scostamento
+dal margine nelle celle.
+
+Lacune dichiarate: una forma allineata (centro, basso) su una pagina con testate proprie (prima o pari) usa
+la testata normale; restano come prima le forme allineate dentro le celle, quelle ancorate alla pagina
+dentro le celle e le forme VML della sonda senza un `v:shapetype` (4,25 pt di differenza costante, e
+allineamento verticale non letto), che non dipendono dalla testata.
