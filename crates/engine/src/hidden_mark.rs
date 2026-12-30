@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use docx_model::{Block, BreakKind, Document, NumberingRef, Paragraph, RunContent};
+use docx_model::{Block, BreakKind, Document, LineSpacing, NumberingRef, Paragraph, RunContent};
 use docx_styles::{NumberingFormat, Styles};
 
 /// The numbers hidden items take before a body block, by (section, block).
@@ -77,7 +77,44 @@ fn is_hidden_with_content(paragraph: &Paragraph) -> bool {
 /// Whether something of the paragraph is left to draw: the parser drops
 /// the hidden text.
 fn shows(paragraph: &Paragraph) -> bool {
-    paragraph.runs.iter().any(|run| !run.content.is_empty())
+    paragraph
+        .runs
+        .iter()
+        .flat_map(|run| &run.content)
+        .any(|content| match content {
+            RunContent::Hyperlink(link) => link.runs.iter().any(|run| !run.content.is_empty()),
+            _ => true,
+        })
+}
+
+/// Whether the paragraph has hidden text.
+fn hides_text(paragraph: &Paragraph) -> bool {
+    paragraph.runs.iter().any(|run| {
+        let mut content = run.content.iter();
+        run.hidden
+            || content.any(|content| match content {
+                RunContent::Hyperlink(link) => link.runs.iter().any(|run| run.hidden),
+                _ => false,
+            })
+    })
+}
+
+/// What a paragraph that goes leaves to the one below: its page break and,
+/// when it had text, the natural line where that one is empty (law
+/// L-HIDDENPITCH, R-48).
+fn hand_on(gone: &Paragraph, turns: bool, next: &mut Paragraph, styles: &Styles) {
+    if turns {
+        next.props.page_break_before = Some(true);
+    }
+    if hides_text(gone)
+        && !shows(next)
+        && !matches!(
+            styles.resolve_paragraph(next).line_spacing,
+            None | Some(LineSpacing::Multiple(_))
+        )
+    {
+        next.props.line_spacing = Some(LineSpacing::Multiple(1.0));
+    }
 }
 
 fn is_run_in(paragraph: &Paragraph) -> bool {
@@ -164,9 +201,7 @@ fn drop_from(blocks: &mut Vec<Block>, styles: &Styles) {
                 match pending.peek_mut() {
                     // The paragraph below takes the page break over.
                     Some(Block::Paragraph(next)) => {
-                        if turns {
-                            next.props.page_break_before = Some(true);
-                        }
+                        hand_on(paragraph, turns, next, styles);
                         continue;
                     }
                     Some(_) if !turns => continue,
@@ -213,9 +248,7 @@ pub(crate) fn take_counted(
                 let turns = resolved.page_break_before == Some(true);
                 let goes = match blocks.peek_mut() {
                     Some((_, Block::Paragraph(next))) => {
-                        if turns {
-                            next.props.page_break_before = Some(true);
-                        }
+                        hand_on(paragraph, turns, next, styles);
                         true
                     }
                     Some(_) => !turns,

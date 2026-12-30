@@ -436,6 +436,30 @@ fn a_wide_paragraph_end_never_squeezes() {
 }
 
 #[test]
+fn the_blanks_that_close_a_paragraph_weigh_nothing() {
+    // L-TAILBLANK (R-03, `sonda630.py`): the last line squeezes with blanks
+    // behind it as without them.
+    let shaped = |tail: &str| shape_one(&tnr_face(), &format!("{}{tail}", letter_shape()));
+    let whole = shaped("").break_lines(f64::INFINITY)[0].width_pt;
+    let count = |tail: &str, over_pt: f64| {
+        let room = whole - over_pt;
+        let lines = shaped(tail).break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION);
+        (
+            lines.len(),
+            lines[0].compressed,
+            (lines[0].width_pt * 100.0).round(),
+        )
+    };
+    for tenth in 1..120 {
+        let over_pt = f64::from(tenth) / 10.0;
+        let bare = count("", over_pt);
+        for tail in [" ", "   "] {
+            assert_eq!(count(tail, over_pt), bare, "{tail:?} past {over_pt}");
+        }
+    }
+}
+
+#[test]
 fn only_the_last_portion_makes_a_paragraph_end_wide() {
     // L-WIDEEND (`sonda618.py`): capitals past M are narrow here.
     let wide = ["ABCD"; 6].join(" ");
