@@ -386,29 +386,63 @@ fn the_end_of_a_paragraph_is_weighed_too() {
     assert_eq!(lines(297.0 - 8.0), 2);
 }
 
+/// The words of the first line when `parts`, capitals `wide` thousandths of an
+/// em, close a paragraph `over_pt` past the thread.
+fn kept_words(wide: u16, parts: &[&str], over_pt: f64) -> usize {
+    let mut spec = tnr_face();
+    for glyph in &mut spec.glyphs {
+        if glyph.0.is_ascii_uppercase() {
+            glyph.1 = if glyph.0 > 'M' { 400 } else { wide };
+        }
+    }
+    let run = |text: &&str| ShapeRun {
+        text: (*text).to_string(),
+        face: face(&spec),
+        size_pt: SIZE_PT,
+        kern: false,
+        tracking_pt: 0.0,
+        scale_percent: 100,
+        advance_tw: None,
+        raise_tw: 0,
+        box_size_pt: None,
+        space_advance_em: None,
+        compression_space_pt: None,
+    };
+    let runs: Vec<ShapeRun> = parts.iter().map(run).collect();
+    let shaped = Shaper::new()
+        .shape(&runs)
+        .expect("the fixture face shapes")
+        .with_portions(&vec![true; runs.len()]);
+    let room = shaped.break_lines(f64::INFINITY)[0].width_pt - over_pt;
+    let lines = shaped.break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION);
+    lines[0].text.split_whitespace().count()
+}
+
 #[test]
 fn a_wide_paragraph_end_never_squeezes() {
-    // L-WIDEEND (R-03, `sonda616.py`): a thread that gives every glyph of the
-    // last line 0.577 em, a quarter of the spaces included, leaves them
-    // natural; more text after the line does not.
-    let words = |wide: u16, tail: &str| {
-        let mut spec = tnr_face();
-        for glyph in &mut spec.glyphs {
-            if glyph.0.is_ascii_uppercase() {
-                glyph.1 = wide;
-            }
-        }
-        let shaped = shape_one(&spec, &format!("{}{tail}", ["ABCD"; 12].join(" ")));
-        // 48 letters and 11 spaces, 5 pt over the thread.
-        let room = f64::from(wide) * 0.012 * 48.0 + 33.0 - 5.0;
-        let lines = shaped.break_lines_justify_with(room, room, K_JUSTIFY_COMPRESSION);
-        lines[0].text.split_whitespace().count()
-    };
-    // 59 glyphs: 408.5 pt at 0.577 em. The threads are 407.8 and 410.7 with
-    // the 8.25 of the quarter.
-    assert_eq!(words(645, ""), 12);
-    assert_eq!(words(650, ""), 11);
-    assert_eq!(words(650, " ABCD ABCD"), 12);
+    // L-WIDEEND (R-03, `sonda616.py`, `sonda617.py`): a thread that gives
+    // every glyph of the last line half the height of a line, a quarter of
+    // the spaces included, leaves them natural.
+    let text = ["ABCD"; 12].join(" ");
+    let half_pt = f64::from(
+        shape_one(&tnr_face(), "A").break_lines(100.0)[0]
+            .metrics
+            .single_tw,
+    ) / 40.0;
+    // 48 letters and 11 spaces, 5 pt over the thread: 33 - 5 + 33 / 4.
+    let limit = (59.0 * half_pt - 36.25) / 48.0 / 12.0 * 1000.0;
+    assert_eq!(kept_words(limit as u16 - 2, &[&text], 5.0), 12);
+    assert_eq!(kept_words(limit as u16 + 2, &[&text], 5.0), 11);
+}
+
+#[test]
+fn only_the_last_portion_makes_a_paragraph_end_wide() {
+    // L-WIDEEND (`sonda618.py`): capitals past M are narrow here.
+    let wide = ["ABCD"; 6].join(" ");
+    let narrow = ["RSTU"; 6].join(" ");
+    let parts = |first: &str, last: &str| kept_words(900, &[&format!("{first} "), last], 5.0);
+    assert_eq!(parts(&wide, &narrow), 12);
+    assert_eq!(parts(&narrow, &wide), 11);
 }
 
 #[test]
