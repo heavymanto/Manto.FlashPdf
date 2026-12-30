@@ -145,6 +145,12 @@ fn the_postscript_names_read_their_family() {
         ("Courier-Bold", "Liberation Mono"),
         ("Helvetica-Bold", "Liberation Sans"),
         ("Arial-BoldMT", "Liberation Sans"),
+        ("Arial-ItalicMT", "Liberation Sans"),
+        ("Arial-BoldItalicMT", "Liberation Sans"),
+        ("Times-BoldItalic", "Liberation Serif"),
+        ("Helvetica-Oblique", "Liberation Sans"),
+        ("Helvetica-BoldOblique", "Liberation Sans"),
+        ("TimesNewRoman-Bold", "Liberation Serif"),
         ("ArialNarrow-Bold", "Liberation Sans"),
         ("ArialNarrow Bold", "Liberation Sans"),
     ] {
