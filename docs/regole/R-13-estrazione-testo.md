@@ -29,8 +29,8 @@ Non dal sorgente LibreOffice: dall'osservazione dell'**output del banco** (PDF g
 - L'estratto è la **sequenza dei paragrafi del `w:body` in ordine documentale**; ogni elemento
   porta **(stile, testo)**, dove lo stile è il `w:pStyle` del paragrafo (o la sua assenza).
 - **Testo del paragrafo** = concatenazione, nell'ordine documentale, dei contenuti dei run:
-  - `w:t` → i caratteri **tal quali**: nessun trim, `xml:space="preserve"` onorato
-    (gli spazi ai bordi dei run sono significativi: «Oggetto: » + «Preventivo…»);
+  - `w:t` con `xml:space="preserve"` → i caratteri **tal quali** (gli spazi ai bordi dei run sono significativi: «Oggetto: » +
+    «Preventivo…»); senza, gli spazi ai bordi non contano (errata del 30 dicembre 2026, L-XMLSPACE in fondo);
   - `w:tab` → **uno spazio**;
   - `w:br` e `w:cr` → **uno spazio**;
   - allowlist I-02 decisione 8 (`w:rsid*`, `w:proofErr`, `w:bookmarkStart/End`, …) →
@@ -206,3 +206,14 @@ il run `end` non contano (`sonda233.py` 36 casi su 36, `sonda234.py` 30 su 30). 
 **Lacuna:** nel **corpo** del documento mostriamo il valore memorizzato; LibreOffice lo ricalcola (nessun documento del corpus).
 
 Casi reali: L4-107, L5-227. Test: `docx-model/tests/hf_fields.rs`.
+
+## L-XMLSPACE: gli spazi ai bordi di un testo (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+**Errata del paragrafo 3** («nessun trim»). Conta l'`xml:space` più vicino, dell'elemento `w:t` o di uno che lo contiene (`w:r`, `w:p`):
+
+- **`preserve`**: gli spazi restano; una tabulazione scritta nel testo è una tabulazione, una fine riga è uno spazio;
+- **assente o `default`**: spazi, tabulazioni e fini riga ai due estremi non contano, anche se scritti come `&#32;` o in `CDATA`; quelli
+  all'interno valgono uno spazio ciascuno. Un `w:t` di soli spazi non scrive niente. Gli spazi unificatori e quelli tipografici restano.
+
+Evidenza: `sonda591.py`, 28 casi uguali entro 0,1 pt (prima 5). Documenti: L4-48, L5-200. Test: `docx-model/tests/xml_space.rs`. Tre
+prove di `parse.rs`, una di `revision_c19.rs` e una di `note_continuation.rs` avevano spazi ai bordi senza `preserve`: ora lo dichiarano.
