@@ -373,3 +373,13 @@ L5-119, L5-207. Test: `docx-model/tests/line_dash.rs`, `pdf-out/tests/vml_freefo
 - linee dentro un gruppo, griglie, assi e bordi dei grafici: sempre continue;
 - `cap` di una linea continua: sempre estremità piatte;
 - un riquadro senza testo e senza la metà VML non viene disegnato, tratteggiato o no.
+
+## Errata a L-TBLROW-112: i riquadri sopra il testo non allungano la riga (30 dicembre 2026)
+
+Un oggetto in una cella, ancorato in verticale ai margini, allunga una riga con altezza minima solo se il testo gli gira attorno (L4-112,
+una figura `wrapSquare`). Un riquadro o un disegno senza testo attorno la lascia com'è, con `layoutInCell` acceso o spento.
+
+Misure: `sonda596.py`, LibreOffice 26.2.7.3. Casi reali: L5-132 e L5-145, dove la scritta di sfondo apriva un buco di 288 pt.
+Test: `g3_inlinewps.rs`.
+
+**Lacuna**: il testo di un riquadro ancorato in una cella non viene ancora disegnato.
