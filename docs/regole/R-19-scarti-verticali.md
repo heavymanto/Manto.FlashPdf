@@ -142,3 +142,38 @@ Evidenza: `sonda580.py`, `sonda581.py` (modalità 15) e `sonda586.py` (modalità
 L4-108.
 **Lacune:** i filetti di **paragrafo** `outset` e `inset` restano una linea sola; un bordo singolo accanto a celle in rilievo in LibreOffice
 non si vede col proprio colore, da noi sì.
+
+## L-ROWEXCEPT — le proprietà di tabella ridefinite da una riga
+
+Misura: `sonda607.py` (60 su 60) e `sonda608.py` (31 su 31), LibreOffice 26.2.7.3.
+
+Una riga può portare un `w:tblPrEx` con bordi e margini diversi da quelli della tabella.
+
+- I lati `top`, `left`, `bottom` e `right` valgono per **ogni cella** della riga, anche per quelle interne:
+  `left` è il bordo sinistro di tutte, non solo della prima. Anche `none` conta, come in `w:tcBorders`.
+- `insideH` e `insideV` non disegnano nulla.
+- Un bordo dichiarato dalla cella (`w:tcBorders`) vince.
+- I margini (`w:tblCellMar`) vanno alle celle della riga lato per lato; vince `w:tcMar`.
+- Larghezza, allineamento e rientro (`w:tblW`, `w:jc`, `w:tblInd`) della sola riga non cambiano nulla.
+
+Ogni altra proprietà dell'eccezione (per esempio `w:tblCellSpacing`) resta segnalata come non supportata.
+Non misurato: la precedenza sui bordi condizionali dello stile di tabella (oggi vince l'eccezione).
+
+## L-WIDEBELOW — una cella larga sotto celle strette
+
+Misura: `sonda609.py`, forme `larga`, `due`, `due2` e `grid` (54 su 54).
+
+Il confine tra due righe si risolve colonna per colonna: ogni cella di sopra confronta il suo bordo basso
+con quello alto della cella che ha sotto. La riga lascia lo spazio del bordo più spesso tra tutti; ogni
+tratto si disegna solo sulle sue colonne, e i tratti partono dalla stessa altezza.
+
+## L-DOUBLEV — i bordi doppi verticali
+
+Misura: `sonda609.py`, forme `dfuori`, `dtutto`, `ddentro`, `dcella` e `dmisto` (30 su 30).
+
+Un bordo verticale doppio ha due tratti, ciascuno a una penna intera dal filo della colonna. Negli angoli di
+una cornice doppia il tratto esterno incontra l'esterno e l'interno l'interno; le linee interne della tabella
+si fermano al tratto interno.
+
+Lacuna dichiarata: dove si incrociano due bordi doppi **interni** LibreOffice interrompe i tratti nel
+quadratino dell'incrocio, noi li disegniamo continui (`dgriglia`: testo uguale, linee diverse di 1-2 pt).

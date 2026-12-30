@@ -736,6 +736,7 @@ fn parse_tr(
 ) -> Result<(TableRow, LeftOut), ModelError> {
     let mut row = TableRow::default();
     let mut left_out = LeftOut::default();
+    let mut exceptions = RowExceptions::default();
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -748,6 +749,9 @@ fn parse_tr(
                     }
                     "w:trPr" => {
                         parse_trpr(scanner, context, element_empty, &mut row, &mut left_out)?;
+                    }
+                    "w:tblPrEx" if !element_empty => {
+                        exceptions = parse_tblprex(scanner, context)?;
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
@@ -764,7 +768,71 @@ fn parse_tr(
             }
         }
     }
+    for cell in &mut row.cells {
+        exceptions.settle(cell);
+    }
     Ok((row, left_out))
+}
+
+/// The table properties one row redefines (law L-ROWEXCEPT, R-19).
+#[derive(Default)]
+struct RowExceptions {
+    borders: TableBorders,
+    cell_margins: CellMarginDecls,
+}
+
+impl RowExceptions {
+    /// Every cell of the row takes the four outer sides, whatever its
+    /// column, and the margins; what the cell declares wins. The inside
+    /// borders of the exceptions draw nothing (measured).
+    fn settle(&self, cell: &mut TableCell) {
+        for (own, side) in [
+            (&mut cell.borders.top, &self.borders.top),
+            (&mut cell.borders.left, &self.borders.left),
+            (&mut cell.borders.bottom, &self.borders.bottom),
+            (&mut cell.borders.right, &self.borders.right),
+        ] {
+            if own.is_none() {
+                own.clone_from(side);
+            }
+        }
+        let (own, row) = (&mut cell.cell_margins, &self.cell_margins);
+        own.top = own.top.or(row.top);
+        own.left = own.left.or(row.left);
+        own.bottom = own.bottom.or(row.bottom);
+        own.right = own.right.or(row.right);
+    }
+}
+
+/// One `w:tblPrEx`: the borders and the cell margins. The width, the
+/// alignment and the indent of a single row change nothing (measured).
+fn parse_tblprex(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+) -> Result<RowExceptions, ModelError> {
+    let mut exceptions = RowExceptions::default();
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(child) | Event::Empty(child) => match child.name().as_ref() {
+                "w:tblBorders" => {
+                    parse_tblborders(scanner, context, empty, &mut exceptions.borders)?;
+                }
+                "w:tblCellMar" => {
+                    parse_tblcellmar(scanner, context, empty, &mut exceptions.cell_margins)?;
+                }
+                "w:tblW" | "w:jc" | "w:tblInd" | "w:tblLayout" => scanner.skip_content(empty)?,
+                _ => {
+                    context.note_unsupported(Feature::Table);
+                    scanner.skip_content(empty)?;
+                }
+            },
+            Event::End(end) if end.name().as_ref() == "w:tblPrEx" => return Ok(exceptions),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
 }
 
 /// One `w:trPr` (T28c): the measured children fill the row, every
