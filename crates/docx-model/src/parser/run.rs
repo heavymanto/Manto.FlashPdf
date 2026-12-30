@@ -274,10 +274,11 @@ pub(crate) fn parse_run(
                     // so it flows exactly like `w:t`.
                     "w:t" | "w:delText" => {
                         if !empty {
+                            let preserved = scanner.preserves_blanks();
                             let text = collect_text(scanner, element.name().as_ref())?;
                             if content_flows(fields, context) {
                                 fields.mark_produced();
-                                run.content.push(RunContent::Text(text));
+                                push_text(&mut run.content, &text, preserved);
                             }
                         }
                     }
@@ -5416,9 +5417,7 @@ fn parse_vml_inset(raw: &str, position: &mut TextboxPosition) {
 
 /// The character data of a text element (`w:t` or `w:instrText`),
 /// entities unescaped and EOLs normalized per the XML version.
-/// R-13 par. 3: no trimming, ever - `xml:space` is honored by not
-/// touching the edges (the trailing space of "Oggetto: " is
-/// significant).
+/// Nothing is trimmed here: for a run text see [`push_text`].
 pub(crate) fn collect_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<String, ModelError> {
     let mut text = String::new();
     loop {
@@ -5439,6 +5438,26 @@ pub(crate) fn collect_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<S
         }
     }
     Ok(text)
+}
+
+/// L-XMLSPACE (R-13): the text of a `w:t`. Unless `xml:space` preserves
+/// them, the blanks at its ends do not count and the ones inside are
+/// spaces; preserved, a tab character is a tab and a line end a space.
+fn push_text(content: &mut Vec<RunContent>, text: &str, preserved: bool) {
+    const BLANKS: [char; 4] = [' ', '\t', '\n', '\r'];
+    if !preserved {
+        let inner = text.trim_matches(BLANKS);
+        content.push(RunContent::Text(inner.replace(['\t', '\n', '\r'], " ")));
+        return;
+    }
+    for (index, piece) in text.split('\t').enumerate() {
+        if index > 0 {
+            content.push(RunContent::Tab);
+        }
+        if !piece.is_empty() || text.is_empty() {
+            content.push(RunContent::Text(piece.replace(['\n', '\r'], " ")));
+        }
+    }
 }
 
 /// The outer shadow of an `a:effectLst`, when its color is a plain

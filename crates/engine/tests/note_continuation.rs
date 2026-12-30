@@ -134,7 +134,7 @@ fn compose(dir: &TempDir) -> engine::Composed {
                 concat!(
                     r#"<w:p><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/>"#,
                     r#"</w:rPr><w:footnoteReference w:id="{fid}"/></w:r>"#,
-                    r#"<w:r><w:t> r{fid}</w:t></w:r></w:p>"#,
+                    r#"<w:r><w:t xml:space="preserve"> r{fid}</w:t></w:r></w:p>"#,
                 ),
                 fid = fid,
             )),
