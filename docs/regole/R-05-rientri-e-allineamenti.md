@@ -139,6 +139,15 @@ stili sotto quello con l'elenco e dai docDefaults, **prima** che dal livello. Su
 
 Altrimenti vale il livello, come prima. Caso reale: L6-241, dove la prima riga di `Normal` sposta il numero di un elenco.
 
+**L-OWNLISTIND (30 dicembre 2026, `sonda564.py` e `sonda565.py`, 870 casi su 870).** Il `w:numId` nel paragrafo annulla il punto 2 solo in parte. Se il
+paragrafo dichiara anche un `w:ind` con almeno una voce (un `w:ind` vuoto non conta), le voci che lui non dichiara si prendono così:
+
+- prima riga (`firstLine`/`hanging`): dal livello se lì non è zero, altrimenti dagli stili;
+- `left`: dal livello se lì non è zero, altrimenti dagli stili; se il paragrafo dichiara `firstLine`, anche zero, vincono sempre gli stili.
+
+Uno zero scritto nel livello vale come non dichiarato. Uguale in modalità 14 e 15; `w:lvlOverride` e `w:legacy` non cambiano nulla
+(`sonda563.py`, 630 casi). Caso reale: L5-104, dove il pallino andava a capo più a destra e spostava le pagine seguenti.
+
 ### 4.7-bis I rientri si fondono voce per voce (L-INDMERGE, 28 dicembre 2026)
 
 Fra docDefaults, stili e paragrafo ogni voce di `w:ind` si eredita **da sola**: chi dichiara solo `left` conserva `right` e la prima riga ereditati.
