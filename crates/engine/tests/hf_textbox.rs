@@ -236,3 +236,57 @@ fn carrier_paragraph_keeps_its_pilcrow_line() {
         "the carrier's pilcrow line rides the ordinary part anchor"
     );
 }
+
+/// The box of `pict_textbox` in the line of its paragraph (no
+/// `position` in the style), 100 x 30 pt.
+fn box_in_line(text: &str) -> String {
+    pict_textbox(text).replace(SHAPE_STYLE, "width:100pt;height:30pt")
+}
+
+#[test]
+fn a_box_in_the_line_of_a_part_takes_its_room() {
+    // L-VMLINLINE (R-43, `sonda594.py`); carriers L5-132, L5-145.
+    let seat = |tag: &str, footer: bool, jc: &str| {
+        let shape = box_in_line("aaaa");
+        let inner = format!(
+            r#"<w:p><w:pPr><w:jc w:val="{jc}"/></w:pPr><w:r>{shape}</w:r></w:p><w:p><w:r>{RPR}<w:t>bb</w:t></w:r></w:p>"#
+        );
+        let spec = base(&["Corpo"]);
+        let spec = if footer {
+            spec.with_footer(&part("ftr", &inner))
+        } else {
+            spec.with_header(&part("hdr", &inner))
+        };
+        let composed = compose(&TempDir::new(tag), &spec);
+        let page = &composed.document.pages[0];
+        assert_eq!(page.textboxes.len(), 1);
+        let shape = &page.textboxes[0];
+        let mut lines: Vec<i32> = page
+            .lines
+            .iter()
+            .filter(|l| !l.runs.is_empty())
+            .map(|l| l.baseline_tw.get())
+            .collect();
+        lines.sort_unstable();
+        let line = if footer {
+            lines[lines.len() - 1]
+        } else {
+            lines[0]
+        };
+        (shape.x_tw.get(), shape.y_tw.get(), line)
+    };
+    // The header starts at 360, the box is 600 high and keeps 180 on its
+    // sides.
+    assert_eq!(
+        seat("hf-inline-h", false, "left"),
+        (900, 360, 360 + 600 + 176)
+    );
+    // The footer ends at 16478 with a line of 220.
+    assert_eq!(seat("hf-inline-f", true, "left"), (900, 16258 - 600, 16434));
+    // The text area is 10466 wide, the box 2000.
+    assert_eq!(
+        seat("hf-inline-c", false, "center").0,
+        720 + (10466 - 2000) / 2
+    );
+    assert_eq!(seat("hf-inline-r", false, "right").0, 720 + 10466 - 2180);
+}

@@ -373,3 +373,23 @@ L5-119, L5-207. Test: `docx-model/tests/line_dash.rs`, `pdf-out/tests/vml_freefo
 - linee dentro un gruppo, griglie, assi e bordi dei grafici: sempre continue;
 - `cap` di una linea continua: sempre estremità piatte;
 - un riquadro senza testo e senza la metà VML non viene disegnato, tratteggiato o no.
+
+## Errata a L-TBLROW-112: i riquadri sopra il testo non allungano la riga (30 dicembre 2026)
+
+Un oggetto in una cella, ancorato in verticale ai margini, allunga una riga con altezza minima solo se il testo gli gira attorno (L4-112,
+una figura `wrapSquare`). Un riquadro o un disegno senza testo attorno la lascia com'è, con `layoutInCell` acceso o spento.
+
+Misure: `sonda596.py`, LibreOffice 26.2.7.3. Casi reali: L5-132 e L5-145, dove la scritta di sfondo apriva un buco di 288 pt.
+Test: `g3_inlinewps.rs`.
+
+## L-CELLBOXTEXT — il testo di un riquadro ancorato in una cella (30 dicembre 2026)
+
+Il testo di un riquadro ancorato dentro una cella si compone come quello di un riquadro del corpo: stessi margini interni, stessa
+larghezza, stessa prima linea di base. Il riquadro resta dove lo mette L-ANCSHAPE-CELL e cresce con L-BOXGROW.
+
+Misure: `sonda596.py`, LibreOffice 26.2.7.3. Casi reali: L4-72, L5-132, L5-145, L7-66. Test: `cell_anchor_shape.rs`.
+
+**Lacune:** riquadri allineati con una parola chiave o in linea nella cella (L5-75); riquadri nelle celle di testate e piè di pagina;
+ancora verticale alla pagina in un riquadro moderno, che LibreOffice conta dal margine, e con `layoutInCell` acceso anche
+l'orizzontale dalla cella; margine interno sinistro di un riquadro VML senza bordo, 2,9 pt più stretto; riquadri inclinati; in L5-132 e
+L5-145 la scritta sta da 3 a 18 pt più in alto che in LibreOffice.

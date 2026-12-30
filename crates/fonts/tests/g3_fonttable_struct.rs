@@ -90,6 +90,7 @@ fn bench_park(tag: &str) -> TempDir {
         "Bodoni MT Black",
         "Calibri Light",
         "Footlight MT Light",
+        "Segoe UI Black",
         "Palace Script MT",
         "Arial Unicode MS",
     ] {
@@ -746,4 +747,84 @@ fn flat_row_swiss_voice_keeps_the_bold_class() {
         "Arial Black",
         "the swiss BOLD usage of a flat-row family reads Arial Black (M1)"
     );
+}
+
+/// L-FONTWEIGHT (R-10, `sonda593.py`): the bold usage outweighs a light
+/// name, whose words are more than `Light`, and a heavy name is a bold one.
+#[test]
+fn the_weight_of_a_missing_name_yields_to_bold() {
+    let dir = bench_park("ft-weight");
+    dir.write(
+        "c-segoe-italic.ttf",
+        &ttf(&FontSpec::new("Segoe UI Black", "Italic")),
+    );
+    let store = open_store(&dir);
+    let (plain, bold) = (
+        FontStyle::default(),
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
+    for (class, name, regular, heavy) in [
+        (
+            FontClass::Swiss,
+            "Zz Sans Light",
+            "Calibri Light",
+            "Arial Black",
+        ),
+        (
+            FontClass::Swiss,
+            "Zz Sans ExtraLight",
+            "Calibri Light",
+            "Arial Black",
+        ),
+        (
+            FontClass::Swiss,
+            "Zz Sans Semilight",
+            "Calibri Light",
+            "Arial Black",
+        ),
+        (
+            FontClass::Swiss,
+            "Zz Sans Heavy",
+            "Arial Black",
+            "Arial Black",
+        ),
+        (
+            FontClass::Roman,
+            "Zz Serif Light",
+            "Footlight MT Light",
+            "Bodoni MT Black",
+        ),
+        (
+            FontClass::Roman,
+            "Zz Serif UltraLight",
+            "Footlight MT Light",
+            "Bodoni MT Black",
+        ),
+        (
+            FontClass::Roman,
+            "Zz Serif Heavy",
+            "Bodoni MT Black",
+            "Bodoni MT Black",
+        ),
+    ] {
+        let voices = context_with_voices(vec![(name, Some(class), None)]);
+        let _guard = set_document_context(voices);
+        assert_eq!(selected_family(&store, name, plain), regular, "{name}");
+        assert_eq!(selected_family(&store, name, bold), heavy, "{name} bold");
+    }
+    // The heavy sans has an italic of its own.
+    let slanted = |bold| FontStyle { bold, italic: true };
+    for (name, bold) in [
+        ("Zz Sans", true),
+        ("Zz Sans Light", true),
+        ("Zz Sans Black", false),
+    ] {
+        let voices = context_with_voices(vec![(name, Some(FontClass::Swiss), None)]);
+        let _guard = set_document_context(voices);
+        let family = selected_family(&store, name, slanted(bold));
+        assert_eq!(family, "Segoe UI Black", "{name}");
+    }
 }

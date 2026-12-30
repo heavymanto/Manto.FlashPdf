@@ -1839,7 +1839,7 @@ fn parse_pict(
                             // `v:shape`, L-VMLRECT for the rect family).
                             // The subtree stays live: the textbox content
                             // is inside.
-                            let shape = open_shape_frame(scanner, element, &frames)?;
+                            let shape = open_shape_frame(scanner, element, &frames, dead_wrap)?;
                             frames.push(VmlFrame::Shape(Box::new(shape)));
                         } else {
                             // L-PICT round 6 (law L-PICT-FRAME): a
@@ -1849,7 +1849,7 @@ fn parse_pict(
                             // a fallback whose Choice owns the paint the
                             // bare frame is the VML twin - dead markup.
                             let top_level = frames.is_empty();
-                            let shape = open_shape_frame(scanner, element, &frames)?;
+                            let shape = open_shape_frame(scanner, element, &frames, dead_wrap)?;
                             if !dead_frame {
                                 emitted |=
                                     finish_shape(shape, run, context, suppress_images, top_level);
@@ -2662,6 +2662,8 @@ struct ShapeFrame {
     paragraphs: Vec<Paragraph>,
     image_rid: Option<String>,
     text_path: bool,
+    /// Whether it stands in the line of its paragraph.
+    in_line: bool,
     /// The WordArt a floating shape turns into with a `v:textpath`.
     word_art: Option<Box<Textbox>>,
 }
@@ -2675,6 +2677,7 @@ fn open_shape_frame(
     scanner: &Scanner<'_>,
     element: &BytesStart<'_>,
     frames: &[VmlFrame],
+    twin: bool,
 ) -> Result<ShapeFrame, ModelError> {
     // The Word defaults for the text insets (0.1in left and right,
     // 0.05in top and bottom): the `v:textbox/@inset` overrides.
@@ -2708,6 +2711,14 @@ fn open_shape_frame(
         // outer shape owns the anchor).
         Some(VmlFrame::Shape(_)) => {}
     }
+    // L-VMLINLINE (R-43): a shape that names no `position` is a character
+    // of its line; the twin of a Choice has its place from there.
+    let in_line = !twin
+        && frames.is_empty()
+        && style.as_ref().is_some_and(|style| {
+            let mut names = style.split(';').filter_map(|part| part.split_once(':'));
+            names.all(|(name, at)| name.trim() != "position" || at.trim() == "static")
+        });
     let word_art = match &style {
         Some(style) if frames.is_empty() => word_art_box(scanner, element, style, &position)?,
         _ => None,
@@ -2746,6 +2757,7 @@ fn open_shape_frame(
         paragraphs: Vec::new(),
         image_rid: None,
         text_path: false,
+        in_line,
         word_art,
     })
 }
@@ -3097,7 +3109,7 @@ fn parse_txbx_content(
 /// causa-3c twin geometry) while its `v:imagedata` members render
 /// nothing (LibreOffice renders only the Choice's pic).
 fn finish_shape(
-    shape: ShapeFrame,
+    mut shape: ShapeFrame,
     run: &mut Run,
     context: &ParseContext,
     suppress_images: bool,
@@ -3109,6 +3121,18 @@ fn finish_shape(
     {
         run.content.push(RunContent::WordArt(art));
         return true;
+    }
+    let has_text = !shape.blocks.is_empty() || !shape.paragraphs.is_empty();
+    if shape.in_line
+        && has_text
+        && !shape.text_path
+        && shape.position.width_tw > 0
+        && shape.position.height_tw > 0
+    {
+        // It keeps 9 pt on each side, like a VML picture.
+        let (side, none) = (Emu::new(114_300), Emu::new(0));
+        shape.position.inline = true;
+        shape.position.effect_extent = [side, none, side, none];
     }
     // L-PICT round 6 (law L-PICT-FRAME): a plain frame (no content,
     // painted) is an outline - the golden draws it as a path. L-VML-FILL:
@@ -4465,6 +4489,7 @@ fn collect_wpg_group(
                                 paragraphs: Vec::new(),
                                 image_rid: None,
                                 text_path: false,
+                                in_line: false,
                                 word_art: None,
                             }))];
                             let mut child = (0i64, 0i64, 0i64, 0i64);

@@ -421,3 +421,58 @@ fn an_inline_group_takes_its_room_in_the_line() {
         "the text starts under the group"
     );
 }
+
+/// A VML box without `position` in its style, 100 x 50 pt.
+fn vml_box(style: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:pict><v:rect style="{}width:100pt;height:50pt"><v:textbox>"#,
+            r#"<w:txbxContent><w:p><w:r><w:t>aa</w:t></w:r></w:p></w:txbxContent>"#,
+            r#"</v:textbox></v:rect></w:pict>"#
+        ),
+        style
+    )
+}
+
+#[test]
+fn a_vml_box_without_a_position_stands_in_the_line() {
+    // L-VMLINLINE (R-43, `sonda594.py`).
+    let below = |tag: &str, style: &str| {
+        let body = format!(
+            "{}<w:p><w:r><w:t>bb</w:t></w:r></w:p>",
+            shape_paragraph(&vml_box(style))
+        );
+        let composed = compose(tag, &body, &[]);
+        let page = &composed.document.pages[0];
+        assert_eq!(page.textboxes.len(), 1);
+        let shape = &page.textboxes[0];
+        let last = page.lines.iter().map(|line| line.baseline_tw.get()).max();
+        (shape.x_tw.get(), shape.y_tw.get(), last.expect("a line"))
+    };
+    let (x_tw, y_tw, last) = below("vml-inline", "");
+    assert_eq!((x_tw, y_tw), (TEXT_LEFT_TW + 180, TEXT_TOP_TW));
+    assert_eq!(last, TEXT_TOP_TW + 1000 + ASCENT_11PT_TW);
+    let (_, _, last) = below("vml-floating", "position:absolute;");
+    assert_eq!(last, TEXT_TOP_TW + STRUT_TW + ASCENT_11PT_TW);
+}
+
+#[test]
+fn a_box_over_the_text_does_not_stretch_its_row() {
+    // L-TBLROW-112 is for a wrapped picture (`sonda596.py`; L5-132, L5-145).
+    let below = |tag: &str, shape: &str| {
+        let body = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr>"#,
+                r#"<w:trPr><w:trHeight w:val="600"/></w:trPr><w:tc><w:p>{}<w:r><w:t>aa</w:t>"#,
+                r#"</w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>bb</w:t></w:r></w:p>"#
+            ),
+            shape
+        );
+        let composed = compose(tag, &body, &[]);
+        let lines = composed.document.pages[0].lines.iter();
+        lines.map(|line| line.baseline_tw.get()).max()
+    };
+    let place = "position:absolute;margin-top:150pt;mso-position-vertical-relative:margin;";
+    let shape = format!("<w:r>{}</w:r>", vml_box(place));
+    assert_eq!(below("row-box", &shape), below("row-plain", ""));
+}

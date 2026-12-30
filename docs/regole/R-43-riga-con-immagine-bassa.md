@@ -64,3 +64,21 @@ Misure: `sonda487` 40/40, `sonda489` 72/72, `sonda488`. Test: `g3_inlinewps.rs`.
 
 **Lacune**: forma dopo una tabulazione (L5-177), da noi va a capo; forma più bassa della riga seguita da testo, dove LibreOffice
 tiene l'altezza dello stile; membri di un gruppo centrato o dopo un testo, che restano a sinistra; celle, testate e piè di pagina.
+
+## L-VMLINLINE: riquadri VML in linea
+
+30 dicembre 2026, LibreOffice 26.2.7.3. Una forma VML con testo che nello stile non dichiara `position` (o dichiara `static`) è un
+carattere della riga, nel corpo, nelle testate e nei piè di pagina:
+
+- occupa l'altezza dichiarata, almeno la riga dello stile, e la larghezza dichiarata più 9 pt per lato, come le immagini VML;
+- il riquadro comincia 9 pt dopo l'inizio del suo posto; segue l'allineamento del paragrafo e il suo `before`;
+- `mso-fit-shape-to-text`, `w10:anchorlock`, riempimento e bordo non cambiano il posto.
+
+La copia VML di una forma con `mc:Choice` non c'entra: decide la `Choice`. Con `position:relative` vale la regola delle ancorate.
+
+Misure: `sonda594.py` (testate e piè di pagina) 0→54 su 78, `sonda595.py` (corpo) 2→13 su 16. Casi reali: L5-132, L5-144, L5-145.
+Test: `hf_textbox.rs`, `g3_inlinewps.rs`.
+
+**Lacune**: testo accanto al riquadro in testate e piè di pagina (resta la regola delle ancorate); celle, dove il testo del riquadro
+si perde come prima; segno di paragrafo più alto del riquadro; bordo spesso, che in LibreOffice abbassa il testo; testo che non entra,
+che LibreOffice nasconde; angoli tondi (0,6 pt).
