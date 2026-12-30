@@ -370,6 +370,22 @@ fn an_empty_paragraph_below_a_hidden_text_reads_no_fixed_pitch() {
             "{rule}: with text"
         );
     }
+    // The hidden text of a paragraph that stays does the same, blanks with it.
+    for rule in ["exact", "atLeast"] {
+        let own = plain("nn", &pitch(rule)).replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>");
+        assert_eq!(body(&own), natural, "{rule}: own");
+        let blank = own.replace(
+            "</w:p>",
+            r#"<w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>"#,
+        );
+        assert_eq!(body(&blank).last(), natural.last(), "{rule}: blank");
+        let shown = own.replace("</w:p>", "<w:r><w:t>c</w:t></w:r></w:p>");
+        assert_eq!(
+            body(&shown),
+            body(&plain("c", &pitch(rule))),
+            "{rule}: shown"
+        );
+    }
     let multiple = bare(&pitch("auto"));
     assert_eq!(body(&(hidden + &multiple)), body(&multiple));
 }
