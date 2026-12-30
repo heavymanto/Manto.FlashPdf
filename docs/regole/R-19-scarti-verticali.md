@@ -58,8 +58,7 @@ Vale allo stesso modo per i filetti di paragrafo, sopra e sotto, e per le righe 
 Prima il doppio di paragrafo occupava tre linee solo sopra, e se ne disegnava una sola.
 Misure: sonda77 (12 stili × 4 spessori). Test: `border_styles.rs`. Casi reali: L4-079, L4-086, L4-087, L4-103.
 
-Misurati ma non ancora fatti (tre documenti): `thinThickSmallGap` occupa la linea più 1,5 pt; `inset` e `outset`
-occupano due linee più 0,05 pt, una da 0,75 pt e l'altra di 0,35 pt più sottile della linea dichiarata.
+Misurato ma non ancora fatto: `thinThickSmallGap` occupa la linea più 1,5 pt. Per `inset` e `outset` vedi L-RELIEF, in fondo.
 
 ## 8. Misurato ma non ancora fatto
 
@@ -124,3 +123,22 @@ Evidenza, tutta uguale a LibreOffice: `sonda446.py` (144), `sonda447.py` (192), 
 Documenti: L4-085 e L4-137 da B ad A; meglio anche L4-149, L4-156, L5-172, L5-232. Test: `engine/tests/emptyrow_height.rs`.
 
 **Lacuna:** se il testo sta nella pagina per meno dello spessore del bordo sotto, LibreOffice porta giù la riga intera e noi la dividiamo.
+
+## L-RELIEF — bordi `outset` e `inset` di tabella (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente).
+
+Sia `w` la linea dichiarata in twip (L-PENTRUNC) e `g = max(w − 7, 1)`. Il bordo occupa `15 + 2g` twip: una linea **scura** di 15, un
+vuoto di `g` e una linea **chiara** di `g`. Tutto lo spazio conta nell'altezza delle righe, sotto la tabella e nel confronto fra due bordi
+sullo stesso lato (vince il più largo).
+
+- **Colori**: la chiara ha il colore dichiarato, la scura la metà di ogni componente. Con `auto` sono nere tutte e due.
+- **Ordine**: `outset` mette la scura prima (sopra, a sinistra), `inset` la chiara. Le verticali **interne** sono al contrario.
+- **Posto della tabella**: la mezza penna di L-HALFPEN e di L-CELLROOM (R-39) vale metà dello spazio **più 7 twip**, in ogni modalità.
+- `w:tblCellSpacing` non cambia nulla.
+
+Evidenza: `sonda580.py`, `sonda581.py` (modalità 15) e `sonda586.py` (modalità 14), nove spessori ciascuna, scarto massimo 0,15 pt per
+`sz=2`, zero da `sz=4` in su; `sonda583.py` (colori). Test: `border_styles.rs`. Codice: `engine/src/relief.rs`. Documenti: L4-48, L4-105,
+L4-108.
+**Lacune:** i filetti di **paragrafo** `outset` e `inset` restano una linea sola; un bordo singolo accanto a celle in rilievo in LibreOffice
+non si vede col proprio colore, da noi sì.
