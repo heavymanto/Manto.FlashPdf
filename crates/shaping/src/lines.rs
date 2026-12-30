@@ -341,7 +341,9 @@ impl ShapedText {
         };
         let room_pt = width_pt - self.width_between(start, from)
             + compression * self.counted_spaces_pt(start, end, end);
-        let one_word = !(from..end).any(|at| self.is_plain_space(at));
+        let one_word = !(from..end)
+            .skip_while(|&at| self.is_plain_space(at))
+            .any(|at| self.is_plain_space(at));
         room_pt > half_lines_pt(from, end) && (!one_word || width_pt > half_lines_pt(start, from))
     }
 

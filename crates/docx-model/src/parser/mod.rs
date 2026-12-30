@@ -615,12 +615,13 @@ impl<'a> Scanner<'a> {
     }
 
     /// Whether the run just read opens a new stretch of text. Only a
-    /// run with content counts; `plain` tells that it is text alone.
-    pub(crate) fn opens_portion(&mut self, plain: bool) -> bool {
+    /// run with content counts; `ends_in_text` tells that the next one may go on
+    /// from it.
+    pub(crate) fn opens_portion(&mut self, ends_in_text: bool) -> bool {
         let declared = Some(self.portions.declared.finish());
         let opens = self.portions.divided || self.portions.last != declared;
         self.portions.last = declared;
-        self.portions.divided = !plain;
+        self.portions.divided = !ends_in_text;
         opens
     }
 

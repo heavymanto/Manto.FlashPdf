@@ -20226,10 +20226,12 @@ fn continuation_lines(
 /// Breaks the text after a tab (law L-TABSQUEEZE, R-03): the line of the
 /// tab keeps its natural spaces, the following ones read the justified
 /// budget of the paragraph. When that first line joins more than one format
-/// the budget still decides its last word (law L-TABOVER, R-03).
+/// the budget still decides its last word (law L-TABOVER, R-03): `opens`
+/// tells which shaped runs begin one.
 fn break_after_tab(
     walk: &Walk<'_>,
     shaped: &ShapedText,
+    opens: &[bool],
     first_width_pt: f64,
     rest_width_pt: f64,
 ) -> Vec<shaping::Line> {
@@ -20240,7 +20242,10 @@ fn break_after_tab(
     };
     let joins_formats = |line: &shaping::Line| {
         let run_at = |index: usize| shaped.glyph(index).run;
-        (line.glyph_start..line.glyph_end).any(|index| run_at(index) != run_at(line.glyph_start))
+        (line.glyph_start + 1..line.glyph_end).any(|index| {
+            let run = run_at(index);
+            run != run_at(index - 1) && opens.get(run).copied().unwrap_or(false)
+        })
     };
     let mut lines = broken(compression);
     match lines.first_mut() {
@@ -20562,6 +20567,13 @@ fn tab_segment(
         let (post_shape_runs, post_blank_blocked, post_no_break, post_line_runs, post_marks) =
             walk.runs(post_chunks, table)?;
         let mut post: Option<(ShapedText, shaping::Line)> = None;
+        // The shaper leaves the empty runs out.
+        let post_opens: Vec<bool> = post_shape_runs
+            .iter()
+            .zip(&post_no_break)
+            .filter(|(run, _)| !run.text.is_empty())
+            .map(|(_, flags)| flags.opens)
+            .collect();
         if !post_shape_runs.is_empty() {
             let shaped = walk.shape(&post_shape_runs, &post_blank_blocked, &post_no_break)?;
             let broken = shaped
@@ -20700,6 +20712,7 @@ fn tab_segment(
                 let broken = break_after_tab(
                     walk,
                     shaped,
+                    &post_opens,
                     avail_first_pt.max(1.0),
                     f64::from(cont_width_tw) / 20.0,
                 );
@@ -20746,6 +20759,7 @@ fn tab_segment(
                     let reserved = break_after_tab(
                         walk,
                         shaped,
+                        &post_opens,
                         reserve_room_pt.max(1.0),
                         f64::from(cont_width_tw) / 20.0,
                     );
@@ -20934,7 +20948,7 @@ fn tab_segment(
                 let room_pt = f64::from(cur_flow.box_width_tw - (pen_tw - box_left_tw)) / 20.0;
                 let cont_pt = f64::from(cont_width_tw) / 20.0;
                 let broken = if post_width_pt > room_pt {
-                    break_after_tab(walk, shaped, room_pt.max(1.0), cont_pt)
+                    break_after_tab(walk, shaped, &post_opens, room_pt.max(1.0), cont_pt)
                 } else {
                     Vec::new()
                 };

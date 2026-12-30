@@ -536,4 +536,6 @@ fn a_tab_line_of_two_formats_runs_past_the_margin() {
     // Past the quarter, and in one format, the word wraps.
     assert_eq!(line_ends(red, "", 290).0, 2);
     assert_eq!(line_ends("", "", 200).0, 2);
+    // Runs that only differ in what draws nothing are one format.
+    assert_eq!(line_ends("<w:noProof/>", "", 200).0, 2);
 }
