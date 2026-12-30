@@ -7776,8 +7776,7 @@ fn ptab_hf_line(
     let (mut flow, mut composed) = if pre.is_empty() {
         walk.pilcrow(table)?
     } else {
-        let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) =
-            walk.runs(&pre, table)?;
+        let (shape_runs, blank_blocked, no_break, line_runs, marks) = walk.runs(&pre, table)?;
         if shape_runs.is_empty() {
             walk.pilcrow(table)?
         } else {
@@ -7789,7 +7788,7 @@ fn ptab_hf_line(
                 .ok_or_else(|| {
                     EngineError::Incoherent("the ptab pre produced no line".to_string())
                 })?;
-            walk.line(&shaped, &broken, &line_runs, &checkboxes, None, table)?
+            walk.line(&shaped, &broken, &line_runs, &marks, None, table)?
         }
     };
     let mut metrics = flow.metrics;
@@ -7804,7 +7803,7 @@ fn ptab_hf_line(
     }
     let box_width_tw = walk.box_width_tw;
     for (alignment, post_chunks) in groups {
-        let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) =
+        let (shape_runs, blank_blocked, no_break, line_runs, marks) =
             walk.runs(&post_chunks, table)?;
         if shape_runs.is_empty() {
             continue;
@@ -7821,14 +7820,7 @@ fn ptab_hf_line(
         } else {
             (box_width_tw - width_tw) / 2
         };
-        let start = push_post(
-            &mut composed,
-            table,
-            &shaped,
-            &broken,
-            &line_runs,
-            &checkboxes,
-        )?;
+        let start = push_post(&mut composed, table, &shaped, &broken, &line_runs, &marks)?;
         composed.anchors.push(LineAnchor {
             glyph_index: start,
             x_offset_tw,
@@ -8247,6 +8239,9 @@ fn compose_hf_lines(
         /// L-PARTFRAME: the paragraph's `w:framePr` when it leaves the
         /// flow of the part; its lines then take no stack line.
         frame: Option<docx_model::FrameProps>,
+        /// L-PARTEXTRA (R-33): the standard line a multiple spacing adds
+        /// to below the last line.
+        lead_single_tw: i32,
         /// G3 (law L-LN3-bis): whether this paragraph's lines join
         /// the hf numbering (the pStyle discriminant, computed
         /// once here where the styles closure is at hand).
@@ -8463,6 +8458,7 @@ fn compose_hf_lines(
                         border: None,
                         border_top: None,
                         frame: None,
+                        lead_single_tw: 0,
                         // A table group's cell lines stay out of the
                         // hf numbering (an unmeasured shape, zero
                         // instances in the park).
@@ -8561,6 +8557,7 @@ fn compose_hf_lines(
             border: drawn_rule(&resolved.border_bottom),
             border_top: drawn_rule(&resolved.border_top),
             frame: block_frame,
+            lead_single_tw: part_lead_single_tw(styles, paragraph),
             numbered,
         });
         // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
@@ -9125,7 +9122,7 @@ fn compose_hf_lines(
                 continue;
             }
             let chunks = mirror_tabs(&segment.chunks);
-            let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) =
+            let (shape_runs, blank_blocked, no_break, line_runs, marks) =
                 walk.runs(&chunks, table)?;
             let shaped = if shape_runs.is_empty() {
                 None
@@ -9150,7 +9147,7 @@ fn compose_hf_lines(
                     } else {
                         for line in &broken {
                             let (flow, placed) =
-                                walk.line(shaped, line, &line_runs, &checkboxes, None, table)?;
+                                walk.line(shaped, line, &line_runs, &marks, None, table)?;
                             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                         }
                     }
@@ -9279,7 +9276,12 @@ fn compose_hf_lines(
             let (last_extra, last_after) = match &stack[last] {
                 StackUnit::Line(inner) => {
                     let (rhythm, flow, _) = &**inner;
-                    let extra = trailing_extra_tw(rhythms[*rhythm].rule, &flow.metrics);
+                    let ParaRhythm {
+                        rule,
+                        lead_single_tw,
+                        ..
+                    } = rhythms[*rhythm];
+                    let extra = part_extra_tw(rule, &flow.metrics, lead_single_tw);
                     (extra, rhythms[*rhythm].after_tw.max(0))
                 }
                 StackUnit::Table(_) => (0, 0),
@@ -9315,15 +9317,16 @@ fn compose_hf_lines(
         // line=360 auto`) left the body pinned at the bare margin -
         // LibreOffice pushes it below `anchor + before + line box +
         // after` = 1282 tw (the uniform dy -21.2 pt of the bisect).
-        // The extra is `trunc((line - 240) / 240 * single)` of the
-        // last line, exactly where `line_advance_tw` puts it. The
+        // The extra is `trunc((line - 240) / 240 * single)` of a
+        // standard line (L-PARTEXTRA), below the last one. The
         // `before` arrives with the baselines
         // (L-HEADER-BEFORE). A table group reads 0 on both
         // terms (its rhythm carries `before 0`, `Exact 0`).
         HfKind::Header => {
             let last_extra = match stack.last() {
                 Some(StackUnit::Line(inner)) => {
-                    trailing_extra_tw(rhythms[inner.0].rule, last_metrics)
+                    let rhythm = &rhythms[inner.0];
+                    part_extra_tw(rhythm.rule, last_metrics, rhythm.lead_single_tw)
                 }
                 _ => 0,
             };
@@ -9407,7 +9410,11 @@ fn compose_hf_lines(
                 }
                 if let Some(border) = rhythms[rhythm].border.as_ref().filter(|_| trails[j] > 0) {
                     let below_tw = descent_tw(&flow.metrics)
-                        + trailing_extra_tw(rhythms[rhythm].rule, &flow.metrics);
+                        + part_extra_tw(
+                            rhythms[rhythm].rule,
+                            &flow.metrics,
+                            rhythms[rhythm].lead_single_tw,
+                        );
                     rule(
                         border,
                         baselines[j] + below_tw + round_twips(border.space_pt as f64),
@@ -13960,7 +13967,7 @@ impl Walk<'_> {
         let mut blank_blocked = Vec::new();
         let mut no_break = Vec::new();
         let mut line_runs = Vec::new();
-        let mut checkboxes: CheckBoxRuns = Vec::new();
+        let mut marks = RunMarks::default();
         let mut last_run: Option<&Run> = None;
         let mut last_class = None;
         for chunk in chunks {
@@ -14030,7 +14037,7 @@ impl Walk<'_> {
                     zero_ink: true,
                     glyph_scale: 1.0,
                 });
-                checkboxes.push((
+                marks.checkboxes.push((
                     line_runs.len() - 1,
                     CheckBoxGeom {
                         dx_tw: 25,
@@ -14263,6 +14270,9 @@ impl Walk<'_> {
                             opens: std::mem::take(&mut opens),
                             hyphen: None,
                         });
+                        if chunk.field {
+                            marks.fields.push(line_runs.len());
+                        }
                         line_runs.push(LineRun {
                             font: font_index,
                             size_pt: segment_size,
@@ -14362,6 +14372,9 @@ impl Walk<'_> {
                     opens: std::mem::take(&mut opens),
                     hyphen,
                 });
+                if chunk.field {
+                    marks.fields.push(line_runs.len());
+                }
                 line_runs.push(LineRun {
                     font: font_index,
                     size_pt: run_size_pt,
@@ -14379,7 +14392,7 @@ impl Walk<'_> {
                 });
             }
         }
-        Ok((shape_runs, blank_blocked, no_break, line_runs, checkboxes))
+        Ok((shape_runs, blank_blocked, no_break, line_runs, marks))
     }
 
     /// The resolved placement of the tab run (T18c): the face that
@@ -14447,7 +14460,7 @@ impl Walk<'_> {
         shaped: &ShapedText,
         broken_line: &shaping::Line,
         line_runs: &[LineRun],
-        checkboxes: &CheckBoxRuns,
+        marks: &RunMarks,
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
@@ -14457,7 +14470,7 @@ impl Walk<'_> {
         // mark per glyph of a checkbox run (the run owns exactly one
         // synthetic NBSP), carrying the square geometry the placement
         // reads back at the atom's pen.
-        let marks = checkbox_marks(&glyphs, 0, 0, checkboxes);
+        let boxes = checkbox_marks(&glyphs, 0, 0, marks);
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
             None => (self.box_left_tw, self.box_width_tw),
@@ -14501,9 +14514,9 @@ impl Walk<'_> {
                 uses,
                 images: Vec::new(),
                 math: Vec::new(),
-                checkboxes: marks,
+                checkboxes: boxes,
                 width_pt: broken_line.width_pt,
-                centre_pt: Some(broken_line.centre_pt),
+                centre_pt: Some(line_end_pt(shaped, broken_line, marks)),
             },
         ))
     }
@@ -16408,6 +16421,8 @@ struct Chunk<'a> {
     /// point of R-03. `Walk::runs` passes the flag to the shaper
     /// parallel to the shape runs (the `blank_blocked` pattern).
     no_break_hyphen: bool,
+    /// The chunk is the value of a field of a part (L-ENDFIELD, R-05).
+    field: bool,
 }
 
 /// The square geometry of one checkbox run (G3, law L-FORMCHECK):
@@ -16438,12 +16453,42 @@ impl Chunk<'_> {
             && self.image_slot.is_none()
             && self.checkbox.is_none()
             && self.sdt_edge.is_none()
+            && !self.field
     }
 }
 
-/// The checkbox runs of one walk (G3, law L-FORMCHECK): the geometry
-/// keyed by the run index of [`Walk::runs`]'s output.
-type CheckBoxRuns = Vec<(usize, CheckBoxGeom)>;
+/// The marked runs of one walk, by the run index of [`Walk::runs`]'s
+/// output: the geometry of the checkboxes (G3, law L-FORMCHECK).
+#[derive(Default)]
+struct RunMarks {
+    checkboxes: Vec<(usize, CheckBoxGeom)>,
+    /// The runs that hold the value of a field (L-ENDFIELD, R-05).
+    fields: Vec<usize>,
+}
+
+/// The width an alignment reads of a line that ends the paragraph: the
+/// blanks at its end hang (L-ENDHANG), but the first one right after a
+/// field counts, without the room of an italic end (L-ENDFIELD, R-05).
+fn line_end_pt(shaped: &ShapedText, line: &shaping::Line, marks: &RunMarks) -> f64 {
+    if line.break_kind != BreakKind::ParagraphEnd {
+        return line.centre_pt;
+    }
+    let blank = |index: &usize| {
+        let cluster = shaped.glyph(*index).cluster;
+        !cluster.is_empty() && cluster.chars().all(|c| c == ' ')
+    };
+    let glyphs = line.glyph_start..line.glyph_end;
+    let blanks = glyphs.clone().rev().take_while(blank).count();
+    let end = glyphs.end - blanks;
+    if blanks == 0 || end == glyphs.start || !marks.fields.contains(&shaped.glyph(end - 1).run) {
+        return line.centre_pt;
+    }
+    let hanging = end + 1..glyphs.end;
+    line.width_pt
+        - hanging
+            .map(|index| shaped.glyph(index).advance_pt)
+            .sum::<f64>()
+}
 
 /// The marks of the checkbox atoms among `glyphs`, which start at
 /// `glyph_base` of their line and whose run indices start at `run_base`
@@ -16452,13 +16497,14 @@ fn checkbox_marks(
     glyphs: &[LineGlyph],
     glyph_base: usize,
     run_base: usize,
-    checkboxes: &CheckBoxRuns,
+    marks: &RunMarks,
 ) -> Vec<CheckBoxMark> {
     glyphs
         .iter()
         .enumerate()
         .filter_map(|(index, glyph)| {
-            checkboxes
+            marks
+                .checkboxes
                 .iter()
                 .find(|(run, _)| *run + run_base == glyph.run)
                 .map(|(_, geom)| CheckBoxMark {
@@ -16539,7 +16585,7 @@ type RunsOutput = (
     Vec<bool>,
     Vec<RunFlags>,
     Vec<LineRun>,
-    CheckBoxRuns,
+    RunMarks,
 );
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
@@ -17225,6 +17271,7 @@ fn segments_with<'a>(
                             sdt_edge: None,
                             sdt_blocked: false,
                             no_break_hyphen: false,
+                            field: false,
                         });
                 }
                 // L-CELLBREAK (R-40): a cell knows no page break.
@@ -17270,6 +17317,7 @@ fn segments_with<'a>(
                             sdt_edge: None,
                             sdt_blocked: false,
                             no_break_hyphen: false,
+                            field: false,
                         });
                 }
                 // G3 (lotto 19, law L-NOBREAKHYPHEN): the element is
@@ -17295,6 +17343,7 @@ fn segments_with<'a>(
                             sdt_edge: None,
                             sdt_blocked: false,
                             no_break_hyphen: true,
+                            field: false,
                         });
                 }
                 // G3 (law L-SDT-ROOM): the boundary marker is a
@@ -17318,6 +17367,7 @@ fn segments_with<'a>(
                             sdt_edge: Some(*open),
                             sdt_blocked: false,
                             no_break_hyphen: false,
+                            field: false,
                         });
                 }
                 // DOCX-NEW causa 3a (law L-PTAB): the positional
@@ -17342,6 +17392,7 @@ fn segments_with<'a>(
                             sdt_edge: None,
                             sdt_blocked: false,
                             no_break_hyphen: false,
+                            field: false,
                         });
                 }
                 // DOCX-NEW causa 8 (law L-SYM): the symbol character
@@ -17369,6 +17420,7 @@ fn segments_with<'a>(
                                 sdt_edge: None,
                                 sdt_blocked: false,
                                 no_break_hyphen: false,
+                                field: false,
                             });
                     }
                 }
@@ -17395,6 +17447,7 @@ fn segments_with<'a>(
                             sdt_edge: None,
                             sdt_blocked: false,
                             no_break_hyphen: false,
+                            field: false,
                         });
                 }
                 // L-COLW: an explicit column break ends the column - the
@@ -17451,6 +17504,7 @@ fn segments_with<'a>(
                                 sdt_edge: None,
                                 sdt_blocked: false,
                                 no_break_hyphen: false,
+                                field: true,
                             });
                     }
                 }
@@ -17480,6 +17534,7 @@ fn segments_with<'a>(
                                 sdt_edge: None,
                                 sdt_blocked: false,
                                 no_break_hyphen: false,
+                                field: false,
                             });
                     }
                 }
@@ -17502,6 +17557,7 @@ fn segments_with<'a>(
                                 sdt_edge: None,
                                 sdt_blocked: false,
                                 no_break_hyphen: false,
+                                field: false,
                             });
                     }
                 }
@@ -17539,6 +17595,7 @@ fn segments_with<'a>(
                                 sdt_edge: None,
                                 sdt_blocked: false,
                                 no_break_hyphen: false,
+                                field: false,
                             });
                         continue;
                     }
@@ -17712,6 +17769,7 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     // tab portion does (probe 1 S4).
                     sdt_blocked: chunk.sdt_blocked,
                     no_break_hyphen: false,
+                    field: false,
                 }
             } else {
                 chunk.clone()
@@ -19302,6 +19360,27 @@ fn trailing_extra_tw(rule: LineRule, metrics: &LineMetrics) -> i32 {
     }
 }
 
+/// [`trailing_extra_tw`] in a header or footer: a multiple spacing adds its
+/// share of a standard line, not of the text (law L-PARTEXTRA, R-33). An
+/// image line already holds its own (L-HFTRAIL).
+fn part_extra_tw(rule: LineRule, metrics: &LineMetrics, lead_single_tw: i32) -> i32 {
+    match rule {
+        LineRule::Auto { line } if line >= 240 && metrics.single_tw > 0 => {
+            (f64::from(line - 240) / 240.0 * f64::from(lead_single_tw)).trunc() as i32
+        }
+        _ => trailing_extra_tw(rule, metrics),
+    }
+}
+
+/// The standard line of a header or footer paragraph: at the size of its
+/// style, or of its mark when it holds no text (law L-PARTEXTRA, R-33).
+fn part_lead_single_tw(styles: &Styles, paragraph: &Paragraph) -> i32 {
+    let empty = paragraph.runs.iter().all(|run| run.content.is_empty());
+    let mark = paragraph.mark.as_ref().filter(|_| empty);
+    let probe = mark.cloned().unwrap_or_default();
+    standard_single_tw(styles, &Default::default(), paragraph, &probe)
+}
+
 /// Where a line of `next` metrics starts below the ones a paragraph has
 /// already, from the top of the paragraph (law L-HRULE, R-17).
 fn rule_line_top_tw(lines: &[LineFlow], next: &LineMetrics, rule: &LineRule) -> i32 {
@@ -19376,7 +19455,7 @@ fn compose_segment_bands(
     drops: &mut Vec<(usize, i32)>,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
     let tail_glue = walk.tail_glue(final_flow);
-    let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) = walk.runs(chunks, table)?;
+    let (shape_runs, blank_blocked, no_break, line_runs, marks) = walk.runs(chunks, table)?;
     let Some(shaped) = (if shape_runs.is_empty() {
         None
     } else {
@@ -19462,7 +19541,7 @@ fn compose_segment_bands(
                                 &shaped,
                                 line,
                                 &line_runs,
-                                &checkboxes,
+                                &marks,
                                 Some(&side_box),
                                 table,
                             )?);
@@ -19557,14 +19636,7 @@ fn compose_segment_bands(
                     })
                 }
             };
-            pairs.push(walk.line(
-                &shaped,
-                line,
-                &line_runs,
-                &checkboxes,
-                line_box.as_ref(),
-                table,
-            )?);
+            pairs.push(walk.line(&shaped, line, &line_runs, &marks, line_box.as_ref(), table)?);
             bands.land(eff);
         }
         match switched {
@@ -19620,7 +19692,7 @@ fn compose_turning_segment(
         }
     };
     let tail_glue = walk.tail_glue(final_flow);
-    let (shape_runs, blank_blocked, no_break, line_runs, checkboxes) = walk.runs(chunks, table)?;
+    let (shape_runs, blank_blocked, no_break, line_runs, marks) = walk.runs(chunks, table)?;
     let shaped = if shape_runs.is_empty() {
         None
     } else {
@@ -19670,7 +19742,7 @@ fn compose_turning_segment(
                     } else {
                         turned.map(|(_, turned)| turned)
                     };
-                    pairs.push(walk.line(shaped, line, &line_runs, &checkboxes, first, table)?);
+                    pairs.push(walk.line(shaped, line, &line_runs, &marks, first, table)?);
                 }
             }
         }
@@ -19759,7 +19831,7 @@ fn continuation_lines(
     shaped: &ShapedText,
     rest: &[shaping::Line],
     alignment: Alignment,
-    (line_runs, line_checkboxes): (&[LineRun], &CheckBoxRuns),
+    (line_runs, line_marks): (&[LineRun], &RunMarks),
     (left_tw, width_tw): (i32, i32),
     table: &mut FontTable,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
@@ -19768,14 +19840,14 @@ fn continuation_lines(
         let runs = drawn_runs(shaped, line, line_runs);
         let (glyphs, actual, uses) = collect_glyphs(shaped, line, 0, &runs, table)?;
         let composed = ComposedLine {
-            centre_pt: Some(line.centre_pt),
+            centre_pt: Some(line_end_pt(shaped, line, line_marks)),
             alignment,
             last_line: index + 1 == rest.len(),
             compressed: line.compressed,
             marker: None,
             anchors: Vec::new(),
             runs,
-            checkboxes: checkbox_marks(&glyphs, 0, 0, line_checkboxes),
+            checkboxes: checkbox_marks(&glyphs, 0, 0, line_marks),
             glyphs,
             actual,
             uses,
@@ -20009,6 +20081,9 @@ fn tab_segment(
     // L-TABROW: the metrics of the current line's tabs: its height when
     // it carries no text and another line follows.
     let mut tab_row: Option<LineMetrics> = None;
+    // L-ENDHANG (R-05): what the end of the line leaves out of the width
+    // its alignment reads.
+    let mut hang_pt = 0.0;
     let mut group_index = 0;
     while group_index < groups.len() {
         let (tab_chunk, post_chunks) = &groups[group_index];
@@ -20117,7 +20192,7 @@ fn tab_segment(
         // The post: shaped unbreakable (the marker pattern). The
         // glyphs push after the leader - the ink order is pre,
         // leader, post.
-        let (post_shape_runs, post_blank_blocked, post_no_break, post_line_runs, post_checkboxes) =
+        let (post_shape_runs, post_blank_blocked, post_no_break, post_line_runs, post_marks) =
             walk.runs(post_chunks, table)?;
         let mut post: Option<(ShapedText, shaping::Line)> = None;
         if !post_shape_runs.is_empty() {
@@ -20180,6 +20255,7 @@ fn tab_segment(
                 };
                 if !metrics_flushed {
                     cur_composed.width_pt = pen_pt;
+                    cur_composed.centre_pt = Some(pen_pt);
                 }
                 metrics_flushed = true;
                 tab_row = Some(own);
@@ -20222,9 +20298,15 @@ fn tab_segment(
         // The aligned placement needs a stop right of the pen whose
         // post start the pen has not passed; everything else
         // degenerates to the zero-advance glue.
+        // L-ENDHANG (R-05): the blanks that end the paragraph hang.
+        let ends = group_index + 1 == groups.len() && walk.alignment != Alignment::Justify;
+        let end_width_pt = match &post {
+            Some((shaped, line)) if ends => line_end_pt(shaped, line, &post_marks),
+            _ => post_width_pt,
+        };
         let aligned = right_stop.and_then(|stop| {
             let stop_x_tw = margin_left_tw + stop.position.get();
-            let post_start_tw = stop_x_tw - round_twips(post_width_pt);
+            let post_start_tw = stop_x_tw - round_twips(end_width_pt);
             (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
         });
         // L-CELLTAB (R-34): a nearer center or right stop serves first.
@@ -20235,6 +20317,7 @@ fn tab_segment(
             let nearer = |stop: TabStop| stop.position.get() < left.position.get();
             !center_stop.is_some_and(nearer) && !aligned.is_some_and(|(_, _, stop)| nearer(stop))
         });
+        let by_right = left_stop.is_none() && center_stop.is_none() && aligned.is_some();
         if let Some(stop) = left_stop {
             let stop_x_tw = margin_left_tw + stop.position.get();
             if let Some((shaped, _unbroken)) = &post {
@@ -20271,6 +20354,7 @@ fn tab_segment(
                     cur_composed.last_line = false;
                     cur_flow.metrics = line_metrics;
                     cur_composed.width_pt = pen_pt;
+                    cur_composed.centre_pt = Some(pen_pt);
                     metrics_flushed = true;
                     mark = None;
                     moved = true;
@@ -20337,7 +20421,7 @@ fn tab_segment(
                         };
                         let (glyphs, spans, uses) =
                             collect_glyphs(shaped, line, 0, &post_runs, table)?;
-                        cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_checkboxes);
+                        cont.checkboxes = checkbox_marks(&glyphs, 0, 0, &post_marks);
                         cont.glyphs = glyphs;
                         cont.actual = spans;
                         cont.uses = uses;
@@ -20391,7 +20475,7 @@ fn tab_segment(
                         shaped,
                         first,
                         &post_line_runs,
-                        &post_checkboxes,
+                        &post_marks,
                     )?;
                     cur_composed.anchors.push(LineAnchor {
                         glyph_index: start,
@@ -20420,7 +20504,7 @@ fn tab_segment(
                             shaped,
                             rest,
                             cur_composed.alignment,
-                            (&post_line_runs, &post_checkboxes),
+                            (&post_line_runs, &post_marks),
                             (cont_left_tw, cont_width_tw),
                             table,
                         )?;
@@ -20496,14 +20580,18 @@ fn tab_segment(
                 // The blanks that end the paragraph hang, unless justified.
                 let ends =
                     group_index + 1 == groups.len() && cur_composed.alignment != Alignment::Justify;
-                let start_tw = start_of(if ends { line.centre_pt } else { line.width_pt });
+                let start_tw = start_of(if ends {
+                    line_end_pt(shaped, line, &post_marks)
+                } else {
+                    line.width_pt
+                });
                 let start = push_post(
                     cur_composed,
                     table,
                     shaped,
                     line,
                     &post_line_runs,
-                    &post_checkboxes,
+                    &post_marks,
                 )?;
                 cur_composed.anchors.push(LineAnchor {
                     glyph_index: start,
@@ -20517,7 +20605,7 @@ fn tab_segment(
                         shaped,
                         rest,
                         cur_composed.alignment,
-                        (&post_line_runs, &post_checkboxes),
+                        (&post_line_runs, &post_marks),
                         (cont_left_tw, cont_width_tw),
                         table,
                     )?;
@@ -20606,7 +20694,7 @@ fn tab_segment(
                             shaped,
                             line,
                             &post_line_runs,
-                            &post_checkboxes,
+                            &post_marks,
                         )?;
                         cur_composed.anchors.push(LineAnchor {
                             glyph_index: start,
@@ -20638,7 +20726,7 @@ fn tab_segment(
                                 shaped,
                                 line,
                                 &post_line_runs,
-                                &post_checkboxes,
+                                &post_marks,
                             )?;
                             cur_composed.anchors.push(LineAnchor {
                                 glyph_index: start,
@@ -20660,7 +20748,7 @@ fn tab_segment(
                                 shaped,
                                 line,
                                 &post_line_runs,
-                                &post_checkboxes,
+                                &post_marks,
                             )?;
                             cur_composed.anchors.push(LineAnchor {
                                 glyph_index: start,
@@ -20702,6 +20790,14 @@ fn tab_segment(
                 }
             }
         }
+        // A right stop leaves the pen at the end of the ink already; the
+        // blanks after a tab count when nothing else follows it.
+        let blank = post_chunks.iter().all(|chunk| chunk.text.trim().is_empty());
+        hang_pt = if by_right || blank || !wrapped_conts.is_empty() {
+            0.0
+        } else {
+            post_width_pt - end_width_pt
+        };
         // The line's metrics write-back: the pre line's accumulator
         // until the flow moves, the cursor line's own afterwards
         // (the moved iteration flushed the pre line inside the EOFL
@@ -20742,6 +20838,10 @@ fn tab_segment(
             .expect("compose_segment returns at least the pilcrow");
         flow.metrics = metrics;
         composed.width_pt = pen_pt;
+        // The tabs count, whatever the text before them measured.
+        if !groups.is_empty() {
+            composed.centre_pt = Some(pen_pt - hang_pt);
+        }
     }
     // C3c (L-TABWRAP): the wrapped continuations join the flow in
     // document order (a multi-tab paragraph whose FIRST tab wraps
@@ -20763,7 +20863,7 @@ fn push_post(
     shaped: &ShapedText,
     line: &shaping::Line,
     line_runs: &[LineRun],
-    checkboxes: &CheckBoxRuns,
+    marks: &RunMarks,
 ) -> Result<usize, EngineError> {
     let run_offset = composed.runs.len();
     let line_runs = drawn_runs(shaped, line, line_runs);
@@ -20772,7 +20872,7 @@ fn push_post(
     composed.runs.extend(line_runs);
     composed
         .checkboxes
-        .extend(checkbox_marks(&glyphs, start, run_offset, checkboxes));
+        .extend(checkbox_marks(&glyphs, start, run_offset, marks));
     composed.glyphs.extend(glyphs);
     // The post's spans address the post's own glyphs: shift them
     // onto the line's index space.

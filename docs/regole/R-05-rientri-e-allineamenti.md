@@ -325,3 +325,37 @@ Test: `engine/tests/tab_stops.rs`.
 **Lacune:** fermate `decimal`; puntini guida davanti a un testo centrato; fermate sul margine destro o oltre; una tabulazione che
 non sta sulla riga e riparte su quella nuova, se le fermate sono anche a destra o centrate; lo spazio dell'a capo, che LibreOffice
 conta nel centrare la prima riga (1,3 pt); i paragrafi con immagini o formule in linea, che conservano lo spazio semplice.
+
+## L-ENDHANG e L-SLANTPLACE — dove finisce una riga a destra o al centro (30 dicembre 2026)
+
+Sonde `567`, `570`, `571` (LibreOffice 26.2.7.3), nel corpo, nelle celle e in testata; caso reale L4-141.
+
+- **L-ENDHANG.** Gli spazi in fondo alla riga non contano: la riga a destra finisce col suo ultimo carattere visibile, come
+  già quella centrata. Vale per uno o più spazi, anche in un tratto a parte, prima di un a capo manuale, e per il testo che
+  chiude il paragrafo dopo una tabulazione a destra. Lo spazio fisso (U+00A0) invece conta.
+- **L-SLANTPLACE.** Con `compatibilityMode` ≥ 15 il margine di L-SLANTFIT (R-03: un dodicesimo dell'altezza naturale di riga,
+  in twip interi) vale anche per il posto: se l'ultimo carattere visibile è corsivo, la riga a destra si ferma prima di quel
+  margine e quella centrata si sposta della metà. Uguale dopo una tabulazione a destra o al centro. A sinistra non cambia nulla.
+
+- **Righe con tabulazioni** (sonda `573`, caso reale L4-118): le tabulazioni contano sempre nella larghezza, anche in fondo alla
+  riga. Spazi e corsivo dopo l'ultima tabulazione seguono le due leggi qui sopra; gli spazi contano solo se dopo la tabulazione
+  non c'è altro. Prima le righe centrate con una tabulazione in fondo si centravano sul solo testo.
+
+**Lacune:** spazio fisso in fondo a una cella in modalità 14 o precedente (in LibreOffice lì non conta); righe con immagini o
+equazioni dopo il testo; soli spazi dopo una tabulazione al centro; due tabulazioni con una sola fermata a destra, nel corpo;
+testo da destra a sinistra non misurato.
+
+### L-ENDFIELD — lo spazio subito dopo un campo (30 dicembre 2026)
+
+Sonda 576. Se l'ultimo testo della riga che chiude il paragrafo è il valore
+di un campo (numero di pagina, totale delle pagine, data), il **primo** spazio
+che lo segue conta nella larghezza letta dall'allineamento a destra e al
+centro; gli altri sporgono come al solito. In quel caso il margine corsivo di
+L-SLANTPLACE non si aggiunge. Vale in modalità 14 e 15, anche dopo una
+tabulazione. Un segnalibro, un collegamento o un controllo di contenuto non
+hanno questo effetto; testo dopo il campo riporta alla regola generale.
+
+**Lacune.** La regola è applicata nelle testate e nei piè di pagina, dove il
+campo è riconoscibile nel modello. Nel corpo il risultato memorizzato arriva
+come testo comune e lo spazio sporge (uno spazio di differenza). Le righe
+interne di un paragrafo non sono state misurate.

@@ -32,9 +32,9 @@
 //! opens below that `before` (L-HEADER-BEFORE, 24 Dec 2026).
 //!
 //! Fixture arithmetic (probe face at 11 pt: A = 176, D = 44, single
-//! = 220): extent = 0 + 709 + (176 + 44 + 110) + 170 = 1209 tw (the
-//! line box 330 = 1.5 x single, the `line=360` reading); pgMar top
-//! 850 -> the body top lifts to 1209, first body baseline 1385.
+//! = 220; the standard line at 11 pt is 253, L-PARTEXTRA in R-33):
+//! extent = 0 + 709 + (176 + 44 + 126) + 170 = 1225 tw; pgMar top 850
+//! -> the body top lifts to 1225, first body baseline 1401.
 //! Page 1 under `titlePg` with no first header stays at the margin
 //! (1026). A short header (extent 453 < 850) never fires the clamp.
 
@@ -154,10 +154,10 @@ fn page_baselines(dir: &TempDir, header_xml: &str) -> Vec<Vec<i32>> {
 #[test]
 fn spacing_only_header_pushes_the_body_below_the_floor() {
     // The L4-106 shape (law L-HEADER-FLOOR): the extent bottom is
-    // `anchor(0) + before(709) + line box(176 + 44 + 110 = 330, the
-    // 1.5 x single of `line=360`) + after(170)` = 1209 tw > pgMar 850
-    // - the body top lifts to 1209 and page 2's first body baseline
-    // sits at 1385 (today the clamp reads 390 and the body stays at
+    // `anchor(0) + before(709) + line box(176 + 44 + 126, half a
+    // standard line for `line=360`) + after(170)` = 1225 tw > pgMar 850
+    // - the body top lifts to 1225 and page 2's first body baseline
+    // sits at 1401 (before the law the clamp read 390 and the body stayed at
     // 1026: the uniform -21.2 pt of the golden). Page 1 under
     // `titlePg` carries no header (the blank first slot stays lifted)
     // and keeps the body at the margin, 1026.
@@ -170,8 +170,8 @@ fn spacing_only_header_pushes_the_body_below_the_floor() {
         pages[0]
     );
     assert!(
-        pages[1].contains(&1385),
-        "the spacing-only header floor must push page 2's body to 1385: {:?}",
+        pages[1].contains(&1401),
+        "the spacing-only header floor must push page 2's body to 1401: {:?}",
         pages[1]
     );
     assert!(
@@ -215,4 +215,41 @@ fn the_leading_before_moves_the_header_text() {
     let dir = TempDir::new("hdr-before-tall");
     let tall = page_baselines(&dir, &header(1000, 0, 240, "testa"));
     assert_eq!(tall[1], vec![1176, 1396]);
+}
+
+/// The body baseline of page 2 under a header paragraph of double line
+/// spacing, 100 tw before and 900 after, whose mark and text have the
+/// given half points.
+fn body_under(mark: i32, text: Option<i32>) -> i32 {
+    let rpr = |size: i32| format!(r#"<w:rPr><w:sz w:val="{size}"/></w:rPr>"#);
+    let run = text.map_or(String::new(), |size| {
+        format!("<w:r>{}<w:t>testa</w:t></w:r>", rpr(size))
+    });
+    let part = format!(
+        concat!(
+            r#"<?xml version="1.0"?><w:hdr xmlns:w="{}"><w:p><w:pPr>"#,
+            r#"<w:spacing w:before="100" w:after="900" w:line="480" w:lineRule="auto"/>"#,
+            r#"{}</w:pPr>{}</w:p></w:hdr>"#
+        ),
+        support::W_NS,
+        rpr(mark),
+        run
+    );
+    let dir = TempDir::new("hdr-extra");
+    *page_baselines(&dir, &part)[1].last().expect("a body line")
+}
+
+#[test]
+fn the_extra_of_the_last_line_reads_the_style_not_the_text() {
+    // L-PARTEXTRA (probes 568, 569): the text is 22 pt tall (440 tw) and
+    // the style 11 pt: the double spacing adds a standard line of 253.
+    let body = 100 + 440 + 253 + 900 + 176;
+    assert_eq!(body_under(44, Some(44)), body);
+    assert_eq!(body_under(22, Some(44)), body);
+}
+
+#[test]
+fn the_extra_of_an_empty_last_line_reads_the_mark() {
+    // L-PARTEXTRA (probe 572): 2355/2048 of 22 pt are 506 tw.
+    assert_eq!(body_under(44, None), 100 + 440 + 506 + 900 + 176);
 }
