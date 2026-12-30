@@ -576,7 +576,7 @@ formato della riga vale: stanza rimasta per il tratto + un quarto di tutti gli s
 tratto, di metà dell'altezza di riga naturale del suo carattere.
 
 - Se l'ultimo tratto è **una parola sola**, serve anche che il testo prima sia largo: larghezza della riga > stessa somma sul testo prima.
-- Nelle righe interne non vale.
+- Nelle righe interne non vale. Vale anche con gli spazi del font orientale (`sonda632.py`, L-JUSTLATIN).
 
 Evidenza: `sonda616.py` (1197 casi su 1200), `sonda617.py` (3937 su 3960), `sonda618.py` (898 su 900); 36 combinazioni di carattere e
 corpo su 36. `sonda598.py` sale a 4981 su 5040. Test: `shaping/tests/mode15_compression.rs`.

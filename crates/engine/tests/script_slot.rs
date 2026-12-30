@@ -435,7 +435,9 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
 fn the_east_asian_spaces_squeeze_like_the_latin_ones() {
     // L-JUSTLATIN (`sonda214.py`): four words and three 11 pt spaces are
     // 77 pt wide. In 73 pt a quarter of the drawn spaces would fit them,
-    // a quarter of the Latin ones (2.75 pt each) does not.
+    // a quarter of the Latin ones (2.75 pt each) does not. The long word
+    // behind them keeps the line inside the paragraph: these wide letters
+    // never squeeze at its end (L-WIDEEND, `sonda632.py`).
     let dir = TempDir::new("l-slot-justify");
     dir.write("Probe.ttf", &ttf(&probe_latin()));
     let wide = FaceSpec {
@@ -456,7 +458,7 @@ fn the_east_asian_spaces_squeeze_like_the_latin_ones() {
             concat!(
                 r#"<w:p><w:pPr><w:ind w:right="{}"/><w:jc w:val="both"/></w:pPr><w:r><w:rPr>"#,
                 r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA" w:hint="eastAsia"/>"#,
-                r#"</w:rPr><w:t>aa aa aa aa</w:t></w:r></w:p>"#
+                r#"</w:rPr><w:t>aa aa aa aa aaaaaaaaaaa</w:t></w:r></w:p>"#
             ),
             9906 - width_tw
         );
@@ -477,9 +479,9 @@ fn the_east_asian_spaces_squeeze_like_the_latin_ones() {
         .expect("the fixture composes");
         composed.document.pages[0].lines.len()
     };
-    assert_eq!(lines(1560), 1, "78 pt hold the text");
-    assert_eq!(lines(1510), 1, "1.5 pt squeeze");
-    assert_eq!(lines(1460), 2, "4 pt do not");
+    assert_eq!(lines(1560), 2, "78 pt hold the text");
+    assert_eq!(lines(1510), 2, "1.5 pt squeeze");
+    assert_eq!(lines(1460), 3, "4 pt do not");
 }
 
 #[test]
