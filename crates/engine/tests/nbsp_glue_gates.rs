@@ -182,8 +182,9 @@ fn legacy_mode_turns_the_machine_off_in_a_cell() {
     let composed = compose(&dir, &cell, Some(MODE_14), false, false);
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 1, "no break, no ghost - one line");
-    // 17 letters/dot + 3 spaces + NBSP + SP, everything inline
-    assert_eq!(glyph_count(&lines[0]), 22);
+    // 17 letters/dot + 3 spaces. Errata (L-CELLTAIL, `sonda584.py`): the
+    // closing NBSP and space, once held inline, are not there at all.
+    assert_eq!(glyph_count(&lines[0]), 20);
 }
 
 /// JUSTIFIED: the structural break fires but the tail renders INLINE

@@ -439,3 +439,28 @@ nome raggiunto dal tema seguiva ovunque la riga del tema. Vale per Aptos e Aptos
 misurata; se il carattere è installato o incorporato non cambia nulla.
 
 **Lacuna dichiarata**: un nome scritto in uno **stile** o nei predefiniti del documento segue ancora la riga del tema.
+
+## L-NEARNAME — nomi scritti in modo diverso (30 dicembre 2026)
+
+Stato: ratificata (30 dic 2026, delega del committente). Sonde `sonda574.py`, `sonda575.py`, `sonda577.py`, `sonda578.py`, LibreOffice 26.2.7.3.
+
+Una famiglia che manca con il suo nome esatto si cerca, prima di ogni sostituzione, fra quelle installate **ignorando maiuscole e
+segni** (spazi, trattini, punti, trattini bassi): `ArialNarrow` e `Arial-Narrow` leggono Arial Narrow, `CourierNew` legge il vero
+Courier New, `Sim Sun` legge SimSun. Inoltre:
+
+- ciò che segue una virgola non conta: `ArialNarrow,Bold` è Arial Narrow nello stile del testo;
+- la scrittura dopo il nome non conta: `Arial CE`, `Courier New CYR`;
+- i suffissi `PSMT`, `PS` e `MT` non contano per le famiglie misurate: Arial, Arial Narrow, Courier New, Garamond, Times New Roman;
+- `Times-Roman`, `Times Roman` e `TimesRoman` leggono Liberation Serif, `Courier-Bold` Liberation Mono, `Arial-BoldMT`,
+  `Arial-ItalicMT`, `Helvetica-Oblique` e `ArialNarrow-Bold` Liberation Sans, `TimesNewRoman-Bold` Liberation Serif.
+
+**Errata della tabella metrica (L-FONTTABLE §2.5).** Le parole `Bold` e `Italic` nel nome **non forzano mai la faccia**: decide lo
+stile del testo (`Cambria-Bold` in un testo normale è Caladea normale). La regola precedente veniva da L4-114 e L4-136, dove però il
+testo era grassetto e corsivo per proprietà sue; i due documenti non cambiano.
+
+**Lacune dichiarate.** LibreOffice sceglie anche per somiglianza, e noi no: `SegoeUI-Bold` (Segoe UI Black), `CenturyGothic-Bold`
+(Century Schoolbook), `GillSansMT-Bold`, `Garamond-Bold` (Times New Roman), `Consolas-Bold`, `Constantia-Bold`, `Trebuchet` (Verdana),
+`Comic Sans`, `ArialUnicode`. `VerdanaMT` e `GeorgiaMT` non perdono il suffisso.
+`TimesNewRomanPS-BoldMT`, `-ItalicMT` e `-BoldItalicMT` impongono invece lo stile del nome; da noi solo il primo legge Bodoni MT Black. Nessuno di questi nomi compare nei documenti di prova.
+
+Test: `fonts/tests/near_name.rs`, `fonts/tests/g3_fonttable_struct.rs`.

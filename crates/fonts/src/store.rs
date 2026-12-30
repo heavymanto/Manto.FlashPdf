@@ -17,6 +17,7 @@
 //! The font store (interface I-04, rule R-10): the immutable index of
 //! the cascade sources plus the resolution, selection and loading.
 
+use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
 
@@ -40,7 +41,7 @@ use crate::types::{
 /// spellings of Arial, "Courier" the GDI map to Courier New. They
 /// exist because real documents (DOCK-ADV) steer whole styles
 /// through them and LibreOffice resolves them to the real families.
-const SUBSTITUTIONS: [(&str, &str); 28] = [
+const SUBSTITUTIONS: [(&str, &str); 31] = [
     ("Calibri", "Carlito"),
     ("Cambria", "Caladea"),
     ("Arial", "Liberation Sans"),
@@ -69,6 +70,10 @@ const SUBSTITUTIONS: [(&str, &str); 28] = [
     // LiberationSerif; the "Liberation Serif" mutant is identical
     // to the tenth).
     ("Times", "Liberation Serif"),
+    // L-NEARNAME (R-10): its PostScript spellings.
+    ("Times-Roman", "Liberation Serif"),
+    ("Times Roman", "Liberation Serif"),
+    ("TimesRoman", "Liberation Serif"),
     // L-SEGoeUI: the glued spelling of L4-074 reaches the real
     // family - the identity match (trim + lowercase) does not
     // normalize spaces, so "segoeui" never pairs with "segoe ui".
@@ -136,7 +141,7 @@ const THEME_SUBSTITUTIONS: [(&str, &str); 2] = [
 /// Carlito, never the real Calibri). An unknown token breaks the
 /// decomposition (the l2030-roman mutation: "Arial Nova" with a
 /// roman voice reads the CLASS, not metric-Arial).
-const METRIC_TABLE: [(&str, &str); 11] = [
+const METRIC_TABLE: [(&str, &str); 12] = [
     ("arial", "Liberation Sans"),
     ("times new roman", "Liberation Serif"),
     ("calibri", "Carlito"),
@@ -145,6 +150,8 @@ const METRIC_TABLE: [(&str, &str); 11] = [
     ("tahoma", "Arial Unicode MS"),
     ("georgia", "Times New Roman"),
     ("courier new", "Liberation Mono"),
+    // L-NEARNAME: with a style token only, the plain name has its row.
+    ("courier", "Liberation Mono"),
     ("helvetica", "Liberation Sans"),
     ("ms mincho", "Arial Unicode MS"),
     ("times", "Liberation Serif"),
@@ -152,9 +159,15 @@ const METRIC_TABLE: [(&str, &str); 11] = [
 
 /// The style tokens the metric decomposition accepts (§2.4/§2.5):
 /// a name whose remainder carries anything else is a CLASS case.
-const METRIC_STYLE_TOKENS: [&str; 10] = [
+const METRIC_STYLE_TOKENS: [&str; 16] = [
     "bold",
+    "boldmt",
+    "bolditalic",
+    "bolditalicmt",
+    "boldoblique",
     "italic",
+    "italicmt",
+    "oblique",
     "light",
     "black",
     "cn",
@@ -164,6 +177,47 @@ const METRIC_STYLE_TOKENS: [&str; 10] = [
     "semibold",
     "demi",
 ];
+
+/// The families whose PostScript spelling drops its suffix (L-NEARNAME,
+/// R-10), as [`squash`] reads them.
+const POSTSCRIPT_FAMILIES: [&str; 5] = [
+    "arial",
+    "arialnarrow",
+    "couriernew",
+    "garamond",
+    "timesnewroman",
+];
+
+/// The suffixes of those spellings, the longest first.
+const POSTSCRIPT_SUFFIXES: [&str; 3] = ["psmt", "ps", "mt"];
+
+/// The scripts old documents write behind a family (L-NEARNAME, R-10).
+const SCRIPT_SUFFIXES: [&str; 2] = ["ce", "cyr"];
+
+/// A family name without what LibreOffice does not tell apart: the case
+/// and every sign that is neither a letter nor a digit (L-NEARNAME, R-10).
+fn squash(family: &str) -> String {
+    family
+        .chars()
+        .filter(|character| character.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// The installed families of a source by their squashed name. Between two
+/// equally near the first in alphabetical order wins.
+fn near_names(source: &Source) -> HashMap<String, String> {
+    let mut keys: Vec<&String> = source.families.keys().collect();
+    keys.sort_unstable();
+    let mut near = HashMap::new();
+    for key in keys {
+        let squashed = squash(key);
+        if !squashed.is_empty() {
+            near.entry(squashed).or_insert_with(|| key.clone());
+        }
+    }
+    near
+}
 
 /// The weight/width tokens of the class path (§2.4): separated
 /// words AND glued suffixes of the first word both modulate
@@ -333,6 +387,8 @@ const LAST_RESORT_FAMILY: &str = "Carlito";
 pub struct FontStore {
     /// In cascade order: configured directories, system, bundle.
     sources: Vec<Source>,
+    /// The squashed names of each source, in the same order.
+    near: Vec<HashMap<String, String>>,
     /// Report notes, appended by `resolve`/`select` (see `report`).
     notes: Mutex<Vec<FontNote>>,
     /// Aggregate report rows, appended and counted by `select` only
@@ -385,6 +441,7 @@ impl FontStore {
             return Err(FontStoreError::NoFontsIndexed);
         }
         Ok(Self {
+            near: sources.iter().map(near_names).collect(),
             sources,
             notes: Mutex::new(notes),
             resolutions: Mutex::new(Vec::new()),
@@ -476,6 +533,12 @@ impl FontStore {
             }
         }
 
+        // 2b. The near name (L-NEARNAME): the installed family that
+        //     differs only by spaces, hyphens and the like.
+        if cascaded && let Some(hit) = self.near_hit(family) {
+            return hit;
+        }
+
         // 3. The substitution table (R-10 par. 4.3): only when the
         //    family is absent everywhere; the substitute is looked up
         //    in the same cascade.
@@ -522,20 +585,13 @@ impl FontStore {
 
         // 5. The metric table (G3 L-FONTTABLE (b), §2.5): the full
         //    name, or the longest metric base + style tokens only -
-        //    the tokens select the FACE of the metric family (the
-        //    L4-114/L4-136 goldens). Static bench knowledge: it
+        //    the run chooses the face (errata of L-NEARNAME). Static
+        //    bench knowledge: it
         //    fires with or without a document context. An
         //    uninstalled substitute degrades to the class below.
-        if let Some((substitute, style)) = metric_decompose(family)
-            && let Some(mut resolved) = self.substituted(family, substitute)
+        if let Some(substitute) = metric_decompose(family)
+            && let Some(resolved) = self.substituted(family, substitute)
         {
-            if let Some(style) = style {
-                let unfiltered = resolved.faces.clone();
-                resolved.faces.retain(|face| face.style == style);
-                if resolved.faces.is_empty() {
-                    resolved.faces = unfiltered;
-                }
-            }
             return resolved;
         }
 
@@ -547,6 +603,31 @@ impl FontStore {
 
         // 7. LastResort (R-10 par. 4.5).
         self.last_resort(family)
+    }
+
+    /// The installed family whose name is near enough (L-NEARNAME, R-10):
+    /// what follows a comma never counts, nor does the script behind the
+    /// name or the suffix of the measured PostScript spellings.
+    fn near_hit(&self, family: &str) -> Option<ResolvedFamily> {
+        let base = family.split(',').next().unwrap_or("");
+        let whole = squash(base);
+        let mut words: Vec<&str> = base.split_whitespace().collect();
+        let script = words.pop().map(str::to_lowercase);
+        let bare = script
+            .filter(|word| SCRIPT_SUFFIXES.contains(&word.as_str()))
+            .map(|_| squash(&words.concat()));
+        let postscript = POSTSCRIPT_SUFFIXES
+            .iter()
+            .find_map(|suffix| whole.strip_suffix(suffix))
+            .filter(|name| POSTSCRIPT_FAMILIES.contains(name))
+            .map(str::to_string);
+        [Some(whole), bare, postscript]
+            .into_iter()
+            .flatten()
+            .find_map(|name| {
+                let key = self.near.iter().find_map(|near| near.get(&name))?;
+                self.substituted(family, key)
+            })
     }
 
     /// One flat substitution table: the first row matching the
@@ -688,8 +769,9 @@ impl FontStore {
         // overridden row never fires).
         if matches!(resolved.origin, FontOrigin::LastResort) || resolved.substituted.is_some() {
             let requested = fold(family);
+            let near = squash(&resolved.family) == squash(family);
             for (original, row_style, substitute) in STYLE_SUBSTITUTIONS {
-                if fold(original) != requested || row_style != style {
+                if near || fold(original) != requested || row_style != style {
                     continue;
                 }
                 let sub_resolved = self.resolve_inner(substitute);
@@ -933,16 +1015,23 @@ fn theme_row_applies(family: &str) -> bool {
 /// The metric decomposition of a missing name (G3 L-FONTTABLE (b),
 /// verbale §2.5): the full folded name in [`METRIC_TABLE`], or the
 /// longest word prefix of the table plus a remainder of STYLE
-/// tokens only - returning the substitute family and the FACE the
-/// tokens select (`None` = the run's own style decides). An
+/// tokens only - returning the substitute family. The tokens never
+/// choose the face, the run does (errata of L-NEARNAME, R-10). The
+/// first token may be glued to the base ("ArialNarrow-Bold"). An
 /// unknown token breaks the decomposition (`None`): the census
 /// `l2030-roman` mutation (the "Nova" of "Arial Nova" is not a
 /// style token, the name reads the CLASS).
-fn metric_decompose(family: &str) -> Option<(&'static str, Option<FontStyle>)> {
+fn metric_decompose(family: &str) -> Option<&'static str> {
+    let row = |wanted: &str| {
+        METRIC_TABLE
+            .iter()
+            .find(|(name, _)| squash(name) == squash(wanted))
+            .map(|(_, substitute)| *substitute)
+    };
+    let is_token = |word: &str| METRIC_STYLE_TOKENS.contains(&word);
     let trimmed = family.trim();
-    let folded = fold(trimmed);
-    if let Some((_, substitute)) = METRIC_TABLE.iter().find(|(name, _)| *name == folded) {
-        return Some((substitute, None));
+    if let Some(substitute) = row(&fold(trimmed)) {
+        return Some(substitute);
     }
     let words: Vec<String> = trimmed
         .split(|character: char| character.is_whitespace() || character == '-')
@@ -950,35 +1039,21 @@ fn metric_decompose(family: &str) -> Option<(&'static str, Option<FontStyle>)> {
         .map(|word| word.to_lowercase())
         .collect();
     for length in (1..=words.len()).rev() {
-        let prefix = words[..length].join(" ");
-        let Some((_, substitute)) = METRIC_TABLE.iter().find(|(name, _)| *name == prefix) else {
-            continue;
-        };
-        let rest = &words[length..];
-        if !rest.is_empty()
-            && rest
-                .iter()
-                .all(|token| METRIC_STYLE_TOKENS.contains(&token.as_str()))
-        {
-            let mut style = FontStyle::default();
-            for token in rest {
-                match token.as_str() {
-                    "bold" | "black" | "semibold" | "demi" => style.bold = true,
-                    "italic" => style.italic = true,
-                    // Light/narrow on a metric base: unmeasured, the
-                    // face stays the run's own choice (declared
-                    // lacuna of the verbale §9).
-                    _ => {}
-                }
-            }
-            let style = (style.bold || style.italic).then_some(style);
-            return Some((substitute, style));
+        if let Some(substitute) = row(&words[..length].join(" ")) {
+            // The longest metric prefix matched: a remainder that is not
+            // all style tokens breaks the metric path.
+            let rest = &words[length..];
+            return (!rest.is_empty() && rest.iter().all(|word| is_token(word)))
+                .then_some(substitute);
         }
-        // The longest metric prefix matched but the remainder is
-        // not all style tokens: the metric path is broken.
-        break;
     }
-    None
+    let (first, rest) = words.split_first()?;
+    if !rest.iter().all(|word| is_token(word)) {
+        return None;
+    }
+    METRIC_STYLE_TOKENS
+        .iter()
+        .find_map(|token| row(first.strip_suffix(token)?))
 }
 
 /// The weight/width token of a class-family name (G3 L-FONTTABLE
@@ -1012,7 +1087,7 @@ fn name_token(family: &str) -> Option<NameToken> {
 /// One separated token word.
 fn separated_token(word: &str) -> Option<NameToken> {
     match word.to_lowercase().as_str() {
-        "bold" | "black" | "semibold" | "demi" => Some(NameToken::Bold),
+        "bold" | "boldmt" | "black" | "semibold" | "demi" => Some(NameToken::Bold),
         "light" => Some(NameToken::Light),
         "cn" | "narrow" | "condensed" => Some(NameToken::Narrow),
         _ => None,

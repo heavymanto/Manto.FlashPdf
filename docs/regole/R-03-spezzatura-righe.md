@@ -509,3 +509,25 @@ Evidenza: `sonda506.py`, `sonda507.py` (88 casi su 90), `sonda508.py`. Documento
 `engine/tests/nbsp_glue_gates.rs`.
 **Lacune:** l'altezza delle righe di sole tabulazioni con spazi, o prima di un a capo; in un paragrafo giustificato «parola spazio
 NBSP spazio» prima di un a capo occupa due righe, da noi una; nelle celle in modalità 14 la riga in più prima di un a capo c'è, da noi manca.
+
+## L-CELLTAIL — gli spazi in fondo a un paragrafo di cella (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+Stato: ratificata (30 dic 2026, delega del committente).
+
+In un documento con `compatibilityMode` presente e minore di 15, nelle **celle di tabella** (anche in testata e piè di pagina) gli spazi,
+gli spazi non separabili e le tabulazioni che chiudono un paragrafo **non ci sono**: niente larghezza nell'allineamento, niente riga in
+più, niente altezza del loro corpo, niente sottolineatura né sfondo.
+
+- Se il paragrafo è fatto **solo** di questi caratteri resta il primo: la riga è alta quanto lui, senza decorazioni.
+- Dopo un a capo (`w:br`) non resta nulla: la riga è alta quanto il segno di paragrafo.
+- Un controllo di contenuto (`w:sdt`) ferma il taglio; un collegamento, un segnalibro e un cambio di formato no.
+- Lo spazio stretto U+202F e gli spazi tipografici non contano come spazi.
+
+Nel corpo, con la modalità 15 e senza `compatibilityMode` la legge non vale: gli spazi non separabili pesano come lettere.
+
+**Errata** di L-NBSPGLUE: nelle celle in modalità 14 la coda non resta sulla riga, sparisce (`nbsp_glue_gates.rs`, da 22 a 20 glifi).
+
+Evidenza: `sonda582.py`, `sonda584.py`, `sonda585.py`. Codice: `engine/src/cell_tail.rs`. Test: `engine/tests/cell_tail.rs`.
+Documento: L4-48 («(per 100,000 women)» andava a capo).
+**Lacune:** una cella con una sola tabulazione è alta quanto il corpo della tabulazione, da noi quanto il segno; le celle dentro caselle
+di testo e note non sono misurate e restano come prima.

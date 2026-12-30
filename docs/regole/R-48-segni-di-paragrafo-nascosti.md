@@ -39,7 +39,6 @@ Test: `engine/tests/hidden_mark_merge.rs`. Codice: `engine/src/hidden_mark.rs`, 
 - una voce d'elenco vuota e nascosta: LibreOffice non la disegna ma ne conta il numero; noi le diamo ancora la riga;
 - una cella che contiene solo paragrafi nascosti è alta zero, da noi tiene una riga; lo stesso per un corpo che ha solo una tabella e
   un paragrafo nascosto;
-- il segno nascosto dallo stile di paragrafo;
 - `pageBreakBefore` di un paragrafo nascosto seguito da una tabella: il paragrafo resta.
 
 **Lacune di L-RUNIN:**
@@ -49,3 +48,24 @@ Test: `engine/tests/hidden_mark_merge.rs`. Codice: `engine/src/hidden_mark.rs`, 
 - spazio prima dichiarato dal primo paragrafo con `w:specVanish`: LibreOffice abbassa solo il suo testo (`sonda466.py`);
 - catene di più `w:specVanish` chiuse da un paragrafo con `pageBreakBefore` (`sonda465.py`, 1 caso);
 - le celle di tabella non uniscono i paragrafi.
+
+## L-STYLEHIDDEN — testo nascosto da uno stile (30 dicembre 2026)
+
+Stato: ratificata (30 dic 2026, delega del committente). Sonda `sonda579.py` (24 casi su 25), LibreOffice 26.2.7.3.
+
+Il `w:vanish` di uno stile, anche ereditato da `w:basedOn`, nasconde il testo come quello scritto nel run:
+
+- decide per primo il `w:vanish` del **run**, acceso o spento;
+- poi lo stile di **carattere**: se dichiara qualcosa, in un paragrafo visibile nasconde solo quando è acceso; in un paragrafo nascosto dal
+  proprio stile **mostra** il testo in ogni caso, acceso o spento;
+- poi lo stile di **paragrafo**, compreso quello predefinito per chi non ne nomina uno;
+- `w:vanish` nei predefiniti del documento non ha effetto.
+
+Un paragrafo nascosto dal proprio stile che non mostra testo **non c'è** (L-HIDDENEMPTY), anche con `w:specVanish`. Se mostra del testo, o
+se il suo segno ha `w:vanish` spento, tiene la propria riga e non si unisce al paragrafo seguente. Lo stile di carattere del segno di
+paragrafo non conta.
+
+**Lacuna:** due run nascosti e mostrati a vicenda dagli stili escono uniti in una parola sola invece che accostati; la posizione è giusta.
+
+Documenti: L4-48 («Top of Form»), L5-55, L5-76. Test: `engine/tests/hidden_by_style.rs`. Codice:
+`docx-model/src/parser/hidden_styles.rs`, interno al lettore: nessuna interfaccia cambia.

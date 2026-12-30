@@ -210,26 +210,30 @@ fn metric_plain_full_name() {
 }
 
 /// §2.5 metric-base: the longest word prefix in the table plus ONLY
-/// style tokens - and the tokens select the FACE of the metric
-/// family even on a regular run ("Cambria-Bold" → Caladea-Bold, the
-/// L4-114 golden; "Times New Roman Italic" → LiberationSerif-Italic,
-/// the L4-136 golden).
+/// style tokens. Errata (L-NEARNAME, R-10, probe 575): the tokens never
+/// force a face - the runs of the L4-114 and L4-136 goldens that taught
+/// the opposite were bold and italic by their own properties.
 #[test]
-fn metric_base_with_style_tokens_selects_the_face() {
+fn metric_base_with_style_tokens_keeps_the_style_of_the_run() {
     let dir = bench_park("ft-metric-base");
     let store = open_store(&dir);
     let cambria = store.select("Cambria-Bold", FontStyle::default());
     assert_eq!(cambria.family, "Caladea");
     assert_eq!(
-        cambria.subfamily, "Bold",
-        "the name token Bold forces the bold face"
+        cambria.subfamily, "Regular",
+        "the name token Bold forces nothing"
     );
     let tnr = store.select("Times New Roman Italic", FontStyle::default());
     assert_eq!(tnr.family, "Liberation Serif");
     assert_eq!(
-        tnr.subfamily, "Italic",
-        "the name token Italic forces the italic face"
+        tnr.subfamily, "Regular",
+        "the name token Italic forces nothing"
     );
+    let bold = FontStyle {
+        bold: true,
+        italic: false,
+    };
+    assert_eq!(store.select("Cambria-Bold", bold).subfamily, "Bold");
 }
 
 /// §2.5: an unknown token breaks the metric path - "Arial Zzzz"
@@ -265,7 +269,7 @@ fn metric_beats_the_class() {
     )]));
     let selected = store.select("Verdana Bold", FontStyle::default());
     assert_eq!(selected.family, "Lucida Sans");
-    assert_eq!(selected.subfamily, "Bold");
+    assert_eq!(selected.subfamily, "Regular");
 }
 
 // --- 3. The class law: voice, pitch, chain ---
