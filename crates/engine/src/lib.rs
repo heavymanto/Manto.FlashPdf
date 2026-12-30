@@ -55,6 +55,7 @@ mod named_font;
 mod part_frame;
 mod pgframe;
 mod picture_bullet;
+mod relief;
 mod run_walk;
 pub mod script;
 mod shadow;

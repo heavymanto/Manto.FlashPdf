@@ -70,6 +70,7 @@ use crate::align::{
 };
 use crate::labels::LabelRace;
 use crate::math::{ComposedMath, MathSeats};
+use crate::relief::{Relief, push_horizontal, push_vertical};
 use crate::script;
 
 /// The cell math line's room floor (T31i-c-3, law
@@ -2497,7 +2498,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 thickness_tw: Twips::new(thickness),
                 color: resolution.color,
             };
-            horizontals.push(pen(y));
+            push_horizontal(horizontals, pen(y), resolution.relief);
             if resolution.double {
                 horizontals.push(pen(y + 2 * thickness));
             }
@@ -2666,11 +2667,11 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         // Outer left and right: one stroke per contiguous run of
         // equal resolution (thickness AND color), per band.
         for &edge_index in &[0usize, n] {
-            let mut pending: Option<(i32, i32, i32, Option<pdf_out::Color>)> = None;
+            let mut pending: Option<(i32, i32, i32, EdgeInk)> = None;
             for (bi, &(model_row, top)) in bands.iter().enumerate() {
                 let edges = band_edges(model_row);
                 let thickness = edges[edge_index].thickness_tw;
-                let color = edges[edge_index].color;
+                let color = edges[edge_index].ink();
                 let y0 = if bi == 0 { b_first } else { top };
                 let y1 = if bi + 1 == bands.len() {
                     e_last + closing_max
@@ -2689,13 +2690,18 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         } else {
                             0
                         };
-                        verticals.push(RenderTableVertical {
-                            x_tw: Twips::new(x_edges[edge_index]),
-                            y0_tw: Twips::new(*sy0),
-                            y1_tw: Twips::new(*sy1 + dip),
-                            thickness_tw: Twips::new(*st),
-                            color: *sc,
-                        });
+                        push_vertical(
+                            &mut verticals,
+                            RenderTableVertical {
+                                x_tw: Twips::new(x_edges[edge_index]),
+                                y0_tw: Twips::new(*sy0),
+                                y1_tw: Twips::new(*sy1 + dip),
+                                thickness_tw: Twips::new(*st),
+                                color: sc.0,
+                            },
+                            sc.1,
+                            false,
+                        );
                         pending = (thickness > 0).then_some((y0, y1, thickness, color));
                     }
                     (None, t) if t > 0 => pending = Some((y0, y1, thickness, color)),
@@ -2703,13 +2709,18 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 }
             }
             if let Some((sy0, sy1, st, sc)) = pending.take() {
-                verticals.push(RenderTableVertical {
-                    x_tw: Twips::new(x_edges[edge_index]),
-                    y0_tw: Twips::new(sy0),
-                    y1_tw: Twips::new(sy1),
-                    thickness_tw: Twips::new(st),
-                    color: sc,
-                });
+                push_vertical(
+                    &mut verticals,
+                    RenderTableVertical {
+                        x_tw: Twips::new(x_edges[edge_index]),
+                        y0_tw: Twips::new(sy0),
+                        y1_tw: Twips::new(sy1),
+                        thickness_tw: Twips::new(st),
+                        color: sc.0,
+                    },
+                    sc.1,
+                    false,
+                );
             }
         }
         // Interior edges: present in the bands where a cell ends
@@ -2719,14 +2730,14 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         // (the T17e law: `next top + bt`), one that continues
         // ends at the plain boundary.
         for (j, &x_edge) in x_edges.iter().enumerate().take(n).skip(1) {
-            let mut pending: Option<(i32, i32, i32, Option<pdf_out::Color>)> = None;
+            let mut pending: Option<(i32, i32, i32, EdgeInk)> = None;
             for (bi, &(model_row, top)) in bands.iter().enumerate() {
                 let cells = band_cells(model_row);
                 let present =
                     cells.iter().any(|(_, e, _)| *e == j) && cells.iter().any(|(s, _, _)| *s == j);
                 let edges = band_edges(model_row);
                 let thickness = edges[j].thickness_tw;
-                let color = edges[j].color;
+                let color = edges[j].ink();
                 let active = present && thickness > 0;
                 let y0 = if bi == 0 {
                     b_first + composed.rows[model_row].border_top_tw
@@ -2744,13 +2755,18 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         }
                         _ => {
                             if let Some((sy0, sy1, st, sc)) = pending.take() {
-                                verticals.push(RenderTableVertical {
-                                    x_tw: Twips::new(x_edge),
-                                    y0_tw: Twips::new(sy0),
-                                    y1_tw: Twips::new(sy1),
-                                    thickness_tw: Twips::new(st),
-                                    color: sc,
-                                });
+                                push_vertical(
+                                    &mut verticals,
+                                    RenderTableVertical {
+                                        x_tw: Twips::new(x_edge),
+                                        y0_tw: Twips::new(sy0),
+                                        y1_tw: Twips::new(sy1),
+                                        thickness_tw: Twips::new(st),
+                                        color: sc.0,
+                                    },
+                                    sc.1,
+                                    true,
+                                );
                             }
                             pending = Some((
                                 y0,
@@ -2768,23 +2784,33 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                     // The stroke stops here: it dips below this
                     // band's top border (the pending end already
                     // sits at this band's top).
-                    verticals.push(RenderTableVertical {
-                        x_tw: Twips::new(x_edge),
-                        y0_tw: Twips::new(sy0),
-                        y1_tw: Twips::new(top + composed.rows[model_row].border_top_tw),
-                        thickness_tw: Twips::new(st),
-                        color: sc,
-                    });
+                    push_vertical(
+                        &mut verticals,
+                        RenderTableVertical {
+                            x_tw: Twips::new(x_edge),
+                            y0_tw: Twips::new(sy0),
+                            y1_tw: Twips::new(top + composed.rows[model_row].border_top_tw),
+                            thickness_tw: Twips::new(st),
+                            color: sc.0,
+                        },
+                        sc.1,
+                        true,
+                    );
                 }
             }
             if let Some((sy0, sy1, st, sc)) = pending.take() {
-                verticals.push(RenderTableVertical {
-                    x_tw: Twips::new(x_edge),
-                    y0_tw: Twips::new(sy0),
-                    y1_tw: Twips::new(sy1),
-                    thickness_tw: Twips::new(st),
-                    color: sc,
-                });
+                push_vertical(
+                    &mut verticals,
+                    RenderTableVertical {
+                        x_tw: Twips::new(x_edge),
+                        y0_tw: Twips::new(sy0),
+                        y1_tw: Twips::new(sy1),
+                        thickness_tw: Twips::new(st),
+                        color: sc.0,
+                    },
+                    sc.1,
+                    true,
+                );
             }
         }
     }
@@ -2901,12 +2927,17 @@ fn drawn_rule(border: &Option<BorderBottom>) -> Option<BorderBottom> {
 
 /// One border side's thickness in twips (T28j law L3): a `single`
 /// sz=4 is 10 tw, `nil` and absence nothing. L-PENTRUNC: 2.5 tw per
-/// eighth of a point, truncated (sz=5 is 12 tw).
+/// eighth of a point, truncated (sz=5 is 12 tw). L-RELIEF: an `outset`
+/// or `inset` one counts its two lines and their gap.
 fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
     match border {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {
             let eighths = pen_eighths(&border.style, border.size_eighths);
-            i32::try_from(u64::from(eighths) * 5 / 2).unwrap_or(i32::MAX)
+            let pen_tw = i32::try_from(u64::from(eighths) * 5 / 2).unwrap_or(i32::MAX);
+            match Relief::of(&border.style) {
+                Some(_) => crate::relief::room_tw(pen_tw),
+                None => pen_tw,
+            }
         }
         _ => 0,
     }
@@ -2922,19 +2953,29 @@ fn side_pitch_tw(border: &Option<docx_model::Border>) -> i32 {
     }
 }
 
+/// Half a border side; a relief (L-RELIEF, R-19) reaches 7 twips further.
+fn half_border_tw(border: &Option<docx_model::Border>) -> i32 {
+    let room_tw = side_pitch_tw(border);
+    let reach_tw = match Relief::of_side(border) {
+        Some(_) if room_tw > 0 => 7,
+        _ => 0,
+    };
+    room_tw / 2 + reach_tw
+}
+
 /// Half the left border of the table's first cell (law L-HALFPEN, R-39):
 /// what LibreOffice moves a table by.
 fn half_first_border_tw(table: &Table, table_left: &Option<docx_model::Border>) -> i32 {
     let first = table.rows.first().and_then(|row| row.cells.first());
     let own = first.and_then(|cell| cell.borders.left.as_ref());
-    side_pitch_tw(&own.or(table_left.as_ref()).cloned()) / 2
+    half_border_tw(&own.or(table_left.as_ref()).cloned())
 }
 
 /// Half the right border of the same cell (law L-CELLROOM, R-39).
 fn half_first_right_border_tw(table: &Table, table_right: &Option<docx_model::Border>) -> i32 {
     let first = table.rows.first().and_then(|row| row.cells.first());
     let own = first.and_then(|cell| cell.borders.right.as_ref());
-    side_pitch_tw(&own.or(table_right.as_ref()).cloned()) / 2
+    half_border_tw(&own.or(table_right.as_ref()).cloned())
 }
 
 /// The left margin of the table's first cell.
@@ -2986,6 +3027,7 @@ fn stronger(
 struct ColumnBorder {
     thickness_tw: i32,
     double: bool,
+    relief: Option<Relief>,
     color: Option<pdf_out::Color>,
 }
 
@@ -2993,6 +3035,7 @@ impl ColumnBorder {
     const NONE: ColumnBorder = ColumnBorder {
         thickness_tw: 0,
         double: false,
+        relief: None,
         color: None,
     };
 
@@ -3001,6 +3044,7 @@ impl ColumnBorder {
         ColumnBorder {
             thickness_tw: side_border_tw(border),
             double: border.as_ref().is_some_and(|b| is_double(&b.style)),
+            relief: Relief::of_side(border),
             color: border_color(border),
         }
     }
@@ -3012,12 +3056,22 @@ impl ColumnBorder {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct EdgeBorder {
     thickness_tw: i32,
+    relief: Option<Relief>,
     color: Option<pdf_out::Color>,
 }
 
+/// What draws an edge apart from its thickness: bands with the same ink
+/// make one stroke.
+type EdgeInk = (Option<pdf_out::Color>, Option<Relief>);
+
 impl EdgeBorder {
+    fn ink(&self) -> EdgeInk {
+        (self.color, self.relief)
+    }
+
     const NONE: EdgeBorder = EdgeBorder {
         thickness_tw: 0,
+        relief: None,
         color: None,
     };
 
@@ -3025,6 +3079,7 @@ impl EdgeBorder {
     fn of(border: &Option<docx_model::Border>) -> EdgeBorder {
         EdgeBorder {
             thickness_tw: side_border_tw(border),
+            relief: Relief::of_side(border),
             color: border_color(border),
         }
     }
