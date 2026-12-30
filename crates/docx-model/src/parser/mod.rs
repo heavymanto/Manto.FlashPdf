@@ -552,6 +552,8 @@ pub(crate) struct Scanner<'a> {
     part: String,
     xml_version: quick_xml::XmlVersion,
     portions: PortionTracker,
+    /// The open elements that declare `xml:space`: depth, preserved.
+    spaces: Vec<(usize, bool)>,
 }
 
 /// What divides the text into stretches of equal formatting (law
@@ -602,7 +604,14 @@ impl<'a> Scanner<'a> {
             part,
             xml_version: quick_xml::XmlVersion::Implicit1_0,
             portions: PortionTracker::default(),
+            spaces: Vec::new(),
         }
+    }
+
+    /// Whether the innermost `xml:space` above this point preserves the
+    /// blanks (L-XMLSPACE).
+    pub(crate) fn preserves_blanks(&self) -> bool {
+        self.spaces.last().is_some_and(|(_, preserved)| *preserved)
     }
 
     /// Whether the run just read opens a new stretch of text. Only a
@@ -631,10 +640,19 @@ impl<'a> Scanner<'a> {
                     });
                 }
                 self.portions.enter(element, Some(self.depth));
+                let raw: &str = element;
+                if raw.contains("xml:space") {
+                    let declared = self.attribute(element, "xml:space")?;
+                    let preserved = declared.as_deref() == Some("preserve");
+                    self.spaces.push((self.depth, preserved));
+                }
             }
             Event::Empty(element) => self.portions.enter(element, None),
             Event::End(element) => {
                 self.portions.leave(element.name().as_ref(), self.depth);
+                if self.spaces.last().is_some_and(|(at, _)| *at == self.depth) {
+                    self.spaces.pop();
+                }
                 self.depth = self.depth.saturating_sub(1);
             }
             Event::Decl(decl) => self.xml_version = xml_version_of(decl),

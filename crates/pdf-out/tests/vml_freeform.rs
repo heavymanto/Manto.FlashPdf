@@ -21,7 +21,10 @@
 mod support;
 
 use mantoconvert_units::Twips;
-use pdf_out::{Color, Metadata, RenderDocument, RenderFont, RenderFreeform, RenderPage, render};
+use pdf_out::{
+    Color, DashCap, Metadata, RenderDocument, RenderFont, RenderFreeform, RenderPage, StrokeDash,
+    render,
+};
 
 use support::{Emitted, FaceSpec, face_bytes, glyph_id, to_unicode, widths};
 
@@ -147,6 +150,7 @@ fn banner() -> RenderFreeform {
         }),
         stroke: Some(Color::default()),
         stroke_width_tw: Twips::new(11),
+        dash: None,
         behind_text: false,
     }
 }
@@ -418,4 +422,28 @@ fn an_image_behind_the_text_paints_first() {
         let text = stream.find("BT\n").expect("the text is drawn");
         assert_eq!(image < text, behind_doc, "image at {image}, text at {text}");
     }
+}
+
+#[test]
+fn a_dashed_stroke_declares_its_pattern_and_stays_open() {
+    // L-DASH (R-29).
+    let mut shape = banner();
+    shape.fill = None;
+    shape.subpaths_closed = vec![false];
+    let mut shown = |dash: Option<(DashCap, Vec<f64>)>| {
+        shape.dash = dash.map(|(cap, lengths_pt)| StrokeDash { lengths_pt, cap });
+        let document = document(shape.clone());
+        let bytes = render(&document).expect("render must succeed");
+        let stream = Emitted::new(bytes).content_streams().remove(0);
+        let text = String::from_utf8_lossy(&stream).into_owned();
+        let pattern = text.lines().find(|line| line.ends_with(" d"));
+        let stroke = painted(&document).pop().expect("the stroke");
+        (pattern.map(str::to_owned), stroke.cap, stroke.closes)
+    };
+    assert_eq!(shown(None), (None, 0.0, 1));
+    let dashed = shown(Some((DashCap::Flat, vec![22.0, 8.25])));
+    assert_eq!(dashed, (Some("[22 8.25] 0 d".to_string()), 0.0, 0));
+    let round = shown(Some((DashCap::Round, vec![0.0225, 4.4775])));
+    assert_eq!((round.1, round.2), (1.0, 0));
+    assert_eq!(shown(Some((DashCap::Square, vec![1.0, 1.0]))).1, 2.0);
 }

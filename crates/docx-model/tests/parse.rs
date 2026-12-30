@@ -69,8 +69,9 @@ fn features(document: &Document) -> Vec<&Feature> {
 
 #[test]
 fn adjacent_runs_concatenate_verbatim() {
-    let document =
-        parse_body(r#"<w:p><w:r><w:t>Hello </w:t></w:r><w:r><w:t>world</w:t></w:r></w:p>"#);
+    let document = parse_body(
+        r#"<w:p><w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:r><w:t>world</w:t></w:r></w:p>"#,
+    );
     assert_eq!(texts(&document), ["Hello world"]);
 }
 
@@ -273,7 +274,7 @@ fn simple_field_flows_its_cached_result() {
     // `w:fldSimple` are its cached result - they flow as ordinary
     // text, and the field reports nothing.
     let document = parse_body(
-        r#"<w:p><w:r><w:t>Pagina </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple><w:r><w:t> fine</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">Pagina </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> fine</w:t></w:r></w:p>"#,
     );
     assert_eq!(texts(&document), ["Pagina 3 fine"]);
     assert!(!features(&document).contains(&&Feature::Field));
@@ -293,7 +294,7 @@ fn complex_field_cached_result_flows() {
 
 #[test]
 fn hyperlink_text_flows_with_resolved_target() {
-    let body = r#"<w:p><w:r><w:t>Vedi </w:t></w:r><w:hyperlink r:id="rId5"><w:r><w:t>il sito</w:t></w:r></w:hyperlink><w:r><w:t>.</w:t></w:r></w:p>"#;
+    let body = r#"<w:p><w:r><w:t xml:space="preserve">Vedi </w:t></w:r><w:hyperlink r:id="rId5"><w:r><w:t>il sito</w:t></w:r></w:hyperlink><w:r><w:t>.</w:t></w:r></w:p>"#;
     let package = Package::from_bytes(&docx_with_rels(&wrap_body(body))).expect("package opens");
     let document = parse(&package).expect("parse succeeds");
     assert_eq!(texts(&document), ["Vedi il sito."]);

@@ -28,6 +28,18 @@ use crate::types::{
     LineMetrics, ShapedText, TailGlue,
 };
 
+fn is_opening(character: char) -> bool {
+    matches!(character, '(' | '[' | '{')
+}
+
+/// The signs that go with a number, before or behind it.
+fn is_measure_sign(character: char) -> bool {
+    matches!(
+        character,
+        '£' | '$' | '€' | '¥' | '¢' | '%' | '‰' | '°' | '+' | '±' | '\\'
+    )
+}
+
 /// A break opportunity of R-03 par. 4.1, already filtered: strictly
 /// inside the text, after a space or after a hyphen (T31t: or after
 /// the exclam/question mark - LibreOffice's mid-token break).
@@ -1368,7 +1380,7 @@ impl ShapedText {
         // holds them all.
         let mut sign = false;
         for (index, character) in self.text.char_indices() {
-            if sign && matches!(character, '(' | '[' | '{') {
+            if sign && is_opening(character) {
                 let inside = &self.text[index + 1..];
                 let number = inside.strip_prefix(['.', ',']).unwrap_or(inside);
                 if !number.starts_with(|c: char| c.is_ascii_digit()) {
@@ -1381,10 +1393,20 @@ impl ShapedText {
                     });
                 }
             }
-            sign = matches!(
-                character,
-                '£' | '$' | '€' | '¥' | '¢' | '%' | '‰' | '°' | '+' | '±'
-            );
+            sign = is_measure_sign(character);
+        }
+        // L-CLOSEBREAK (R-03): the breaks inside a word behind a closing
+        // or a dividing sign.
+        for (pos, character) in self.text.char_indices() {
+            if self.closing_break(pos, character) && !out.iter().any(|at| at.pos == pos) {
+                out.push(Opportunity {
+                    pos,
+                    glued: false,
+                    hyphen: true,
+                    punct: false,
+                    structural: true,
+                });
+            }
         }
         for (index, character) in self.text.char_indices() {
             // L-DASHBEFORE: the en dash that does not fit opens the next
@@ -1412,6 +1434,34 @@ impl ShapedText {
         // matches the measured golden behaviour.
         out.sort_by_key(|o| o.pos);
         out
+    }
+
+    /// L-CLOSEBREAK: whether a line may end before `next`, at `pos`, for
+    /// the sign that stands there.
+    fn closing_break(&self, pos: usize, next: char) -> bool {
+        let before = &self.text[..pos];
+        let Some(last) = before.chars().next_back() else {
+            return false;
+        };
+        match last {
+            '|' | '\u{2026}' | '}'
+                if next.is_alphanumeric()
+                    || is_opening(next)
+                    || matches!(next, '<' | '#' | '§' | '*' | '&' | '=' | '@' | '~') =>
+            {
+                true
+            }
+            '.' | ',' | ';' | ':' | ')' | ']' if is_opening(next) => true,
+            '|' | '\u{2026}' => is_measure_sign(next),
+            // A number, its own closing signs included, keeps the sign.
+            '.' | ',' | ';' | ':' | ')' | ']' | '}' => {
+                is_measure_sign(next)
+                    && !before
+                        .trim_end_matches(['.', ',', ';', ':', ')', ']', '}'])
+                        .ends_with(|c: char| c.is_ascii_digit())
+            }
+            _ => is_measure_sign(last) && is_measure_sign(next),
+        }
     }
 
     /// L-HYPHEN-CELL: whether the hyphen ending at `pos` is preceded

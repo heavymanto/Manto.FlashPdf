@@ -587,6 +587,9 @@ pub struct TextboxPosition {
     /// Whether the shape is the horizontal line of Word (`o:hr`) with no
     /// width of its own: it fills the column (law L-HRULE, R-17).
     pub horizontal_rule: bool,
+    /// The dashes of the outline; `None` is a solid line (law L-DASH,
+    /// R-29).
+    pub line_dash: Option<Box<crate::LineDash>>,
 }
 
 /// The preset that bends the text of a box (L-WORDART).

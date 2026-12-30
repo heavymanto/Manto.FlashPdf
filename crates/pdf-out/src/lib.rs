@@ -46,11 +46,12 @@ pub use merge::merge;
 pub use pdf_form::validate_pdf_form;
 pub use render::render;
 pub use types::{
-    ActualTextSpan, Color, ImageCrop, MathGraft, Metadata, PdfOutError, PlacedGlyph, PlacedRun,
-    PostUnderline, RenderChangeBar, RenderCheckBox, RenderDocument, RenderFill, RenderFont,
-    RenderFrameStroke, RenderFreeform, RenderImage, RenderImagePixels, RenderImageXObject,
-    RenderLine, RenderMath, RenderMathAtom, RenderMathBar, RenderPage, RenderPageFrame, RenderRule,
-    RenderTable, RenderTableStroke, RenderTableVertical, RenderTextbox, RevisionMark,
-    RevisionMarkKind, SyntheticStyle, UnderlineGeometry, WinBox,
+    ActualTextSpan, Color, DashCap, ImageCrop, MathGraft, Metadata, PdfOutError, PlacedGlyph,
+    PlacedRun, PostUnderline, RenderChangeBar, RenderCheckBox, RenderDocument, RenderFill,
+    RenderFont, RenderFrameStroke, RenderFreeform, RenderImage, RenderImagePixels,
+    RenderImageXObject, RenderLine, RenderMath, RenderMathAtom, RenderMathBar, RenderPage,
+    RenderPageFrame, RenderRule, RenderTable, RenderTableStroke, RenderTableVertical,
+    RenderTextbox, RevisionMark, RevisionMarkKind, StrokeDash, SyntheticStyle, UnderlineGeometry,
+    WinBox,
 };
 pub use underline::underline_geometry;

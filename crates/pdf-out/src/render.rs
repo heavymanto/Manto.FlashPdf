@@ -31,8 +31,9 @@ use mantoconvert_units::Twips;
 use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
 use crate::revision::revision_mark_strokes;
 use crate::types::{
-    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderFreeform, RenderImage,
-    RenderImagePixels, RenderImageXObject, RenderMath, RenderPage, SyntheticStyle,
+    Color, DashCap, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderFreeform,
+    RenderImage, RenderImagePixels, RenderImageXObject, RenderMath, RenderPage, StrokeDash,
+    SyntheticStyle,
 };
 use crate::underline::underline_geometry;
 
@@ -1338,6 +1339,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     color4(stroke.b) as f32,
                 );
                 content.set_line_width(thickness as f32);
+                set_dash(&mut content, tb.dash.as_ref());
                 box_path(&mut content, w, h, tb.corner_radius_tw.to_points());
                 content.stroke();
             }
@@ -1543,7 +1545,7 @@ fn paint_freeform(content: &mut Content, freeform: &RenderFreeform, ylaw: &YLaw,
             color4(fill.b) as f32,
         );
         for subpath in &freeform.subpaths {
-            emit_freeform_subpath(content, subpath, box_x, box_y, ylaw, height);
+            emit_freeform_subpath(content, subpath, true, box_x, box_y, ylaw, height);
         }
         content.fill_even_odd();
     }
@@ -1553,12 +1555,16 @@ fn paint_freeform(content: &mut Content, freeform: &RenderFreeform, ylaw: &YLaw,
             color4(stroke.g) as f32,
             color4(stroke.b) as f32,
         );
-        for subpath in &freeform.subpaths {
+        for (index, subpath) in freeform.subpaths.iter().enumerate() {
             content.save_state();
             content.set_line_width(round4(freeform.stroke_width_tw.to_points()) as f32);
             content.set_line_cap(LineCapStyle::ButtCap);
             content.set_line_join(LineJoinStyle::RoundJoin);
-            emit_freeform_subpath(content, subpath, box_x, box_y, ylaw, height);
+            set_dash(content, freeform.dash.as_ref());
+            // The way back would ink the gaps of an open dashed line.
+            let closed = freeform.dash.is_none()
+                || freeform.subpaths_closed.get(index).copied().unwrap_or(true);
+            emit_freeform_subpath(content, subpath, closed, box_x, box_y, ylaw, height);
             content.stroke();
             content.restore_state();
         }
@@ -1572,6 +1578,7 @@ fn paint_freeform(content: &mut Content, freeform: &RenderFreeform, ylaw: &YLaw,
 fn emit_freeform_subpath(
     content: &mut Content,
     subpath: &[(Twips, Twips)],
+    closed: bool,
     box_x: f64,
     box_y: f64,
     ylaw: &YLaw,
@@ -1586,7 +1593,23 @@ fn emit_freeform_subpath(
             content.line_to(x as f32, y as f32);
         }
     }
-    content.close_path();
+    if closed {
+        content.close_path();
+    }
+}
+
+/// The dashes of the stroke that follows (law L-DASH, R-29).
+fn set_dash(content: &mut Content, dash: Option<&StrokeDash>) {
+    let Some(dash) = dash else {
+        return;
+    };
+    content.set_line_cap(match dash.cap {
+        DashCap::Flat => LineCapStyle::ButtCap,
+        DashCap::Round => LineCapStyle::RoundCap,
+        DashCap::Square => LineCapStyle::ProjectingSquareCap,
+    });
+    let lengths = dash.lengths_pt.iter().map(|&length| round4(length) as f32);
+    content.set_dash_pattern(lengths, 0.0);
 }
 
 /// The outline of a text box at the origin: a rect, or with a radius

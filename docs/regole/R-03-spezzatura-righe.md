@@ -488,7 +488,7 @@ virgolette aperte (`«`, `“`) restano unite.
 
 Evidenza: `sonda432.py` da 156 a 177 su 225, `sonda433.py` da 44 a 98 su 120. Test: `sign_bracket.rs`. Caso reale: L3-062 («£[ ]»).
 
-**Lacune:** dopo punto e virgola isolati (`q .[`) LibreOffice va a capo e noi no; dopo la barra (`q /[`) il contrario; fra due
+**Lacune:** dopo la barra (`q /[`) il contrario; fra due
 simboli seguiti da un numero (`£€[12`) divide i due simboli. Con uno spazio subito dentro la parentesi e una parola lunga
 attaccata alla chiusura (`£[ ]mmmm`) LibreOffice divide e noi portiamo giù anche il simbolo; `£[ ].` è corretto.
 
@@ -531,3 +531,24 @@ Evidenza: `sonda582.py`, `sonda584.py`, `sonda585.py`. Codice: `engine/src/cell_
 Documento: L4-48 («(per 100,000 women)» andava a capo).
 **Lacune:** una cella con una sola tabulazione è alta quanto il corpo della tabulazione, da noi quanto il segno; le celle dentro caselle
 di testo e note non sono misurate e restano come prima.
+
+## L-CLOSEBREAK: a capo dentro una parola, dopo un segno di chiusura (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+La riga può finire dentro una parola, a qualunque larghezza, allineata a sinistra o giustificata, fra questi segni:
+
+| Prima dell'a capo | Dopo l'a capo |
+|---|---|
+| `. , ; : ) ] }` | una parentesi aperta `( [ {`, anche seguita da un numero (`population.(4)`) |
+| `. , ; : ) ] }` | un segno di misura (`$ £ € ¥ ¢ % ‰ ° + ± \`), se prima dei segni di chiusura **non** c'è una cifra (`a.$` sì, `5.$` no) |
+| `\|` e `…` | parentesi, segni di misura, lettere, cifre, `< # § * & = @ ~` |
+| `}` | anche lettere, cifre e `< # § * & = @ ~` |
+| un segno di misura | un altro segno di misura (`5%$4`) |
+
+`\` si comporta come gli altri segni di misura anche davanti a una parentesi (L-SIGNBRACKET). Dopo `" ” ’ * & = _ ® # @ ~ >` e dopo
+una lettera o una cifra non si va a capo.
+
+Evidenza: `sonda587.py` (56 righe di segni, 54 uguali, prima nessuna), `sonda588.py` (larghezze), `sonda590.py` (numeri attorno).
+Documento: L4-48. Test: `shaping/tests/closing_break.rs`.
+
+**Lacune:** la coppia con il punto esclamativo (`a.!oooo`) e il trattino seguito da cifra dopo `: ] } % € \`; `%%`
+nei paragrafi giustificati quando il pezzo entra solo stringendo gli spazi; altri segni non provati.

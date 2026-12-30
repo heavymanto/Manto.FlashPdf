@@ -36,6 +36,7 @@ mod error;
 mod extract;
 mod fonttable;
 mod image;
+mod line_dash;
 mod math;
 mod paragraph;
 mod parser;
@@ -56,6 +57,7 @@ pub use image::{
     AnchorAxis, AnchorPosition, AnchorWrap, Dimensions, ImageRef, PosOrAlign, RelativeFrom,
     SrcRect, WrapKind,
 };
+pub use line_dash::{LineCap, LineDash};
 pub use math::{MathNode, MathZone};
 pub use paragraph::{
     Alignment, BorderBottom, FrameProps, Indent, IndentChars, LineSpacing, NumberingRef, Paragraph,

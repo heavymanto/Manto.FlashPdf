@@ -36,7 +36,8 @@ Test: `engine/tests/hidden_mark_merge.rs`. Codice: `engine/src/hidden_mark.rs`, 
 
 **Lacune:**
 
-- una voce d'elenco vuota e nascosta: LibreOffice non la disegna ma ne conta il numero; noi le diamo ancora la riga;
+- una voce vuota e nascosta di un elenco **numerato**: LibreOffice non la disegna ma ne conta il numero; noi le diamo ancora la riga. Se
+  l'elenco ha solo punti elenco la voce sparisce (30 dicembre 2026, `sonda589.py`, documento L4-48);
 - una cella che contiene solo paragrafi nascosti è alta zero, da noi tiene una riga; lo stesso per un corpo che ha solo una tabella e
   un paragrafo nascosto;
 - `pageBreakBefore` di un paragrafo nascosto seguito da una tabella: il paragrafo resta.

@@ -757,6 +757,7 @@ fn cell_anchor_textboxes(
                 fill: shape.fill.map(|color| fill_color(Some(color))),
                 stroke: shape.stroke.map(|color| fill_color(Some(color))),
                 stroke_width_tw: mantoconvert_units::Twips::new(shape.stroke_width_tw),
+                dash: stroke_dash(shape.position.line_dash.as_deref(), shape.stroke_width_tw),
                 corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(&shape.position)),
                 lines: Vec::new(),
             });
@@ -813,6 +814,22 @@ fn cell_anchor_freeforms(
 }
 
 /// The painted form of one placed freeform.
+/// The dashes of a line of that width (law L-DASH, R-29).
+pub(crate) fn stroke_dash(
+    dash: Option<&docx_model::LineDash>,
+    width_tw: i32,
+) -> Option<pdf_out::StrokeDash> {
+    let dash = dash.filter(|_| width_tw > 0)?;
+    Some(pdf_out::StrokeDash {
+        lengths_pt: dash.lengths(f64::from(width_tw) / 20.0),
+        cap: match dash.cap {
+            docx_model::LineCap::Flat => pdf_out::DashCap::Flat,
+            docx_model::LineCap::Round => pdf_out::DashCap::Round,
+            docx_model::LineCap::Square => pdf_out::DashCap::Square,
+        },
+    })
+}
+
 fn render_freeform(freeform: &layout::Freeform) -> pdf_out::RenderFreeform {
     let twips = mantoconvert_units::Twips::new;
     pdf_out::RenderFreeform {
@@ -829,6 +846,10 @@ fn render_freeform(freeform: &layout::Freeform) -> pdf_out::RenderFreeform {
         fill: freeform.fill.map(|color| fill_color(Some(color))),
         stroke: freeform.stroke.map(|color| fill_color(Some(color))),
         stroke_width_tw: twips(freeform.stroke_width_tw),
+        dash: stroke_dash(
+            freeform.position.line_dash.as_deref(),
+            freeform.stroke_width_tw,
+        ),
         behind_text: freeform.position.z_index < 0,
     }
 }
@@ -1816,6 +1837,7 @@ pub fn assemble_document(
                         fill: tb.fill.map(|c| fill_color(Some(c))),
                         stroke: tb.stroke.map(|c| fill_color(Some(c))),
                         stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
+                        dash: tb.dash.clone(),
                         corner_radius_tw: mantoconvert_units::Twips::new(tb.corner_radius_tw),
                         lines,
                     });
@@ -1967,6 +1989,7 @@ pub fn assemble_document(
                                 b: c.b as f64 / 255.0,
                             }),
                             stroke_width_tw: mantoconvert_units::Twips::new(tb.stroke_width_tw),
+                            dash: stroke_dash(tb.position.line_dash.as_deref(), tb.stroke_width_tw),
                             corner_radius_tw: mantoconvert_units::Twips::new(corner_radius_tw(
                                 &tb.position,
                             )),
@@ -2048,6 +2071,7 @@ pub fn assemble_document(
                                     stroke_width_tw: mantoconvert_units::Twips::new(
                                         tb.stroke_width_tw,
                                     ),
+                                    dash: tb.dash.clone(),
                                     corner_radius_tw: mantoconvert_units::Twips::new(
                                         tb.corner_radius_tw,
                                     ),
@@ -3126,6 +3150,8 @@ pub struct InlineTextbox {
     pub stroke: Option<docx_model::Color>,
     /// The `a:ln` stroke width in twips.
     pub stroke_width_tw: i32,
+    /// Its dashes (law L-DASH).
+    pub dash: Option<pdf_out::StrokeDash>,
     /// The radius of the round corners, in twips (L-ROUNDBOX).
     pub corner_radius_tw: i32,
     /// The shape's left content inset (the content lines place in box
@@ -4776,6 +4802,10 @@ pub(crate) fn compose_document(
                                 fill: textbox.fill,
                                 stroke: textbox.stroke,
                                 stroke_width_tw: textbox.stroke_width_tw,
+                                dash: stroke_dash(
+                                    textbox.position.line_dash.as_deref(),
+                                    textbox.stroke_width_tw,
+                                ),
                                 corner_radius_tw: corner_radius_tw(&textbox.position),
                                 inset_left_tw: textbox.position.inset_left_tw,
                                 lines: textbox_composed_lines,
@@ -6554,6 +6584,8 @@ pub struct HfFreeform {
     pub stroke: Option<docx_model::Color>,
     /// The stroke width in twips.
     pub stroke_width_tw: i32,
+    /// Its dashes (law L-DASH).
+    pub dash: Option<pdf_out::StrokeDash>,
     /// Whether the shape paints behind the text (a negative
     /// z-index).
     pub behind_text: bool,
@@ -6593,6 +6625,7 @@ impl HfFreeform {
             fill: self.fill.map(|color| fill_color(Some(color))),
             stroke: self.stroke.map(|color| fill_color(Some(color))),
             stroke_width_tw: mantoconvert_units::Twips::new(self.stroke_width_tw),
+            dash: self.dash,
             behind_text: self.behind_text,
         }
     }
@@ -6640,6 +6673,8 @@ pub struct HfPartTextbox {
     pub stroke: Option<docx_model::Color>,
     /// Border stroke width, in twips.
     pub stroke_width_tw: i32,
+    /// Its dashes (law L-DASH).
+    pub dash: Option<pdf_out::StrokeDash>,
     /// The radius of the round corners, in twips (L-ROUNDBOX).
     pub corner_radius_tw: i32,
     /// The text insets the placement reads (the box lines place in
@@ -8674,6 +8709,10 @@ fn compose_hf_lines(
                 fill: normalized.fill,
                 stroke: normalized.stroke,
                 stroke_width_tw: normalized.stroke_width_tw,
+                dash: stroke_dash(
+                    normalized.position.line_dash.as_deref(),
+                    normalized.stroke_width_tw,
+                ),
                 behind_text,
                 variant: HfSlotVariant::Default,
                 margin_seat,
@@ -8853,6 +8892,10 @@ fn compose_hf_lines(
                         fill: textbox.fill,
                         stroke: textbox.stroke,
                         stroke_width_tw: textbox.stroke_width_tw,
+                        dash: stroke_dash(
+                            textbox.position.line_dash.as_deref(),
+                            textbox.stroke_width_tw,
+                        ),
                         corner_radius_tw: corner_radius_tw(&textbox.position),
                         inset_left_tw: textbox.position.inset_left_tw,
                         inset_right_tw: textbox.position.inset_right_tw,

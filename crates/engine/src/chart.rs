@@ -25,6 +25,7 @@
 //! Declared lacunae: secondary axes, dashes, trend lines, logarithmic
 //! and date axes, data tables.
 
+use docx_model::{LineCap, LineDash};
 use pdf_out::Color;
 
 use crate::EngineError;
@@ -183,7 +184,11 @@ struct Entry {
 /// The sign before a legend name: a filled box, or a line and its marker.
 enum Key {
     Box(Color),
-    Line(Option<(Color, f64)>, Option<(String, Color)>),
+    Line(
+        Option<(Color, f64)>,
+        Option<LineDash>,
+        Option<(String, Color)>,
+    ),
 }
 
 /// One axis: the numeric range it spans and how it reads.
@@ -587,6 +592,7 @@ impl<'c> Painter<'c, '_, '_> {
                     let marker = self.marker(plot, series);
                     Key::Line(
                         self.series_line(series),
+                        series_dash(series),
                         marker.map(|(symbol, _, color)| (symbol.to_string(), color)),
                     )
                 } else {
@@ -679,10 +685,10 @@ impl<'c> Painter<'c, '_, '_> {
             let half = side_of_key / 2.0;
             let middle = (at.0 + key / 2.0, centre);
             match sign {
-                Key::Line(line, marker) => {
+                Key::Line(line, dash, marker) => {
                     if let Some((color, width)) = line {
                         let ends = vec![(at.0, centre), (at.0 + key, centre)];
-                        self.figure.stroke(open(ends), color, width);
+                        self.figure.stroke_dashed(open(ends), color, width, dash);
                     }
                     if let Some((symbol, color)) = marker {
                         self.figure.fill(marker_shape(&symbol, middle, half), color);
@@ -1584,7 +1590,8 @@ impl<'c> Painter<'c, '_, '_> {
                         closed: false,
                     })
                     .collect();
-                self.figure.stroke(pieces, color, width);
+                self.figure
+                    .stroke_dashed(pieces, color, width, series_dash(series));
             }
             for (sign, name) in [(1.0, "plus"), (-1.0, "minus")] {
                 self.error_bars(series, &spots, (value, area), sign, name);
@@ -1894,4 +1901,15 @@ fn marker_shape(symbol: &str, (x, y): Point, half: f64) -> Vec<Subpath> {
         ),
         _ => Rect::span((x - half, y - half), (x + half, y + half)).path(),
     }
+}
+
+/// The dashes a series declares for its line (law L-DASH, R-29).
+fn series_dash(series: &Series<'_>) -> Option<LineDash> {
+    let line = series.node.at(&["spPr", "ln"])?;
+    let cap = match line.attribute("cap") {
+        Some("rnd") => LineCap::Round,
+        Some("sq") => LineCap::Square,
+        _ => LineCap::Flat,
+    };
+    LineDash::preset(line.val("prstDash")?, cap)
 }

@@ -186,7 +186,7 @@ fn body_revision_also_raises_the_bar_flag() {
     // A paragraph carrying any run-level revision raises the bar
     // flag too (the bar covers del, ins and moves alike).
     let document = parse_body(
-        r#"<w:p><w:r><w:t>a </w:t></w:r><w:ins w:id="1" w:author="a" w:date="2020-01-01T00:00:00Z"><w:r><w:t>b</w:t></w:r></w:ins></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">a </w:t></w:r><w:ins w:id="1" w:author="a" w:date="2020-01-01T00:00:00Z"><w:r><w:t>b</w:t></w:r></w:ins></w:p>"#,
     );
     assert!(first_paragraph(&document).mark_revision);
 }
