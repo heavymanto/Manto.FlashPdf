@@ -37,6 +37,7 @@ mod box_align;
 mod canonical_page;
 mod cell_box;
 mod cell_clip;
+mod cell_tail;
 mod center_tab;
 mod chart;
 mod clear_break;
@@ -189,6 +190,7 @@ impl Engine {
         let styles = Styles::from_package(&package)?;
         named_font::mark_named(&mut model, &styles);
         hidden_mark::drop_empty_marks(&mut model, &styles);
+        cell_tail::drop_cell_tails(&mut model);
         frame_box::box_frames(&mut model, &styles);
         let unturned = vertical_page::stand_upright(&mut model, &styles);
         compose::keep_side_margins(&mut model, &styles);
