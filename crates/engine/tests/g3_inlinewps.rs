@@ -455,3 +455,24 @@ fn a_vml_box_without_a_position_stands_in_the_line() {
     let (_, _, last) = below("vml-floating", "position:absolute;");
     assert_eq!(last, TEXT_TOP_TW + STRUT_TW + ASCENT_11PT_TW);
 }
+
+#[test]
+fn a_box_over_the_text_does_not_stretch_its_row() {
+    // L-TBLROW-112 is for a wrapped picture (`sonda596.py`; L5-132, L5-145).
+    let below = |tag: &str, shape: &str| {
+        let body = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr>"#,
+                r#"<w:trPr><w:trHeight w:val="600"/></w:trPr><w:tc><w:p>{}<w:r><w:t>aa</w:t>"#,
+                r#"</w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>bb</w:t></w:r></w:p>"#
+            ),
+            shape
+        );
+        let composed = compose(tag, &body, &[]);
+        let lines = composed.document.pages[0].lines.iter();
+        lines.map(|line| line.baseline_tw.get()).max()
+    };
+    let place = "position:absolute;margin-top:150pt;mso-position-vertical-relative:margin;";
+    let shape = format!("<w:r>{}</w:r>", vml_box(place));
+    assert_eq!(below("row-box", &shape), below("row-plain", ""));
+}
