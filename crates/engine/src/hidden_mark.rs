@@ -99,21 +99,33 @@ fn hides_text(paragraph: &Paragraph) -> bool {
     })
 }
 
-/// What a paragraph that goes leaves to the one below: its page break and,
-/// when it had text, the natural line where that one is empty (law
-/// L-HIDDENPITCH, R-48).
+/// L-HIDDENPITCH (R-48): a paragraph with hidden text and nothing more than
+/// blanks to show takes the natural line in place of a fixed pitch.
+fn read_natural_pitch(paragraph: &mut Paragraph, styles: &Styles) {
+    let mut content = paragraph.runs.iter().flat_map(|run| &run.content);
+    let blank = content.all(|content| match content {
+        RunContent::Text(text) => text.trim_matches(' ').is_empty(),
+        RunContent::Hyperlink(link) => link.runs.iter().all(|run| run.content.is_empty()),
+        _ => false,
+    });
+    if blank
+        && !matches!(
+            styles.resolve_paragraph(paragraph).line_spacing,
+            None | Some(LineSpacing::Multiple(_))
+        )
+    {
+        paragraph.props.line_spacing = Some(LineSpacing::Multiple(1.0));
+    }
+}
+
+/// What a paragraph that goes leaves to the one below: its page break and
+/// its hidden text.
 fn hand_on(gone: &Paragraph, turns: bool, next: &mut Paragraph, styles: &Styles) {
     if turns {
         next.props.page_break_before = Some(true);
     }
-    if hides_text(gone)
-        && !shows(next)
-        && !matches!(
-            styles.resolve_paragraph(next).line_spacing,
-            None | Some(LineSpacing::Multiple(_))
-        )
-    {
-        next.props.line_spacing = Some(LineSpacing::Multiple(1.0));
+    if hides_text(gone) {
+        read_natural_pitch(next, styles);
     }
 }
 
@@ -209,6 +221,9 @@ fn drop_from(blocks: &mut Vec<Block>, styles: &Styles) {
                     None if !turns && matches!(out.last(), Some(Block::Paragraph(_))) => continue,
                     _ => {}
                 }
+            }
+            Block::Paragraph(paragraph) if hides_text(paragraph) => {
+                read_natural_pitch(paragraph, styles);
             }
             _ => {}
         }
