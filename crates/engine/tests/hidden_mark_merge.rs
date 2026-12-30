@@ -351,6 +351,29 @@ fn an_empty_hidden_item_of_a_bullet_list_is_gone() {
     assert_eq!(body(&item(1), "mark-item-bullet"), without);
 }
 
+#[test]
+fn an_empty_paragraph_below_a_hidden_text_reads_no_fixed_pitch() {
+    // L-HIDDENPITCH (R-48), `sonda629.py`; carrier L4-48 page 24.
+    let hidden = plain("nn", HIDDEN).replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>");
+    let (a, b) = (plain("a", ""), plain("b", ""));
+    let pitch = |rule: &str| format!(r#"<w:spacing w:line="720" w:lineRule="{rule}"/>"#);
+    let body = |mid: &str| texts_of(&format!("{a}{mid}{b}"), "mark-pitch");
+    let natural = body(&bare(""));
+    for rule in ["exact", "atLeast"] {
+        let fixed = bare(&pitch(rule));
+        assert_eq!(body(&(hidden.clone() + &fixed)), natural, "{rule}");
+        assert_ne!(body(&(bare(HIDDEN) + &fixed)), natural, "{rule}: no text");
+        let text = plain("c", &pitch(rule));
+        assert_eq!(
+            body(&(hidden.clone() + &text)),
+            body(&text),
+            "{rule}: with text"
+        );
+    }
+    let multiple = bare(&pitch("auto"));
+    assert_eq!(body(&(hidden + &multiple)), body(&multiple));
+}
+
 /// An item of the second or third list of `listed`.
 fn item(list: u32, mark: &str, text: &str) -> String {
     plain(
@@ -403,6 +426,14 @@ fn a_paragraph_with_hidden_text_alone_is_gone() {
             "{index}"
         );
     }
+    // A link whose text is hidden shows nothing either (L4-125).
+    let link = note(&spaced)
+        .replace("<w:r>", r#"<w:hyperlink w:anchor="x"><w:r>"#)
+        .replace("</w:r>", "</w:r></w:hyperlink>");
+    assert_eq!(
+        listed(&bodies[0](&link), "mark-link"),
+        listed(&bodies[0](""), "mark-link")
+    );
     // Text that shows, a blank even, makes the first paragraph rule.
     let blank = plain(" ", &format!("{RIGHT}{HIDDEN}"));
     let body = |mid: &str, tag: &str| listed(&format!("{a}{mid}{b}"), tag);
