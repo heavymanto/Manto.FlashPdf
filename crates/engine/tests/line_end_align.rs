@@ -121,3 +121,29 @@ fn a_right_stop_reads_the_same_width() {
     assert_eq!(tabbed("", "ABAB "), word);
     assert_eq!(tabbed(ITALIC, "ABAB"), word - ROOM_TW);
 }
+
+#[test]
+fn the_tabs_that_end_a_line_fill_it() {
+    // Probe 573, the header of L4-118: the tabs count, unlike the blanks.
+    let tab = "<w:r><w:tab/></w:r>";
+    for (jc, share) in [(RIGHT, 1), (CENTER, 2)] {
+        let stops = r#"<w:tabs><w:tab w:val="left" w:pos="3000"/></w:tabs>"#;
+        let word = start("15", jc, &run("", "ABAB"));
+        let tabbed = start("15", &format!("{stops}{jc}"), &(run("", "ABAB") + tab));
+        // The line is 3000 tw wide instead of the 440 of the word.
+        assert_eq!(word - tabbed, (3000 - 440) / share);
+    }
+}
+
+#[test]
+fn a_line_with_a_tab_ends_like_the_others() {
+    let line = |jc: &str, rpr: &str, text: &str| {
+        let runs = run("", "A") + "<w:r><w:tab/></w:r>" + &run(rpr, text);
+        start("15", jc, &runs)
+    };
+    for (jc, share) in [(RIGHT, 1), (CENTER, 2)] {
+        let word = line(jc, "", "ABAB");
+        assert_eq!(line(jc, "", "ABAB "), word);
+        assert_eq!(line(jc, ITALIC, "ABAB"), word - ROOM_TW / share);
+    }
+}
