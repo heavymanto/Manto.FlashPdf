@@ -16,7 +16,7 @@
 //! is gone, its spaces and its box included (law L-HIDDENEMPTY).
 
 use docx_model::{Block, BreakKind, Document, Paragraph, RunContent};
-use docx_styles::Styles;
+use docx_styles::{NumberingFormat, Styles};
 
 /// Joins every hidden-mark paragraph that carries content onto the
 /// following paragraph of the same block list. Pure: the input is
@@ -170,7 +170,7 @@ fn drop_from(blocks: &mut Vec<Block>, styles: &Styles) {
     *blocks = out;
 }
 
-/// An item of a list stays: its number counts (declared gap).
+/// An item of a list that counts stays: its number is taken (declared gap).
 fn is_gone(paragraph: &Paragraph, styles: &Styles) -> bool {
     let mark = paragraph.mark.as_ref();
     paragraph.runs.is_empty()
@@ -178,5 +178,18 @@ fn is_gone(paragraph: &Paragraph, styles: &Styles) -> bool {
         && styles
             .resolve_paragraph(paragraph)
             .numbering
-            .is_none_or(|numbering| numbering.num_id == 0)
+            .is_none_or(|numbering| numbering.num_id == 0 || !counts(numbering.num_id, styles))
+}
+
+/// Whether some level of the list writes a number.
+fn counts(num_id: u32, styles: &Styles) -> bool {
+    styles.numbering_instance(num_id).is_none_or(|instance| {
+        let mut levels = instance.levels.values();
+        levels.any(|level| {
+            !matches!(
+                level.num_fmt,
+                NumberingFormat::Bullet | NumberingFormat::Literal
+            )
+        })
+    })
 }

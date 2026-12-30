@@ -102,6 +102,7 @@ fn a_sign_of_measure_opens_a_line_unless_a_number_leads_to_it() {
 fn a_bar_a_brace_and_an_ellipsis_let_go_of_a_word() {
     for sign in ["|", "}", "\u{2026}"] {
         assert!(parted(sign, "ABB") && parted(sign, "4BB"), "{sign}");
+        assert!(parted(sign, "*BB"), "{sign}");
     }
     for sign in [".", ",", ":", ")", "]", "%"] {
         assert!(!parted(sign, "ABB") && !parted(sign, "4BB"), "{sign}");
