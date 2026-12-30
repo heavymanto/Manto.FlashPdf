@@ -677,12 +677,32 @@ impl Styles {
         let chain = entry
             .and_then(|entry| entry.para_merge.indent)
             .unwrap_or_default();
+        // L-OWNLISTIND: an indented paragraph with its own list takes from
+        // the style the slots its level leaves at zero, and the left also
+        // when it declares its first line (`sonda565.py`).
+        let own_list = own.numbering.is_some() && (declares(&direct) || direct.right.is_some());
+        let zero_first = instance.levels.get(&numbering.level).is_some_and(|level| {
+            level.hanging_tw.get() == 0 && level.first_line_tw.is_none_or(|first| first.get() == 0)
+        });
+        let styled = Indent {
+            left: None,
+            right: None,
+            ..chain
+        };
+        let styled = if own_list && zero_first {
+            styled
+        } else {
+            Indent::default()
+        };
+        let level_left = crate::numbering::level_left_tw(instance, numbering.level);
         let level_left = if zero(chars.left) {
             chain.left.unwrap_or(Twips::new(0))
+        } else if own_list && (direct.first_line.is_some() || level_left.get() == 0) {
+            chain.left.unwrap_or(level_left)
         } else {
-            crate::numbering::level_left_tw(instance, numbering.level)
+            level_left
         };
-        let (first_line, hanging) = [direct, style, below]
+        let (first_line, hanging) = [direct, style, below, styled]
             .into_iter()
             .map(|indent| (indent.first_line, indent.hanging))
             .find(|slots| *slots != (None, None))

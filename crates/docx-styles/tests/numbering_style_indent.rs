@@ -32,11 +32,12 @@ use ooxml_pkg::Package;
 
 const LIST: &str = r#"<w:numPr><w:numId w:val="1"/></w:numPr>"#;
 const LIST_2: &str = r#"<w:numPr><w:numId w:val="2"/></w:numPr>"#;
+const LIST_3: &str = r#"<w:numPr><w:numId w:val="3"/></w:numPr>"#;
 const LEVEL_1: &str = r#"<w:numPr><w:ilvl w:val="1"/></w:numPr>"#;
 const IND: &str = r#"<w:ind w:left="1000" w:hanging="700"/>"#;
 
 /// Level 0 of list 1 stands at 360/360, its level 1 at 860/400; list 2
-/// stands at 600/250.
+/// stands at 600/250, the level of list 3 declares no indent.
 fn numbering() -> String {
     let level = |ilvl: u32, left: i32, hanging: i32| {
         format!(
@@ -44,7 +45,7 @@ fn numbering() -> String {
         )
     };
     format!(
-        r#"<w:numbering xmlns:w="{}"><w:abstractNum w:abstractNumId="0">{}{}</w:abstractNum><w:abstractNum w:abstractNumId="1">{}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#,
+        r#"<w:numbering xmlns:w="{}"><w:abstractNum w:abstractNumId="0">{}{}</w:abstractNum><w:abstractNum w:abstractNumId="1">{}</w:abstractNum><w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="-"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#,
         common::W_NS,
         level(0, 360, 360),
         level(1, 860, 400),
@@ -279,4 +280,23 @@ fn the_styles_merge_their_indents_slot_by_slot() {
     assert_eq!(indent(&base, "", &ind(r#"w:hanging="300""#)), hanging);
     let flat = [Some(1000), Some(500), Some(0), None];
     assert_eq!(of(r#"w:firstLine="0""#, ""), flat);
+}
+
+#[test]
+fn an_indented_paragraph_with_its_own_list_reads_the_style_where_the_level_is_zero() {
+    // `sonda564.py` and `sonda565.py`: 420 cases (the real one is L5-104).
+    let of = |list: &str, slots: &str| indent(IND, "", &format!("{list}{}", ind(slots)));
+    let hung = [Some(1478), None, None, Some(700)];
+    assert_eq!(of(LIST_3, r#"w:left="1478""#), hung);
+    let shorter = [Some(1000), Some(300), None, Some(700)];
+    assert_eq!(of(LIST_3, r#"w:right="300""#), shorter);
+    let level = [Some(360), Some(300), None, None];
+    assert_eq!(of(LIST, r#"w:right="300""#), level, "the level is not zero");
+    let first = [Some(1000), None, Some(300), None];
+    assert_eq!(of(LIST, r#"w:firstLine="300""#), first, "any level");
+    let back = [Some(360), None, None, Some(200)];
+    assert_eq!(of(LIST, r#"w:hanging="200""#), back);
+    assert_eq!(indent(IND, "", LIST_3), [Some(0), None, None, None]);
+    let bare = indent(IND, "", &format!("{LIST_3}<w:ind/>"));
+    assert_eq!(bare, [Some(0), None, None, None]);
 }
