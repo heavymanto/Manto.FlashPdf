@@ -552,3 +552,16 @@ Documento: L4-48. Test: `shaping/tests/closing_break.rs`.
 
 **Lacune:** la coppia con il punto esclamativo (`a.!oooo`) e il trattino seguito da cifra dopo `: ] } % € \`; `%%`
 nei paragrafi giustificati quando il pezzo entra solo stringendo gli spazi; altri segni non provati.
+
+## Errata a L-SPACEWEIGH: vale anche a fine paragrafo (30 dicembre 2026, LibreOffice 26.2.7.3)
+
+L'ultima riga di un paragrafo giustificato (modalità 15) segue gli stessi due limiti delle righe interne, non il solo quarto degli spazi:
+il confronto con la riga senza l'ultima parola usa lo stesso peso 0,592. Il quarto sembrava bastare perché con poche parole è il limite
+più basso; con 14–24 spazi e un'ultima parola corta il confronto scende fino a 8 twip per spazio invece di 12,4.
+
+- Se l'ultima parola apre un tratto nuovo (un colore) resta solo il quarto, come nelle righe interne.
+- Se senza l'ultima parola resta **una parola sola** gli spazi non si stringono, nemmeno con un tratto nuovo.
+
+Evidenza: `sonda597.py` (3594 casi su 3600, prima 2384; Calibri, Times New Roman, Arial, Georgia, corpi 9–13, passi di 1 twip) e
+`sonda598.py` (4922 su 5040, prima 4687). Documento: L5-144. Test: `shaping/tests/mode15_compression.rs`.
+**Lacuna:** ultima parola con trattino e più di 20 spazi: LibreOffice si ferma da 3 a 15 twip prima.
