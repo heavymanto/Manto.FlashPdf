@@ -150,7 +150,7 @@ dopo l'ultimo paragrafo non conta. L'altezza vale per il fondo, per il bordo e p
 (`a:noAutofit`) tiene l'altezza dichiarata.
 
 Evidenza: `sonda330.py`. Test: `engine/tests/wps_wrap.rs`. Documenti: L6-233, L6-241.
-**Lacune:** un riquadro che contiene immagini, equazioni, tabelle o altre forme può solo crescere; il testo ai lati usa ancora l'altezza
+**Lacune:** un riquadro che contiene immagini ancorate, equazioni, tabelle o altre forme può solo crescere (con immagini in linea: L-BOXIMAGE); il testo ai lati usa ancora l'altezza
 dichiarata; la variante VML (`mso-fit-shape-to-text:t`) segue la stessa legge ma non è misurata a parte.
 
 ## L-WORDBELOW, L-WRAPIMAGELINE, L-WRAPTHROUGH — testo accanto a un'immagine (27 dicembre 2026, LibreOffice 26.2.7.3)
@@ -450,3 +450,50 @@ Lacune dichiarate: una forma allineata (centro, basso) su una pagina con testate
 la testata normale; restano come prima le forme allineate dentro le celle, quelle ancorate alla pagina
 dentro le celle e le forme VML della sonda senza un `v:shapetype` (4,25 pt di differenza costante, e
 allineamento verticale non letto), che non dipendono dalla testata.
+
+## L-BOXIMAGE — le immagini in linea in un riquadro (31 dicembre 2026)
+
+Misura: `sonda658.py` (LibreOffice 26.2.7.3), 20 su 20. Test: `engine/tests/box_image.rs`. Caso reale: L6-113.
+
+Un'immagine in linea è una riga del riquadro come nel corpo: alta quanto l'immagine, allineata come il suo paragrafo, con il testo
+vicino appoggiato al suo fondo. Un riquadro che si adatta al testo la conta nella propria altezza. Il paragrafo dopo parte dal fondo
+dell'immagine, senza l'interlinea multipla.
+
+**Lacune:** immagini ancorate dentro un riquadro e immagini in un paragrafo con tabulazioni: non si disegnano, con un motivo dichiarato.
+
+## L-ANCHORCOLUMN — la colonna di un oggetto ancorato (31 dicembre 2026)
+
+Misura: `sonda661.py` (LibreOffice 26.2.7.3), 53 su 56. Test: `engine/tests/anchor_column.rs`. Caso reale: L6-113.
+
+Vale per riquadri, forme e immagini, con uno scostamento o con una parola chiave.
+
+- `relativeFrom="column"`: la colonna dove sta la prima riga del paragrafo d'ancora, con la larghezza che ha nella **sezione del
+  paragrafo**, anche se la pagina è cominciata con un'altra sezione.
+- `relativeFrom="margin"`: tutto il testo fra i margini, qualunque sia il numero di colonne.
+- `relativeFrom="page"`: il foglio.
+
+**Lacuna:** un oggetto allineato ai margini che cade sull'altra colonna: LibreOffice sposta il testo di quella, noi quello della colonna
+dell'ancora (i 3 casi mancanti).
+
+## L-BOXTABLE — una tabella in un riquadro (31 dicembre 2026)
+
+Misura: `sonda662.py` (LibreOffice 26.2.7.3), 34 su 36. Test: `engine/tests/box_table.rs`. Casi reali: L6-113, L5-58.
+
+- La tabella comincia sotto il paragrafo che la precede, la sua interlinea multipla e il suo spazio dopo.
+- Il paragrafo che la segue comincia sotto l'ultimo bordo, più il proprio spazio prima.
+- Bordi e sfondi delle celle si disegnano, sopra lo sfondo del riquadro.
+
+**Lacune, con un motivo dichiarato:** sfondi delle celle in un riquadro con il proprio sfondo (i 2 casi mancanti: noi li disegniamo
+sotto); bordi e sfondi in un riquadro ruotato o ancorato in una cella; immagini ancorate nelle celle di quella tabella.
+
+## L-GROUPTWIN — i riquadri di testo di un gruppo (31 dicembre 2026)
+
+Misura: L5-147 contro il riferimento, parole della prima pagina tutte al loro posto. Test: `docx-model/tests/group_images.rs`.
+
+- Un gruppo (`wpg:wgp`) con figure e testo ha anche una copia VML di ripiego con lo stesso testo: si scrive **una volta sola**, al posto
+  del gruppo. Della copia restano sfondo e bordo. Prima il testo usciva doppio.
+- Il riquadro di un gruppo legge i propri margini interni (`wps:bodyPr`, 7,2 e 3,6 pt se assenti) e l'ancora del testo come un riquadro
+  da solo.
+- La figura di un gruppo tiene il proprio ritaglio (`a:srcRect`, L-SRCRECT).
+
+**Lacuna:** un riquadro ancorato dentro una cella della testata non si scrive (L5-147, pagina 2).

@@ -204,7 +204,8 @@ fn used_glyphs(document: &RenderDocument) -> Result<UsedGlyphs, PdfOutError> {
     let mut used: Vec<BTreeSet<u16>> = vec![BTreeSet::new(); document.fonts.len()];
     let mut orphans: Vec<Vec<u16>> = vec![Vec::new(); document.fonts.len()];
     for (page_index, page) in document.pages.iter().enumerate() {
-        for line in &page.lines {
+        let boxed = page.textboxes.iter().flat_map(|textbox| &textbox.lines);
+        for line in page.lines.iter().chain(boxed) {
             for image in &line.images {
                 if image.image >= document.images.len() {
                     return Err(PdfOutError::InvalidDocument(format!(
@@ -1404,6 +1405,24 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         paint_strokes(&mut content, box_strokes);
 
         content.restore_state();
+
+        // L-BOXIMAGE (R-29): the images of the lines, over the fill.
+        for line in &tb.lines {
+            for image in &line.images {
+                let mut placed = image.clone();
+                placed.x_tw = Twips::new(tb.x_tw.get() + image.x_tw.get());
+                let bottom_tw = Twips::new(tb.y_tw.get() + line.baseline_tw.get());
+                let scale = form_scale(context, image);
+                emit_image(
+                    &mut content,
+                    &placed,
+                    &ylaw,
+                    height,
+                    round4(bottom_tw.to_points()),
+                    scale,
+                );
+            }
+        }
     }
 
     // The pBdr bottom rules (I-07 amendment):

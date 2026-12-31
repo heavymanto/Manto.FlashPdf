@@ -17,7 +17,9 @@
 //! alignment instead of an offset, and the room its text keeps from the
 //! edge it stands on.
 
-use docx_model::{PageSetup, Textbox, TextboxPosition, TextboxRelative};
+use docx_model::{
+    AnchorPosition, PageSetup, PosOrAlign, RelativeFrom, Textbox, TextboxPosition, TextboxRelative,
+};
 
 use crate::compose::TextboxLine;
 
@@ -66,6 +68,33 @@ pub(crate) fn settle(position: &mut TextboxPosition, page: &PageSetup, text_tw: 
     }
 }
 
+/// The same for an anchored image (law L-IMGVALIGN, R-45): its alignments on
+/// the page, the vertical one on the margins and the top of its paragraph.
+/// The rest follows the paragraph or the columns.
+pub(crate) fn settle_image(position: &mut AnchorPosition, page: &PageSetup, text_tw: (i32, i32)) {
+    let (width_tw, height_tw) = (position.extent_cx / 635, position.extent_cy / 635);
+    let across = &mut position.horizontal;
+    if across.relative_from == RelativeFrom::Page
+        && let PosOrAlign::Align(keyword) = &across.pos_or_align
+        && let Some(left_tw) = seat(keyword, (0, page.width.get()), width_tw as i32)
+    {
+        across.pos_or_align = PosOrAlign::Offset(left_tw);
+    }
+    let down = &mut position.vertical;
+    let PosOrAlign::Align(keyword) = &down.pos_or_align else {
+        return;
+    };
+    let edges = match down.relative_from {
+        RelativeFrom::Page => (0, page.height.get()),
+        RelativeFrom::Margin => (0, text_tw.1 - text_tw.0),
+        RelativeFrom::Paragraph if keyword == "top" => (0, 0),
+        _ => return,
+    };
+    if let Some(top_tw) = seat(keyword, edges, height_tw as i32) {
+        down.pos_or_align = PosOrAlign::Offset(top_tw);
+    }
+}
+
 /// The page position of a box of a header or a footer, `None` for an axis
 /// that follows its paragraph: there the margins are those of the page.
 pub(crate) fn settle_in_part(position: &mut TextboxPosition, page: &PageSetup) {
@@ -111,6 +140,7 @@ pub(crate) fn clear_edge(textbox: &Textbox, in_part: bool, lines: &mut [TextboxL
     if on_page && (in_part || position.fits_text) {
         for entry in lines {
             entry.top_tw += shift_tw;
+            entry.baseline_tw += shift_tw;
             for run in &mut entry.line.runs {
                 run.baseline_offset_tw += shift_tw;
             }

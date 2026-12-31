@@ -4311,6 +4311,7 @@ struct GroupPic {
     ext_x: i64,
     ext_y: i64,
     embed: Option<String>,
+    src_rect: Option<SrcRect>,
 }
 
 /// The group transform (G3, law L-GROUP-IMG, the verbale's LEGGE 3
@@ -4447,6 +4448,10 @@ fn collect_wpg_group(
                                                 if pic.embed.is_none() {
                                                     pic.embed = scanner.attribute(el, "r:embed")?;
                                                 }
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:srcRect" => {
+                                                pic.src_rect = Some(parse_src_rect(scanner, el));
                                                 scanner.skip_content(empty)?;
                                             }
                                             // The only xfrm of a pic lives in
@@ -4599,6 +4604,37 @@ fn collect_wpg_group(
                                         }
                                         scanner.skip_content(empty)?;
                                     }
+                                    // L-GROUPTWIN (R-29): the insets and
+                                    // the anchor of the text, as for a
+                                    // box of its own.
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "wps:bodyPr" =>
+                                    {
+                                        let inset = |name: &str, default: i64| {
+                                            let raw = scanner.attribute(el, name)?;
+                                            let emu = raw.and_then(|raw| raw.parse().ok());
+                                            Ok::<_, ModelError>(
+                                                (emu.unwrap_or(default) / 635) as i32,
+                                            )
+                                        };
+                                        let sides =
+                                            [inset("lIns", 91_440)?, inset("rIns", 91_440)?];
+                                        let ends = [inset("tIns", 45_720)?, inset("bIns", 45_720)?];
+                                        let anchor = scanner.attribute(el, "anchor")?;
+                                        let (fits, _) = body_children(scanner, empty)?;
+                                        if let Some(VmlFrame::Shape(shape)) = frames.first_mut() {
+                                            let position = &mut shape.position;
+                                            [position.inset_left_tw, position.inset_right_tw] =
+                                                sides;
+                                            [position.inset_top_tw, position.inset_bottom_tw] =
+                                                ends;
+                                            position.fits_text = fits;
+                                            position.text_bottom_anchored =
+                                                !fits && anchor.as_deref() == Some("b");
+                                            position.text_middle_anchored =
+                                                !fits && anchor.as_deref() == Some("ctr");
+                                        }
+                                    }
                                     Event::Start(ref el)
                                         if el.name().as_ref() == "w:txbxContent" =>
                                     {
@@ -4706,10 +4742,7 @@ fn collect_wpg_group(
                 dist_bottom: anchor.dist_bottom,
                 dist_left: anchor.dist_left,
                 dist_right: anchor.dist_right,
-                // L-SRCRECT lacuna: a group pic's own srcRect stays
-                // outside the vocabulary (counted skip in the walk,
-                // zero measured instances on the carriers).
-                src_rect: None,
+                src_rect: pic.src_rect,
             }),
             // The anchor's own offsets place the image: the fields
             // carry the reference default (the T31q-A2 law).
@@ -4804,6 +4837,31 @@ fn collect_wpg_group(
         });
     }
     Ok(())
+}
+
+/// The VML twins of the text boxes of a group, read after `before`, carry the
+/// same text (L-GROUPTWIN, R-29): they only leave their paint, box by box.
+fn drop_group_twins(run: &mut Run, before: usize, boxes: &mut [Textbox]) {
+    if boxes.is_empty() {
+        return;
+    }
+    let read = run.content.split_off(before);
+    let mut paints = Vec::new();
+    for content in read {
+        match content {
+            RunContent::Textbox(twin)
+                if !(twin.paragraphs.is_empty() && twin.blocks.is_empty()) =>
+            {
+                paints.push((twin.fill, twin.stroke, twin.stroke_width_tw));
+            }
+            other => run.content.push(other),
+        }
+    }
+    if paints.len() == boxes.len() {
+        for (textbox, paint) in boxes.iter_mut().zip(paints) {
+            (textbox.fill, textbox.stroke, textbox.stroke_width_tw) = paint;
+        }
+    }
 }
 
 /// One wps text box of a group, its child geometry in raw child units.
@@ -4998,6 +5056,7 @@ fn parse_alternate_content(
                         {
                             scanner.skip_content(element_empty)?;
                         } else if !group_images.is_empty() {
+                            let before = run.content.len();
                             parse_pict(
                                 scanner,
                                 context,
@@ -5008,6 +5067,7 @@ fn parse_alternate_content(
                                 choice.is_some(),
                             )?;
                             found_pict = true;
+                            drop_group_twins(run, before, &mut group_textboxes);
                         } else {
                             // G3 (lotto 33, law L-AC-CHOICE-WRAP):
                             // the Choice owns the wrap decision - a
@@ -5037,6 +5097,7 @@ fn parse_alternate_content(
                                 dead_frame,
                             )?;
                             found_pict = true;
+                            drop_group_twins(run, before, &mut group_textboxes);
                             // Second errata: a twin without ink of its
                             // own leaves the outline to the Choice.
                             if let Some(wps) = &choice

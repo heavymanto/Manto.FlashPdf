@@ -4295,8 +4295,8 @@ fn assign_textboxes(
     // Calculate absolute position for each textbox and add to page
     for (page_idx, textboxes) in textboxes_by_page {
         let margins = page_frame(pages, page_idx, doc);
-        let page = &mut pages[page_idx];
-        let frame = &doc.sections[page.section];
+        let section = pages[page_idx].section;
+        let frame = &doc.sections[section];
         for (textbox_index, mut tb) in textboxes {
             // Width and height are already in twips in TextboxPosition
             // (N2-5: they must be set BEFORE the x resolution - the
@@ -4320,7 +4320,8 @@ fn assign_textboxes(
                     None => docx_model::PosOrAlign::Offset(tb.position.left_tw),
                 },
             };
-            tb.x_tw = resolve_horizontal(&h_axis, frame, tb.section_index, tb.width_tw);
+            let column = anchor_column(&pages[page_idx], doc, tb.paragraph_index);
+            tb.x_tw = resolve_horizontal(&h_axis, frame, column, tb.width_tw);
 
             // Resolve vertical position. G3 (law L-ANCHOR-TXBX): a
             // Text-relative (paragraph) vertical origin is the host
@@ -4426,8 +4427,8 @@ fn assign_freeforms(pages: &mut [Page], doc: &Document, leads: &[i32]) {
     }
     for (page_idx, freeforms) in by_page {
         let margins = page_frame(pages, page_idx, doc);
-        let page = &mut pages[page_idx];
-        let frame = &doc.sections[page.section];
+        let section = pages[page_idx].section;
+        let frame = &doc.sections[section];
         for mut freeform in freeforms {
             freeform.width_tw = freeform.position.width_tw;
             freeform.height_tw = freeform.position.height_tw;
@@ -4443,8 +4444,8 @@ fn assign_freeforms(pages: &mut [Page], doc: &Document, leads: &[i32]) {
                     None => docx_model::PosOrAlign::Offset(freeform.position.left_tw),
                 },
             };
-            freeform.x_tw =
-                resolve_horizontal(&h_axis, frame, freeform.section_index, freeform.width_tw);
+            let column = anchor_column(&pages[page_idx], doc, freeform.paragraph_index);
+            freeform.x_tw = resolve_horizontal(&h_axis, frame, column, freeform.width_tw);
             // G3 (law L-VML-M28): a Text-relative freeform rides the
             // HOST paragraph's pen - the resolved left indent joins
             // the origin (the inline groups of L5-227: 561 tw + the
@@ -4521,11 +4522,31 @@ fn position_anchored_image(
 
     // Resolve horizontal position
     let width_tw = (img.position.extent_cx / 635) as i32;
-    let x_tw = resolve_horizontal(&img.position.horizontal, frame, img.section_index, width_tw);
+    let column = anchor_column(page, doc, img.paragraph_index);
+    let x_tw = resolve_horizontal(&img.position.horizontal, frame, column, width_tw);
     // Resolve vertical position
-    let y_tw = resolve_vertical(&img.position.vertical, origin_tw, margins);
     // Convert extent from EMU to twips (1 twip = 635 EMU)
     let height_tw = (img.position.extent_cy / 635) as i32;
+    let y_tw = match &img.position.vertical {
+        // L-IMGVALIGN (R-45): on the lines of its paragraph.
+        docx_model::AnchorAxis {
+            relative_from: docx_model::RelativeFrom::Paragraph,
+            pos_or_align: docx_model::PosOrAlign::Align(keyword),
+        } => {
+            let lines = page.lines.iter();
+            let bottom_tw = lines
+                .filter(|line| line.paragraph == img.paragraph_index)
+                .map(|line| line.box_tw.y0_tw + line.box_tw.height_tw)
+                .max();
+            let room_tw = bottom_tw.map_or(0, |bottom_tw| bottom_tw - origin_tw - height_tw);
+            match keyword.as_str() {
+                "center" => origin_tw + room_tw / 2,
+                "bottom" => origin_tw + room_tw,
+                _ => origin_tw,
+            }
+        }
+        vertical => resolve_vertical(vertical, origin_tw, margins),
+    };
 
     AnchoredImage {
         image_index: img.image_index,
@@ -4561,28 +4582,51 @@ fn position_anchored_image(
 fn resolve_horizontal(
     axis: &docx_model::AnchorAxis,
     frame: &SectionFrame,
-    _section: usize,
+    (column_left_tw, column_width_tw): (i32, i32),
     width_tw: i32,
 ) -> i32 {
     use docx_model::{PosOrAlign, RelativeFrom};
-    let origin = match axis.relative_from {
-        RelativeFrom::Column => frame.column_left_tw(0),
-        RelativeFrom::Page => 0, // page left edge
-        RelativeFrom::Margin => frame.text_left_tw,
-        RelativeFrom::Paragraph => frame.text_left_tw, // paragraph left = column left for now
+    let last = frame.column_count.saturating_sub(1);
+    let text_width_tw =
+        frame.column_left_tw(last) + frame.column_width_of_tw(last) - frame.text_left_tw;
+    let (origin, extent_tw) = match axis.relative_from {
+        RelativeFrom::Column | RelativeFrom::Paragraph => (column_left_tw, column_width_tw),
+        // The engine turns an alignment on the page into an offset.
+        RelativeFrom::Page => (0, text_width_tw),
+        RelativeFrom::Margin => (frame.text_left_tw, text_width_tw),
     };
     match &axis.pos_or_align {
         PosOrAlign::Offset(off) => origin + *off,
-        PosOrAlign::Align(align) => {
-            // Simplified: center/right on column width
-            let col_width = frame.column_width_tw;
-            match align.as_str() {
-                "center" => origin + (col_width - width_tw) / 2,
-                "right" => origin + col_width - width_tw,
-                _ => origin,
-            }
-        }
+        PosOrAlign::Align(align) => match align.as_str() {
+            "center" => origin + (extent_tw - width_tw) / 2,
+            "right" => origin + extent_tw - width_tw,
+            _ => origin,
+        },
     }
+}
+
+/// The left edge and the width of the column an anchor stands in (law
+/// L-ANCHORCOLUMN, R-29): that of the first line of its paragraph on the
+/// page, in the section of the paragraph.
+fn anchor_column(page: &Page, doc: &Document, paragraph_index: usize) -> (i32, i32) {
+    let paragraph = &doc.paragraphs[paragraph_index];
+    let frame = &doc.sections[paragraph.section];
+    let line_left_tw = page
+        .lines
+        .iter()
+        .find(|line| line.paragraph == paragraph_index)
+        .map(|line| line.box_tw.x0_tw - paragraph.lines[line.line].box_left_tw);
+    let column = line_left_tw
+        .and_then(|left_tw| {
+            (0..frame.column_count)
+                .rev()
+                .find(|&column| frame.column_left_tw(column) <= left_tw)
+        })
+        .unwrap_or(0);
+    (
+        frame.column_left_tw(column),
+        frame.column_width_of_tw(column),
+    )
 }
 
 /// Resolve vertical position from AnchorAxis (T22d).
@@ -5566,11 +5610,11 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         {
                             region_base = seat_tw;
                         }
-                        // L-ANCHORNEXT (R-45): a picture placed by its
+                        // L-ANCHORNEXT (R-45): a picture or a shape placed by its
                         // paragraph. On a fresh page it never climbs
                         // above the text area; elsewhere, without room
                         // below, it takes the paragraph to the next page.
-                        let paragraph_picture = barrier.image_index.is_some() && by_paragraph;
+                        let paragraph_picture = object && by_paragraph;
                         if paragraph_picture && last.is_none() {
                             region_base = region_base.max(area_top);
                         }

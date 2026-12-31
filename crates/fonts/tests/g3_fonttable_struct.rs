@@ -828,3 +828,28 @@ fn the_weight_of_a_missing_name_yields_to_bold() {
         assert_eq!(family, "Segoe UI Black", "{name}");
     }
 }
+
+/// L-FONTWEIGHT, errata (R-10, `sonda664.py`): Helvetica, Times and Courier
+/// keep the bold of their own substitute whatever the font table says; a
+/// family LibreOffice does not know still turns heavy.
+#[test]
+fn the_metric_names_keep_their_bold_under_a_swiss_voice() {
+    let dir = bench_park("metric-bold");
+    let store = open_store(&dir);
+    let voices = ["Helvetica", "Times", "Zzz Sans"];
+    let voices = voices.map(|name| (name, Some(FontClass::Swiss), None));
+    let _guard = set_document_context(context_with_voices(voices.to_vec()));
+    let bold = FontStyle {
+        bold: true,
+        italic: false,
+    };
+    for (family, substitute) in [
+        ("Helvetica", "Liberation Sans"),
+        ("Times", "Liberation Serif"),
+    ] {
+        let selected = store.select(family, bold);
+        assert_eq!(selected.family, substitute, "{family}");
+        assert_eq!(selected.subfamily, "Bold", "{family}");
+    }
+    assert_eq!(selected_family(&store, "Zzz Sans", bold), "Arial Black");
+}
