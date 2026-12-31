@@ -247,7 +247,7 @@ La vecchia lettura «una cornice ancorata al margine resta nel flusso» non regg
 
 Evidenza: `sonda420.py` da 0 a 67 su 82. Test: `framepr.rs`. Caso reale: L5-210.
 
-**Lacune:** il capolettera (`w:dropCap`) resta nel flusso; senza `w:w` la cornice è larga quanto il testo, in LibreOffice si
+**Lacune:** il capolettera (`w:dropCap`) segue L-DROPCAP; senza `w:w` la cornice è larga quanto il testo, in LibreOffice si
 stringe sul contenuto; i bordi del paragrafo non allargano la cornice; `auto` e `through` in LibreOffice usano solo il lato più
 largo; una cornice senza un paragrafo dopo di sé resta come prima; intestazioni e piè di pagina seguono la loro regola.
 
@@ -266,6 +266,23 @@ Un `w:x` scritto nel paragrafo vince sul `w:xAlign` ereditato dallo stile (gli a
 
 Evidenza: `sonda636.py`, `sonda642.py`. Test: `framepr.rs`. **Lacuna:** in due colonne LibreOffice aggiunge fra le cornici anche
 `vSpace` più l'altezza del testo che le precede nella colonna, se quel testo sta a meno di `vSpace`.
+
+## L-DROPCAP: il capolettera
+
+31 dicembre 2026, LibreOffice 26.2.7.3. Il paragrafo con `w:framePr w:dropCap="drop"` (o `margin`, che LibreOffice disegna allo
+stesso modo) mette le sue lettere all'inizio del paragrafo che segue, accanto alle prime N righe:
+
+- la **linea di base** è quella dell'ultima delle N righe;
+- il **corpo** è quello con cui l'inchiostro più alto sta a 0,978 volte la distanza fra quella base e la cima della prima riga:
+  una `x` diventa più grande di una `L`, una `Á` più piccola. Corpo, `w:position` e interlinea scritti nel file non contano;
+- le N righe cominciano dopo la larghezza delle lettere, troncata al twip, più `w:hSpace`;
+- il rientro della prima riga sposta le lettere, e con loro tutte e N le righe.
+
+Evidenza: `sonda643.py`, `an643.py`. Test: `framepr.rs`. Caso reale: L5-106 (somiglianza da 0,855 a 0,999).
+
+**Lacune:** `w:lines` non arriva dal modello: N si ricava dall'altezza esatta che Word dà al paragrafo delle lettere (che è quella
+delle N righe), altrimenti vale 3, il valore di Word; un paragrafo più corto di N righe (LibreOffice rimpicciolisce le lettere);
+testo centrato; capilettera nelle celle, in testata e senza un paragrafo dopo di sé, che restano nel flusso.
 
 ## L-PAGEWRAP: un oggetto posto sulla pagina incontra le righe alla sua altezza
 
