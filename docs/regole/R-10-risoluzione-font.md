@@ -378,6 +378,15 @@ l'attribuiva alla voce perché il font di prova si chiamava «Zzz Script».
 Test: `fonts/tests/g3_fonttable_struct.rs`. **Lacune:** altre parole del nome che LibreOffice riconosce (Hand, Handwriting,
 Calligraphy, Chancery, Mono, Typewriter, Symbol, Dingbats, Titling, Capitals), «Script Bold» senza grassetto, «Serif» con voce `swiss`.
 
+## L-SHAREDGLYPH — due caratteri con lo stesso disegno (31 dicembre 2026)
+
+Un font può disegnare due caratteri con lo stesso glifo: maiuscole e minuscole di Algerian, o il segno di «manca» di ogni lettera che
+non ha. La tabella del testo copiabile (ToUnicode) ne nomina uno solo, il primo usato. LibreOffice racchiude ogni altro uso in un
+tratto `ActualText` col testo suo (L1-09, pagine 4 e 6: `<FEFF0061>` attorno alla «a» di «Algerian»). Da noi l'uso si staccava già
+nello stesso punto, ma senza il testo: si copiava «AlgeriAn». Ora il tratto lo porta, anche nelle righe con tabulazioni.
+
+Test: `engine/tests/label_race.rs`.
+
 ## L-EATHEME — font orientale preso dal tema (26 dicembre 2026)
 
 LibreOffice 26.2.7.3, `sonda209.py` (72 documenti) e `sonda213.py` (precedenze). `w:eastAsiaTheme` (`majorEastAsia`,
