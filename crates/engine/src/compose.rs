@@ -1860,6 +1860,11 @@ pub fn assemble_document(
                             }
                         })
                         .collect();
+                    rendered_tables.extend(box_tables(
+                        &tb.lines,
+                        x_tw + tb.left_tw + tb.inset_left_tw,
+                        y_tw + tb.top_tw,
+                    ));
                     inline_boxes.push(pdf_out::RenderTextbox {
                         x_tw: mantoconvert_units::Twips::new(x_tw + tb.left_tw),
                         y_tw: mantoconvert_units::Twips::new(y_tw + tb.top_tw),
@@ -1872,6 +1877,23 @@ pub fn assemble_document(
                         corner_radius_tw: mantoconvert_units::Twips::new(tb.corner_radius_tw),
                         lines,
                     });
+                }
+            }
+            for tb in &page.textboxes {
+                if let Some(lines) = textbox_lines.get(tb.source_index) {
+                    let left_tw = tb.x_tw + tb.position.inset_left_tw;
+                    rendered_tables.extend(box_tables(lines, left_tw, tb.y_tw));
+                }
+            }
+            if let Some(section_hf) = hf.get(page.section) {
+                let number = page_in_section[index];
+                let variant = page_hf_variant(section_hf, number == 0, (index + 1) as u32);
+                let boxes = section_hf.textboxes.iter().filter(|tb| {
+                    tb.variant == variant && tb.page.is_none_or(|page| page == number)
+                });
+                for tb in boxes {
+                    let left_tw = tb.x_tw + tb.inset_left_tw;
+                    rendered_tables.extend(box_tables(&tb.lines, left_tw, tb.y_tw));
                 }
             }
             let mut drawings = page.freeforms.clone();
@@ -3255,6 +3277,38 @@ pub struct TextboxLine {
     pub top_tw: i32,
     /// The baseline below the box top, where the images of the line stand.
     pub(crate) baseline_tw: i32,
+    /// The borders and fills of a table (L-BOXTABLE, R-29), carried by its
+    /// first line and placed from `top_tw` and the content origin.
+    pub(crate) table: Option<Box<RenderTable>>,
+}
+
+/// The tables of a box in page space, the box at `(left_tw, top_tw)`
+/// without its left inset (L-BOXTABLE, R-29).
+fn box_tables(lines: &[TextboxLine], left_tw: i32, top_tw: i32) -> Vec<RenderTable> {
+    let tables = lines.iter().filter_map(|line| {
+        let table = line.table.as_deref()?.clone();
+        Some(moved_table(table, left_tw, top_tw + line.top_tw))
+    });
+    tables.collect()
+}
+
+/// The same ink moved by `(left_tw, top_tw)`.
+fn moved_table(mut table: RenderTable, left_tw: i32, top_tw: i32) -> RenderTable {
+    let x = |at: Twips| Twips::new(at.get() + left_tw);
+    let y = |at: Twips| Twips::new(at.get() + top_tw);
+    for fill in &mut table.fills {
+        (fill.x0_tw, fill.x1_tw) = (x(fill.x0_tw), x(fill.x1_tw));
+        (fill.y0_tw, fill.y1_tw) = (y(fill.y0_tw), y(fill.y1_tw));
+    }
+    for stroke in &mut table.horizontals {
+        (stroke.x0_tw, stroke.x1_tw) = (x(stroke.x0_tw), x(stroke.x1_tw));
+        stroke.top_tw = y(stroke.top_tw);
+    }
+    for stroke in &mut table.verticals {
+        stroke.x_tw = x(stroke.x_tw);
+        (stroke.y0_tw, stroke.y1_tw) = (y(stroke.y0_tw), y(stroke.y1_tw));
+    }
+    table
 }
 
 impl TextboxLine {
@@ -8164,22 +8218,7 @@ impl HfTableInk {
 
     /// The same ink with the table's origin at `(left_tw, top_tw)`.
     fn at(self, left_tw: i32, top_tw: i32) -> RenderTable {
-        let x = |at: Twips| Twips::new(at.get() + left_tw);
-        let y = |at: Twips| Twips::new(at.get() + top_tw);
-        let mut table = self.0;
-        for fill in &mut table.fills {
-            (fill.x0_tw, fill.x1_tw) = (x(fill.x0_tw), x(fill.x1_tw));
-            (fill.y0_tw, fill.y1_tw) = (y(fill.y0_tw), y(fill.y1_tw));
-        }
-        for stroke in &mut table.horizontals {
-            (stroke.x0_tw, stroke.x1_tw) = (x(stroke.x0_tw), x(stroke.x1_tw));
-            stroke.top_tw = y(stroke.top_tw);
-        }
-        for stroke in &mut table.verticals {
-            stroke.x_tw = x(stroke.x_tw);
-            (stroke.y0_tw, stroke.y1_tw) = (y(stroke.y0_tw), y(stroke.y1_tw));
-        }
-        table
+        moved_table(self.0, left_tw, top_tw)
     }
 }
 
@@ -13302,6 +13341,10 @@ fn compose_cell_paragraph(
                             ctx.values.as_ref(),
                             ctx.seat.content_width_tw,
                         )?;
+                        if lines.iter().any(|line| line.table.is_some()) {
+                            let feature = Feature::Other("table drawing in textbox".to_string());
+                            push_reason_once(&mut ctx.images.reasons, feature, "cell");
+                        }
                         let mut position = textbox.position.clone();
                         crate::box_align::grow(&mut position, needed_tw, holds_only_lines(textbox));
                         if position.horizontal_rule {
@@ -21803,9 +21846,6 @@ fn compose_textbox(
     // the part tables follow, `HfTableGroup` ascent 0), the first
     // block at the top inset.
     let mut flow_bottom_tw = top_inset_tw;
-    // The exit of a table block: the first line after it anchors at
-    // the table bottom plus its own ascent (the body's exit law).
-    let mut table_bottom: Option<i32> = None;
 
     // L-TXBX-MARK (G3, the A4 lacuna L-TXBX-PAR declared): the
     // BOX's own numbering services - one local counter map per
@@ -21857,7 +21897,6 @@ fn compose_textbox(
                     wrap_width_pt,
                     &mut current_baseline_tw,
                     &mut flow_bottom_tw,
-                    &mut table_bottom,
                     &mut boundary,
                     &mut composed_lines,
                     &mut box_first_line,
@@ -21948,9 +21987,24 @@ fn compose_textbox(
             push_reason_once(fallback_reasons, Feature::Table, "textbox");
             continue;
         };
-        let (entries, height_tw, _) =
+        let (entries, height_tw, HfTableInk(ink, pictures)) =
             flatten_hf_table(&box_tables[index], fallback_reasons, "textbox");
-        let table_top_tw = flow_bottom_tw;
+        // L-BOXTABLE (R-29): the table hangs below the leading and the space
+        // after of the paragraph above. What the box cannot draw says so.
+        let exit_tw = boundary.take().map_or(0, |prev| {
+            departing_extra_tw(&prev.rule, prev.metrics.single_tw) + prev.after_tw.max(0)
+        });
+        let table_top_tw = flow_bottom_tw + exit_tw;
+        let turned = textbox.position.rotation_60000 != 0;
+        let inked = !(ink.horizontals.is_empty() && ink.verticals.is_empty());
+        if !pictures.is_empty()
+            || turned && (inked || !ink.fills.is_empty())
+            || textbox.fill.is_some() && !ink.fills.is_empty()
+        {
+            let feature = Feature::Other("table drawing in textbox".to_string());
+            push_reason_once(fallback_reasons, feature, "textbox");
+        }
+        let mut ink = (!turned).then(|| Box::new(moved_table(ink, corner_tw, 0)));
         for entry in entries {
             let mut line = entry.line;
             // The box-relative baseline rides the T12d run-offset
@@ -21966,10 +22020,13 @@ fn compose_textbox(
                 box_width_tw: entry.flow.box_width_tw.max(1),
                 top_tw: table_top_tw,
                 baseline_tw: baseline,
+                table: ink.take(),
             });
         }
         flow_bottom_tw = table_top_tw + height_tw;
-        table_bottom = Some(flow_bottom_tw);
+        // The next paragraph starts there like the first one of the box.
+        current_baseline_tw = flow_bottom_tw;
+        box_first_line = true;
     }
 
     // L-WPS-BOTTOM: a bottom-anchored shape hangs its stack from the
@@ -22051,7 +22108,6 @@ fn compose_textbox_paragraph(
     wrap_width_pt: f64,
     current_baseline_tw: &mut i32,
     flow_bottom_tw: &mut i32,
-    table_bottom: &mut Option<i32>,
     // G3 (lotto 33, L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified): the
     // departing paragraph's exit state - this paragraph's first line
     // reads the unified boundary law through it (the step formula of
@@ -22340,22 +22396,6 @@ fn compose_textbox_paragraph(
             pairs
         };
 
-        // The table-exit anchor (L-TXBX-TBL): the first line
-        // after a table block anchors at the table bottom plus
-        // its own ascent (the body's exit law); the paragraphs
-        // of a table-free box never enter here.
-        if let Some(bottom) = table_bottom.take()
-            && let Some((flow, _)) = pairs.first()
-        {
-            *current_baseline_tw = bottom + ascent_tw(&flow.metrics);
-            prev_metrics = None;
-            // The exit anchor already seats the line at its own
-            // ascent (L-ANCHOR-TXBX): the first-line seat is spent
-            // and the paragraph boundary is ABSOLUTE here (the
-            // table's exit law, never the R-04 4.1 step).
-            *first_line = false;
-            *boundary = None;
-        }
         for (mut flow, mut placed) in pairs {
             // L-TXBX-MARK: the marker belongs to the paragraph's
             // first line (T16c), whatever segment produced it - the
@@ -22424,6 +22464,7 @@ fn compose_textbox_paragraph(
                 box_width_tw: flow.box_width_tw.max(1),
                 top_tw: *current_baseline_tw - ascent_tw(&flow.metrics),
                 baseline_tw: *current_baseline_tw + shift_tw,
+                table: None,
             });
             landed += 1;
             *flow_bottom_tw = *current_baseline_tw + shift_tw + below_tw;
