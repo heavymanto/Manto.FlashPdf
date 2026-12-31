@@ -214,3 +214,25 @@ fn a_document_without_a_usable_default_stop_steps_by_the_measured_ones() {
     assert_eq!(stops("grid-negative", Some(&declared("-5"))), [709, 1418]);
     assert_eq!(stops("grid-nothing", None), [709, 1418]);
 }
+
+#[test]
+fn a_leading_tab_starts_from_the_first_line_indent() {
+    // L-TABFIRST (R-20, `sonda690.py`): the next stop past the indent, not
+    // past the margin.
+    let start = |indent: &str, tabs: usize| {
+        let dir = TempDir::new("grid-first");
+        let body = format!(
+            "<w:p><w:pPr><w:ind {indent}/></w:pPr>{}<w:r><w:t>B</w:t></w:r></w:p>",
+            tab_run().repeat(tabs)
+        );
+        let composed = fixture(&dir, Vec::new(), &body);
+        composed.document.pages[0].lines[1].runs[0].x_tw.get() - 722
+    };
+    assert_eq!(start(r#"w:firstLine="500""#, 1), 720);
+    assert_eq!(start(r#"w:firstLine="720""#, 1), 1440);
+    assert_eq!(start(r#"w:firstLine="1000""#, 1), 1440);
+    assert_eq!(start(r#"w:firstLine="1500""#, 2), 2880);
+    assert_eq!(start(r#"w:left="400" w:firstLine="500""#, 1), 1440);
+    // A hanging line still lands on its own indent.
+    assert_eq!(start(r#"w:left="1000" w:hanging="500""#, 1), 1000);
+}
