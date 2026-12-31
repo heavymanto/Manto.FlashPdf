@@ -641,6 +641,7 @@ fn merge_frame(
             h_space: high.h_space.or(low.h_space),
             v_space: high.v_space.or(low.v_space),
             drop_cap: high.drop_cap.clone().or_else(|| low.drop_cap.clone()),
+            lines: high.lines.or(low.lines),
         }),
     }
 }

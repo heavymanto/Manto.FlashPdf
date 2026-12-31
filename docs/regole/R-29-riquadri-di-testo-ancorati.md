@@ -280,8 +280,10 @@ stesso modo) mette le sue lettere all'inizio del paragrafo che segue, accanto al
 
 Evidenza: `sonda643.py`, `an643.py`. Test: `framepr.rs`. Caso reale: L5-106 (somiglianza da 0,855 a 0,999).
 
-**Lacune:** `w:lines` non arriva dal modello: N si ricava dall'altezza esatta che Word dà al paragrafo delle lettere (che è quella
-delle N righe), altrimenti vale 3, il valore di Word; un paragrafo più corto di N righe (LibreOffice rimpicciolisce le lettere);
+N è `w:lines`; se manca, si ricava dall'altezza esatta che Word dà al paragrafo delle lettere (che è quella delle N righe),
+altrimenti vale 3, il valore di Word.
+
+**Lacune:** un paragrafo più corto di N righe (LibreOffice rimpicciolisce le lettere);
 testo centrato; capilettera nelle celle, in testata e senza un paragrafo dopo di sé, che restano nel flusso.
 
 ## L-PAGEWRAP: un oggetto posto sulla pagina incontra le righe alla sua altezza

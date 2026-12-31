@@ -95,6 +95,8 @@ pub struct FrameProps {
     pub v_space: Option<Twips>,
     /// The frame is a drop cap (`w:dropCap`: `drop` or `margin`).
     pub drop_cap: Option<String>,
+    /// The lines a drop cap spans (`w:lines`).
+    pub lines: Option<u32>,
 }
 
 /// Direct paragraph formatting (I-02). Every field is optional:

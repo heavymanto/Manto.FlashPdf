@@ -588,6 +588,9 @@ fn parse_frame_pr(
         h_space: scanner.attribute_twips(element, "w:hSpace")?,
         v_space: scanner.attribute_twips(element, "w:vSpace")?,
         drop_cap: scanner.attribute(element, "w:dropCap")?,
+        lines: scanner
+            .attribute(element, "w:lines")?
+            .and_then(|raw| raw.parse().ok()),
     };
     Ok(Some(frame))
 }

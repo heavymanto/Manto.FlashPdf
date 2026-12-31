@@ -477,6 +477,8 @@ fn parse_ppr(
                             h_space: attribute_twips(scanner, &element, "w:hSpace")?,
                             v_space: attribute_twips(scanner, &element, "w:vSpace")?,
                             drop_cap: attribute(scanner, &element, "w:dropCap")?,
+                            lines: attribute(scanner, &element, "w:lines")?
+                                .and_then(|raw| raw.parse().ok()),
                         });
                         scanner.skip_content(empty)?;
                     }

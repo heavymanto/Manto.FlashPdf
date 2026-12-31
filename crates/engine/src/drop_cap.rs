@@ -59,10 +59,12 @@ fn cap_frame(paragraph: &Paragraph, styles: &Styles) -> Option<FrameProps> {
     matches!(frame.drop_cap.as_deref(), Some("drop" | "margin")).then_some(frame)
 }
 
-/// How many lines the letters span. The model does not carry `w:lines`;
-/// Word gives the paragraph of the letters the exact height of the same
-/// lines, and three is its default.
-fn spanned_lines(cap: &Paragraph, styles: &Styles, pitch: f64) -> i32 {
+/// How many lines the letters span: the ones the file declares, else as
+/// many as fill the exact height of their paragraph, else three.
+fn spanned_lines(cap: &Paragraph, frame: &FrameProps, styles: &Styles, pitch: f64) -> i32 {
+    if let Some(lines) = frame.lines {
+        return lines.clamp(1, 10) as i32;
+    }
     match styles.resolve_paragraph(cap).line_spacing {
         Some(LineSpacing::Exact(height)) if pitch > 0.0 => {
             let lines = f64::from(height.get()) / 20.0 / pitch;
@@ -157,7 +159,7 @@ fn cap_box(
         return None;
     }
     let (pitch, first) = host_lines(host, styles, store, shaper)?;
-    let lines = spanned_lines(cap, styles, pitch);
+    let lines = spanned_lines(cap, &frame, styles, pitch);
     let baseline = pitch * f64::from(lines - 1) + first;
     let size_pt = baseline * REACH / ink_em;
     let width_tw = (size_pt * advance_em * 20.0) as i32;
