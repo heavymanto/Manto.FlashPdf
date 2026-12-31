@@ -17,6 +17,9 @@ All'inizio di una sezione che apre una pagina, in **ogni** modalità, resta `max
 con le stesse eccezioni di un confine normale (`w:contextualSpacing`). Se il paragrafo che porta il `w:sectPr` è vuoto e segue
 una tabella non toglie nulla: resta tutto il `before` (sonda 112, 160 inizi di sezione).
 
+Se il paragrafo vuoto che porta il `w:sectPr` non entra nella pagina non apre una pagina propria, ma il **suo** `after` conta lo
+stesso, non quello del paragrafo sopra (`sonda685.py`, 36 casi su 36). Test: `page_float_wall.rs`.
+
 Risolve l'enigma lasciato aperto da L-DIAG-201 (ritirata perché L5-205 conserva lo spazio e L5-186 no): sono entrambi in
 modalità 14, li distingue lo spazio `after` del paragrafo precedente.
 

@@ -196,6 +196,7 @@ fn compose(dir: &TempDir, body: &str, extra_fonts: &[(&str, FaceSpec)]) -> engin
         dir.write(name, &ttf(spec));
     }
     let mut spec = DocxSpec::a4(&[])
+        .with_half_inch_tabs()
         .with_extra_body(body)
         .with_styles(&styles());
     spec.page = (PAGE_W, 16838);

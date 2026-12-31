@@ -116,7 +116,7 @@ fn fixture(dir: &TempDir, body: &str) -> engine::Composed {
             paragraphs: Vec::new(),
             extra_body: body.to_string(),
             styles_xml: Some(styles()),
-            ..DocxSpec::a4(&[])
+            ..DocxSpec::a4(&[]).with_half_inch_tabs()
         }),
     );
     let engine = Engine::new(&EngineOptions {

@@ -2311,6 +2311,21 @@ fn titles_before_table(
     (split < current.len()).then_some(split)
 }
 
+/// Below this width no text stands beside a table placed on the page: the
+/// table gap and a short word.
+const WALL_LANE_TW: i32 = 500;
+
+/// A table placed on the page (`vertAnchor="page"`) without room beside it:
+/// every line of its page that meets it goes below (law L-PAGEWALL, R-21).
+#[derive(Debug, Clone, Copy)]
+struct PageWall {
+    table: usize,
+    top_tw: i32,
+    bottom_tw: i32,
+    page: usize,
+    column: u32,
+}
+
 /// Whether a line fits on either side of a floating table: 300 twips
 /// (law L-FLOATBARRIER).
 fn float_leaves_room(table: &TableFlow, frame: &SectionFrame) -> bool {
@@ -4951,6 +4966,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
     let mut section_page_top = false;
     // L-BREAKSPACE (R-40): the space its first paragraph keeps there.
     let mut section_before = 0;
+    // The section mark that found no room and never places.
+    let mut lost_mark: Option<LastUnit> = None;
     // T20a, law L5: the page under construction is the first
     // page of `current_section` - the clamp lifts there under
     // `title_page` (law L2). True at the start (section 0's
@@ -5097,6 +5114,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
     // (top, bottom, page, column) no later line may cross.
     let mut float_top_tw: Option<i32> = None;
     let mut float_barrier: Option<(i32, i32, usize, u32)> = None;
+    // L-PAGEWALL (R-21): the tables placed on the page without room beside.
+    let mut page_walls: Vec<PageWall> = Vec::new();
     // L-FLOATLEAD (R-22): the last block was a floating table cut between
     // two pages, and the text goes on below its last part.
     let mut cut_float = false;
@@ -5245,7 +5264,12 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             // carries the new section's style.
                             page_section = current_section;
                             first_page_of_section = true;
-                            section_before = section_before_tw(doc, &blocks[..bi], last, para);
+                            section_before = section_before_tw(
+                                doc,
+                                &blocks[..bi],
+                                last.or(lost_mark.take()),
+                                para,
+                            );
                             last = None;
                             section_page_top = true;
                         }
@@ -5863,6 +5887,29 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             below_table = true;
                         }
                     }
+                    // L-PAGEWALL: from the top down, a line may meet the
+                    // next wall right below the one it cleared.
+                    for wall in page_walls
+                        .iter()
+                        .filter(|wall| wall.page == pages.len() && wall.column == column.current)
+                    {
+                        if baseline - ascent_tw(&eff) < wall.bottom_tw
+                            && baseline + descent_tw(&eff) > wall.top_tw
+                        {
+                            let before_tw = match &last {
+                                _ if li > 0 => 0,
+                                Some(LastUnit::Para { paragraph, .. }) => {
+                                    para.spacing_before_tw
+                                        - doc.paragraphs[*paragraph].spacing_after_tw.max(0)
+                                }
+                                _ => para.spacing_before_tw,
+                            };
+                            baseline = wall.bottom_tw + before_tw.max(0) + ascent_tw(&eff);
+                            // The later lines of a paragraph leave the lead
+                            // of its spacing on the other side.
+                            below_float = li == 0;
+                        }
+                    }
                     // L-FLOATLEAD: the first line below the float keeps its
                     // proportional spacing and ignores a minimum height;
                     // below a cut one it loses the space before.
@@ -6379,6 +6426,12 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             &mut notes,
                         );
                         last = None;
+                        // Its space after still counts for the next section.
+                        lost_mark = Some(LastUnit::Para {
+                            paragraph: pi,
+                            line: 0,
+                            baseline_tw: 0,
+                        });
                         // The mark never places: `moved` stays None,
                         // the walk advances past this block and the
                         // section change owns the page break.
@@ -6732,6 +6785,11 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                 let last_before = last;
                 let column_before = column.current;
                 let float_top_before = float_top_tw;
+                // L-PAGEWALL: the lines before the table that meet it, and
+                // what they go below.
+                let mut met_wall: Option<usize> = None;
+                let mut wall_exit: Option<LastUnit> = None;
+                let opening_before = (at_document_start, section_page_top);
 
                 // ADV1 (errata of the T22a degradation, papers of
                 // 26-27 Nov 2026): the table THREADS through the
@@ -8449,9 +8507,59 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             && sides_tw.is_some_and(|(left, right)| {
                                 left >= column_left + frame.column_width_tw || right <= column_left
                             });
+                        let wall = top_float
+                            .filter(|float| {
+                                float.y_page
+                                    && !outside
+                                    && pages.len() == pages_before
+                                    && column.current == column_before
+                                    && sides_tw.is_some_and(|(left, right)| {
+                                        let room = (left - column_left)
+                                            .max(column_left + frame.column_width_tw - right);
+                                        room < WALL_LANE_TW
+                                    })
+                            })
+                            .zip(last.as_ref())
+                            .and_then(|(float, last)| {
+                                Some(PageWall {
+                                    table: ti,
+                                    top_tw: float.y_tw,
+                                    bottom_tw: float_exit_tw(doc, &host_of, last)?
+                                        + float.bottom_gap_tw,
+                                    page: pages.len(),
+                                    column: column.current,
+                                })
+                            });
+                        if let Some(wall) = wall {
+                            met_wall =
+                                lines_under_float(&current, doc, ti, wall.top_tw, column.start)
+                                    .filter(|&split| match &current[split] {
+                                        Placed::Line(line) => line.box_tw.y0_tw < wall.bottom_tw,
+                                        Placed::Table(_) => false,
+                                    });
+                            wall_exit = met_wall.and_then(|split| {
+                                match split.checked_sub(1).map(|above| &current[above]) {
+                                    Some(Placed::Line(line)) if split > column.start => {
+                                        Some(LastUnit::Para {
+                                            paragraph: line.paragraph,
+                                            line: line.line,
+                                            baseline_tw: line.baseline_tw,
+                                        })
+                                    }
+                                    _ => last,
+                                }
+                            });
+                            page_walls.retain(|other| other.table != ti);
+                            page_walls.push(wall);
+                            page_walls.sort_by_key(|wall| wall.top_tw);
+                            // The text behind it still opens the page.
+                            if last_before.is_none() {
+                                (at_document_start, section_page_top) = opening_before;
+                            }
+                        }
                         if outside {
                             float_top_tw = float_top_before;
-                        } else if !page_anchored_no_spill {
+                        } else if !page_anchored_no_spill && wall.is_none() {
                             // L-FLOATEXIT: `w:bottomFromText` lowers it all.
                             if let Some(float) = top_float
                                 && let Some(LastUnit::Cell { baseline_tw, .. }) = &mut last
@@ -8494,6 +8602,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             && !float_leaves_room(table, frame)
                     })
                     .and_then(|top_tw| lines_under_float(&current, doc, ti, top_tw, column.start))
+                    .or(met_wall)
                     && let Placed::Line(first) = &current[split]
                 {
                     let (paragraph, line) = (first.paragraph, first.line);
@@ -8504,7 +8613,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             index <= split || matches!(item, Placed::Table(_))
                         }
                     });
-                    last = float_dep.take();
+                    last = wall_exit.or_else(|| float_dep.take());
                     raised_table = Some(ti);
                     bi = par_block[paragraph];
                     resume_line = line;

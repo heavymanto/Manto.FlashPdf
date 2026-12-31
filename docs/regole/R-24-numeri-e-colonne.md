@@ -112,5 +112,4 @@ Sonda `sonda666.py` (LibreOffice 26.2.7.3), 31 casi su 36. Test: `number_stops.r
 - In un paragrafo con la prima riga sporgente (`w:hanging`) il testo dopo la tabulazione parte dal rientro anche quando è zero o negativo.
 
 **Lacune:** una riga che comincia esattamente su una tacca negativa resta ferma in LibreOffice e da noi va alla successiva;
-con `settings.xml` senza `w:defaultTabStop` il passo dopo un numero è 720 tw, noi usiamo 709 (nessun documento dei gruppi);
 riquadri di testo, celle e testate non hanno le tacche negative.

@@ -138,10 +138,10 @@ fn default_tab_stop_is_read_from_settings() {
 }
 
 #[test]
-fn default_tab_stop_absent_reads_none() {
-    // A settings part without the declaration (or no part at all)
-    // reads `None` - the caller applies LibreOffice's metric fallback
-    // (1.25 cm = 709 tw, the c9 probe evidence).
+fn default_tab_stop_absent_reads_half_an_inch() {
+    // A settings part without the declaration reads 720 tw; no part at
+    // all reads `None` - the caller applies LibreOffice's metric fallback
+    // (1.25 cm = 709 tw, the c9 probe evidence). L-TABSTEP (R-20).
     let docx = docx_with_parts(
         &body(),
         &rels_with_settings(),
@@ -153,8 +153,9 @@ fn default_tab_stop_absent_reads_none() {
     let package = Package::from_bytes(&docx).expect("open");
     let document = parse(&package).expect("parse");
     assert_eq!(
-        document.default_tab_stop, None,
-        "an absent declaration reads None"
+        document.default_tab_stop,
+        Some(720),
+        "an absent declaration reads half an inch"
     );
     let docx = docx_with_parts(&body(), &rels_empty(), &[]);
     let package = Package::from_bytes(&docx).expect("open");

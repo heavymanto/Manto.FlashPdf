@@ -168,3 +168,51 @@ fn enclosed_raised_and_roman_numbers_take_no_automatic_space() {
     }
     assert_eq!(lines("上½下", 30.0), ["上½", "下"]);
 }
+
+#[test]
+fn a_mark_behind_a_latin_word_does_not_hang() {
+    // L-LATINHANG (R-03, `sonda686.py`): nine ideographs and a word of two
+    // digits fill the line, 2 pt of script gap included.
+    let nine = &TEN[..27];
+    for mark in "。、，；".chars() {
+        assert_eq!(
+            lines(&format!("{nine}13{mark}丐丑"), 106.0)[0],
+            nine,
+            "{mark}"
+        );
+    }
+    assert_eq!(lines(&format!("{nine}IV，丐丑"), 106.0)[0], nine);
+    // A bracket between them changes nothing.
+    let eight = &TEN[..24];
+    assert_eq!(lines(&format!("{eight}13）。丐"), 106.0)[0], eight);
+    assert_eq!(
+        lines(&format!("{nine}）。丐"), 106.0)[0],
+        format!("{nine}）。")
+    );
+}
+
+#[test]
+fn a_chinese_line_opens_with_no_vertical_colon_nor_middle_dot() {
+    for mark in "︰·".chars() {
+        let nine = &TEN[..27];
+        assert_eq!(lines(&format!("{TEN}{mark}丐丑"), 106.0)[0], nine, "{mark}");
+    }
+    assert_eq!(first_line('︰', "あい"), 10);
+}
+
+#[test]
+fn a_line_breaks_inside_a_double_dash() {
+    for dash in ["──", "——"] {
+        let nine = &TEN[..27];
+        let first = &lines(&format!("{nine}{dash}丐丑"), 106.0)[0];
+        assert_eq!(first.chars().count(), 10, "{dash}");
+    }
+    // Between Latin words the dashes stay as they were.
+    assert_eq!(lines("aaaa──bb", 32.0).len(), 1 + 1);
+}
+
+#[test]
+fn a_line_breaks_between_a_word_and_a_full_width_bracket() {
+    assert_eq!(lines("上下 VT 19（1979）", 56.0)[0], "上下 VT 19");
+    assert_eq!(lines("上下IV（丐）", 36.0)[0], "上下IV");
+}

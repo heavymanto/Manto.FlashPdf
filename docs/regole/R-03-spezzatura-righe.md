@@ -332,7 +332,17 @@ questa regola per il CJK.
 
 Verifica: 12 larghezze per lingua, giapponese 42 righe su 42, coreano 42 su 42. Test: `shaping/tests/cjk_break.rs`.
 
-**Lacune:** la lingua si riconosce dalla presenza di kana nel paragrafo, non da `w:lang`; nel testo giustificato LibreOffice
+**Completamento (31 dicembre 2026, LibreOffice 26.2.7.3, `sonda686.py` e `sonda687.py`, da 24 a 64 casi su 76):**
+
+- **L-LATINHANG:** un segno sporge solo se l'ultima lettera o cifra prima di lui è orientale. Dopo `13`, `NIV` o `30）` il segno deve
+  starci; se no scende con tutta la parola.
+- In cinese `︰` e `·` non aprono una riga.
+- Fra i due tratti di `──` e `——` si può andare a capo, dopo un carattere orientale.
+- Fra una parola latina, o un numero, e una `（` si può andare a capo.
+
+Documento: L5-53, da 687 a 776 righe uguali su 809. Test: `shaping/tests/cjk_break.rs`.
+
+**Lacune:** la lingua si riconosce dalla presenza di kana nel paragrafo, non da `w:lang` (senza lingua dichiarata LibreOffice segue le regole giapponesi: `！ ？ ： ；` non sporgono, `︰` e `·` aprono una riga); nel testo giustificato LibreOffice
 allarga lo spazio tra tutti i caratteri; restano diversi i casi di `・ ー っ ッ 〜` in un testo cinese.
 
 ## L-JUSTLATIN — la compressione conta lo spazio latino (26 dicembre 2026)

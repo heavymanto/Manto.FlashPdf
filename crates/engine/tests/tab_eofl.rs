@@ -115,6 +115,7 @@ fn compose_lines(tag: &str, ppr: &str, post: &str) -> Vec<(String, i32)> {
         POST = post,
     );
     let mut spec = DocxSpec::a4(&[])
+        .with_half_inch_tabs()
         .with_extra_body(&body)
         .with_styles(&styles());
     spec.page = (10938, 16838);

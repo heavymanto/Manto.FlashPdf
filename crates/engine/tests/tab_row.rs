@@ -54,7 +54,7 @@ fn compose(pre: &str, ppr: &str, tabs: usize, post: &str) -> (i32, i32) {
         r#"<w:p><w:pPr>{ppr}<w:rPr><w:sz w:val="88"/></w:rPr></w:pPr><w:r><w:t>{pre}</w:t>{}{post}</w:r></w:p>"#,
         "<w:tab/>".repeat(tabs)
     );
-    let mut spec = DocxSpec::a4(&[]).with_styles(&styles);
+    let mut spec = DocxSpec::a4(&[]).with_half_inch_tabs().with_styles(&styles);
     spec.sectpr = Some(
         concat!(
             r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,

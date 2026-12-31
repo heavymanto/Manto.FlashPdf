@@ -86,6 +86,7 @@ fn compose_box(tag: &str, extra_body: &str) -> Vec<Vec<i32>> {
     let dir = TempDir::new(tag);
     write_probe_font(&dir);
     let spec = DocxSpec::a4(&[])
+        .with_half_inch_tabs()
         .with_extra_body(extra_body)
         .with_styles(&styles());
     let docx = dir.write("pict.docx", &docx_bytes(&spec));

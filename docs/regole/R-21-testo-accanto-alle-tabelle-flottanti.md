@@ -75,7 +75,7 @@ Evidenza: `sonda437.py`, `sonda438.py` (29 su 31; i 2 restanti sono bordi `sz="0
 Documenti: L4-125 e L2-020 da B ad A. Test: `float_beside.rs`.
 
 **Lacune:** `w:topFromText` non si legge (nessun documento del corpus lo usa): se supera `tblpY` LibreOffice fa scendere il testo di
-una riga in più. Con `vertAnchor="page"` LibreOffice manda il testo sotto la tabella, noi no (L-PAGINE-DRIFT).
+una riga in più. Per `vertAnchor="page"` vedi L-PAGEWALL (paragrafo 9).
 
 ## 7. L-FLOATCLEAR e L-FLOATPAGEX — tabelle nel margine e ancorate alla pagina (29 dicembre 2026, LibreOffice 26.2.7.3)
 
@@ -101,6 +101,28 @@ per esempio quello in mezzo; se non basta va sotto.
 
 Evidenza: `sonda545.py`, da 6 a 26 casi su 52: nei casi `left` e `right` con una sola tabella la posizione è sempre giusta. Prima la tabella
 finiva sul margine sinistro, sopra le altre. Documenti: L5-144 (nessuna parola più sovrapposta), L5-145, L5-132. Test: `float_beside.rs`.
+
+## 9. L-PAGEWALL — la tabella fissata alla pagina è un ostacolo (31 dicembre 2026, LibreOffice 26.2.7.3)
+
+Una tabella del corpo con `vertAnchor="page"`, senza spazio per il testo ai lati, occupa una fascia fissa della pagina: da `tblpY` al
+fondo della tabella più `bottomFromText`. **Ogni riga della pagina che incontra la fascia va sotto**, che nel file stia prima o dopo la
+tabella, e così i paragrafi vuoti. Le righe che finiscono sopra restano sopra. Due tabelle sono due fasce. Una tabella normale non si
+sposta.
+
+La riga che va sotto comincia al fondo della fascia, e poi:
+
+- se apre un paragrafo tiene la parte del proprio spazio prima che supera lo spazio dopo del paragrafo sopra, e l'interlinea
+  proporzionale oltre 1; se è una riga successiva dello stesso paragrafo non tiene né l'uno né l'altra;
+- con interlinea «almeno» non scende dentro la propria altezza minima.
+
+Il primo paragrafo del documento tiene il suo spazio prima anche se nel file lo precede una tabella così.
+
+Evidenza: `sonda682.py`, da 13 a 52 casi su 62; `sonda684.py`, da 49 a 72 su 73 per l'interlinea. Documenti: L5-132, L5-145, L6-235.
+Test: `page_float_wall.rs`.
+
+**Approssimazione:** «senza spazio ai lati» vale sotto 500 twip di margine lordo per lato. LibreOffice lascia accanto anche una parola
+sola, se ci entra (`sonda683.py`). **Lacune:** la tabella fissata alla pagina e stretta (con `horzAnchor="page"` il testo va ancora tutto
+sotto) e `vertAnchor="margin"`, che nessun documento usa.
 
 ## Lacune dichiarate
 

@@ -114,6 +114,7 @@ fn probe_face() -> FaceSpec {
 fn line_runs(dir: &TempDir, ppr: &str, runs: &str) -> Vec<pdf_out::PlacedRun> {
     dir.write("Probe.ttf", &ttf(&probe_face()));
     let mut spec = DocxSpec::a4(&[])
+        .with_half_inch_tabs()
         .with_extra_body(&para(ppr, runs))
         .with_styles(&styles());
     spec.page = (PAGE_W, 16838);

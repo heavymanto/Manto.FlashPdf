@@ -387,11 +387,21 @@ impl ShapedText {
             Some('\u{ff01}' | '\u{ff1a}' | '\u{ff1b}' | '\u{ff1f}') => !self.kana(),
             _ => false,
         };
-        if hangs {
+        if hangs && !self.latin_before(glyph.byte_start) {
             self.prefix[end] - self.prefix[end - 1]
         } else {
             0.0
         }
+    }
+
+    /// Whether the last letter or digit before `pos` is not East Asian: the
+    /// mark behind it belongs to its word (law L-LATINHANG, R-03).
+    fn latin_before(&self, pos: usize) -> bool {
+        self.text[..pos]
+            .chars()
+            .rev()
+            .find(|c| c.is_alphanumeric())
+            .is_some_and(|c| !is_east_asian(c))
     }
 
     /// Whether the text holds kana, which only Japanese does.
@@ -1315,6 +1325,11 @@ impl ShapedText {
                     punct: false,
                     structural: true,
                 }),
+                // L-CJKBREAK (R-03): two marks open no Chinese line.
+                before
+                    if before.is_some_and(is_east_asian)
+                        && self.text[pos..].starts_with(['\u{fe30}', '\u{b7}'])
+                        && !self.kana() => {}
                 // L-CJKBREAK (R-03): Chinese and Japanese text breaks
                 // between its characters, where the classifier keeps the
                 // closing marks up and the opening ones down.
@@ -1409,15 +1424,22 @@ impl ShapedText {
         // HYPHEN U+2011 is class GL and never divides - nothing to
         // synthesize.
         // L-CJKBREAK: after an East Asian character a line may close
-        // before an ellipsis, in Chinese before a percent sign too, and
-        // on the outer side of the curly quotes; the classifier offers
-        // none of them.
+        // before an ellipsis, in Chinese before a percent sign too, on
+        // the outer side of the curly quotes and between the two halves
+        // of a dash, and a Latin word lets go of a full-width bracket;
+        // the classifier offers none of them.
         let mut before = None;
         for (index, character) in self.text.char_indices() {
             if (character == '\u{2026}' || (matches!(character, '%' | '\u{ff05}') && !self.kana()))
                 && before.is_some_and(is_east_asian)
                 || matches!(character, '\u{2018}' | '\u{201c}') && before.is_some_and(is_east_asian)
                 || matches!(before, Some('\u{2019}' | '\u{201d}')) && is_ideograph(character)
+                || character == '\u{ff08}' && before.is_some_and(|c| c.is_ascii_alphanumeric())
+                || matches!(character, '\u{2014}' | '\u{2500}')
+                    && before == Some(character)
+                    && self.text[..index]
+                        .trim_end_matches(character)
+                        .ends_with(is_east_asian)
             {
                 out.push(Opportunity {
                     pos: index,

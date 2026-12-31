@@ -1471,6 +1471,15 @@ impl DocxSpec {
         self
     }
 
+    /// Settings with the default tab stop Word writes, half an inch (law
+    /// L-TABSTEP, R-20: without the part the step is 709).
+    #[allow(dead_code)]
+    pub fn with_half_inch_tabs(self) -> Self {
+        self.with_settings(&format!(
+            r#"<w:settings xmlns:w="{W_NS}"><w:defaultTabStop w:val="720"/></w:settings>"#
+        ))
+    }
+
     /// Adds a `word/styles.xml` part (T12e).
     pub fn with_styles(mut self, styles: &str) -> Self {
         self.styles_xml = Some(styles.to_string());
