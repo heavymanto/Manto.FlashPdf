@@ -17,7 +17,9 @@
 //! alignment instead of an offset, and the room its text keeps from the
 //! edge it stands on.
 
-use docx_model::{PageSetup, Textbox, TextboxPosition, TextboxRelative};
+use docx_model::{
+    AnchorPosition, PageSetup, PosOrAlign, RelativeFrom, Textbox, TextboxPosition, TextboxRelative,
+};
 
 use crate::compose::TextboxLine;
 
@@ -64,6 +66,20 @@ pub(crate) fn settle(position: &mut TextboxPosition, page: &PageSetup, text_tw: 
         position.top_tw = top_tw;
         position.v_align = None;
     }
+}
+
+/// The position of an anchored image, its horizontal alignment on the page
+/// turned into an offset.
+pub(crate) fn settle_image(position: &AnchorPosition, page: &PageSetup) -> AnchorPosition {
+    let mut position = position.clone();
+    let width_tw = (position.extent_cx / 635) as i32;
+    if position.horizontal.relative_from == RelativeFrom::Page
+        && let PosOrAlign::Align(keyword) = &position.horizontal.pos_or_align
+        && let Some(left_tw) = seat(keyword, (0, page.width.get()), width_tw)
+    {
+        position.horizontal.pos_or_align = PosOrAlign::Offset(left_tw);
+    }
+    position
 }
 
 /// The page position of a box of a header or a footer, `None` for an axis

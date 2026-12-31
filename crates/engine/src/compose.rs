@@ -4752,7 +4752,10 @@ pub(crate) fn compose_document(
                                 if let WrapKind::Floating(position) = &image_ref.wrap {
                                     anchored_images.push(layout::AnchoredImage {
                                         image_index: index,
-                                        position: position.clone(),
+                                        position: crate::box_align::settle_image(
+                                            position,
+                                            &document.sections[section_index].page,
+                                        ),
                                         paragraph_index: paragraphs.len(),
                                         section_index,
                                         x_tw: 0,
@@ -5294,7 +5297,10 @@ pub(crate) fn compose_document(
                                 // (the index it will have after being pushed).
                                 anchored_images.push(layout::AnchoredImage {
                                     image_index: index,
-                                    position: position.clone(),
+                                    position: crate::box_align::settle_image(
+                                        &position,
+                                        &document.sections[section_index].page,
+                                    ),
                                     paragraph_index: paragraphs.len(),
                                     section_index,
                                     x_tw: 0,
