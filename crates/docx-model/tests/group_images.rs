@@ -426,3 +426,36 @@ fn a_group_text_shape_is_an_honest_reason_not_a_silent_skip() {
         "the group text shape must leave an honest reason, got {reasons:?}"
     );
 }
+
+/// L-GROUPTWIN (R-29, L5-147): the text box of a group and its VML twin carry
+/// the same text, that is drawn once, with the paint of the twin.
+#[test]
+fn a_group_textbox_is_not_doubled_by_its_twin() {
+    let wsp = concat!(
+        r#"<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/>"#,
+        r#"<a:ext cx="725805" cy="338455"/></a:xfrm></wps:spPr><wps:txbx><w:txbxContent>"#,
+        r#"<w:p><w:r><w:t>Year x-1</w:t></w:r></w:p></w:txbxContent></wps:txbx>"#,
+        r#"<wps:bodyPr/></wps:wsp>"#,
+    );
+    let size = (725805, 338455);
+    let wrapper = wpg_group_anchor(1868802, 3185538, size, (0, 0), size, (0, 0), size)
+        .replace("</wpg:wgp>", &format!("{wsp}</wpg:wgp>"))
+        .replace(
+            r#"xmlns:wpg="#,
+            r#"xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="#,
+        );
+    let twin = concat!(
+        r#"<mc:Fallback><w:pict xmlns:v="urn:schemas-microsoft-com:vml">"#,
+        r#"<v:group style="position:absolute;width:57pt;height:27pt" coordsize="7258,3384">"#,
+        r#"<v:shape fillcolor="red" "#,
+        r#"style="position:absolute;width:7258;height:3384">"#,
+        r#"<v:textbox><w:txbxContent><w:p><w:r><w:t>Year x-1</w:t></w:r></w:p></w:txbxContent>"#,
+        r#"</v:textbox></v:shape></v:group></w:pict></mc:Fallback>"#,
+    );
+    let document = parse_couple(&wrapper, Some(twin));
+    let textboxes = paragraph_textboxes(&document);
+    assert_eq!(textboxes.len(), 1, "one text, one box");
+    assert_eq!(textboxes[0].position.left_tw, 2943, "the seat of the group");
+    let red = textboxes[0].fill.map(|color| (color.r, color.g, color.b));
+    assert_eq!(red, Some((255, 0, 0)), "the paint of the twin");
+}
