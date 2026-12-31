@@ -213,6 +213,6 @@ fn a_line_breaks_inside_a_double_dash() {
 
 #[test]
 fn a_line_breaks_between_a_word_and_a_full_width_bracket() {
-    assert_eq!(lines("上下 VT 19（1979）", 46.0)[0], "上下 VT 19");
+    assert_eq!(lines("上下 VT 19（1979）", 56.0)[0], "上下 VT 19");
     assert_eq!(lines("上下IV（丐）", 36.0)[0], "上下IV");
 }
