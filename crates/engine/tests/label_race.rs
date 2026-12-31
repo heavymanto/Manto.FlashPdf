@@ -559,10 +559,10 @@ fn a_naked_reanchor_extracts_its_own_text() {
     line.uses[1].text = "\u{200b}".to_string();
     assert!(texts(&line).is_empty());
     line.uses[1].text = "a".to_string();
-    // A line with a tab stays in one placed run.
+    // A line with a tab parts at the same place (L-TABWALK).
     line.anchors = vec![engine::align::LineAnchor {
         glyph_index: 0,
         x_offset_tw: 0,
     }];
-    assert_eq!(texts(&line), ["1..2 a"]);
+    assert_eq!(texts(&line), ["0..1 a"]);
 }

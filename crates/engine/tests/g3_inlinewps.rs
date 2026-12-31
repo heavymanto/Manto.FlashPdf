@@ -381,7 +381,7 @@ fn the_text_after_the_shape_grafts_onto_the_shape_line() {
         .expect("the text run");
     assert_eq!(
         first_text_run.x_tw.get(),
-        TEXT_LEFT_TW + 2000,
+        TEXT_LEFT_TW + 2000 + 2,
         "the pen anchors at the shape's right edge"
     );
     assert_eq!(page.textboxes.len(), 1, "one box - never the fallback twin");

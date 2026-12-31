@@ -14,7 +14,7 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! L-TABWALK (R-06, `TMP\handover\mossi.py` over the two corpora): the
+//! L-TABWALK (R-05, `TMP\handover\mossi.py` over the two corpora): the
 //! text of a line with tabs walks like any other: two twips right of its
 //! origin, on the integer pen. Only the dots of a leader keep the pitch
 //! that fills their room.

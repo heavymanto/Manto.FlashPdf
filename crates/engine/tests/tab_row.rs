@@ -143,9 +143,9 @@ fn the_default_grid_resumes_after_a_declared_stop() {
 fn the_text_past_a_declared_stop_follows_the_default_grid() {
     let stop = r#"<w:tabs><w:tab w:val="left" w:pos="3000"/></w:tabs>"#;
     let at = |tabs| compose("word", stop, tabs, "</w:r><w:r><w:t>coda</w:t>");
-    assert_eq!(at(1), (220, 3000));
-    assert_eq!(at(2), (220, 3600));
-    assert_eq!(at(10), (220, 9360));
-    assert_eq!(at(11), (440, 3000));
-    assert_eq!(at(12), (440, 3600));
+    assert_eq!(at(1), (220, 3002));
+    assert_eq!(at(2), (220, 3602));
+    assert_eq!(at(10), (220, 9362));
+    assert_eq!(at(11), (440, 3002));
+    assert_eq!(at(12), (440, 3602));
 }

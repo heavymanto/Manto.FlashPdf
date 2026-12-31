@@ -143,10 +143,10 @@ fn the_hanging_indent_holds_an_implicit_left_stop() {
         &format!("{}{}{}", text_run("aa"), tab_run(), text_run("bb")),
     );
     assert_eq!(runs.len(), 2, "pre and post, no leader");
-    assert_eq!(runs[0].x_tw.get(), 720, "the pre starts at the column");
+    assert_eq!(runs[0].x_tw.get(), 722, "the pre starts at the column");
     assert_eq!(
         runs[1].x_tw.get(),
-        720 + 2000,
+        722 + 2000,
         "the post begins at the implicit stop (the w:ind left)"
     );
 }
@@ -166,7 +166,7 @@ fn a_pen_past_the_implicit_stop_falls_to_the_default_grid() {
     assert_eq!(runs.len(), 2, "pre and post, no leader");
     assert_eq!(
         runs[1].x_tw.get(),
-        720 + 1440,
+        722 + 1440,
         "the post begins at the next default-grid stop past the pen"
     );
 }
@@ -189,7 +189,7 @@ fn the_implicit_stop_beats_a_far_declared_left_stop() {
     assert_eq!(runs.len(), 2, "pre and post, no leader");
     assert_eq!(
         runs[1].x_tw.get(),
-        720 + 1000,
+        722 + 1000,
         "the implicit stop is the nearer candidate"
     );
 }
@@ -211,7 +211,7 @@ fn a_declared_left_stop_below_the_implicit_one_wins() {
     assert_eq!(runs.len(), 2, "pre and post, no leader");
     assert_eq!(
         runs[1].x_tw.get(),
-        720 + 1000,
+        722 + 1000,
         "the declared stop below the implicit one is nearer and wins"
     );
 }
@@ -234,7 +234,7 @@ fn the_implicit_stop_preempts_a_fitting_right_leader_stop() {
     assert_eq!(runs.len(), 2, "pre and post, no leader run");
     assert_eq!(
         runs[1].x_tw.get(),
-        720 + 500,
+        722 + 500,
         "the post begins at the implicit stop, the right leader never fires"
     );
 }
@@ -263,7 +263,7 @@ fn the_implicit_stop_serves_when_the_right_post_would_not_fit() {
     assert_eq!(runs.len(), 2, "pre and post, no leader run");
     assert_eq!(
         runs[1].x_tw.get(),
-        720 + 800,
+        722 + 800,
         "the post begins at the implicit stop when the right placement degenerates"
     );
 }
@@ -285,7 +285,7 @@ fn a_declared_left_stop_serves_a_pen_past_the_implicit_one() {
     assert_eq!(runs.len(), 2, "pre and post, no leader");
     assert_eq!(
         runs[1].x_tw.get(),
-        720 + 2000,
+        722 + 2000,
         "the declared stop serves the pen past the implicit one"
     );
 }
@@ -315,7 +315,7 @@ fn hyperlink_wrapped_tabs_read_the_implicit_stop() {
     assert_eq!(runs.len(), 2, "pre and post, no leader run");
     assert_eq!(
         runs[1].x_tw.get(),
-        720 + 500,
+        722 + 500,
         "the hyperlink-wrapped tab reads the implicit stop like a bare one"
     );
 }
@@ -339,7 +339,7 @@ fn a_leading_tab_in_a_hanging_paragraph_serves_the_implicit_stop_first() {
     assert_eq!(runs.len(), 1, "the post only, no leader");
     assert_eq!(
         runs[0].x_tw.get(),
-        720 + 1418,
+        722 + 1418,
         "the leading tab serves the implicit stop at left, not the declared 2552"
     );
 }

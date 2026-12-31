@@ -159,8 +159,7 @@ fn the_tabs_that_end_a_line_fill_it() {
         // So does a blank with nothing but the tab before it.
         let runs = run("", "ABAB") + tab + &run("", " ");
         let blank = start("15", &format!("{stops}{jc}"), &runs);
-        // An anchored line has no origin bias of 2 tw.
-        assert_eq!(word - blank, (3000 + 55 - 440 + share - 1) / share + 2);
+        assert_eq!(word - blank, (3000 + 55 - 440 + share - 1) / share);
     }
 }
 

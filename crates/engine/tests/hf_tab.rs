@@ -140,7 +140,7 @@ fn the_style_center_stop_centers_the_part_tab_post() {
     let composed = compose("hf-tab-center", true, 1);
     assert_eq!(
         marker_x(&composed),
-        2390,
+        2392,
         "the post centers on the style's center stop"
     );
 }
@@ -153,7 +153,7 @@ fn the_second_tab_ends_the_post_at_the_style_right_stop() {
     let composed = compose("hf-tab-right", true, 2);
     assert_eq!(
         marker_x(&composed),
-        4060,
+        4062,
         "the post ends at the style's right stop"
     );
 }
@@ -166,7 +166,7 @@ fn a_tab_past_the_last_stop_advances_to_the_default_grid() {
     let composed = compose("hf-tab-grid", true, 3);
     assert_eq!(
         marker_x(&composed),
-        5040,
+        5042,
         "the third tab lands on the 720 grid"
     );
 }
@@ -179,7 +179,7 @@ fn a_part_tab_without_stops_reads_the_default_grid() {
     let composed = compose("hf-tab-nostops", false, 1);
     assert_eq!(
         marker_x(&composed),
-        1440,
+        1442,
         "the stop-less tab reads the default grid"
     );
 }
@@ -220,7 +220,7 @@ fn a_right_aligned_part_tab_line_shifts_the_whole_line() {
     let composed = engine.compose(&docx).expect("the fixture composes");
     assert_eq!(
         marker_x(&composed),
-        10526,
+        10528,
         "the right-aligned tab line shifts its anchored post to the filo"
     );
 }

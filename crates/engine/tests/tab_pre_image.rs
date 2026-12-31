@@ -189,7 +189,7 @@ fn the_image_before_the_tab_rides_the_tab_line() {
     assert_eq!(tab_line.runs.len(), 1, "the post run");
     assert_eq!(
         tab_line.runs[0].x_tw.get(),
-        720 + 3600,
+        722 + 3600,
         "the post begins at the fifth grid stop, past the image right edge"
     );
 }

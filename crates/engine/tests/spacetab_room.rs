@@ -170,10 +170,10 @@ fn a_big_tab_space_run_rides_the_line_box() {
     // The space itself draws at the stop (L-INNERSPACE).
     let runs = &page.lines[1].runs;
     let e_run = runs.last().expect("the post run after the stop");
-    assert_eq!(runs[runs.len() - 2].x_tw.get(), 720 + 720 + 720);
+    assert_eq!(runs[runs.len() - 2].x_tw.get(), 722 + 720 + 720);
     assert_eq!(
         e_run.x_tw.get(),
-        720 + 720 + 720 + 110,
+        722 + 720 + 720 + 110,
         "the sz-44 space advances its own width past the stop: {}",
         e_run.x_tw.get()
     );

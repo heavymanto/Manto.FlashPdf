@@ -161,7 +161,7 @@ fn the_first_tab_lands_at_the_style_left_stop() {
     let screening = origins.iter().copied().filter(|x| *x > 1000).min();
     assert_eq!(
         screening,
-        Some(1160),
+        Some(1162),
         "the text after the first tab starts at the style's left stop: {origins:?}"
     );
 }

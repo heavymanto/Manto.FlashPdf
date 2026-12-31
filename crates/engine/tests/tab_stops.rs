@@ -242,11 +242,11 @@ fn left_tab_places_post_at_the_stop() {
     let dir = TempDir::new("tab-left");
     let runs = plain_line(&dir, TABS_LEFT_3000, RPR);
     assert_eq!(runs.len(), 2, "pre and post, no leader");
-    assert_eq!(runs[0].x_tw.get(), 720, "the pre text starts at the column");
+    assert_eq!(runs[0].x_tw.get(), 722, "the pre text starts at the column");
     assert_eq!(runs[0].glyphs.len(), 4);
     assert_eq!(
         runs[1].x_tw.get(),
-        3720,
+        3722,
         "the post begins at the stop (measured from the text margin)"
     );
     assert_eq!(runs[1].glyphs.len(), 4);
@@ -264,7 +264,7 @@ fn right_dot_tab_places_post_at_the_stop() {
     let dir = TempDir::new("tab-core");
     let runs = plain_line(&dir, TABS_3000, RPR);
     assert_eq!(runs.len(), 3, "pre, leader and post are three runs");
-    assert_eq!(runs[0].x_tw.get(), 720, "the pre text starts at the column");
+    assert_eq!(runs[0].x_tw.get(), 722, "the pre text starts at the column");
     assert_eq!(runs[0].glyphs.len(), 4);
     assert_eq!(
         runs[1].x_tw.get(),
@@ -279,11 +279,11 @@ fn right_dot_tab_places_post_at_the_stop() {
             .all(|g| (g.advance_pt - 253.0 * 11.0 / 1000.0).abs() < 1e-9),
         "the dots fill the span: x = 2120 * 50 / (11 * 38) = 253.59, d = 3.59 -> s = 2 -> 253 per-mille"
     );
-    assert_eq!(runs[2].x_tw.get(), 3280, "the post starts at stop - width");
+    assert_eq!(runs[2].x_tw.get(), 3282, "the post starts at stop - width");
     assert_eq!(runs[2].glyphs.len(), 4);
     assert_eq!(
         (runs[2].x_tw.get() as f64 + advance_sum(&runs[2]) * 20.0) as i32,
-        3720,
+        3722,
         "the post right edge sits at the stop"
     );
 }
@@ -298,14 +298,14 @@ fn stop_origin_is_the_margin_not_the_indent() {
     assert_eq!(runs.len(), 3);
     assert_eq!(
         runs[0].x_tw.get(),
-        1287,
+        1289,
         "the pre text starts at the indent"
     );
     assert_eq!(runs[1].x_tw.get(), 1727, "the leader starts at the pen");
     assert_eq!(runs[1].glyphs.len(), 28, "floor((99.65 - 22) / 2.75) dots");
     assert_eq!(
         runs[2].x_tw.get(),
-        3280,
+        3282,
         "the stop stays at the margin: 720 + 3000 - 440"
     );
 }
@@ -341,17 +341,25 @@ fn each_section_stops_at_its_own_margin() {
         "the section break opens the next page (nextPage default)"
     );
     let first = &composed.document.pages[0].lines[0].runs;
-    assert_eq!(first[0].x_tw.get(), 1000, "section 1 body starts at 1000");
+    assert_eq!(
+        first[0].x_tw.get(),
+        1002,
+        "section 1 body starts at its margin"
+    );
     assert_eq!(
         first[2].x_tw.get(),
-        3560,
+        3562,
         "section 1 stop: 1000 + 3000 - 440"
     );
     let second = &composed.document.pages[1].lines[0].runs;
-    assert_eq!(second[0].x_tw.get(), 720, "section 2 body starts at 720");
+    assert_eq!(
+        second[0].x_tw.get(),
+        722,
+        "section 2 body starts at its margin"
+    );
     assert_eq!(
         second[2].x_tw.get(),
-        3280,
+        3282,
         "section 2 stop: 720 + 3000 - 440"
     );
 }
@@ -386,7 +394,7 @@ fn leader_pitch_follows_the_tab_run_face() {
             .all(|g| (g.advance_pt - 400.0 * 11.0 / 1000.0).abs() < 1e-9),
         "the plateau keeps the natural 400 per-mille pitch"
     );
-    assert_eq!(runs[2].x_tw.get(), 3280, "the post anchor is unchanged");
+    assert_eq!(runs[2].x_tw.get(), 3282, "the post anchor is unchanged");
 }
 
 #[test]
@@ -413,7 +421,7 @@ fn pen_past_post_start_glues_post_with_zero_advance() {
     assert_eq!(runs[0].glyphs.len(), 30);
     assert_eq!(
         runs[1].x_tw.get(),
-        4020,
+        4022,
         "the post is glued at the pen (720 + 3300), zero advance"
     );
     assert_eq!(runs[1].glyphs.len(), 4);
@@ -431,7 +439,7 @@ fn right_stop_without_leader_aligns_without_dots() {
         RPR,
     );
     assert_eq!(runs.len(), 2, "no leader run without a leader");
-    assert_eq!(runs[1].x_tw.get(), 3280, "the post still right-aligns");
+    assert_eq!(runs[1].x_tw.get(), 3282, "the post still right-aligns");
     assert_eq!(runs[0].glyphs.len() + runs[1].glyphs.len(), 8);
 }
 
@@ -484,11 +492,11 @@ fn each_tab_right_aligns_at_the_next_stop() {
     let runs = &lines[0].runs;
     assert_eq!(runs.len(), 5, "pre, leader, post, leader, post");
     let expected = [
-        (720, 1),   // 'a'
+        (722, 1),   // 'a'
         (830, 30),  // leader 1 from the pen
-        (2500, 2),  // 'bb' right-aligned at 2720
+        (2502, 2),  // 'bb' right-aligned at 2720
         (2720, 10), // leader 2 from the first stop
-        (3280, 4),  // 'cccc' right-aligned at 3720
+        (3282, 4),  // 'cccc' right-aligned at 3720
     ];
     for (run, (x, glyphs)) in runs.iter().zip(expected) {
         assert_eq!(run.x_tw.get(), x);
@@ -520,15 +528,18 @@ fn wrapped_pre_places_the_tab_on_the_last_line() {
     assert_eq!(runs.len(), 3);
     assert_eq!(
         runs[0].x_tw.get(),
-        720,
+        722,
         "the wrapped line resumes the thread"
     );
     assert_eq!(runs[0].glyphs.len(), 6, "one word");
     assert_eq!(runs[1].glyphs.len(), 34, "floor((128 - 33) / 2.75) dots");
-    assert_eq!(runs[2].x_tw.get(), 3280, "the post anchor is the same stop");
+    assert_eq!(runs[2].x_tw.get(), 3282, "the post anchor is the same stop");
 }
 
 /// The page x of every placed run that is not a blank, line by line.
+/// Every text starts two twips right of its origin (L-TABWALK).
+const ORIGIN_TW: i32 = 2;
+
 fn centred(ppr: &str, texts: &[&str]) -> Vec<Vec<i32>> {
     let dir = TempDir::new("tab-center");
     let runs: Vec<String> = texts.iter().map(|text| text_run(RPR, text)).collect();
@@ -541,7 +552,7 @@ fn centred(ppr: &str, texts: &[&str]) -> Vec<Vec<i32>> {
         line.runs
             .iter()
             .filter(ink)
-            .map(|run| run.x_tw.get())
+            .map(|run| run.x_tw.get() - ORIGIN_TW)
             .collect()
     };
     lines.iter().map(place).collect()
@@ -595,7 +606,7 @@ fn tab_without_stops_reads_the_default_grid() {
     assert_eq!(runs.len(), 2, "pre, post (the tab consumes no run)");
     assert_eq!(
         runs[1].x_tw.get(),
-        1440,
+        1442,
         "the post begins at the first default stop"
     );
 }
@@ -645,7 +656,7 @@ fn leader_accepts_the_dot_at_delta_two() {
     );
     assert_eq!(
         runs[2].x_tw.get(),
-        1437,
+        1439,
         "the post anchors at stop - width (720 + 1157 - 440)"
     );
 }
@@ -725,7 +736,7 @@ fn leader_below_the_margin_draws_nothing() {
     let dir = TempDir::new("tab-tinyw");
     let runs = boundary_line(&dir, 882, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
     assert_eq!(runs.len(), 2, "no leader run below the two-twip margin");
-    assert_eq!(runs[1].x_tw.get(), 1162, "the post anchors at stop - width");
+    assert_eq!(runs[1].x_tw.get(), 1164, "the post anchors at stop - width");
 }
 
 // ---------------------------------------------------------------------------
@@ -821,7 +832,7 @@ fn the_default_stops_go_on_left_of_the_margin() {
     let post = |ind: &str| {
         let dir = TempDir::new("tab-negative");
         let runs = plain_line(&dir, ind, "");
-        runs.last().expect("the post text").x_tw.get() - 720
+        runs.last().expect("the post text").x_tw.get() - 720 - ORIGIN_TW
     };
     assert_eq!(post(r#"<w:ind w:left="-600"/>"#), 0);
     assert_eq!(post(r#"<w:ind w:left="0" w:hanging="600"/>"#), 0);

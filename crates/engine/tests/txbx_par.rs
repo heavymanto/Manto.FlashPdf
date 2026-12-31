@@ -199,7 +199,7 @@ fn c_declared_left_stops_anchor_the_posts() {
     let run_origins = compose_box("txbxpar-stops", &carrier(tabs, runs));
     assert_eq!(
         run_origins,
-        vec![vec![0, 1721, 3462]],
+        vec![vec![2, 1723, 3464]],
         "the declared stops anchor Female at 1721 and Prefer at 3462"
     );
 
@@ -209,7 +209,7 @@ fn c_declared_left_stops_anchor_the_posts() {
     let run_origins = compose_box("txbxpar-stops-ind", &carrier(INDENTED, runs));
     assert_eq!(
         run_origins,
-        vec![vec![434, 1721, 3462]],
+        vec![vec![436, 1723, 3464]],
         "the indent threads the pre but never shifts the stop origin"
     );
 }
@@ -231,7 +231,7 @@ fn d_undeclared_tabs_read_the_default_grid() {
     );
     assert_eq!(
         run_origins,
-        vec![vec![0, 720]],
+        vec![vec![2, 722]],
         "the undeclared tab lands the post on the first 720 tw grid stop"
     );
 }

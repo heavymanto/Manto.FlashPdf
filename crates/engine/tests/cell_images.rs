@@ -654,20 +654,20 @@ fn the_text_after_a_cell_image_stays_on_its_line() {
     // `sonda498.py`, L-IMGLINE and L-IMGROW (R-30) in a cell.
     let [images, words] = cell_row("", "it");
     let (left, baseline) = images[0];
-    assert_eq!(words, [(left + 1000, baseline)]);
+    assert_eq!(words, [(left + 1002, baseline)]);
 
     let [images, words] = cell_row("", "tit");
     assert_eq!(images[0].1, words[0].1);
-    assert_eq!(words[1], (images[0].0 + 1000, words[0].1));
+    assert_eq!(words[1], (images[0].0 + 1002, words[0].1));
 
     let [images, words] = cell_row("", "iit");
     assert_eq!(images, [(left, baseline), (left + 1000, baseline)]);
-    assert_eq!(words, [(left + 2000, baseline)]);
+    assert_eq!(words, [(left + 2002, baseline)]);
 
     let [images, words] = cell_row("", "itit");
     assert_eq!(images[0], (left, baseline));
     assert_eq!(images[1].1, baseline);
-    assert_eq!(words[1], (images[1].0 + 1000, baseline));
+    assert_eq!(words[1], (images[1].0 + 1002, baseline));
 
     // Five images fill two rows of the 4459 wide box.
     let [images, _] = cell_row("", "iiiii");
