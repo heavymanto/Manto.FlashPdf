@@ -249,6 +249,43 @@ fn gridcol_without_width_keeps_the_feature() {
     assert!(features(&document).contains(&&Feature::Table));
 }
 
+/// Law L-ROWJC (R-19): the alignment of the last row that declares one is
+/// the alignment of a table that declares none.
+#[test]
+fn the_last_row_alignment_aligns_the_table() {
+    let aligned = |table: &str, rows: &[&str]| {
+        let rows: String = rows
+            .iter()
+            .map(|jc| match *jc {
+                "" => r#"<w:tr><w:tc><w:p/></w:tc></w:tr>"#.to_string(),
+                jc => format!(
+                    r#"<w:tr><w:trPr><w:jc w:val="{jc}"/></w:trPr><w:tc><w:p/></w:tc></w:tr>"#
+                ),
+            })
+            .collect();
+        let document = parse_body(&format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/>{table}</w:tblPr>{TABLE_GRID}{rows}</w:tbl>"#
+        ));
+        assert!(!features(&document).contains(&&Feature::Table));
+        first_table(&document).props.alignment
+    };
+    assert_eq!(aligned("", &["", ""]), None);
+    assert_eq!(
+        aligned("", &["", "center", ""]),
+        Some(TableAlignment::Center)
+    );
+    assert_eq!(
+        aligned("", &["center", "", "end"]),
+        Some(TableAlignment::Right)
+    );
+    assert_eq!(aligned("", &["center", "left"]), Some(TableAlignment::Left));
+    assert_eq!(
+        aligned(r#"<w:jc w:val="left"/>"#, &["center", "center"]),
+        Some(TableAlignment::Left),
+        "the table's own alignment wins"
+    );
+}
+
 #[test]
 fn row_jc_and_cell_marks_are_benign() {
     // DOCX-NEW causa 12 (law L-TBLJC-BENIGN), measured with the
@@ -257,9 +294,10 @@ fn row_jc_and_cell_marks_are_benign() {
     // noWrap+hideMark cell marks (25) changes NOTHING in the LO
     // rendering (161/161 words identical) - both are inert there,
     // so they count as skipped transparency and never keep the
-    // honest reason.
+    // honest reason. L-ROWJC: the table of the carrier declares an
+    // alignment of its own, and only that leaves the row's inert.
     let document = parse_body(&format!(
-        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:jc w:val="center"/></w:trPr><w:tc><w:tcPr><w:noWrap/><w:hideMark/><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+        r#"<w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/><w:jc w:val="center"/></w:tblPr>{TABLE_GRID}<w:tr><w:trPr><w:jc w:val="center"/></w:trPr><w:tc><w:tcPr><w:noWrap/><w:hideMark/><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(
         !features(&document).contains(&&Feature::Table),
