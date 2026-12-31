@@ -164,3 +164,58 @@ fn the_items_of_one_list_touch_in_a_cell() {
     assert_eq!(list(3, ""), [0, 0, 0, 280]);
     assert_eq!(list(2, &paragraph(AUTO)), [0, 0, 280, 0]);
 }
+
+/// One table of one cell with the given content.
+fn cell(content: &str) -> String {
+    let whole = table(content);
+    let edge = paragraph(ZERO);
+    whole[edge.len()..whole.len() - edge.len()].to_string()
+}
+
+/// L-TABLEAUTO (`sonda681.py`): what an automatic space is worth beside a
+/// table.
+#[test]
+fn an_automatic_space_below_a_table_stands_in_the_body() {
+    let below = |tag: &str, spacing: &str| {
+        let whole = cell(&paragraph(ZERO)) + &paragraph(spacing);
+        let twin = cell(&paragraph(ZERO)) + &paragraph(ZERO);
+        added(tag, &whole, &twin, "")
+    };
+    assert_eq!(below("tabauto-body", AUTO), [280]);
+    // The automatic space wins over a declared one.
+    let declared = r#"w:before="400" w:beforeAutospacing="1" w:after="0""#;
+    assert_eq!(below("tabauto-declared", declared), [280]);
+}
+
+#[test]
+fn an_automatic_space_below_a_table_of_a_cell_vanishes() {
+    let nested = cell(&paragraph(ZERO));
+    let body =
+        |after: &str| table(&(paragraph(ZERO) + &nested + &paragraph(after) + &paragraph(ZERO)));
+    let opening = r#"w:before="100" w:beforeAutospacing="1" w:after="0""#;
+    assert_eq!(
+        added("tabauto-cell", &body(opening), &body(ZERO), ""),
+        [0, 0, 0, 0, 0]
+    );
+    let declared = r#"w:before="200" w:after="0""#;
+    assert_eq!(
+        added("tabauto-cell-decl", &body(declared), &body(ZERO), ""),
+        [0, 0, 200, 0, 0]
+    );
+}
+
+#[test]
+fn a_table_of_a_cell_opens_with_its_automatic_space_below_a_paragraph() {
+    let nested = |spacing: &str| cell(&paragraph(spacing)) + &paragraph(ZERO);
+    let below = |spacing: &str| table(&(paragraph(ZERO) + &nested(spacing)));
+    let first = |spacing: &str| table(&nested(spacing));
+    let opening = r#"w:before="100" w:beforeAutospacing="1" w:after="0""#;
+    assert_eq!(
+        added("tabauto-below", &below(opening), &below(ZERO), ""),
+        [0, 280, 0, 0]
+    );
+    assert_eq!(
+        added("tabauto-first", &first(opening), &first(ZERO), ""),
+        [0, 0, 0]
+    );
+}
