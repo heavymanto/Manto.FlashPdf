@@ -4599,6 +4599,37 @@ fn collect_wpg_group(
                                         }
                                         scanner.skip_content(empty)?;
                                     }
+                                    // L-GROUPTWIN (R-29): the insets and
+                                    // the anchor of the text, as for a
+                                    // box of its own.
+                                    Event::Start(ref el) | Event::Empty(ref el)
+                                        if el.name().as_ref() == "wps:bodyPr" =>
+                                    {
+                                        let inset = |name: &str, default: i64| {
+                                            let raw = scanner.attribute(el, name)?;
+                                            let emu = raw.and_then(|raw| raw.parse().ok());
+                                            Ok::<_, ModelError>(
+                                                (emu.unwrap_or(default) / 635) as i32,
+                                            )
+                                        };
+                                        let sides =
+                                            [inset("lIns", 91_440)?, inset("rIns", 91_440)?];
+                                        let ends = [inset("tIns", 45_720)?, inset("bIns", 45_720)?];
+                                        let anchor = scanner.attribute(el, "anchor")?;
+                                        let (fits, _) = body_children(scanner, empty)?;
+                                        if let Some(VmlFrame::Shape(shape)) = frames.first_mut() {
+                                            let position = &mut shape.position;
+                                            [position.inset_left_tw, position.inset_right_tw] =
+                                                sides;
+                                            [position.inset_top_tw, position.inset_bottom_tw] =
+                                                ends;
+                                            position.fits_text = fits;
+                                            position.text_bottom_anchored =
+                                                !fits && anchor.as_deref() == Some("b");
+                                            position.text_middle_anchored =
+                                                !fits && anchor.as_deref() == Some("ctr");
+                                        }
+                                    }
                                     Event::Start(ref el)
                                         if el.name().as_ref() == "w:txbxContent" =>
                                     {
