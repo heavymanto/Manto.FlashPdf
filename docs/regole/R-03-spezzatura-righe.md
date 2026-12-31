@@ -468,7 +468,7 @@ Test: `engine/tests/lo_law.rs`. Documento: L5-175 (parole da 98,83 a 100).
 - due `w:r` consecutivi con proprietà uguali sono un tratto solo (lo stesso confine di L-PORTIONFIT);
 - non può togliere più di **un sesto del corpo**, troncato al twip (36 twip a 11 punti), con qualsiasi font.
 
-Una spaziatura positiva si applica a tutti i caratteri, come prima.
+Una spaziatura positiva si applica a tutti i caratteri, come prima; a fine riga vale L-SPACINGEND.
 
 **Errata.** Prima valeva «la spaziatura negativa non tocca mai uno spazio» (T28t). Quella misura usava `w:r` fatti di un solo
 spazio, cioè tratti dove lo spazio è l'ultimo carattere: la regola nuova la spiega senza eccezioni. In un testo normale invece
@@ -607,3 +607,21 @@ Evidenza: `sonda619.py`, `sonda620.py`, `sonda621.py`, `sonda626.py`. Test: `eng
 
 Un run che **finisce** con del testo continua nel run uguale che segue, anche se prima del testo ha una tabulazione, un'immagine o altro;
 solo ciò che sta fra i due testi li divide. Evidenza: `sonda626.py`. Test: `docx-model/tests/run_portions.rs`.
+
+## L-SPACINGEND: la spaziatura dopo l'ultima lettera della riga
+
+31 dicembre 2026, LibreOffice 26.2.7.3. Con `w:spacing` positivo la larghezza di una riga **non comprende** lo spazio dopo la sua
+ultima lettera visibile (gli spazi finali pendono già):
+
+- per l'a capo, a metà e a fine paragrafo, nel corpo e nelle celle: il testo entra se entrano le lettere (`sonda639.py`, 50 casi
+  su 50; erano 20);
+- nel testo centrato e a destra: con 3 pt fra le lettere la riga sta 1,5 pt o 3 pt più a destra di prima (`sonda641.py`);
+- nel testo giustificato: l'ultima lettera arriva al margine (`sonda640.py`).
+
+Conta solo la spaziatura dell'**ultima** lettera: se l'ultimo tratto non è spaziato la riga non cambia. Con un valore negativo
+l'allineamento centrato e a destra restituisce la spaziatura dell'ultima lettera una volta in più (`sonda641.py`). Il testo che
+finisce a una **tabulazione** centrata o a destra la conta invece per intero. Non riguarda lo spazio della griglia dei caratteri
+(L-GRIDSPACE, R-37), che conta sempre.
+
+Lacune: nel testo giustificato restano da 1 a 3 twip sulla soglia, e quando solo l'ultimo tratto è spaziato e il paragrafo finisce
+lì LibreOffice non stringe gli spazi (noi sì).
