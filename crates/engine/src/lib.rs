@@ -44,6 +44,7 @@ mod clear_break;
 mod columns;
 pub mod compose;
 mod drawing;
+mod drop_cap;
 mod emf;
 mod figure;
 mod frame_box;
@@ -207,6 +208,7 @@ impl Engine {
         // thread is per-document (L-BIGSTACK), so the rayon batch
         // never shares it.
         let _font_context = fonts::set_document_context(font_request_context(&model, &styles));
+        drop_cap::raise(&mut model, &styles, &self.store, &self.shaper);
         let undrawn = wordart::draw(&mut model, &styles, &self.store);
         let _source_name = compose::set_source_file_name(
             docx.file_name()

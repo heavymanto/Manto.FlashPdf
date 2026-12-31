@@ -285,6 +285,18 @@ impl ShapedText {
         self.prefix[end] - self.prefix[start] - trailing
     }
 
+    /// The width of the glyphs `[start, end)` as the text of a line: the
+    /// letter spacing behind the last one leaves with it too (law
+    /// L-SPACINGEND, R-03). A negative one is L-TRACKEND's.
+    fn text_width(&self, start: usize, end: usize) -> f64 {
+        let spacing = if end > start {
+            self.runs[self.glyphs[end - 1].run].tracking_pt.max(0.0)
+        } else {
+            0.0
+        };
+        self.width_between(start, end) - spacing
+    }
+
     /// What the closed stretches of equal formatting in `[start, end)`
     /// lose (law L-PORTIONFIT, R-03): LibreOffice keeps the width of
     /// each one in whole twips, rounded down. The last one keeps its
@@ -435,7 +447,7 @@ impl ShapedText {
             // trailing space glyphs hang and never count (R-03
             // amendment, the general form of L-TRAILSPACE-C).
             let end = self.text_end(start, total);
-            let rest_pt = self.width_between(start, end) - self.portion_loss_pt(start, end)
+            let rest_pt = self.text_width(start, end) - self.portion_loss_pt(start, end)
                 + self.italic_room_pt(start, end)
                 - self.hanging_mark_pt(start, end);
             if rest_pt <= width_pt + self.wide_fit_pt(start, end) {
@@ -460,7 +472,7 @@ impl ShapedText {
             if end_budget
                 && end > start
                 && !self.is_wide_end(start, end, width_pt, compression)
-                && self.width_between(start, end) + self.italic_room_pt(start, end)
+                && self.text_width(start, end) + self.italic_room_pt(start, end)
                     <= width_pt
                         + self.space_budget(
                             &opportunities,
@@ -513,7 +525,7 @@ impl ShapedText {
                     continue;
                 }
                 if opportunity.hyphen {
-                    let piece = self.width_between(start, carrier + 1)
+                    let piece = self.text_width(start, carrier + 1)
                         - self.portion_loss_pt(start, carrier + 1)
                         - self.hanging_mark_pt(start, carrier + 1);
                     // L-HYPHENSQUEEZE: the piece leans on the same
@@ -548,8 +560,7 @@ impl ShapedText {
                     // division split it; the '20–29 ' and 'ab–cd '
                     // knife-edge probes hold for the en dash too).
                     if opportunity.structural
-                        && self.width_between(start, self.word_end_from(opportunity.pos))
-                            <= width_pt
+                        && self.text_width(start, self.word_end_from(opportunity.pos)) <= width_pt
                     {
                         continue;
                     }
@@ -565,7 +576,7 @@ impl ShapedText {
                 } else if opportunity.punct {
                     // T31t: the mark rides the line - the hyphen's
                     // stay without the division threshold.
-                    let piece = self.width_between(start, carrier + 1)
+                    let piece = self.text_width(start, carrier + 1)
                         - self.portion_loss_pt(start, carrier + 1);
                     if piece > width_pt {
                         continue;
@@ -660,7 +671,7 @@ impl ShapedText {
                         hang_end -= 1;
                     }
                     let piece =
-                        self.width_between(start, hang_end) - self.portion_loss_pt(start, hang_end);
+                        self.text_width(start, hang_end) - self.portion_loss_pt(start, hang_end);
                     // T28x-e + MODE-15 (the errata): a justified
                     // piece may lean on the compression budget of
                     // its own spaces - the quarter cap, halved
@@ -682,7 +693,7 @@ impl ShapedText {
                     };
                     // L-SPACEBREAK: on a squeezed line the space before
                     // the sign fits when the squeeze makes room for it.
-                    let fits = self.width_between(start, carrier + 1) <= width_pt + budget;
+                    let fits = self.text_width(start, carrier + 1) <= width_pt + budget;
                     if opportunity.glued && fits
                         || piece + self.italic_room_pt(start, hang_end) > width_pt + budget
                     {
@@ -713,7 +724,7 @@ impl ShapedText {
                 Some(found) => found,
                 None => {
                     let mut end = start + 1;
-                    while end < total && self.width_between(start, end + 1) <= width_pt {
+                    while end < total && self.text_width(start, end + 1) <= width_pt {
                         end += 1;
                     }
                     (end, end, BreakKind::EmergencyCut, false)
@@ -1115,7 +1126,7 @@ impl ShapedText {
             if prev_carrier <= start {
                 continue;
             }
-            let stretch = width_pt - (self.width_between(start, prev_carrier));
+            let stretch = width_pt - self.text_width(start, prev_carrier);
             if prev.hyphen && stretch < 0.0 {
                 continue;
             }
@@ -1658,7 +1669,13 @@ impl ShapedText {
             text: self.text[first..last].to_string(),
             width_pt: self.width_between(start, end),
             // L-SLANTPLACE (R-05): the placement reads the room too.
-            centre_pt: self.width_between(start, text_end) + self.italic_room_pt(start, text_end),
+            // L-SPACINGEND (R-03): the spacing behind the last letter leaves,
+            // and a negative one is given back.
+            centre_pt: self.width_between(start, text_end)
+                - (start..text_end)
+                    .last()
+                    .map_or(0.0, |last| self.runs[self.glyphs[last].run].tracking_pt)
+                + self.italic_room_pt(start, text_end),
             break_kind: kind,
             compressed,
             hyphen: None,

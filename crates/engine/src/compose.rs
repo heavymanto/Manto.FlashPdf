@@ -16929,8 +16929,31 @@ struct RunMarks {
 /// blanks at its end hang (L-ENDHANG), but the first one right after a
 /// field counts, without the room of an italic end (L-ENDFIELD, R-05).
 fn line_end_pt(shaped: &ShapedText, line: &shaping::Line, marks: &RunMarks) -> f64 {
+    field_end_pt(shaped, line, marks).unwrap_or(line.centre_pt)
+}
+
+/// The same width for a text that ends at a tab stop, which counts the
+/// letter spacing behind its last letter (law L-SPACINGEND, R-03).
+fn tab_end_pt(
+    shaped: &ShapedText,
+    line: &shaping::Line,
+    marks: &RunMarks,
+    runs: &[LineRun],
+) -> f64 {
+    field_end_pt(shaped, line, marks).unwrap_or_else(|| {
+        let last = (line.glyph_start..line.glyph_end).rev().find(|&index| {
+            let cluster = shaped.glyph(index).cluster;
+            cluster.chars().any(|c| c != ' ')
+        });
+        let run = last.and_then(|index| runs.get(shaped.glyph(index).run));
+        line.centre_pt + run.map_or(0.0, |run| f64::from(run.tracking_tw) / 20.0)
+    })
+}
+
+/// The width of a line that ends with the blank of a field (L-ENDFIELD).
+fn field_end_pt(shaped: &ShapedText, line: &shaping::Line, marks: &RunMarks) -> Option<f64> {
     if line.break_kind != BreakKind::ParagraphEnd {
-        return line.centre_pt;
+        return None;
     }
     let blank = |index: &usize| {
         let cluster = shaped.glyph(*index).cluster;
@@ -16940,13 +16963,10 @@ fn line_end_pt(shaped: &ShapedText, line: &shaping::Line, marks: &RunMarks) -> f
     let blanks = glyphs.clone().rev().take_while(blank).count();
     let end = glyphs.end - blanks;
     if blanks == 0 || end == glyphs.start || !marks.fields.contains(&shaped.glyph(end - 1).run) {
-        return line.centre_pt;
+        return None;
     }
-    let hanging = end + 1..glyphs.end;
-    line.width_pt
-        - hanging
-            .map(|index| shaped.glyph(index).advance_pt)
-            .sum::<f64>()
+    let hanging = (end + 1..glyphs.end).map(|index| shaped.glyph(index).advance_pt);
+    Some(line.width_pt - hanging.sum::<f64>())
 }
 
 /// The marks of the checkbox atoms among `glyphs`, which start at
@@ -20822,7 +20842,7 @@ fn tab_segment(
         // L-ENDHANG (R-05): the blanks that end the paragraph hang.
         let ends = group_index + 1 == groups.len() && walk.alignment != Alignment::Justify;
         let end_width_pt = match &post {
-            Some((shaped, line)) if ends => line_end_pt(shaped, line, &post_marks),
+            Some((shaped, line)) if ends => tab_end_pt(shaped, line, &post_marks, &post_line_runs),
             _ => post_width_pt,
         };
         let aligned = right_stop.and_then(|stop| {
@@ -21104,7 +21124,7 @@ fn tab_segment(
                 let ends =
                     group_index + 1 == groups.len() && cur_composed.alignment != Alignment::Justify;
                 let start_tw = start_of(if ends {
-                    line_end_pt(shaped, line, &post_marks)
+                    tab_end_pt(shaped, line, &post_marks, &post_line_runs)
                 } else {
                     line.width_pt
                 });

@@ -436,6 +436,24 @@ fn right_stop_without_leader_aligns_without_dots() {
 }
 
 #[test]
+fn a_right_stop_counts_the_spacing_of_the_last_letter() {
+    // R-03 L-SPACINGEND, `sonda640.py`: four letters with 20 twips each
+    // start 80 twips before the ones without.
+    let dir = TempDir::new("tab-spaced");
+    let tabs = r#"<w:tabs><w:tab w:val="right" w:pos="3000"/></w:tabs>"#;
+    let start = |rpr: &str| {
+        let runs = text_run("", "aaaa") + &tab_run("") + &text_run(rpr, "bbbb");
+        let composed = compose(&dir, &para(tabs, &runs), &[]);
+        let line = &composed.document.pages[0].lines[0];
+        line.runs.last().expect("the text at the stop").x_tw.get()
+    };
+    assert_eq!(
+        start("") - start(r#"<w:rPr><w:spacing w:val="20"/></w:rPr>"#),
+        80
+    );
+}
+
+#[test]
 fn each_tab_right_aligns_at_the_next_stop() {
     // 'a' TAB 'bb' TAB 'cccc' with stops at 2000 and 3000: the first
     // post right-aligns at 2720 (x 2500), the pen resumes at the

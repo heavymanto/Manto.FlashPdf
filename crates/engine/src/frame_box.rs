@@ -13,8 +13,8 @@
 //! row are one box.
 
 use docx_model::{
-    AnchorWrap, Block, Document, FrameProps, Paragraph, Run, RunContent, Textbox, TextboxPosition,
-    TextboxRelative,
+    AnchorWrap, Block, Document, FrameProps, PageSetup, Paragraph, Run, RunContent, Textbox,
+    TextboxPosition, TextboxRelative,
 };
 use docx_styles::Styles;
 use mantoconvert_units::{Emu, Twips};
@@ -68,7 +68,8 @@ pub(crate) fn box_frames(model: &mut Document, styles: &Styles) {
                     open = true;
                 }
                 (Block::Paragraph(mut paragraph), None) => {
-                    let runs = boxes.drain(..).map(|(frame, group)| Run {
+                    let stacks = stack_frames(std::mem::take(&mut boxes), page, width_tw, styles);
+                    let runs = stacks.into_iter().map(|(frame, group)| Run {
                         content: vec![RunContent::Textbox(text_box(&frame, group, width_tw))],
                         ..Run::default()
                     });
@@ -83,6 +84,96 @@ pub(crate) fn box_frames(model: &mut Document, styles: &Styles) {
             }
         }
         section.body = body;
+    }
+}
+
+/// Joins the frames that would cover each other at the top of the same
+/// paragraph into one box, in the order of the document (law
+/// L-FRAMESTACK, R-29).
+fn stack_frames(
+    boxes: Vec<(FrameProps, Vec<Paragraph>)>,
+    page: &PageSetup,
+    width_tw: i32,
+    styles: &Styles,
+) -> Vec<(FrameProps, Vec<Paragraph>)> {
+    let wider = |a: Option<Twips>, b: Option<Twips>| {
+        [a, b].into_iter().flatten().max_by_key(|side| side.get())
+    };
+    let mut stacks: Vec<(FrameProps, Vec<Paragraph>)> = Vec::with_capacity(boxes.len());
+    for (frame, mut group) in boxes {
+        let joined = stacks.last_mut().and_then(|(above, over)| {
+            let (first, second) = (
+                stack_span(above, page, width_tw)?,
+                stack_span(&frame, page, width_tw)?,
+            );
+            let meet = first.0 < second.1 && second.0 < first.1;
+            (meet && above.h_anchor == frame.h_anchor).then_some((above, over, first, second))
+        });
+        let Some((above, over, first, second)) = joined else {
+            stacks.push((frame, group));
+            continue;
+        };
+        let span = (first.0.min(second.0), first.1.max(second.1));
+        inset(over, first, span, styles);
+        inset(&mut group, second, span, styles);
+        // The space after the last paragraph of a frame counts nowhere.
+        if let Some(last) = over.last_mut() {
+            last.props.spacing_after = Some(Twips::new(0));
+            last.props.after_autospacing = Some(false);
+        }
+        above.x = Some(Twips::new(span.0));
+        above.x_align = None;
+        above.width = Some(Twips::new(span.1 - span.0));
+        above.h_space = wider(above.h_space, frame.h_space);
+        above.v_space = wider(above.v_space, frame.v_space);
+        over.append(&mut group);
+    }
+    stacks
+}
+
+/// The left and the right edge of a frame that stacks, from its anchor: one
+/// at the top of the paragraph, with a height of its own text and a place
+/// known before the layout.
+fn stack_span(frame: &FrameProps, page: &PageSetup, width_tw: i32) -> Option<(i32, i32)> {
+    // Measured between 10 and 20 twips (`sonda642.py`).
+    const TOP_TW: i32 = 20;
+    let y_tw = frame.y.map_or(0, |y| y.get());
+    let on_top = frame.v_anchor.as_deref() == Some("text") && (0..TOP_TW).contains(&y_tw);
+    if !on_top || frame.y_align.is_some() || frame.height.is_some() {
+        return None;
+    }
+    let room = match frame.h_anchor.as_deref() {
+        Some("page") => page.width.get(),
+        _ => width_tw,
+    };
+    let own = frame.width.map_or(width_tw, |width| width.get());
+    let left = match frame.x_align.as_deref() {
+        None => frame.x.map_or(0, |x| x.get()),
+        Some("left") => 0,
+        Some("center") => (room - own) / 2,
+        Some("right") => room - own,
+        Some(_) => return None,
+    };
+    Some((left, left + own))
+}
+
+/// Keeps the paragraphs of a frame `own` in their place inside the wider
+/// box `span`.
+fn inset(paragraphs: &mut [Paragraph], own: (i32, i32), span: (i32, i32), styles: &Styles) {
+    let (left, right) = (own.0 - span.0, span.1 - own.1);
+    if left == 0 && right == 0 {
+        return;
+    }
+    for paragraph in paragraphs {
+        let mut indent = styles
+            .resolve_paragraph(paragraph)
+            .indent
+            .unwrap_or_default();
+        let wider =
+            |side: Option<Twips>, by: i32| Some(Twips::new(side.map_or(0, Twips::get) + by));
+        indent.left = wider(indent.left, left);
+        indent.right = wider(indent.right, right);
+        paragraph.props.indent = Some(indent);
     }
 }
 
