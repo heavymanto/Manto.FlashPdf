@@ -4813,7 +4813,7 @@ pub(crate) fn compose_document(
                                     );
                                     anchored_images.push(layout::AnchoredImage {
                                         image_index: index,
-                                        position: position,
+                                        position,
                                         paragraph_index: paragraphs.len(),
                                         section_index,
                                         x_tw: 0,
@@ -5361,7 +5361,7 @@ pub(crate) fn compose_document(
                                 // (the index it will have after being pushed).
                                 anchored_images.push(layout::AnchoredImage {
                                     image_index: index,
-                                    position: position,
+                                    position,
                                     paragraph_index: paragraphs.len(),
                                     section_index,
                                     x_tw: 0,
