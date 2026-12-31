@@ -555,6 +555,10 @@ fn a_naked_reanchor_extracts_its_own_text() {
             .collect()
     };
     assert_eq!(texts(&line), ["0..1 a"]);
+    // A character without ink or width leaves no text of its own.
+    line.uses[1].text = "\u{200b}".to_string();
+    assert!(texts(&line).is_empty());
+    line.uses[1].text = "a".to_string();
     // A line with a tab stays in one placed run.
     line.anchors = vec![engine::align::LineAnchor {
         glyph_index: 0,
