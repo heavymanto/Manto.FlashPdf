@@ -13,6 +13,10 @@ use support::{FaceSpec, face};
 /// Letters and spaces of 500 units at 10 pt, 5 pt each, and 1 pt between
 /// them when `spaced`.
 fn shaped(texts: &[(&str, bool)]) -> ShapedText {
+    shaped_by(1.0, texts)
+}
+
+fn shaped_by(tracking_pt: f64, texts: &[(&str, bool)]) -> ShapedText {
     let spec = FaceSpec {
         glyphs: ('a'..='z').map(|c| (c, 500)).collect(),
         ..FaceSpec::new()
@@ -25,7 +29,7 @@ fn shaped(texts: &[(&str, bool)]) -> ShapedText {
             face: face(&spec),
             size_pt: 10.0,
             kern: false,
-            tracking_pt: if spaced { 1.0 } else { 0.0 },
+            tracking_pt: if spaced { tracking_pt } else { 0.0 },
             scale_percent: 100,
             advance_tw: None,
             raise_tw: 0,
@@ -68,4 +72,21 @@ fn the_placement_leaves_it_out_and_the_pen_keeps_it() {
     let line = shaped(&[("ab cd ", true)]).break_lines(100.0).remove(0);
     assert!((line.centre_pt - 29.0).abs() < 1e-9, "{}", line.centre_pt);
     assert!((line.width_pt - 36.0).abs() < 1e-9, "{}", line.width_pt);
+}
+
+#[test]
+fn a_negative_spacing_gives_its_last_part_back_to_the_placement() {
+    // Five glyphs squeezed by half a point: the last one already keeps its
+    // width at the end of the text (L-TRACKEND), 23 pt.
+    let text = shaped_by(-0.5, &[("ab cd", true)]);
+    let line = text.break_lines(100.0).remove(0);
+    assert!((line.width_pt - 23.0).abs() < 1e-9, "{}", line.width_pt);
+    assert!((line.centre_pt - 23.5).abs() < 1e-9, "{}", line.centre_pt);
+}
+
+#[test]
+fn a_line_of_blanks_has_no_last_letter() {
+    let text = shaped(&[("ab", true), ("   ", true)]);
+    let line = text.break_lines_from(2, 100.0, 0.0).remove(0);
+    assert!(line.centre_pt.abs() < 1e-9, "{}", line.centre_pt);
 }

@@ -714,6 +714,11 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     };
     let closed = beside_image(glyphs.len());
     let content = glyphs.len() - usize::from(!closed && glyphs[glyphs.len() - 1].stretchable);
+    // L-SPACINGEND (R-03): the spacing behind the last letter goes past
+    // the margin.
+    let last = content.checked_sub(1).filter(|_| !closed);
+    let box_width_tw =
+        box_width_tw + last.map_or(0, |at| line.runs[glyphs[at].run].tracking_tw.max(0));
 
     // The gaps: a run of stretchable glyphs inside the content,
     // with a non-mark letter before it.
