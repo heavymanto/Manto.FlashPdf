@@ -909,6 +909,16 @@ struct Barrier {
     dist_b_tw: i32,
 }
 
+/// The region of an object the next columns of its page meet (L-WIDEOBJECT).
+struct WideRegion {
+    /// The index of the page.
+    page: usize,
+    /// The left and the right edge of the object.
+    span: (i32, i32),
+    /// The top and the bottom of the region.
+    region: (i32, i32),
+}
+
 /// L-KEEPPICTURE (R-45): where the paragraph before the anchor starts in
 /// `current`, when the seat its picture could not take cuts the first line
 /// of that paragraph and a paragraph kept with it stands above.
@@ -5049,9 +5059,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
             });
     }
     let mut active_barriers: Vec<(i32, i32)> = Vec::new();
-    // L-WIDEOBJECT (R-29): the regions of the page the next columns meet,
-    // each with its page and its left and right edge.
-    let mut wide_regions: Vec<(usize, (i32, i32), (i32, i32))> = Vec::new();
+    // L-WIDEOBJECT (R-29).
+    let mut wide_regions: Vec<WideRegion> = Vec::new();
     let mut barrier_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
     let mut textbox_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
     // L-ANCHORLEAD (R-45): what stands between the origin of the objects
@@ -5589,10 +5598,11 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                     if last.is_none() {
                         active_barriers.clear();
                         if column.current > 0 {
-                            let here = wide_regions.iter().filter(|(page, span, _)| {
-                                *page == pages.len() && stands_in(frame, column.current, *span)
+                            let here = wide_regions.iter().filter(|wide| {
+                                wide.page == pages.len()
+                                    && stands_in(frame, column.current, wide.span)
                             });
-                            active_barriers.extend(here.map(|&(_, _, region)| region));
+                            active_barriers.extend(here.map(|wide| wide.region));
                         }
                     } else if let Ok(at) = doc
                         .line_drops
@@ -5678,7 +5688,11 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         let span = barrier_span(doc, barrier, frame, column.current);
                         let columns = frame.column_count;
                         if !moves && columns > 1 {
-                            wide_regions.push((pages.len(), span, (region_top, region_bottom)));
+                            wide_regions.push(WideRegion {
+                                page: pages.len(),
+                                span,
+                                region: (region_top, region_bottom),
+                            });
                             if !stands_in(frame, column.current, span)
                                 && (column.current + 1..columns)
                                     .any(|next| stands_in(frame, next, span))
