@@ -4806,6 +4806,31 @@ fn collect_wpg_group(
     Ok(())
 }
 
+/// The VML twins of the text boxes of a group, read after `before`, carry the
+/// same text (L-GROUPTWIN, R-29): they only leave their paint, box by box.
+fn drop_group_twins(run: &mut Run, before: usize, boxes: &mut [Textbox]) {
+    if boxes.is_empty() {
+        return;
+    }
+    let read = run.content.split_off(before);
+    let mut paints = Vec::new();
+    for content in read {
+        match content {
+            RunContent::Textbox(twin)
+                if !(twin.paragraphs.is_empty() && twin.blocks.is_empty()) =>
+            {
+                paints.push((twin.fill, twin.stroke, twin.stroke_width_tw));
+            }
+            other => run.content.push(other),
+        }
+    }
+    if paints.len() == boxes.len() {
+        for (textbox, paint) in boxes.iter_mut().zip(paints) {
+            (textbox.fill, textbox.stroke, textbox.stroke_width_tw) = paint;
+        }
+    }
+}
+
 /// One wps text box of a group, its child geometry in raw child units.
 struct GroupTextbox {
     shape: ShapeFrame,
@@ -4998,6 +5023,7 @@ fn parse_alternate_content(
                         {
                             scanner.skip_content(element_empty)?;
                         } else if !group_images.is_empty() {
+                            let before = run.content.len();
                             parse_pict(
                                 scanner,
                                 context,
@@ -5008,6 +5034,7 @@ fn parse_alternate_content(
                                 choice.is_some(),
                             )?;
                             found_pict = true;
+                            drop_group_twins(run, before, &mut group_textboxes);
                         } else {
                             // G3 (lotto 33, law L-AC-CHOICE-WRAP):
                             // the Choice owns the wrap decision - a
@@ -5037,6 +5064,7 @@ fn parse_alternate_content(
                                 dead_frame,
                             )?;
                             found_pict = true;
+                            drop_group_twins(run, before, &mut group_textboxes);
                             // Second errata: a twin without ink of its
                             // own leaves the outline to the Choice.
                             if let Some(wps) = &choice

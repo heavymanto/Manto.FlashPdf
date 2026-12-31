@@ -584,7 +584,10 @@ impl FontStore {
         if let Some(mut hit) = self.table_hit(family, &requested, &SUBSTITUTIONS) {
             // L-FIX-108-C: a flat row keeps the voice class of the
             // family, so the BOLD switch (M1) still reads its class.
-            if hit.class.is_none() && structural {
+            // The names of the metric table keep their own bold
+            // (`sonda664.py`).
+            let metric = METRIC_TABLE.iter().any(|(name, _)| *name == requested);
+            if hit.class.is_none() && structural && !metric {
                 hit.class = context::current()
                     .and_then(|context| context.voice_class(family))
                     .and_then(|class| match class {

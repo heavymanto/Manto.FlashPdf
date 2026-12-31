@@ -447,7 +447,7 @@ fn a_group_textbox_is_not_doubled_by_its_twin() {
     let twin = concat!(
         r#"<mc:Fallback><w:pict xmlns:v="urn:schemas-microsoft-com:vml">"#,
         r#"<v:group style="position:absolute;width:57pt;height:27pt" coordsize="7258,3384">"#,
-        r#"<v:shape fillcolor="red" "#,
+        r##"<v:shape fillcolor="#FF0000" "##,
         r#"style="position:absolute;width:7258;height:3384">"#,
         r#"<v:textbox><w:txbxContent><w:p><w:r><w:t>Year x-1</w:t></w:r></w:p></w:txbxContent>"#,
         r#"</v:textbox></v:shape></v:group></w:pict></mc:Fallback>"#,
