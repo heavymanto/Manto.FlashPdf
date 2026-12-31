@@ -422,7 +422,7 @@ larghezza, stessa prima linea di base. Il riquadro resta dove lo mette L-ANCSHAP
 
 Misure: `sonda596.py`, LibreOffice 26.2.7.3. Casi reali: L4-72, L5-132, L5-145, L7-66. Test: `cell_anchor_shape.rs`.
 
-**Lacune:** riquadri allineati con una parola chiave o in linea nella cella (L5-75); riquadri nelle celle di testate e piè di pagina;
+**Lacune:** riquadri allineati con una parola chiave o in linea nella cella (L5-75); riquadri nelle celle di testate e piè di pagina (le immagini sì, R-33 L-HFCELLIMG);
 ancora verticale alla pagina in un riquadro moderno, che LibreOffice conta dal margine, e con `layoutInCell` acceso anche
 l'orizzontale dalla cella; margine interno sinistro di un riquadro VML senza bordo, 2,9 pt più stretto; riquadri inclinati; in L5-132 e
 L5-145 la scritta sta da 3 a 18 pt più in alto che in LibreOffice.

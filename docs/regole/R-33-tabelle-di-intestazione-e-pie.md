@@ -77,3 +77,21 @@ Sonde `566`, `568`, `569`, `571`, `572` (LibreOffice 26.2.7.3, 30 dicembre 2026)
 risultato non cambia; con Calibri, o con un testo più grande o più piccolo dello stile, sì.
 
 Scarto residuo: un twip in alcuni casi. Non misurati: paragrafi di soli spazi o sole tabulazioni.
+
+## Allineamento verticale nelle celle (L-HFTBL-2)
+
+Sonda `sonda656.py`, 72 casi su 72 (testata e corpo a confronto). Le celle di testate e piè di
+pagina si allineano come quelle del corpo: l'altezza di ogni cella comprende lo spazio dopo del suo
+ultimo paragrafo e la parte d'interlinea oltre 1,0. La cella più alta fa la riga, le altre si
+centrano o scendono in quella misura. La versione precedente della regola (lo spazio dopo escluso)
+veniva da celle con lo stesso spazio dopo, dove le due letture coincidono. Caso reale: L6-115.
+
+## Immagini agganciate in una cella (L-HFCELLIMG)
+
+Sonda `sonda655.py`, 20 casi su 20. L'immagine parte dal testo della sua cella e dalla cima del suo
+paragrafo, qualunque sia l'origine dichiarata (`column`, `margin`, `page`; `paragraph`, `margin`,
+`page`); con `page` in orizzontale parte dal bordo della cella, senza il margine interno. Segue
+l'allineamento verticale della cella. Caso reale: L6-115 (il marchio della licenza).
+
+**Lacune:** immagini dietro il testo o ritagliate, allineate con una parola chiave, più larghe
+della cella; `layoutInCell="0"`.
