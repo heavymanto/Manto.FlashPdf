@@ -341,6 +341,26 @@ se seguono un carattere orientale, se aprono un testo orientale, o se il run ha 
 
 Test: `engine/tests/script_slot.rs`.
 
+## L-ASIANLATIN — un carattere orientale mancante nel testo latino (31 dicembre 2026)
+
+LibreOffice 26.2.7.3. Quando il carattere dello slot **latino** (`w:ascii`, `w:hAnsi`, anche preso dal tema) ha un nome orientale e non è
+installato, decide il nome, anche in grassetto e per l'altezza delle righe vuote:
+
+| Font dichiarato | Sostituto |
+|---|---|
+| ＭＳ 明朝, ＭＳ Ｐ明朝, MS Mincho, MS PMincho, 楷体, FangSong, 新細明體, PMingLiU, 바탕, Batang | Arial Unicode MS |
+| メイリオ, Meiryo | MS Gothic |
+| 黑体, SimHei | SimSun |
+| 굴림, Gulim, 돋움 | Malgun Gothic |
+| HGｺﾞｼｯｸM | MS UI Gothic |
+| ogni altro nome scritto in caratteri orientali (游明朝, 等线, 仿宋, 標楷體…) | SimSun; MS UI Gothic se `fontTable.xml` lo dice `swiss` |
+
+Un nome in lettere latine fuori dalla tabella (DengXian, Yu Mincho, KaiTi) segue la classe, come ogni altro. Lo slot orientale resta quello
+di L-EASTASIASUB. Se il sostituto non è installato valgono le regole di prima.
+
+Evidenza: `sonda652.py` (46 su 46), `sonda653.py` (100 su 100, con `fontTable.xml`), `sonda654.py` (grassetto, 18 su 18), `sonda651.py`.
+Test: `fonts/tests/asian_latin.rs`. Casi reali: L5-146 (somiglianza da 0,822 a 0,985), L5-127 (da 0,859 a 0,974).
+
 ## L-EATHEME — font orientale preso dal tema (26 dicembre 2026)
 
 LibreOffice 26.2.7.3, `sonda209.py` (72 documenti) e `sonda213.py` (precedenze). `w:eastAsiaTheme` (`majorEastAsia`,

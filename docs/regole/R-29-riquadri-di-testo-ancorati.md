@@ -65,7 +65,7 @@ Il testo sottolineato dentro un riquadro segue la stessa legge del corpo pagina 
 al decimo di punto: Arial 11 → 0,9 e 1,6; Arial 9 → 0,7 e 1,3, misurati su L5-203 e L5-172).
 Test: `pdf-out/tests/textbox.rs`.
 
-**L-BOXANCHOR** (`wps:bodyPr/@anchor`, sonda `TMP\confronto\sonde\sonda148.py`, 36 casi). Lo spazio libero è `altezza − bIns − fondo del testo`, dove il testo parte da `tIns` e lo spazio dopo l’ultimo paragrafo non conta. `t` = 0, `ctr` = metà, `b` = tutto. Se il testo è più alto del riquadro lo spazio è 0: il testo parte sempre da `tIns`. Con `a:spAutoFit` il riquadro si adatta al testo e non c’è spazio da dividere.
+**L-BOXANCHOR** (`wps:bodyPr/@anchor`, sonda `TMP\confronto\sonde\sonda148.py`, 36 casi). Lo spazio libero è `altezza − bIns − fondo del testo`, dove il testo parte da `tIns` e lo spazio dopo l’ultimo paragrafo non conta. `t` = 0, `ctr` = metà, `b` = tutto. Se il testo è più alto del riquadro lo spazio è 0: il testo parte sempre da `tIns`. Con `a:spAutoFit` il riquadro si adatta al testo e non c’è spazio da dividere. Vale anche per le caselle **in linea** (31 dicembre 2026, `sonda649.py`; test `g3_inlinewps.rs`; caso reale L5-146). **Lacuna:** in linea la casella con `a:spAutoFit` non cambia altezza, in LibreOffice sì.
 
 **Testo automatico su sfondo scuro** (sonda `sonda150.py`): vale la soglia di L-AUTOCONTRAST delle celle (9E9E9E bianco, 9F9F9F nero), anche con `w:color="auto"` scritto sul testo.
 
