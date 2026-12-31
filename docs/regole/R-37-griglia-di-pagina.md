@@ -7,10 +7,11 @@ Con `w:docGrid w:type="lines"`:
 1. l'altezza naturale della riga sale al primo multiplo intero del passo;
 2. il testo sta **centrato** in quello spazio, metà sopra e metà sotto, anche sulla prima riga della pagina;
 3. vale anche nelle celle di tabella, con o senza `adjustLineHeightInTable`;
-4. l'interlinea multipla aggiunge dopo la sua parte, calcolata sulla riga naturale;
+4. l'interlinea multipla aggiunge dopo la sua parte, calcolata sulla riga naturale (vale solo dopo l'**ultima** riga del
+   paragrafo: vedi la rettifica del 31 dicembre);
 5. con `atLeast` vale il maggiore tra il minimo e la griglia, sempre col testo centrato.
 
-**Lacune dichiarate:** interlinea `exact` resta fuori dalla griglia; `w:snapToGrid="0"`, le tabelle annidate e le intestazioni non sono misurate.
+**Lacune dichiarate:** `w:snapToGrid="0"`, le tabelle annidate e le intestazioni non sono misurate.
 
 ## Il twip dispari (26 dicembre 2026)
 
@@ -41,3 +42,23 @@ Evidenza: `sonda494.py`, da 6 a 36 casi su 51. Documento: L2-22. Test: `engine/t
 
 Valgono per testo, immagini e forme in linea. Evidenza: `sonda496.py`, `sonda497.py`. Documenti: L5-146, L4-48.
 Test: `engine/tests/doc_grid.rs`. **Lacuna:** `w:line` negativo.
+
+## Griglia con caratteri, interlinea esatta e multipla (31 dicembre 2026, LibreOffice 26.2.7.3)
+
+- **L-GRIDCHARS, le righe**: `linesAndChars` e `snapToChars` tengono le righe come `lines`, nel corpo e nelle celle.
+- **L-GRIDEXACT**: con `exact` la riga è alta quanto dice il file, senza salire a celle intere, ma il testo sta **centrato** in
+  quell'altezza (il twip dispari sotto; se il testo è più alto, l'eccesso esce metà sopra e metà sotto). Senza griglia resta la
+  regola dell'80%.
+- **L-GRIDMULTI** (rettifica del punto 4): fra due righe dello stesso paragrafo la multipla moltiplica la **cella** di griglia;
+  dopo l'ultima riga aggiunge la sua parte della riga naturale. La vecchia misura usava paragrafi di una riga sola e vedeva
+  soltanto la seconda metà.
+
+Evidenza: `sonda633.py` (45 casi), `sonda635.py` da 22 a 52 casi su 57 (i 5 rimasti differiscono solo per il salto pagina).
+Test: `engine/tests/doc_grid.rs`, `docx-model/tests/docgrid.rs`. Documenti: L4-133, L4-95, L1-12, L4-136, L3-134.
+
+**Lacune, misurate e non ancora applicate:**
+- con `linesAndChars` ogni carattere dell'Asia orientale si allarga di `charSpace / 204,8` twip troncati (i negativi arrotondati
+  verso il basso, salvo un corpo di base di 10 pt); il testo latino non cambia (`sonda634.py`). Con `snapToChars` ogni carattere
+  sta in una cella;
+- `w:snapToGrid="0"` nel paragrafo (diretto o dallo stile) lo toglie dalla griglia, righe e caratteri; nel run non ha effetto.
+  Finché manca, un paragrafo `exact` fuori griglia viene centrato a torto: L5-143.
