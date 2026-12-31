@@ -83,7 +83,8 @@ pub struct Document {
     /// probe measures the grid following the declaration exactly).
     /// `from_parts` defaults it to `None` - the caller then applies
     /// LibreOffice's metric fallback (1.25 cm = 709 tw, the c9 probe
-    /// evidence); the parser sets it after reading the settings part.
+    /// evidence); the parser sets it after reading the settings part,
+    /// to 720 when the part does not declare it (L-TABSTEP, R-20).
     pub default_tab_stop: Option<u32>,
     /// What `word/settings.xml` asks of the division of words; `None`
     /// without `w:autoHyphenation` (law L-HYPHENATE, R-47).

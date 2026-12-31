@@ -134,7 +134,7 @@ fn fixture(dir: &TempDir, body: &str) -> Composed {
             styles_xml: Some(styles()),
             numbering_xml: None,
             media: vec![("word/media/image1.png".to_string(), flat_png(6, 3, 2, 0x7B))],
-            ..DocxSpec::a4(&[])
+            ..DocxSpec::a4(&[]).with_half_inch_tabs()
         }),
     );
     let engine = Engine::new(&EngineOptions {

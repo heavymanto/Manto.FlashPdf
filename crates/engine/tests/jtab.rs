@@ -91,6 +91,7 @@ fn compose_lines(dir: &TempDir) -> Vec<Vec<pdf_out::PlacedRun>> {
         RPR = RPR
     );
     let mut spec = DocxSpec::a4(&[])
+        .with_half_inch_tabs()
         .with_extra_body(&body)
         .with_styles(&styles());
     spec = spec.with_narrow_page(5000);
@@ -182,6 +183,7 @@ fn last_tab_line_of_a_single_line_paragraph_stays_natural() {
         RPR = RPR
     );
     let mut spec = DocxSpec::a4(&[])
+        .with_half_inch_tabs()
         .with_extra_body(&body)
         .with_styles(&styles());
     spec = spec.with_narrow_page(5000);
@@ -222,6 +224,7 @@ fn first_line(tag: &str, ppr: &str, texts: &[&str]) -> Vec<pdf_out::PlacedRun> {
         r#"<w:p><w:pPr>{ppr}<w:jc w:val="both"/></w:pPr>{content}<w:r><w:br/><w:t>aa</w:t></w:r></w:p>"#
     );
     let spec = DocxSpec::a4(&[])
+        .with_half_inch_tabs()
         .with_extra_body(&body)
         .with_styles(&styles())
         .with_narrow_page(5000);

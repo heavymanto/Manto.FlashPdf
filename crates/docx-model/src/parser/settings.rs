@@ -138,24 +138,25 @@ fn setting_value(package: &Package, name: &str) -> Option<String> {
 /// text position (the parametric probe `passo0_c13_param.py`
 /// measured the grid following the declaration exactly, on both the
 /// 708 and 720 declarations; the goldens L2-16 k=2, L2-14 k=3,
-/// L4-69 every level). A missing part, a missing element or an
-/// unparsable value all read as `None` - the caller then applies
+/// L4-69 every level). A missing part or an unreadable one read as `None` - the caller then applies
 /// LibreOffice's metric fallback (1.25 cm = 709 tw, the c9 probe
-/// evidence).
+/// evidence). L-TABSTEP (R-20): a part that says nothing means half an
+/// inch, and a negative step is worth a zero one.
 pub(crate) fn default_tab_stop(package: &Package) -> Option<u32> {
+    const HALF_INCH_TW: u32 = 720;
     let info = package.settings_part()?;
     let bytes = package.read_part(&info.name).ok()?;
     let xml = std::str::from_utf8(&bytes).ok()?;
     let mut scanner = Scanner::new(xml, info.name.clone());
-    let mut stop = None;
+    let mut stop = Some(HALF_INCH_TW);
     loop {
         match scanner.next() {
             Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
                 if element.name().as_ref() == "w:defaultTabStop"
                     && let Some(text) = scanner.attribute(&element, "w:val").ok().flatten()
-                    && let Ok(parsed) = text.trim().parse::<u32>()
+                    && let Ok(parsed) = text.trim().parse::<i64>()
                 {
-                    stop = Some(parsed);
+                    stop = Some(u32::try_from(parsed.max(0)).unwrap_or(u32::MAX));
                 }
             }
             // quick-xml keeps answering Eof once the input is over:

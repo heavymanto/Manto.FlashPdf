@@ -4610,7 +4610,7 @@ pub(crate) fn compose_document(
                 // degenerate - it reads as absent (the 709 tw
                 // LibreOffice fallback). The division below must
                 // never see a zero step.
-                let dts = document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
+                let dts = tab_grid_tw(document.default_tab_stop);
                 let pen = label.text_start_tw(&resolved, left, numbering_tab_stop, dts);
                 // The pen never leaves the thread box (declared edge, zero
                 // measured instances).
@@ -4640,8 +4640,8 @@ pub(crate) fn compose_document(
             // Oggetto shape; census: tab-runs with left stops on
             // 014036635 only, the corpus never carries them).
             // T30e: a paragraph with tabs and NO declared stops
-            // reads the DEFAULT grid - a left stop every 720 tw
-            // from the text-column left (the letter 013749590's
+            // reads the DEFAULT grid - a left stop every step
+            // (L-TABSTEP, R-20) from the text-column left (the letter 013749590's
             // signature: the ninth tab lands the pen at 668 +
             // 9 x 720 = 7148 tw = 357.4 pt, exactly where the
             // golden master draws the image).
@@ -4688,10 +4688,11 @@ pub(crate) fn compose_document(
             if has_tabs && (only_left || !center_stops.is_empty()) {
                 let filo_tw = filo(&document.sections[section_index]).0;
                 let declared = resolved.tabs.iter().map(|stop| stop.position.get()).max();
+                let step = tab_grid_tw(document.default_tab_stop);
                 left_stops.extend(
-                    (edge_tw.div_euclid(720) + 1..)
-                        .map(|k| k * 720)
-                        .take_while(|pos| *pos <= filo_tw + 720)
+                    (edge_tw.div_euclid(step) + 1..)
+                        .map(|k| k * step)
+                        .take_while(|pos| *pos <= filo_tw + step)
                         .filter(|pos| declared.is_none_or(|last| *pos > last))
                         .map(|pos| TabStop {
                             position: Twips::new(pos),
@@ -8969,8 +8970,7 @@ fn compose_hf_lines(
                 .iter()
                 .any(|content| matches!(content, RunContent::Tab))
         });
-        let grid_tw =
-            has_tabs.then(|| document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32);
+        let grid_tw = has_tabs.then(|| tab_grid_tw(document.default_tab_stop));
         if has_tabs && resolved.tabs.is_empty() {
             let step = grid_tw.expect("has_tabs computes the grid step");
             left_stops.extend(
@@ -9134,7 +9134,7 @@ fn compose_hf_lines(
             let listed = segments_with(paragraph, values, None, true, false);
             let stops = PartStops {
                 declared: &resolved.tabs,
-                grid_tw: grid_tw.unwrap_or(709),
+                grid_tw: tab_grid_tw(document.default_tab_stop),
                 box_left_tw: thread.left_tw,
                 wraps: document.compatibility_mode.is_some_and(|mode| mode >= 15),
             };
@@ -12687,7 +12687,7 @@ fn number_start(
     if let Some(label) = label {
         let left = thread.left_tw;
         marker_x_tw = left + label.offset_tw;
-        let dts = numbering.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
+        let dts = tab_grid_tw(numbering.default_tab_stop);
         let pen = if is_mark {
             (marker_x_tw + label.advance_tw).max(left)
         } else {
@@ -13062,11 +13062,7 @@ fn compose_cell_paragraph(
     if let Some(label) = label {
         let left = thread.left_tw;
         marker_x_tw = box_left_tw + left + label.offset_tw;
-        let dts = ctx
-            .numbering
-            .default_tab_stop
-            .filter(|v| *v > 0)
-            .unwrap_or(709) as i32;
+        let dts = tab_grid_tw(ctx.numbering.default_tab_stop);
         let pen = label.text_start_tw(&resolved, left, numbering_tab_stop, dts);
         // The pen never leaves the thread box (declared edge, zero
         // measured instances).
@@ -13110,11 +13106,7 @@ fn compose_cell_paragraph(
             Alignment::Left | Alignment::Justify | Alignment::Distribute
         ))
     .then(|| {
-        let grid_tw = ctx
-            .numbering
-            .default_tab_stop
-            .filter(|v| *v > 0)
-            .unwrap_or(709) as i32;
+        let grid_tw = tab_grid_tw(ctx.numbering.default_tab_stop);
         // Only a first line that hangs starts before the indent.
         let hangs = first_box
             .as_ref()
@@ -20724,6 +20716,18 @@ fn break_after_tab(
     }
 }
 
+/// The step of the default tab grid (law L-TABSTEP, R-20): what the document
+/// declares, 1.25 cm when that is nothing or zero. No page is wider than the
+/// largest step.
+fn tab_grid_tw(declared: Option<u32>) -> i32 {
+    const METRIC: i32 = 709;
+    const WIDEST: u32 = 31_680;
+    match declared {
+        Some(step) if step > 0 => step.min(WIDEST) as i32,
+        _ => METRIC,
+    }
+}
+
 /// The tab path of T18c (campaign «50 uguali», cause C3 of the T18
 /// diagnosis - the signature lines and the price lists; black-box
 /// law in `TMP\t18\t18c\passo0\verbale-passo0.md`, no LibreOffice
@@ -22427,7 +22431,7 @@ fn compose_textbox_paragraph(
     // The stop vocabulary of the paragraph (T18c/T28x-e): its
     // declared right and left stops, resolved direct-plus-style.
     // T30e: a paragraph with tabs and NO declared stop reads the
-    // DEFAULT grid - a left stop every 720 tw (the verbale's A3,
+    // DEFAULT grid - a left stop every step (the verbale's A3,
     // the v5-notab mutant), measured from the content border like
     // every stop.
     let right_stops: Vec<TabStop> = resolved
@@ -22448,9 +22452,10 @@ fn compose_textbox_paragraph(
             .any(|content| matches!(content, RunContent::Tab))
     });
     if has_tabs && resolved.tabs.is_empty() {
+        let step = tab_grid_tw(numbering.default_tab_stop);
         left_stops = (1..)
-            .map(|k| k * 720)
-            .take_while(|pos| *pos <= wrap_width_tw + 720)
+            .map(|k| k * step)
+            .take_while(|pos| *pos <= wrap_width_tw + step)
             .map(|pos| TabStop {
                 position: Twips::new(pos),
                 alignment: TabAlignment::Left,
