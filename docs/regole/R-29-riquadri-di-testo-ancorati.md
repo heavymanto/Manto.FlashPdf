@@ -267,6 +267,19 @@ Un `w:x` scritto nel paragrafo vince sul `w:xAlign` ereditato dallo stile (gli a
 Evidenza: `sonda636.py`, `sonda642.py`. Test: `framepr.rs`. **Lacuna:** in due colonne LibreOffice aggiunge fra le cornici anche
 `vSpace` più l'altezza del testo che le precede nella colonna, se quel testo sta a meno di `vSpace`.
 
+## L-WIDEOBJECT: un oggetto largo su più colonne
+
+31 dicembre 2026, LibreOffice 26.2.7.3. Un'immagine, un riquadro o una cornice che tiene il testo sopra e sotto di sé lo fa in
+**ogni colonna che tocca in orizzontale**, alla stessa altezza della pagina: con l'oggetto in cima alle due colonne anche la
+seconda comincia sotto; con l'oggetto più in basso la seconda si interrompe alla stessa altezza. Una colonna che l'oggetto non
+tocca resta intera, **anche quella del paragrafo che lo ospita**.
+
+Evidenza: `sonda669.py`, da 6 a 9 su 23 esatti; altri 7 differiscono solo per il contorno del riquadro. Test: `wide_object.rs`.
+Caso reale: L5-110.
+
+**Lacune:** LibreOffice conta anche il contorno del riquadro (0,5 pt per una linea di 0,75, e la riga che lo sfiora scende);
+le righe delle tabelle nella colonna accanto non si spostano; un oggetto ancorato nella seconda colonna non sposta la prima.
+
 ## L-DROPCAP: il capolettera
 
 31 dicembre 2026, LibreOffice 26.2.7.3. Il paragrafo con `w:framePr w:dropCap="drop"` (o `margin`, che LibreOffice disegna allo
@@ -280,8 +293,10 @@ stesso modo) mette le sue lettere all'inizio del paragrafo che segue, accanto al
 
 Evidenza: `sonda643.py`, `an643.py`. Test: `framepr.rs`. Caso reale: L5-106 (somiglianza da 0,855 a 0,999).
 
-**Lacune:** `w:lines` non arriva dal modello: N si ricava dall'altezza esatta che Word dà al paragrafo delle lettere (che è quella
-delle N righe), altrimenti vale 3, il valore di Word; un paragrafo più corto di N righe (LibreOffice rimpicciolisce le lettere);
+N è `w:lines`; se manca, si ricava dall'altezza esatta che Word dà al paragrafo delle lettere (che è quella delle N righe),
+altrimenti vale 3, il valore di Word.
+
+**Lacune:** un paragrafo più corto di N righe (LibreOffice rimpicciolisce le lettere);
 testo centrato; capilettera nelle celle, in testata e senza un paragrafo dopo di sé, che restano nel flusso.
 
 ## L-PAGEWRAP: un oggetto posto sulla pagina incontra le righe alla sua altezza

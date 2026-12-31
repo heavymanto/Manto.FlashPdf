@@ -689,3 +689,41 @@ fn the_named_style_shapes_every_note_mark() {
         assert_eq!(mark.color, line.runs[1].color);
     }
 }
+
+/// L-NOTECUSTOM (R-27): the mark the author chose stands in the text and in
+/// the note, and the note takes no number. LibreOffice probe `sonda668.py`.
+#[test]
+fn a_custom_mark_takes_the_place_of_the_number() {
+    let marks = |mark: &str| {
+        let dir = TempDir::new("fn-custom");
+        let custom = format!(
+            r#"<w:r>{SUP_RPR}<w:footnoteReference w:customMarkFollows="1" w:id="1"/>{mark}</w:r>"#
+        );
+        let body = paragraph(&format!(
+            "{}{custom}{}{}",
+            run(RPR, "Prima"),
+            run(RPR, "Seconda"),
+            reference("footnote", 2),
+        ));
+        let entries = format!(
+            "{}{}",
+            footnote_entry(1, &paragraph(&run(RPR, " Uno"))),
+            footnote_entry(2, &paragraph(&run(RPR, " Due"))),
+        );
+        let composed = compose(&dir, &body, Some(&footnotes_part(&entries)), None);
+        assert_eq!(reasons(&composed), Vec::<String>::new());
+        let page = &composed.document.pages[0];
+        let texts = page.lines.iter().map(|line| line_text(&notes_face(), line));
+        texts.collect::<Vec<_>>()
+    };
+    assert_eq!(marks("<w:t>a</w:t>"), ["PrimaaSeconda1", "a Uno", "1 Due"]);
+    assert_eq!(
+        marks("<w:t>no</w:t>"),
+        ["PrimanoSeconda1", "no Uno", "1 Due"]
+    );
+    assert_eq!(
+        marks(""),
+        ["Prima1Seconda2", "1 Uno", "2 Due"],
+        "no mark follows"
+    );
+}

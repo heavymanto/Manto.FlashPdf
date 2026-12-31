@@ -394,6 +394,7 @@ fn parse_ppr(
                                 Some("center") => Some(Alignment::Center),
                                 Some("right") | Some("end") => Some(Alignment::Right),
                                 Some("both") => Some(Alignment::Justify),
+                                Some("distribute") => Some(Alignment::Distribute),
                                 _ => {
                                     drop_one(dropped, Property::Other("w:jc".to_owned()));
                                     None
@@ -476,6 +477,8 @@ fn parse_ppr(
                             h_space: attribute_twips(scanner, &element, "w:hSpace")?,
                             v_space: attribute_twips(scanner, &element, "w:vSpace")?,
                             drop_cap: attribute(scanner, &element, "w:dropCap")?,
+                            lines: attribute(scanner, &element, "w:lines")?
+                                .and_then(|raw| raw.parse().ok()),
                         });
                         scanner.skip_content(empty)?;
                     }

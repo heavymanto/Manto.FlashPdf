@@ -51,6 +51,10 @@ pub struct Run {
     /// previous run's, or a bookmark, a field or a hyperlink divides
     /// them.
     pub opens_portion: bool,
+    /// `w:customMarkFollows` of the note reference of the run (I-02
+    /// amendment, law L-NOTECUSTOM, R-27): the text after the reference is
+    /// the mark of the note, in place of its number.
+    pub custom_note_mark: bool,
 }
 
 /// The tracked-change mark of a run (I-02 amendment, causa 19).

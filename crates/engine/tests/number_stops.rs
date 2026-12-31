@@ -206,3 +206,14 @@ fn a_hanging_number_reads_the_nearest_of_left_and_stops() {
     assert_eq!(text_x(50, fits, &[853]), 600);
     assert_eq!(text_x(50, fits, &[400]), 400);
 }
+
+/// L-NEGGRID (R-24): a number that ends left of the margin puts its text on
+/// the margin. LibreOffice probe `sonda666.py`; carrier L5-147.
+#[test]
+fn a_number_left_of_the_margin_stops_on_the_margin() {
+    let left = |tw: i32| format!(r#"<w:ind w:left="{tw}" w:firstLine="0"/>"#);
+    assert_eq!(text_x(50, &left(-270), &[]), 0);
+    assert_eq!(text_x(50, &left(-600), &[]), 0);
+    assert_eq!(text_x(50, &left(-100), &[]), 720, "it ends past the margin");
+    assert_eq!(text_x(50, &left(-600), &[-90]), -90);
+}

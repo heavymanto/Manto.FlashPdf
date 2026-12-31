@@ -217,6 +217,11 @@ pub fn postscript_name(family: &str, subfamily: &str) -> String {
     }
 }
 
+/// Whether the lines of a paragraph fill their box (L-DISTRIBUTE, R-03).
+fn is_justified(alignment: Alignment) -> bool {
+    matches!(alignment, Alignment::Justify | Alignment::Distribute)
+}
+
 /// The explicit column breaks of a paragraph: those before any other
 /// content, and all of them.
 fn column_breaks(paragraph: &Paragraph) -> (usize, usize) {
@@ -264,7 +269,7 @@ impl NumberLabel {
 /// stop at or past the end of the number, among `left` - a stop of the
 /// hanging geometry only, a `w:firstLine` has none - the level's own
 /// stop and the left stops of the paragraph; past all of them the
-/// default grid serves.
+/// default grid serves, from the margin on (L-NEGGRID, R-24).
 fn number_tab_stop_tw(
     resolved: &ParagraphProps,
     marker_end: i32,
@@ -282,7 +287,7 @@ fn number_tab_stop_tw(
         .chain(hanging.then_some(left))
         .filter(|stop| *stop >= marker_end)
         .min()
-        .unwrap_or_else(|| ((marker_end + grid_tw - 1) / grid_tw).max(1) * grid_tw)
+        .unwrap_or_else(|| ((marker_end + grid_tw - 1) / grid_tw).max(0) * grid_tw)
 }
 
 /// The width of one glyph in the 1000-unit glyph space (I-07
@@ -4470,7 +4475,7 @@ pub(crate) fn compose_document(
                 // T28x-e: the justified-compression budget of a
                 // compatibilityMode >= 15 document (the corpus
                 // generator writes 14, so the corpus never fires it).
-                justify_compression: resolved.alignment == Some(Alignment::Justify)
+                justify_compression: resolved.alignment.is_some_and(is_justified)
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
                 cond_run: Default::default(),
                 dark_cell: box_sides(&resolved, 0).fill.is_some_and(background_is_dark),
@@ -4675,11 +4680,16 @@ pub(crate) fn compose_document(
             // and, law L-TABGRID, past the last declared stop when all of
             // them are left stops or one is a center stop.
             let only_left = left_stops.len() == resolved.tabs.len();
+            // L-NEGGRID (R-24): the grid goes on left of the margin, and a
+            // hanging text starts at its indent wherever that is.
+            let first_left_tw = thread.first.as_ref().map(|first| first.left_tw);
+            let hangs = first_left_tw.is_some_and(|first_tw| first_tw < thread.left_tw);
+            let edge_tw = first_left_tw.unwrap_or(thread.left_tw).min(0);
             if has_tabs && (only_left || !center_stops.is_empty()) {
                 let filo_tw = filo(&document.sections[section_index]).0;
                 let declared = resolved.tabs.iter().map(|stop| stop.position.get()).max();
                 left_stops.extend(
-                    (1..)
+                    (edge_tw.div_euclid(720) + 1..)
                         .map(|k| k * 720)
                         .take_while(|pos| *pos <= filo_tw + 720)
                         .filter(|pos| declared.is_none_or(|last| *pos > last))
@@ -4710,7 +4720,9 @@ pub(crate) fn compose_document(
             // the tab path reads it: a center-stops paragraph keeps
             // the space mirror (the T18c control), and the cells keep
             // their own mirror (a declared lacuna, unchanged).
-            if has_tabs && thread.left_tw > 0 && (!right_stops.is_empty() || !left_stops.is_empty())
+            if has_tabs
+                && (thread.left_tw > 0 || hangs)
+                && (!right_stops.is_empty() || !left_stops.is_empty())
             {
                 let implicit = TabStop {
                     position: Twips::new(thread.left_tw),
@@ -7355,8 +7367,9 @@ struct NoteNumbers {
 struct NoteFlowDraft<'a> {
     /// The entry id, as written in the part.
     id: i32,
-    /// The sequence text (fn decimal, en lowercaseRoman).
-    text: String,
+    /// The sequence text (fn decimal, en lowercaseRoman), or the mark of
+    /// the author.
+    mark: Vec<RunContent>,
     /// The entry's paragraphs, in order.
     paragraphs: &'a [Paragraph],
     /// The section of the paragraph carrying the first reference.
@@ -7396,12 +7409,29 @@ fn note_text(is_endnote: bool, counter: u32) -> String {
     out
 }
 
+/// The mark the author wrote behind the note reference at `at` of `run`
+/// (L-NOTECUSTOM, R-27); empty when the note takes its number.
+fn custom_note_mark(run: &Run, at: usize) -> Vec<RunContent> {
+    let follows = run.content[at + 1..].iter().take_while(|content| {
+        matches!(content, RunContent::Symbol { .. })
+            || matches!(content, RunContent::Text(text) if !text.is_empty())
+    });
+    match run.custom_note_mark {
+        true => follows.cloned().collect(),
+        false => Vec::new(),
+    }
+}
+
+/// One fn/en reference of the text: whether it names an endnote, the id and
+/// the mark of the author.
+type NoteReference = (bool, u32, Vec<RunContent>);
+
 /// The fn/en references of one run, hyperlink runs included (T21b).
-fn collect_note_refs(run: &Run, out: &mut Vec<(bool, u32)>) {
-    for content in &run.content {
+fn collect_note_refs(run: &Run, out: &mut Vec<NoteReference>) {
+    for (at, content) in run.content.iter().enumerate() {
         match content {
-            RunContent::FootnoteRef(id) => out.push((false, id.0)),
-            RunContent::EndnoteRef(id) => out.push((true, id.0)),
+            RunContent::FootnoteRef(id) => out.push((false, id.0, custom_note_mark(run, at))),
+            RunContent::EndnoteRef(id) => out.push((true, id.0, custom_note_mark(run, at))),
             RunContent::Hyperlink(link) => {
                 for nested in &link.runs {
                     collect_note_refs(nested, out);
@@ -7417,7 +7447,7 @@ fn collect_note_refs(run: &Run, out: &mut Vec<(bool, u32)>) {
 /// document order - the same order the cell composition consumes
 /// them, so the numbers the walk assigns here are the numbers the
 /// cell references render.
-fn table_note_refs(table: &Table, out: &mut Vec<(bool, u32)>) {
+fn table_note_refs(table: &Table, out: &mut Vec<NoteReference>) {
     for row in &table.rows {
         for cell in &row.cells {
             for block in &cell.content {
@@ -7471,7 +7501,7 @@ fn assign_note_numbers<'a>(
         // sits in.
         let restart_per_chapter = section.footnote_num_restart == FootnoteNumRestart::EachSection;
         for block in &section.body {
-            let refs: Vec<(bool, u32)> = match block {
+            let refs: Vec<NoteReference> = match block {
                 Block::Paragraph(paragraph) => {
                     if restart_per_chapter && styles.outline_level(paragraph) == Some(0) {
                         fn_counter = 0;
@@ -7492,7 +7522,7 @@ fn assign_note_numbers<'a>(
                 }
                 _ => continue,
             };
-            for (is_endnote, id) in refs {
+            for (is_endnote, id, mark) in refs {
                 let map = if is_endnote {
                     &mut numbers.endnote
                 } else {
@@ -7514,18 +7544,17 @@ fn assign_note_numbers<'a>(
                     continue;
                 };
                 let counter = if is_endnote {
-                    en_counter += 1;
-                    en_counter
+                    &mut en_counter
                 } else {
-                    fn_counter += 1;
-                    fn_counter
+                    &mut fn_counter
                 };
+                *counter += u32::from(mark.is_empty());
+                let text = note_text(is_endnote, *counter);
                 let flow = if is_endnote {
                     endnote_flows.len()
                 } else {
                     footnote_flows.len()
                 };
-                let text = note_text(is_endnote, counter);
                 map.insert(
                     id,
                     NoteNumber {
@@ -7535,7 +7564,10 @@ fn assign_note_numbers<'a>(
                 );
                 let draft = NoteFlowDraft {
                     id: entry.id,
-                    text,
+                    mark: match mark.is_empty() {
+                        true => vec![RunContent::Text(text)],
+                        false => mark,
+                    },
                     paragraphs: &entry.paragraphs,
                     section: section_index,
                 };
@@ -7675,7 +7707,7 @@ fn compose_note_flow(
             // never the run that carries it.
             let mark = Run {
                 style_id: mark_style.clone(),
-                content: vec![RunContent::Text(draft.text.clone())],
+                content: draft.mark.clone(),
                 ..Run::default()
             };
             if numbered {
@@ -7706,7 +7738,7 @@ fn compose_note_flow(
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
             // L-SQUEEZEALL (R-03): the budget of the body.
-            justify_compression: italic_room && resolved.alignment == Some(Alignment::Justify),
+            justify_compression: italic_room && resolved.alignment.is_some_and(is_justified),
             cond_run: Default::default(),
             dark_cell: false,
             in_cell: false,
@@ -8223,6 +8255,47 @@ impl HfTableInk {
         placed.collect()
     }
 
+    /// The text boxes of the cells with the table's origin at
+    /// `(left_tw, top_tw)` (L-HFCELLBOX, R-33): in the cell of their anchor,
+    /// or on the text of the page when they are measured from the margin.
+    fn textboxes(
+        &self,
+        left_tw: i32,
+        top_tw: i32,
+        page: &docx_model::PageSetup,
+    ) -> Vec<HfPartTextbox> {
+        use docx_model::TextboxRelative::{Margin, Page};
+        let boxes = self.1.iter().filter(|(shape, _)| shape.image.is_none());
+        let placed = boxes.map(|(shape, origin_tw)| {
+            let position = &shape.position;
+            let origin_x = match position.h_relative {
+                Margin => page.margins.left.get(),
+                _ => left_tw + shape.column_left_rel_tw,
+            };
+            let origin_y = match position.v_relative {
+                Margin | Page => page.margins.top.get().abs(),
+                _ => top_tw + origin_tw,
+            };
+            HfPartTextbox {
+                x_tw: origin_x + position.left_tw,
+                y_tw: origin_y + position.top_tw,
+                width_tw: position.width_tw,
+                height_tw: position.height_tw,
+                fill: shape.fill,
+                stroke: shape.stroke,
+                stroke_width_tw: shape.stroke_width_tw,
+                dash: stroke_dash(position.line_dash.as_deref(), shape.stroke_width_tw),
+                corner_radius_tw: corner_radius_tw(position),
+                inset_left_tw: position.inset_left_tw,
+                inset_right_tw: position.inset_right_tw,
+                lines: shape.lines.clone(),
+                variant: HfSlotVariant::Default,
+                page: None,
+            }
+        });
+        placed.collect()
+    }
+
     /// The same ink with the table's origin at `(left_tw, top_tw)`.
     fn at(self, left_tw: i32, top_tw: i32) -> RenderTable {
         moved_table(self.0, left_tw, top_tw)
@@ -8466,9 +8539,10 @@ fn flatten_hf_table(
         }
         // L-HFCELLIMG (R-33): whatever the file measures a picture from, it
         // hangs from the first line of its paragraph and from the text of
-        // its cell, or from the edge of the cell for a page offset.
+        // its cell, or from the edge of the cell for a page offset. A text
+        // box has the same seat (L-HFCELLBOX).
         for shape in &composed.cell_shapes {
-            if shape.row != rows.len() || shape.image.is_none() {
+            if shape.row != rows.len() || shape.freeform.is_some() {
                 continue;
             }
             let host = cell_lines.get(shape.cell).and_then(|lines| {
@@ -8480,7 +8554,9 @@ fn flatten_hf_table(
                 let metrics = hf_effective_metrics(&host.line_rule, &host.flow_lines[*line]);
                 let mut shape = shape.clone();
                 shape.column_left_rel_tw += composed.left_offset_tw;
-                if shape.position.h_relative == docx_model::TextboxRelative::Page {
+                if shape.image.is_some()
+                    && shape.position.h_relative == docx_model::TextboxRelative::Page
+                {
                     let margins = &composed.resolution.cell_margins;
                     shape.column_left_rel_tw -= margins.left.get();
                 }
@@ -9023,7 +9099,7 @@ fn compose_hf_lines(
             width_pt: thread.width_pt,
             // L-SQUEEZEALL (R-03): the budget of the body.
             justify_compression: document.compatibility_mode.is_some_and(|mode| mode >= 15)
-                && resolved.alignment == Some(Alignment::Justify),
+                && resolved.alignment.is_some_and(is_justified),
             cond_run: Default::default(),
             dark_cell: false,
             in_cell: false,
@@ -9847,6 +9923,7 @@ fn compose_hf_lines(
             StackUnit::Table(group) => {
                 let left_tw = page.margins.left.get();
                 floats_page.extend(group.ink.pictures(left_tw, baselines[j]));
+                textboxes_page.extend(group.ink.textboxes(left_tw, baselines[j], page));
                 let mut ink = Some(group.ink.at(left_tw, baselines[j]));
                 for entry in group.entries {
                     placed.push(HfLine {
@@ -9968,6 +10045,7 @@ fn compose_hf_lines(
         };
         let table_top = top + tblp_y;
         floats_page.extend(ink.pictures(page.margins.left.get(), table_top));
+        textboxes_page.extend(ink.textboxes(page.margins.left.get(), table_top, page));
         let mut painted = Some(ink.at(page.margins.left.get(), table_top));
         for entry in entries {
             placed.push(HfLine {
@@ -12848,7 +12926,7 @@ fn compose_cell_paragraph(
         box_left_tw: box_left_tw + thread.left_tw,
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
-        justify_compression: ctx.cell_compression && resolved.alignment == Some(Alignment::Justify),
+        justify_compression: ctx.cell_compression && resolved.alignment.is_some_and(is_justified),
         cond_run: ctx.cond_run.clone(),
         // G3 (law L-AUTOCONTRAST)
         // - the effective background the caller resolved.
@@ -13004,7 +13082,10 @@ fn compose_cell_paragraph(
     let mut segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
     anchors_first(&mut segment_list);
     let cell_stops = (!ctx.rotated
-        && matches!(walk.alignment, Alignment::Left | Alignment::Justify))
+        && matches!(
+            walk.alignment,
+            Alignment::Left | Alignment::Justify | Alignment::Distribute
+        ))
     .then(|| {
         let grid_tw = ctx
             .numbering
@@ -17838,7 +17919,9 @@ fn segments_with<'a>(
         tabs_flow: bool,
         in_cell: bool,
     ) {
-        for content in &run.content {
+        // The note whose mark is the next text of the run (L-NOTECUSTOM).
+        let mut custom: Option<NoteMark> = None;
+        for (at, content) in run.content.iter().enumerate() {
             match content {
                 RunContent::Text(value) => {
                     out.last_mut()
@@ -17849,7 +17932,7 @@ fn segments_with<'a>(
                             text: value.clone(),
                             mirror: false,
                             tab: false,
-                            note: None,
+                            note: custom.take(),
                             image: None,
                             image_slot: None,
                             sym: None,
@@ -18000,7 +18083,7 @@ fn segments_with<'a>(
                                 ptab: None,
                                 sym: Some(family.clone()),
                                 mirror: false,
-                                note: None,
+                                note: custom.take(),
                                 image: None,
                                 image_slot: None,
                                 checkbox: None,
@@ -18103,7 +18186,10 @@ fn segments_with<'a>(
                 // and the notes themselves), renders nothing: the
                 // honest reasons own those.
                 RunContent::FootnoteRef(id) => {
-                    if let Some(number) = notes.and_then(|notes| notes.footnote.get(&id.0)) {
+                    let number = notes.and_then(|notes| notes.footnote.get(&id.0));
+                    if !custom_note_mark(run, at).is_empty() {
+                        custom = number.map(|number| NoteMark::Footnote(number.flow));
+                    } else if let Some(number) = number {
                         out.last_mut()
                             .expect("the first segment opens the list")
                             .chunks
@@ -18126,7 +18212,10 @@ fn segments_with<'a>(
                     }
                 }
                 RunContent::EndnoteRef(id) => {
-                    if let Some(number) = notes.and_then(|notes| notes.endnote.get(&id.0)) {
+                    let number = notes.and_then(|notes| notes.endnote.get(&id.0));
+                    if !custom_note_mark(run, at).is_empty() {
+                        custom = number.map(|_| NoteMark::Endnote);
+                    } else if let Some(number) = number {
                         out.last_mut()
                             .expect("the first segment opens the list")
                             .chunks
@@ -18530,7 +18619,10 @@ fn compose_beside(
 /// Give every image of a line of images its place in the row (law
 /// L-IMGFLOW, R-30), so that the alignment moves it with the line.
 fn stand_in_row(line: &mut ComposedLine) {
-    let padded = !matches!(line.alignment, Alignment::Left | Alignment::Justify);
+    let padded = !matches!(
+        line.alignment,
+        Alignment::Left | Alignment::Justify | Alignment::Distribute
+    );
     let mut pen_tw = 0;
     for image in &mut line.images {
         if image.x_offset_tw.is_none() {
@@ -18664,8 +18756,10 @@ fn part_tab_images(
         return Ok(Vec::new());
     };
     let chunks = &segment.chunks;
-    let plain = matches!(walk.alignment, Alignment::Left | Alignment::Justify)
-        && segment.math.is_none()
+    let plain = matches!(
+        walk.alignment,
+        Alignment::Left | Alignment::Justify | Alignment::Distribute
+    ) && segment.math.is_none()
         && chunks.iter().any(|chunk| chunk.image.is_some())
         && chunks.iter().all(|chunk| chunk.note.is_none());
     if !plain {
@@ -20934,7 +21028,7 @@ fn tab_segment(
         // post start the pen has not passed; everything else
         // degenerates to the zero-advance glue.
         // L-ENDHANG (R-05): the blanks that end the paragraph hang.
-        let ends = group_index + 1 == groups.len() && walk.alignment != Alignment::Justify;
+        let ends = group_index + 1 == groups.len() && !is_justified(walk.alignment);
         let end_width_pt = match &post {
             Some((shaped, line)) if ends => tab_end_pt(shaped, line, &post_marks, &post_line_runs),
             _ => post_width_pt,
@@ -21215,8 +21309,7 @@ fn tab_segment(
                     _ => (whole, &[][..]),
                 };
                 // The blanks that end the paragraph hang, unless justified.
-                let ends =
-                    group_index + 1 == groups.len() && cur_composed.alignment != Alignment::Justify;
+                let ends = group_index + 1 == groups.len() && !is_justified(cur_composed.alignment);
                 let start_tw = start_of(if ends {
                     tab_end_pt(shaped, line, &post_marks, &post_line_runs)
                 } else {
@@ -22168,7 +22261,7 @@ fn compose_textbox_paragraph(
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
         // L-SQUEEZEALL (R-03): the budget of the body.
-        justify_compression: italic_room && resolved.alignment == Some(Alignment::Justify),
+        justify_compression: italic_room && resolved.alignment.is_some_and(is_justified),
         cond_run: Default::default(),
         dark_cell: dark_box,
         in_cell: false,

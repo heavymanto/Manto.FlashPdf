@@ -59,7 +59,7 @@ fn skipped_count(document: &Document, name: &str) -> Option<usize> {
 #[test]
 fn paragraph_jc_maps_to_alignment() {
     let document = parse_body(
-        r#"<w:p><w:pPr><w:jc w:val="left"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="right"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="both"/></w:pPr></w:p>"#,
+        r#"<w:p><w:pPr><w:jc w:val="left"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="right"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="both"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="distribute"/></w:pPr></w:p>"#,
     );
     assert_eq!(
         paragraph(&document, 0).props.alignment,
@@ -76,6 +76,10 @@ fn paragraph_jc_maps_to_alignment() {
     assert_eq!(
         paragraph(&document, 3).props.alignment,
         Some(Alignment::Justify)
+    );
+    assert_eq!(
+        paragraph(&document, 4).props.alignment,
+        Some(Alignment::Distribute)
     );
 }
 

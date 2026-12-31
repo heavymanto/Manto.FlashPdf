@@ -640,8 +640,9 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     // exemption - it renders SQUEEZED (the negative e-rule below),
     // never natural (the old engine let the T30d close pend past
     // the margin, the p7a probe: 552.63 against a 549 filo).
-    if line.alignment != Alignment::Justify
-        || (line.last_line && !line.compressed)
+    let distributed = line.alignment == Alignment::Distribute;
+    if !(distributed || line.alignment == Alignment::Justify)
+        || (line.last_line && !line.compressed && !distributed)
         || glyphs.is_empty()
     {
         return stretch;
@@ -1501,7 +1502,7 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                         _ => 0,
                     };
                     let dist_tw = match line.alignment {
-                        Alignment::Left | Alignment::Justify => 0,
+                        Alignment::Left | Alignment::Justify | Alignment::Distribute => 0,
                         _ => image.dist_left_tw,
                     };
                     let x_tw = box_left_tw + shift_tw + pen_tw + dist_tw;

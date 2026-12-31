@@ -368,6 +368,7 @@ fn parse_ppr(
                                 Some("center") => Some(Alignment::Center),
                                 Some("right") | Some("end") => Some(Alignment::Right),
                                 Some("both") => Some(Alignment::Justify),
+                                Some("distribute") => Some(Alignment::Distribute),
                                 // Other ST values stay undeclared:
                                 // counted, never silent (R-01 D9).
                                 _ => {
@@ -587,6 +588,9 @@ fn parse_frame_pr(
         h_space: scanner.attribute_twips(element, "w:hSpace")?,
         v_space: scanner.attribute_twips(element, "w:vSpace")?,
         drop_cap: scanner.attribute(element, "w:dropCap")?,
+        lines: scanner
+            .attribute(element, "w:lines")?
+            .and_then(|raw| raw.parse().ok()),
     };
     Ok(Some(frame))
 }

@@ -268,3 +268,23 @@ fn an_empty_line_places_nothing() {
         "a pilcrow line places no runs"
     );
 }
+
+/// L-DISTRIBUTE (R-03): the last line of a distributed paragraph is
+/// justified like the others. LibreOffice probe `sonda667.py`.
+#[test]
+fn a_distributed_last_line_is_justified() {
+    let advances = |alignment: Alignment, last_line: bool, east_asian: bool| -> Vec<f64> {
+        let mut glyphs = vec![glyph(511), space(250), glyph(511), glyph(511)];
+        for glyph in &mut glyphs {
+            glyph.east_asian = east_asian && !glyph.stretchable;
+        }
+        let line = simple_line(alignment, last_line, glyphs, 19.613);
+        let placed = place_line(&line, BOX_LEFT, 460);
+        placed[0].glyphs.iter().map(|g| g.advance_pt).collect()
+    };
+    for east_asian in [false, true] {
+        let filled = advances(Alignment::Justify, false, east_asian);
+        assert_eq!(advances(Alignment::Distribute, true, east_asian), filled);
+        assert_ne!(advances(Alignment::Justify, true, east_asian), filled);
+    }
+}

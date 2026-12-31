@@ -76,3 +76,14 @@ Test: `layout/tests/notes.rs`, `engine/tests/note_continuation.rs` (chiedeva la 
 un resto di nota più alto della pagina dopo. In L4-094 (pagina 14) una tabella passa alla pagina dopo pur entrando: LibreOffice la
 sposta per un richiamo che la segue e che alla fine sta a pagina 15 (`sonda349.py`: senza quel richiamo la tabella resta). Dipende
 dall'ordine in cui impagina, non da una misura: non riprodotto.
+
+## L-NOTECUSTOM — il segno scelto dall'autore (31 dicembre 2026)
+
+Sonda `sonda668.py` (LibreOffice 26.2.7.3), testi uguali in 10 casi su 14. Test: `engine/tests/notes.rs`,
+`docx-model/tests/footnotes.rs`. Casi reali: L5-110, L6-234.
+
+- Con `w:customMarkFollows` il testo che segue il riferimento, nello stesso tratto, è il segno della nota: sta nel testo e in testa alla
+  nota al posto del numero. La nota non conta nella numerazione.
+- Se nello stesso tratto non segue niente, la nota prende il suo numero.
+
+**Scelte diverse da LibreOffice:** un segno di più lettere non si raddoppia; `w:customMarkFollows="0"` vale come assente.

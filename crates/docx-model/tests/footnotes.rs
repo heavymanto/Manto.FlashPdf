@@ -438,3 +438,23 @@ fn note_marker_keeps_its_character_style() {
     let mark = entry.mark_props.as_ref().expect("the marker run is kept");
     assert_eq!(mark.style_id.as_deref(), Some("footnotemark"));
 }
+
+/// L-NOTECUSTOM (R-27): the run says whether its reference brings a mark of
+/// its own.
+#[test]
+fn a_reference_tells_whether_its_mark_follows() {
+    let flag = |attribute: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:footnoteReference {attribute} w:id="1"/><w:t>*</w:t></w:r></w:p>"#
+        );
+        let document = parse_notes(&body, &rels(&[]), &[]);
+        let docx_model::Block::Paragraph(paragraph) = &document.sections[0].body[0] else {
+            panic!("a paragraph");
+        };
+        paragraph.runs[0].custom_note_mark
+    };
+    assert!(flag(r#"w:customMarkFollows="1""#));
+    assert!(flag(r#"w:customMarkFollows="true""#));
+    assert!(!flag(r#"w:customMarkFollows="0""#));
+    assert!(!flag(""));
+}

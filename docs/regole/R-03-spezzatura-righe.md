@@ -625,3 +625,15 @@ finisce a una **tabulazione** centrata o a destra la conta invece per intero. No
 
 Lacune: nel testo giustificato restano da 1 a 3 twip sulla soglia, e quando solo l'ultimo tratto è spaziato e il paragrafo finisce
 lì LibreOffice non stringe gli spazi (noi sì).
+
+## L-DISTRIBUTE — testo distribuito (`w:jc="distribute"`, 31 dicembre 2026)
+
+Sonda `sonda667.py` (LibreOffice 26.2.7.3), 24 casi su 30 (tre differiscono di 0,1 pt a riga). Test: `cli/tests/alignment.rs`,
+`docx-model/tests/direct_props.rs`. Caso reale: L5-127 (moduli giapponesi).
+
+- Il paragrafo è giustificato, **ultima riga compresa**, con la stessa regola delle altre righe: i caratteri dell'Asia orientale si
+  allargano uno per uno, le parole latine solo negli spazi. Una parola latina sola resta ferma.
+
+**Lacune:** gli spazi ideografici in fondo alla riga contano come lettere in LibreOffice, da noi no.
+**Scelta:** in L5-127 un testo allineato a destra finisce con spazi ideografici, il posto da compilare. LibreOffice li toglie e porta
+la parola sul margine; noi teniamo lo spazio dell'autore.
