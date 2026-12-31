@@ -309,3 +309,19 @@ fn a_place_of_its_own_wins_over_the_alignment_of_the_style() {
         "{spots:?}"
     );
 }
+
+/// L-DROPCAP (R-29): the lines of a drop cap are the ones the file asks
+/// for, whatever the height of its paragraph.
+#[test]
+fn a_drop_cap_spans_the_lines_it_declares() {
+    let beside = |lines: u32| {
+        let frame = format!(
+            r#"<w:framePr w:dropCap="drop" w:lines="{lines}" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>{SINGLE}"#
+        );
+        let text = "abcd ".repeat(200);
+        let body = para_styled("", &frame, "A") + &para_styled("", SINGLE, &text);
+        let spots = spots("drop-cap-lines", &body);
+        spots.iter().filter(|spot| spot.1 >= 740).count()
+    };
+    assert_eq!([beside(2), beside(3), beside(5)], [2, 3, 5]);
+}
