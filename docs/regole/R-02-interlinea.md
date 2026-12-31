@@ -264,8 +264,12 @@ com'è**. Vale per ogni testo scritto con quel font, anche latino.
   la 26.2.7.3, quella dei riferimenti: in L5-175 le due differiscono di 3,7 pt a riga.
 - **Il carattere sostitutivo** preso da un altro font per i segni mancanti non alza la riga (Arial con ideogrammi: 55,2 pt).
 
-Test: `shaping/tests/line_metrics.rs`; sonde 181-184. **Lacune:** apici, pedici, `w:position`, caselle ed equazioni usano
+Test: `shaping/tests/line_metrics.rs`; sonde 181-184. **Lacune:** caselle ed equazioni usano
 ancora le metriche del font senza il fattore.
+
+**Apici, pedici e `w:position`** (31 dicembre 2026, `sonda671.py` 144 su 144, `sonda672.py`): lo spostamento segue le stesse
+ascesa e discesa moltiplicate per 1,27. Un segno preso in prestito da un altro font si sposta secondo il font **chiesto dal
+run**, non quello che lo disegna. Test: `engine/tests/run_position.rs`. Documento: L5-146.
 
 ## L-BLANKLEAD — lo spazio alto dentro la riga (26 dicembre 2026)
 
