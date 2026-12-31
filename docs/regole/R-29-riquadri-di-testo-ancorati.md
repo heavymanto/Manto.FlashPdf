@@ -114,6 +114,12 @@ chi arriva e quello di chi parte, anche se uno dei due è vuoto. Evidenza: L5-17
 Le distanze dal testo (`distT`, `distB`, `distL`, `distR`) si allargano di `wp:effectExtent` del loro lato.
 La posizione del riquadro non cambia. Evidenza: `sonda166c.py`.
 
+## L-BOXOUTLINE — il contorno conta nel testo sopra e sotto (31 dicembre 2026, LibreOffice 26.2.7.3)
+
+Con il testo solo sopra e sotto, la distanza dal riquadro è la **maggiore** fra quella scritta (con `wp:effectExtent`) e **metà
+dello spessore del contorno**. Con il testo ai lati il contorno non conta. Evidenza: `sonda673.py`, da 21 a 38 su 38.
+Test: `wps_wrap.rs`.
+
 ## L-BOXPREV — paragrafo vuoto sopra il riquadro (26 dicembre 2026)
 
 Un paragrafo vuoto che precede l'ospite scende sotto il riquadro se la sua riga **più il suo spazio dopo** arriva
@@ -274,11 +280,10 @@ Evidenza: `sonda636.py`, `sonda642.py`. Test: `framepr.rs`. **Lacuna:** in due c
 seconda comincia sotto; con l'oggetto più in basso la seconda si interrompe alla stessa altezza. Una colonna che l'oggetto non
 tocca resta intera, **anche quella del paragrafo che lo ospita**.
 
-Evidenza: `sonda669.py`, da 6 a 9 su 23 esatti; altri 7 differiscono solo per il contorno del riquadro. Test: `wide_object.rs`.
+Evidenza: `sonda669.py`, da 6 a 12 su 23 esatti (con L-BOXOUTLINE); gli altri per come si divide un paragrafo o per L-FRAMESTACK. Test: `wide_object.rs`.
 Caso reale: L5-110.
 
-**Lacune:** LibreOffice conta anche il contorno del riquadro (0,5 pt per una linea di 0,75, e la riga che lo sfiora scende);
-le righe delle tabelle nella colonna accanto non si spostano; un oggetto ancorato nella seconda colonna non sposta la prima.
+**Lacune:** le righe delle tabelle nella colonna accanto non si spostano; un oggetto ancorato nella seconda colonna non sposta la prima.
 
 ## L-DROPCAP: il capolettera
 
