@@ -65,7 +65,7 @@ Il testo sottolineato dentro un riquadro segue la stessa legge del corpo pagina 
 al decimo di punto: Arial 11 → 0,9 e 1,6; Arial 9 → 0,7 e 1,3, misurati su L5-203 e L5-172).
 Test: `pdf-out/tests/textbox.rs`.
 
-**L-BOXANCHOR** (`wps:bodyPr/@anchor`, sonda `TMP\confronto\sonde\sonda148.py`, 36 casi). Lo spazio libero è `altezza − bIns − fondo del testo`, dove il testo parte da `tIns` e lo spazio dopo l’ultimo paragrafo non conta. `t` = 0, `ctr` = metà, `b` = tutto. Se il testo è più alto del riquadro lo spazio è 0: il testo parte sempre da `tIns`. Con `a:spAutoFit` il riquadro si adatta al testo e non c’è spazio da dividere.
+**L-BOXANCHOR** (`wps:bodyPr/@anchor`, sonda `TMP\confronto\sonde\sonda148.py`, 36 casi). Lo spazio libero è `altezza − bIns − fondo del testo`, dove il testo parte da `tIns` e lo spazio dopo l’ultimo paragrafo non conta. `t` = 0, `ctr` = metà, `b` = tutto. Se il testo è più alto del riquadro lo spazio è 0: il testo parte sempre da `tIns`. Con `a:spAutoFit` il riquadro si adatta al testo e non c’è spazio da dividere. Vale anche per le caselle **in linea** (31 dicembre 2026, `sonda649.py`; test `g3_inlinewps.rs`; caso reale L5-146). **Lacuna:** in linea la casella con `a:spAutoFit` non cambia altezza, in LibreOffice sì.
 
 **Testo automatico su sfondo scuro** (sonda `sonda150.py`): vale la soglia di L-AUTOCONTRAST delle celle (9E9E9E bianco, 9F9F9F nero), anche con `w:color="auto"` scritto sul testo.
 
@@ -422,7 +422,7 @@ larghezza, stessa prima linea di base. Il riquadro resta dove lo mette L-ANCSHAP
 
 Misure: `sonda596.py`, LibreOffice 26.2.7.3. Casi reali: L4-72, L5-132, L5-145, L7-66. Test: `cell_anchor_shape.rs`.
 
-**Lacune:** riquadri allineati con una parola chiave o in linea nella cella (L5-75); riquadri nelle celle di testate e piè di pagina;
+**Lacune:** riquadri allineati con una parola chiave o in linea nella cella (L5-75); riquadri nelle celle di testate e piè di pagina (le immagini sì, R-33 L-HFCELLIMG);
 ancora verticale alla pagina in un riquadro moderno, che LibreOffice conta dal margine, e con `layoutInCell` acceso anche
 l'orizzontale dalla cella; margine interno sinistro di un riquadro VML senza bordo, 2,9 pt più stretto; riquadri inclinati; in L5-132 e
 L5-145 la scritta sta da 3 a 18 pt più in alto che in LibreOffice.

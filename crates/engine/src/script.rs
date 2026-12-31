@@ -81,6 +81,24 @@ pub fn always_substituted(family: &str) -> bool {
     matches!(family, "" | "맑은 고딕")
 }
 
+/// Whether the store holds nothing for the family it resolved. A name in
+/// Asian script reads a family of its own in Latin text (L-ASIANLATIN,
+/// R-10), which does not make it present for the other slots.
+pub fn is_missing(resolved: &fonts::ResolvedFamily) -> bool {
+    let latin_only = resolved.substituted.as_ref().is_some_and(|hit| {
+        let asian = hit.original.chars().any(|letter| letter >= '\u{2E80}');
+        let stand_ins = [
+            "Arial Unicode MS",
+            "Malgun Gothic",
+            "MS Gothic",
+            "MS UI Gothic",
+            "SimSun",
+        ];
+        asian && hit.original != "宋体" && stand_ins.contains(&hit.replacement.as_str())
+    });
+    latin_only || resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort
+}
+
 /// Whether `face` maps every non-whitespace character of `text`
 /// through its cmap (the coverage test of the ladder).
 pub fn covered(face: &fonts::FontFace, text: &str) -> bool {

@@ -2982,8 +2982,13 @@ fn pen_eighths(style: &docx_model::BorderStyle, eighths: u32) -> u32 {
 
 /// Whether `style` draws two lines a line apart (law L-BSTYLE).
 fn is_double(style: &docx_model::BorderStyle) -> bool {
-    matches!(style, docx_model::BorderStyle::Double)
-        || matches!(style, docx_model::BorderStyle::Other(name) if name == "triple")
+    match style {
+        docx_model::BorderStyle::Double => true,
+        docx_model::BorderStyle::Other(name) => {
+            matches!(name.as_str(), "triple" | "dashDotStroked" | "doubleWave")
+        }
+        _ => false,
+    }
 }
 
 /// A paragraph rule with the pen its style draws (law L-BSTYLE).
@@ -8131,10 +8136,29 @@ struct HfTableGroup {
 }
 
 /// The borders and fills of one part table (law L-HFTBLINK, R-33), drawn
-/// from the page's left edge with the table top at zero.
-struct HfTableInk(RenderTable);
+/// from the page's left edge with the table top at zero, and the pictures
+/// anchored in its cells with the top of their paragraph (L-HFCELLIMG).
+struct HfTableInk(RenderTable, Vec<(CellAnchorShape, i32)>);
 
 impl HfTableInk {
+    /// The pictures of the cells with the table's origin at
+    /// `(left_tw, top_tw)`.
+    fn pictures(&self, left_tw: i32, top_tw: i32) -> Vec<HfFloatingImage> {
+        let placed = self.1.iter().filter_map(|(shape, origin_tw)| {
+            Some(HfFloatingImage {
+                image_index: shape.image?,
+                x_tw: left_tw + shape.column_left_rel_tw + shape.position.left_tw,
+                y_tw: top_tw + origin_tw + shape.position.top_tw,
+                width_tw: shape.position.width_tw,
+                height_tw: shape.position.height_tw,
+                behind_doc: false,
+                variant: HfSlotVariant::Default,
+                crop: None,
+            })
+        });
+        placed.collect()
+    }
+
     /// The same ink with the table's origin at `(left_tw, top_tw)`.
     fn at(self, left_tw: i32, top_tw: i32) -> RenderTable {
         let x = |at: Twips| Twips::new(at.get() + left_tw);
@@ -8197,6 +8221,21 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
     }
 }
 
+/// The bottom of a part-table cell whose last line is `(baseline,
+/// paragraph, line)`: the lead of its line rule and its `after` belong to
+/// it, as in the body (laws L-CELL-AFTER and L-HFTBL-2).
+fn hf_cell_bottom_tw(cell: &ComposedTableCell, (baseline, pp, cl): (i32, usize, usize)) -> i32 {
+    let para = &cell.paragraphs[pp];
+    let eff = hf_effective_metrics(&para.line_rule, &para.flow_lines[cl]);
+    let lead_tw = match para.line_rule {
+        LineRule::Auto { line } if line > 240 => {
+            shaping::cell_tail_lead_tw(line, para.lead_single_tw)
+        }
+        _ => 0,
+    };
+    baseline + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0)
+}
+
 /// The vertical step between two consecutive lines of one part-table
 /// cell (law L-HFTBL): the declared duplication of the layout's
 /// `cell_step` - `line_advance_tw` within a cell paragraph, the R-04
@@ -8255,6 +8294,7 @@ fn flatten_hf_table(
         }
     }
     let composed = &upright;
+    let mut pictures = Vec::new();
     // The running content bottom, table-top relative.
     let mut b = 0i32;
     for row in &composed.rows {
@@ -8319,12 +8359,8 @@ fn flatten_hf_table(
         // after (the L-CELL-AFTER law).
         let mut content_bottom = content_top - bt;
         for (ci, baselines) in cell_lines.iter().enumerate() {
-            if let Some((baseline, pp, cl)) = baselines.last() {
-                let para = &row.cells[ci].paragraphs[*pp];
-                let line = &para.flow_lines[*cl];
-                let eff = hf_effective_metrics(&para.line_rule, line);
-                content_bottom =
-                    content_bottom.max(*baseline + descent_tw(&eff) + para.spacing_after_tw.max(0));
+            if let Some(&last) = baselines.last() {
+                content_bottom = content_bottom.max(hf_cell_bottom_tw(&row.cells[ci], last));
             }
         }
         // The declared row box (T28c laws L1-L3 + L-EMPTYROW-H): the
@@ -8345,27 +8381,12 @@ fn flatten_hf_table(
             Some(box_h) => b + box_h,
             None => content_bottom + row.margin_bottom_tw,
         };
-        // The vAlign box (T28f laws VF1-VF3; L-HFTBL-2, the taratura
-        // probe v1/v3): the cells' LINE STACKS only - the trailing
-        // after (L-CELL-AFTER) and the line-rule extra extend the
-        // ROW BOTTOM, they never enter the centering arithmetic.
-        // The golden master keeps every baseline fixed when the
-        // after moves the box bottom by its full height, and the
-        // shorter cell bottom-aligns to the tallest cell's LINE
-        // bottom. A declared box keeps the body law (the declared
-        // area without the filetto and the margins, probe4).
-        let mut stack_only_bottom = content_top;
-        for (ci, baselines) in cell_lines.iter().enumerate() {
-            if let Some((baseline, pp, cl)) = baselines.last() {
-                let para = &row.cells[ci].paragraphs[*pp];
-                let line = &para.flow_lines[*cl];
-                let eff = hf_effective_metrics(&para.line_rule, line);
-                stack_only_bottom = stack_only_bottom.max(*baseline + descent_tw(&eff));
-            }
-        }
+        // The vAlign box (T28f laws VF1-VF3; L-HFTBL-2, `sonda656.py`):
+        // the declared area without the filetto and the margins
+        // (probe4), else the tallest cell.
         let centering_box = match declared_box {
             Some(box_h) => b + box_h - content_top - row.margin_bottom_tw,
-            None => stack_only_bottom - content_top,
+            None => content_bottom - content_top,
         };
         for (ci, cell) in row.cells.iter().enumerate() {
             if cell.v_align == docx_model::VAlign::Top {
@@ -8378,17 +8399,10 @@ fn flatten_hf_table(
             {
                 continue;
             }
-            let mut stack_bottom: Option<i32> = None;
-            for (baseline, pp, cl) in &cell_lines[ci] {
-                let para = &cell.paragraphs[*pp];
-                let line = &para.flow_lines[*cl];
-                let eff = hf_effective_metrics(&para.line_rule, line);
-                stack_bottom = stack_bottom.max(Some(*baseline + descent_tw(&eff)));
-            }
-            let Some(bottom) = stack_bottom else {
+            let Some(&last) = cell_lines[ci].last() else {
                 continue;
             };
-            let stack = bottom - content_top;
+            let stack = hf_cell_bottom_tw(cell, last) - content_top;
             if stack >= centering_box {
                 continue;
             }
@@ -8399,6 +8413,29 @@ fn flatten_hf_table(
             };
             for (baseline, _, _) in cell_lines[ci].iter_mut() {
                 *baseline += offset;
+            }
+        }
+        // L-HFCELLIMG (R-33): whatever the file measures a picture from, it
+        // hangs from the first line of its paragraph and from the text of
+        // its cell, or from the edge of the cell for a page offset.
+        for shape in &composed.cell_shapes {
+            if shape.row != rows.len() || shape.image.is_none() {
+                continue;
+            }
+            let host = cell_lines.get(shape.cell).and_then(|lines| {
+                let mut lines = lines.iter();
+                lines.find(|(_, paragraph, line)| *paragraph == shape.paragraph && *line == 0)
+            });
+            if let Some((baseline, paragraph, line)) = host {
+                let host = &row.cells[shape.cell].paragraphs[*paragraph];
+                let metrics = hf_effective_metrics(&host.line_rule, &host.flow_lines[*line]);
+                let mut shape = shape.clone();
+                shape.column_left_rel_tw += composed.left_offset_tw;
+                if shape.position.h_relative == docx_model::TextboxRelative::Page {
+                    let margins = &composed.resolution.cell_margins;
+                    shape.column_left_rel_tw -= margins.left.get();
+                }
+                pictures.push((shape, baseline - ascent_tw(&metrics)));
             }
         }
         // The entries: each cell line on its own box, at its own
@@ -8430,7 +8467,7 @@ fn flatten_hf_table(
         rows,
         clip_right_tw: None,
     };
-    let ink = HfTableInk(render_table(&fragment, composed));
+    let ink = HfTableInk(render_table(&fragment, composed), pictures);
     // L-HFTBOTTOM (R-33): the pen of the last border takes room too.
     let pen_tw = composed.rows.last().map_or(0, |row| row.border_bottom_tw);
     (entries, b + pen_tw, ink)
@@ -9759,7 +9796,9 @@ fn compose_hf_lines(
                 })
             }
             StackUnit::Table(group) => {
-                let mut ink = Some(group.ink.at(page.margins.left.get(), baselines[j]));
+                let left_tw = page.margins.left.get();
+                floats_page.extend(group.ink.pictures(left_tw, baselines[j]));
+                let mut ink = Some(group.ink.at(left_tw, baselines[j]));
                 for entry in group.entries {
                     placed.push(HfLine {
                         line: entry.line,
@@ -9879,6 +9918,7 @@ fn compose_hf_lines(
             continue;
         };
         let table_top = top + tblp_y;
+        floats_page.extend(ink.pictures(page.margins.left.get(), table_top));
         let mut painted = Some(ink.at(page.margins.left.get(), table_top));
         for entry in entries {
             placed.push(HfLine {
@@ -16186,9 +16226,7 @@ impl FontTable {
         let mut effective = family;
         if !self.embedded.contains_key(family) {
             let resolved = store.resolve(family);
-            let missing = script::always_substituted(family)
-                || resolved.class.is_some()
-                || resolved.origin == fonts::FontOrigin::LastResort;
+            let missing = script::always_substituted(family) || script::is_missing(&resolved);
             let substitute = script::east_asian_substitute(family);
             if missing && !store.resolves_to_last_resort(substitute) {
                 effective = substitute;
@@ -16202,10 +16240,8 @@ impl FontTable {
     /// The effective family of an upright cs slot: a missing one has its
     /// own substitutes (law L-CTLSUB, R-10).
     fn complex_family(&self, store: &FontStore, family: &str) -> String {
-        let missing = !self.embedded.contains_key(family) && {
-            let resolved = store.resolve(family);
-            resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort
-        };
+        let missing =
+            !self.embedded.contains_key(family) && { script::is_missing(&store.resolve(family)) };
         if missing && !store.resolves_to_last_resort(script::CTL_DEFAULT_FAMILY) {
             script::CTL_DEFAULT_FAMILY.to_string()
         } else {

@@ -3765,7 +3765,14 @@ fn parse_wps_choice(
                             position.inset_bottom_tw =
                                 (raw.parse::<i64>().unwrap_or(45_720) / 635) as i32;
                         }
-                        scanner.skip_content(element_empty)?;
+                        // L-BOXANCHOR: a box that fits its text has no
+                        // room to share out.
+                        let anchor = scanner.attribute(element, "anchor")?;
+                        let (fits_text, _) = body_children(scanner, element_empty)?;
+                        if !fits_text {
+                            position.text_bottom_anchored = anchor.as_deref() == Some("b");
+                            position.text_middle_anchored = anchor.as_deref() == Some("ctr");
+                        }
                     }
                     // L-WPS-BOTTOM: the ANCHORED shape's bodyPr keeps its
                     // vertical insets and the bottom anchor (`anchor="b"`);

@@ -50,7 +50,7 @@ Vale allo stesso modo per i filetti di paragrafo, sopra e sotto, e per le righe 
 
 | Stile | Spazio occupato | Disegno |
 |---|---|---|
-| `double`, `triple` | tre linee | due linee, separate da una |
+| `double`, `triple`, `dashDotStroked`, `doubleWave` | tre linee | due linee, separate da una |
 | `thick` | due linee | una linea spessa il doppio |
 | `dashSmallGap` | la linea, mai meno di 1 pt | una linea |
 | `dashed`, `dotted`, `dotDash`, `wave` | la linea | una linea |
@@ -58,7 +58,10 @@ Vale allo stesso modo per i filetti di paragrafo, sopra e sotto, e per le righe 
 Prima il doppio di paragrafo occupava tre linee solo sopra, e se ne disegnava una sola.
 Misure: sonda77 (12 stili × 4 spessori). Test: `border_styles.rs`. Casi reali: L4-079, L4-086, L4-087, L4-103.
 
-Misurato ma non ancora fatto: `thinThickSmallGap` occupa la linea più 1,5 pt. Per `inset` e `outset` vedi L-RELIEF, in fondo.
+`dashDotStroked` e `doubleWave` sono del 31 dicembre 2026 (sonda645, sonda646; caso reale L4-94).
+
+Misurato ma non ancora fatto (sonda645, `w` = la linea dichiarata): gli stili `…SmallGap` occupano `w` più 1,5 pt, i `…LargeGap` `w`
+più 2,25 pt, i `…MediumGap` e `threeDEmboss`/`threeDEngrave` due volte `w`; hanno due o tre linee di spessore diverso, noi ne disegniamo una. Per `inset` e `outset` vedi L-RELIEF, in fondo.
 
 ## 8. Misurato ma non ancora fatto
 
@@ -177,3 +180,14 @@ si fermano al tratto interno.
 
 Lacuna dichiarata: dove si incrociano due bordi doppi **interni** LibreOffice interrompe i tratti nel
 quadratino dell'incrocio, noi li disegniamo continui (`dgriglia`: testo uguale, linee diverse di 1-2 pt).
+
+## L-ROWJC — l'allineamento scritto nelle righe
+
+31 dicembre 2026, LibreOffice 26.2.7.3. `w:jc` può stare anche nelle proprietà di riga (`w:trPr`). In LibreOffice una riga non si
+allinea da sola: se `w:tblPr` non dichiara un allineamento, **tutta la tabella** prende quello dell'**ultima** riga che ne dichiara uno,
+con gli stessi effetti di L-TBLJC (`w:tblInd` compreso, che al centro e a destra non conta). Se `w:tblPr` lo dichiara, vince quello.
+Vale anche per le tabelle annidate; una flottante resta dove la mette `w:tblpPr`.
+
+La vecchia nota «ininfluente» (L-TBLJC-BENIGN, misurata su L4-92) descriveva il secondo caso: quella tabella dichiara il proprio.
+
+Evidenza: `sonda644.py` (43 casi su 43), `sonda646.py`. Test: `docx-model/tests/tables.rs`. Caso reale: L4-94.

@@ -178,6 +178,40 @@ const METRIC_STYLE_TOKENS: [&str; 16] = [
     "demi",
 ];
 
+/// The Asian families LibreOffice replaces by name in Latin text too,
+/// whatever the voice of the font table (L-ASIANLATIN, R-10).
+const ASIAN_SUBSTITUTIONS: [(&str, &str); 17] = [
+    ("ＭＳ 明朝", "Arial Unicode MS"),
+    ("ＭＳ Ｐ明朝", "Arial Unicode MS"),
+    ("MS PMincho", "Arial Unicode MS"),
+    ("楷体", "Arial Unicode MS"),
+    ("FangSong", "Arial Unicode MS"),
+    ("新細明體", "Arial Unicode MS"),
+    ("PMingLiU", "Arial Unicode MS"),
+    ("바탕", "Arial Unicode MS"),
+    ("Batang", "Arial Unicode MS"),
+    ("メイリオ", "MS Gothic"),
+    ("Meiryo", "MS Gothic"),
+    ("黑体", "SimSun"),
+    ("SimHei", "SimSun"),
+    ("굴림", "Malgun Gothic"),
+    ("Gulim", "Malgun Gothic"),
+    ("돋움", "Malgun Gothic"),
+    ("HGｺﾞｼｯｸM", "MS UI Gothic"),
+];
+
+/// What LibreOffice reads for any other family with an Asian name, and
+/// what for one the font table calls swiss (L-ASIANLATIN, R-10).
+const ASIAN_UNKNOWN: &str = "SimSun";
+const ASIAN_UNKNOWN_SWISS: &str = "MS UI Gothic";
+
+/// Whether a name is written in an East Asian script.
+fn is_asian_name(family: &str) -> bool {
+    family
+        .chars()
+        .any(|character| matches!(u32::from(character), 0x2E80..=0xD7FF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF))
+}
+
 /// The families whose PostScript spelling drops its suffix (L-NEARNAME,
 /// R-10), as [`squash`] reads them.
 const POSTSCRIPT_FAMILIES: [&str; 5] = [
@@ -563,6 +597,22 @@ impl FontStore {
             }
             return hit;
         }
+        // 3a. The Asian families (L-ASIANLATIN), before the theme and the
+        //     class: neither counts for a name LibreOffice knows.
+        if let Some(hit) = self.table_hit(family, &requested, &ASIAN_SUBSTITUTIONS) {
+            return hit;
+        }
+        if is_asian_name(family) {
+            let voice = context::current().and_then(|context| context.voice_class(family));
+            let substitute = match voice {
+                Some(crate::context::FontClass::Swiss) => ASIAN_UNKNOWN_SWISS,
+                _ => ASIAN_UNKNOWN,
+            };
+            if let Some(hit) = self.substituted(family, substitute) {
+                return hit;
+            }
+        }
+
         // 3b. The THEME-ONLY rows (G3 L-FONTTABLE (b)): the ADV1-B
         //     mappings fire without a document context (the direct
         //     consumers, the standing suites) or for a family the

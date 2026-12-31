@@ -255,3 +255,17 @@ fn a_broken_emf_never_panics() {
         fixture(hostile);
     }
 }
+
+/// L-EMF (R-17): a 16 bit bitmap keeps five bits a channel (the licence
+/// badge of L6-115).
+#[test]
+fn a_sixteen_bit_bitmap_is_drawn() {
+    // Two pixels, red and blue: a 40 byte header, one 4 byte row.
+    let mut words = vec![0, 0, 100, 100, 10, 10, 0, 0, 2, 1, 80, 40, 120, 4, 0];
+    words.extend([0x00CC_0020, 80, 40]);
+    words.extend([40, 2, 1, 1 | 16 << 16, 0, 4, 0, 0, 0, 0]);
+    words.push(0x7C00 | 0x001F << 16);
+    let composed = fixture(emf(&[record(81, &words)]));
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    assert_eq!(composed.document.images.len(), 1);
+}

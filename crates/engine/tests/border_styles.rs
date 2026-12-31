@@ -121,9 +121,11 @@ fn row_pitch(style: &str, size: u32) -> i32 {
 }
 
 /// (style, `w:sz`, the plain `w:sz` of the same pen, pens of room).
-const STYLES: [(&str, u32, u32, i32); 6] = [
+const STYLES: [(&str, u32, u32, i32); 8] = [
     ("double", 4, 4, 3),
     ("triple", 4, 4, 3),
+    ("dashDotStroked", 12, 12, 3),
+    ("doubleWave", 4, 4, 3),
     ("thick", 4, 8, 1),
     ("thick", 12, 24, 1),
     ("dashSmallGap", 4, 8, 1),

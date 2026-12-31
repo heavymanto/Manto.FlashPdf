@@ -19,6 +19,8 @@ l'evidenziatura sopra un'immagine, noi la teniamo visibile.
 
 ## 2. L-EMF — immagini EMF
 
+I bitmap a 16 bit senza maschere hanno cinque bit per colore (L6-115).
+
 Penne, pennelli, poligoni, percorsi, testo e bitmap del metafile si disegnano nel rettangolo
 dell'immagine. Scarto misurato rispetto al riferimento: 0,5-1 pt.
 

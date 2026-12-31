@@ -1022,7 +1022,7 @@ impl Bitmap {
         }
         // The 32 bit field masks of the usual order read as plain.
         let plain = packing == 0 || (packing == 3 && depth == 32);
-        if !plain || !matches!(depth, 1 | 4 | 8 | 24 | 32) {
+        if !plain || !matches!(depth, 1 | 4 | 8 | 16 | 24 | 32) {
             return None;
         }
         let stride = width.checked_mul(depth)?.div_ceil(32) * 4;
@@ -1036,6 +1036,14 @@ impl Bitmap {
             let row = &bits[row * stride..(row + 1) * stride];
             for x in 0..width {
                 let pixel = match depth {
+                    16 => {
+                        let word = u16::from_le_bytes([row[x * 2], row[x * 2 + 1]]);
+                        let five = |shift: u16| {
+                            let value = (word >> shift & 0x1F) as u8;
+                            value << 3 | value >> 2
+                        };
+                        [five(0), five(5), five(10), 255]
+                    }
                     24 => [row[x * 3], row[x * 3 + 1], row[x * 3 + 2], 255],
                     32 => [row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]],
                     _ => {
