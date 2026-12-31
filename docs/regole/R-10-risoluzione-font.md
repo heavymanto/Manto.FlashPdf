@@ -498,3 +498,11 @@ Casi reali: L5-132, L5-144, L5-145 (`EC Square Sans Pro Light` in grassetto). Te
 
 **Lacune**: corsivo dei nomi leggeri con grazie (Calibri Light o Bookman Old Style in LibreOffice); `Light Condensed`; la classe
 `script`, che qui LibreOffice tratta come quella con grazie; un `altName` installato con la stessa parola di peso (Corbel Light).
+
+## L-FONTWEIGHT, errata: Helvetica, Times e Courier (31 dicembre 2026)
+
+Misura: `sonda664.py` (LibreOffice 26.2.7.3), 44 su 44. Test: `fonts/tests/g3_fonttable_struct.rs`. Caso reale: L5-147.
+
+I nomi della tabella metrica tengono il grassetto e il corsivo del proprio sostituto (Liberation Sans, Liberation Serif, Courier New)
+qualunque classe dichiari `fontTable.xml`. Il passaggio ad Arial Black con la classe `swiss` vale solo per i nomi che LibreOffice non
+conosce.

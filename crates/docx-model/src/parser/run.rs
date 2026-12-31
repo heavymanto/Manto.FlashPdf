@@ -4311,6 +4311,7 @@ struct GroupPic {
     ext_x: i64,
     ext_y: i64,
     embed: Option<String>,
+    src_rect: Option<SrcRect>,
 }
 
 /// The group transform (G3, law L-GROUP-IMG, the verbale's LEGGE 3
@@ -4447,6 +4448,10 @@ fn collect_wpg_group(
                                                 if pic.embed.is_none() {
                                                     pic.embed = scanner.attribute(el, "r:embed")?;
                                                 }
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:srcRect" => {
+                                                pic.src_rect = Some(parse_src_rect(scanner, el));
                                                 scanner.skip_content(empty)?;
                                             }
                                             // The only xfrm of a pic lives in
@@ -4737,10 +4742,7 @@ fn collect_wpg_group(
                 dist_bottom: anchor.dist_bottom,
                 dist_left: anchor.dist_left,
                 dist_right: anchor.dist_right,
-                // L-SRCRECT lacuna: a group pic's own srcRect stays
-                // outside the vocabulary (counted skip in the walk,
-                // zero measured instances on the carriers).
-                src_rect: None,
+                src_rect: pic.src_rect,
             }),
             // The anchor's own offsets place the image: the fields
             // carry the reference default (the T31q-A2 law).

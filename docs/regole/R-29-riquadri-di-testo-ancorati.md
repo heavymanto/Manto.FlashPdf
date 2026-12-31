@@ -485,3 +485,15 @@ Misura: `sonda662.py` (LibreOffice 26.2.7.3), 34 su 36. Test: `engine/tests/box_
 
 **Lacune, con un motivo dichiarato:** sfondi delle celle in un riquadro con il proprio sfondo (i 2 casi mancanti: noi li disegniamo
 sotto); bordi e sfondi in un riquadro ruotato o ancorato in una cella; immagini ancorate nelle celle di quella tabella.
+
+## L-GROUPTWIN — i riquadri di testo di un gruppo (31 dicembre 2026)
+
+Misura: L5-147 contro il riferimento, parole della prima pagina tutte al loro posto. Test: `docx-model/tests/group_images.rs`.
+
+- Un gruppo (`wpg:wgp`) con figure e testo ha anche una copia VML di ripiego con lo stesso testo: si scrive **una volta sola**, al posto
+  del gruppo. Della copia restano sfondo e bordo. Prima il testo usciva doppio.
+- Il riquadro di un gruppo legge i propri margini interni (`wps:bodyPr`, 7,2 e 3,6 pt se assenti) e l'ancora del testo come un riquadro
+  da solo.
+- La figura di un gruppo tiene il proprio ritaglio (`a:srcRect`, L-SRCRECT).
+
+**Lacuna:** un riquadro ancorato dentro una cella della testata non si scrive (L5-147, pagina 2).
