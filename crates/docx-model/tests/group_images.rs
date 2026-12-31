@@ -465,3 +465,24 @@ fn a_group_textbox_is_not_doubled_by_its_twin() {
     let red = textboxes[0].fill.map(|color| (color.r, color.g, color.b));
     assert_eq!(red, Some((255, 0, 0)), "the paint of the twin");
 }
+
+/// L-SRCRECT (L5-147): the picture of a group keeps its crop.
+#[test]
+fn a_picture_of_a_group_keeps_its_crop() {
+    let size = (725805, 338455);
+    let group = wpg_group_anchor(0, 0, size, (0, 0), size, (0, 0), size);
+    let cropped = group.replace(
+        r#"<a:blip r:embed="rId16"/>"#,
+        r#"<a:blip r:embed="rId16"/><a:srcRect l="74187" r="-1358"/>"#,
+    );
+    let crop = |choice: &str| {
+        let document = parse_couple(choice, None);
+        let WrapKind::Floating(position) = &paragraph_images(&document)[0].wrap else {
+            panic!("the picture is anchored");
+        };
+        let rect = position.src_rect.as_ref();
+        rect.map(|rect| (rect.left, rect.top, rect.right, rect.bottom))
+    };
+    assert_eq!(crop(&group), None);
+    assert_eq!(crop(&cropped), Some((74187, 0, -1358, 0)));
+}
