@@ -59,3 +59,24 @@ Evidenza: `sonda414.py` 84/84, `sonda415.py` 80/84. Test: `anchor_lead.rs`. Casi
 
 **Lacune:** dopo una tabella il testo del paragrafo d'ancora di una casella non scorre attorno ad essa (i 4 casi mancanti);
 senza `settings.xml` LibreOffice somma `after` e `before`, noi prendiamo il maggiore; le forme VML disegnate non sono misurate.
+
+## L-ANCHORNEXT vale anche per i riquadri (31 dicembre 2026)
+
+Misura: `sonda660.py` (LibreOffice 26.2.7.3), 51 su 58. Test: `engine/tests/wps_wrap.rs`. Caso reale: L6-113.
+
+Un riquadro ancorato al paragrafo e senza posto sotto di sé porta il paragrafo alla pagina (o alla colonna) dopo, come un'immagine. Le
+righe che lo precedono restano. Prima venivano spinte sotto il fondo della pagina e una andava persa.
+
+**Lacune:** un riquadro che entra solo salendo, con il testo ai lati (i 4 casi `s_sq`); le righe spinte sotto un riquadro salito, a cui
+manca una riga (i 3 casi `_8_60_0`).
+
+## L-IMGVALIGN — l'allineamento verticale di un'immagine (31 dicembre 2026)
+
+Misura: `sonda663.py` (LibreOffice 26.2.7.3). Test: `engine/tests/image_valign.rs`.
+
+`top`, `center` e `bottom` contano l'altezza dell'immagine: sul foglio con `page`, sul testo della pagina con `margin`, sulle righe del
+paragrafo d'ancora con `paragraph`. Il testo scorre attorno come con uno scostamento uguale. Prima l'altezza era ignorata e un'immagine
+in basso usciva dalla pagina.
+
+**Lacune:** `line`, `topMargin` e `bottomMargin`; `paragraph` con `center` o `bottom` e scorrimento sopra e sotto; `page` con `top` e
+scorrimento sopra e sotto quando le righe già messe vanno spinte tutte.
