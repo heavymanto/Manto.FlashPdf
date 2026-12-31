@@ -20,20 +20,30 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 /// The baselines of three paragraphs, the second with `ppr` and a second
 /// run with `rpr`, and the offset of that run.
 fn lines(ppr: &str, rpr: &str) -> ([i32; 3], i32) {
-    lines_of(&ttf(&FaceSpec::probe()), ppr, rpr)
+    lines_of(&ttf(&FaceSpec::probe()), ppr, rpr, "AB")
+}
+
+/// A font twice as tall as the probe, with the ideograph it lacks.
+fn lender() -> Vec<u8> {
+    let mut spec = FaceSpec::probe();
+    spec.family = "Microsoft YaHei".to_string();
+    spec.hhea = (1600, -400, 0);
+    spec.glyphs.push(('注', 1000));
+    ttf(&spec)
 }
 
 /// The same with the bytes of the font.
-fn lines_of(font: &[u8], ppr: &str, rpr: &str) -> ([i32; 3], i32) {
+fn lines_of(font: &[u8], ppr: &str, rpr: &str, text: &str) -> ([i32; 3], i32) {
     let dir = TempDir::new("run-position");
     dir.write("Probe.ttf", font);
+    dir.write("Lender.ttf", &lender());
     let line = r#"<w:p><w:r><w:t>AB</w:t></w:r></w:p>"#;
     let body = format!(
         concat!(
             r#"{}<w:p><w:pPr>{}</w:pPr><w:r><w:t>AB</w:t></w:r>"#,
-            r#"<w:r><w:rPr>{}</w:rPr><w:t>AB</w:t></w:r></w:p>{}"#
+            r#"<w:r><w:rPr>{}</w:rPr><w:t>{}</w:t></w:r></w:p>{}"#
         ),
-        line, ppr, rpr, line
+        line, ppr, rpr, text, line
     );
     let styles = format!(
         concat!(
@@ -171,8 +181,18 @@ fn a_font_of_east_asia_moves_the_run_by_its_taller_box() {
         .expect("the table");
     let start = u32::from_be_bytes(font[entry + 8..entry + 12].try_into().expect("four bytes"));
     font[start as usize + 79] |= 1 << 1;
-    let shift = |rpr: &str| lines_of(&font, "", rpr).1;
+    let shift = |rpr: &str| lines_of(&font, "", rpr, "AB").1;
     assert_eq!(shift(UP), 75);
     assert_eq!(shift(r#"<w:vertAlign w:val="superscript"/>"#), 94);
     assert_eq!(shift(r#"<w:vertAlign w:val="subscript"/>"#), -24);
+}
+
+#[test]
+fn a_borrowed_character_moves_by_the_font_of_its_run() {
+    // L-CJKLINE (R-02), `sonda671.py`, `sonda672.py`.
+    let font = ttf(&FaceSpec::probe());
+    for rpr in [UP, r#"<w:vertAlign w:val="superscript"/>"#] {
+        let borrowed = lines_of(&font, "", rpr, "注").1;
+        assert_eq!(borrowed, lines("", rpr).1, "{rpr}");
+    }
 }
