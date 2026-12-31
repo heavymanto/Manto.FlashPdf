@@ -251,6 +251,22 @@ Evidenza: `sonda420.py` da 0 a 67 su 82. Test: `framepr.rs`. Caso reale: L5-210.
 stringe sul contenuto; i bordi del paragrafo non allargano la cornice; `auto` e `through` in LibreOffice usano solo il lato più
 largo; una cornice senza un paragrafo dopo di sé resta come prima; intestazioni e piè di pagina seguono la loro regola.
 
+## L-FRAMESTACK: cornici diverse una dopo l'altra
+
+31 dicembre 2026, LibreOffice 26.2.7.3. Due o più cornici **diverse** di seguito, ancorate in verticale al **testo** e con `w:y`
+sotto i 20 twip (misurato fra 10 e 20), non si coprono: occupano ognuna la propria altezza, senza lo spazio dopo né `vSpace` fra
+l'una e l'altra, e il testo comincia sotto l'ultima. Con `w:y` maggiore o negativo, o con un paragrafo fra le due, ognuna sta al
+proprio posto come prima.
+
+**Differenza voluta: l'ordine.** LibreOffice mette in cima l'**ultima** cornice e sotto le altre in ordine: in L5-110 il titolo
+finisce sotto gli autori. Qui restano nell'ordine del documento; l'ingombro totale è lo stesso e il testo che segue cade alla
+stessa altezza.
+
+Un `w:x` scritto nel paragrafo vince sul `w:xAlign` ereditato dallo stile (gli autori di L5-110).
+
+Evidenza: `sonda636.py`, `sonda642.py`. Test: `framepr.rs`. **Lacuna:** in due colonne LibreOffice aggiunge fra le cornici anche
+`vSpace` più l'altezza del testo che le precede nella colonna, se quel testo sta a meno di `vSpace`.
+
 ## L-PAGEWRAP: un oggetto posto sulla pagina incontra le righe alla sua altezza
 
 27 dicembre 2026, LibreOffice 26.2.7.3. Con la posizione verticale dalla **pagina** o dal **margine** il testo che scorre accanto
