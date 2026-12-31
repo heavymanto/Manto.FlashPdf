@@ -8221,6 +8221,21 @@ fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
     }
 }
 
+/// The bottom of a part-table cell whose last line is `(baseline,
+/// paragraph, line)`: the lead of its line rule and its `after` belong to
+/// it, as in the body (laws L-CELL-AFTER and L-HFTBL-2).
+fn hf_cell_bottom_tw(cell: &ComposedTableCell, (baseline, pp, cl): (i32, usize, usize)) -> i32 {
+    let para = &cell.paragraphs[pp];
+    let eff = hf_effective_metrics(&para.line_rule, &para.flow_lines[cl]);
+    let lead_tw = match para.line_rule {
+        LineRule::Auto { line } if line > 240 => {
+            shaping::cell_tail_lead_tw(line, para.lead_single_tw)
+        }
+        _ => 0,
+    };
+    baseline + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0)
+}
+
 /// The vertical step between two consecutive lines of one part-table
 /// cell (law L-HFTBL): the declared duplication of the layout's
 /// `cell_step` - `line_advance_tw` within a cell paragraph, the R-04
@@ -8344,12 +8359,8 @@ fn flatten_hf_table(
         // after (the L-CELL-AFTER law).
         let mut content_bottom = content_top - bt;
         for (ci, baselines) in cell_lines.iter().enumerate() {
-            if let Some((baseline, pp, cl)) = baselines.last() {
-                let para = &row.cells[ci].paragraphs[*pp];
-                let line = &para.flow_lines[*cl];
-                let eff = hf_effective_metrics(&para.line_rule, line);
-                content_bottom =
-                    content_bottom.max(*baseline + descent_tw(&eff) + para.spacing_after_tw.max(0));
+            if let Some(&last) = baselines.last() {
+                content_bottom = content_bottom.max(hf_cell_bottom_tw(&row.cells[ci], last));
             }
         }
         // The declared row box (T28c laws L1-L3 + L-EMPTYROW-H): the
@@ -8370,27 +8381,12 @@ fn flatten_hf_table(
             Some(box_h) => b + box_h,
             None => content_bottom + row.margin_bottom_tw,
         };
-        // The vAlign box (T28f laws VF1-VF3; L-HFTBL-2, the taratura
-        // probe v1/v3): the cells' LINE STACKS only - the trailing
-        // after (L-CELL-AFTER) and the line-rule extra extend the
-        // ROW BOTTOM, they never enter the centering arithmetic.
-        // The golden master keeps every baseline fixed when the
-        // after moves the box bottom by its full height, and the
-        // shorter cell bottom-aligns to the tallest cell's LINE
-        // bottom. A declared box keeps the body law (the declared
-        // area without the filetto and the margins, probe4).
-        let mut stack_only_bottom = content_top;
-        for (ci, baselines) in cell_lines.iter().enumerate() {
-            if let Some((baseline, pp, cl)) = baselines.last() {
-                let para = &row.cells[ci].paragraphs[*pp];
-                let line = &para.flow_lines[*cl];
-                let eff = hf_effective_metrics(&para.line_rule, line);
-                stack_only_bottom = stack_only_bottom.max(*baseline + descent_tw(&eff));
-            }
-        }
+        // The vAlign box (T28f laws VF1-VF3; L-HFTBL-2, `sonda656.py`):
+        // the declared area without the filetto and the margins
+        // (probe4), else the tallest cell.
         let centering_box = match declared_box {
             Some(box_h) => b + box_h - content_top - row.margin_bottom_tw,
-            None => stack_only_bottom - content_top,
+            None => content_bottom - content_top,
         };
         for (ci, cell) in row.cells.iter().enumerate() {
             if cell.v_align == docx_model::VAlign::Top {
@@ -8403,17 +8399,10 @@ fn flatten_hf_table(
             {
                 continue;
             }
-            let mut stack_bottom: Option<i32> = None;
-            for (baseline, pp, cl) in &cell_lines[ci] {
-                let para = &cell.paragraphs[*pp];
-                let line = &para.flow_lines[*cl];
-                let eff = hf_effective_metrics(&para.line_rule, line);
-                stack_bottom = stack_bottom.max(Some(*baseline + descent_tw(&eff)));
-            }
-            let Some(bottom) = stack_bottom else {
+            let Some(&last) = cell_lines[ci].last() else {
                 continue;
             };
-            let stack = bottom - content_top;
+            let stack = hf_cell_bottom_tw(cell, last) - content_top;
             if stack >= centering_box {
                 continue;
             }
