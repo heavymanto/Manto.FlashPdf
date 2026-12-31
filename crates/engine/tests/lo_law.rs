@@ -56,8 +56,8 @@
 //!   `e_s = e - e_l`; the last glyph is never stretched;
 //! - the numbering marker keeps natural advances at
 //!   `box_left + 2 + x_offset_tw`;
-//! - lines with tab anchors keep the legacy T18c placement (the
-//!   whole line is exempt from this law).
+//! - a run at a tab anchor starts at its offset and walks the same
+//!   (L-TABWALK, R-05);
 //!
 //! RED stage: compile-time (`LineGlyph::advance_units`,
 //! `LineGlyph::x_offset_pt`, `LineRun::units_per_em`,
