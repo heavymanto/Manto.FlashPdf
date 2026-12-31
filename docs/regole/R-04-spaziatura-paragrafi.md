@@ -175,6 +175,19 @@ cella**: sopra il primo paragrafo e sotto l'ultimo, salvo che l'ultimo sia una v
 `w:doNotUseHTMLParagraphAutoSpacing` non sparisce, e i due spazi di ogni confine si sommano, anche quelli dichiarati.
 `sonda262.py`: 36 casi, nessun errore. Test: `html_autospacing.rs`. Le caselle di testo non leggono ancora le impostazioni.
 
+### 4.10 Lo spazio automatico accanto a una tabella (L-TABLEAUTO)
+
+Sonda `sonda681.py` (41 casi, LibreOffice 26.2.7.3), dal caso L4-43.
+
+- **Nel corpo**, il `beforeAutospacing` del paragrafo sotto una tabella vale sempre lo spazio automatico (280 twip), qualunque
+  sia il `before` dichiarato.
+- **In una cella**, sotto una tabella annidata lo stesso spazio **sparisce**. Un `before` dichiarato resta.
+- La **prima cella** di una tabella annidata tiene lo spazio automatico del suo primo paragrafo se la tabella sta subito sotto
+  un paragrafo della cella che la ospita. Sparisce se la tabella apre la cella o segue un'altra tabella, e sempre nelle
+  altre celle.
+
+Lacuna: le tabelle annidate a posizione libera e `w:doNotUseHTMLParagraphAutoSpacing` non sono misurati.
+
 ## 5. Casi limite
 
 - **after e before entrambi assenti**: spazio = 0, le righe di confine si toccano

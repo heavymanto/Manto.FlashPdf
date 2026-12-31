@@ -11888,6 +11888,9 @@ struct HtmlSpace {
     /// `w:doNotUseHTMLParagraphAutoSpacing`: the two spaces of a
     /// boundary add up (L-SPACINGSUM).
     sum: bool,
+    /// The next cell opens a table right below a paragraph of a cell
+    /// (L-TABLEAUTO).
+    below_paragraph: bool,
 }
 
 impl HtmlSpace {
@@ -11900,7 +11903,11 @@ impl HtmlSpace {
         } else {
             280
         };
-        Self { tw, sum }
+        Self {
+            tw,
+            sum,
+            below_paragraph: false,
+        }
     }
 }
 
@@ -11999,7 +12006,13 @@ fn settle_cell_spacing(
         let terms = paragraphs[index].auto.clone();
         let mut before = settled(terms.before_auto, terms.before_tw);
         let mut after = settled(terms.after_auto, terms.after_tw);
-        if at == 0 && terms.before_auto == Some(true) && !html.sum {
+        // L-TABLEAUTO: below a table of the cell it vanishes, and it stands
+        // where the cell opens a table right below a paragraph.
+        let edge = match at.checked_sub(1).map(|above| &blocks[above]) {
+            None => !html.below_paragraph,
+            Some(above) => matches!(above, CellBlock::Table(_)),
+        };
+        if edge && terms.before_auto == Some(true) && !html.sum {
             before = 0;
         }
         let in_list = terms.num_id.is_some_and(|id| id != 0);
@@ -12269,6 +12282,8 @@ fn compose_cell_blocks(
     let width_pt = box_width_tw as f64 / 20.0;
     let mut paragraphs = Vec::new();
     let mut blocks = Vec::new();
+    let html = ctx.numbering.html_space;
+    ctx.numbering.html_space.below_paragraph = false;
     // LN4: whether the previous content block was an interned
     // nested table - the empty paragraph that follows collapses.
     let mut after_table = false;
@@ -12381,6 +12396,8 @@ fn compose_cell_blocks(
                 // the host tuple carries this table's own left margin
                 // (law L1: the LN1 content-box left).
                 let host = Some((start_tw, width_tw, host_bt, margins.left.get()));
+                ctx.numbering.html_space.below_paragraph =
+                    matches!(blocks.last(), Some(CellBlock::Paragraph(_)));
                 match compose_table(
                     nested,
                     section,
@@ -12416,7 +12433,8 @@ fn compose_cell_blocks(
             }
         }
     }
-    settle_cell_spacing(&mut paragraphs, &blocks, ctx.numbering.html_space);
+    ctx.numbering.html_space.below_paragraph = false;
+    settle_cell_spacing(&mut paragraphs, &blocks, html);
     crate::cell_box::settle_boxes(&mut paragraphs, &blocks);
     Ok((paragraphs, blocks))
 }
@@ -22086,6 +22104,7 @@ fn compose_textbox(
         html_space: HtmlSpace {
             tw: 280,
             sum: false,
+            below_paragraph: false,
         },
     };
     // G3 (lotto 33, laws L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified -
