@@ -82,6 +82,27 @@ fn inline_drawing(embed: &str) -> String {
 }
 
 fn fixture(dir: &TempDir, media: Vec<(String, Vec<u8>)>, body: &str) -> Composed {
+    fixture_with(dir, media, body, Some(&declared("720")))
+}
+
+/// `word/settings.xml` with the given default tab stop.
+fn declared(step: &str) -> String {
+    settings(&format!(r#"<w:defaultTabStop w:val="{step}"/>"#))
+}
+
+fn settings(inner: &str) -> String {
+    format!(
+        r#"<w:settings xmlns:w="{}">{inner}</w:settings>"#,
+        support::W_NS
+    )
+}
+
+fn fixture_with(
+    dir: &TempDir,
+    media: Vec<(String, Vec<u8>)>,
+    body: &str,
+    settings_xml: Option<&str>,
+) -> Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let docx = dir.write(
         "input.docx",
@@ -91,6 +112,7 @@ fn fixture(dir: &TempDir, media: Vec<(String, Vec<u8>)>, body: &str) -> Composed
             extra_body: body.to_string(),
             styles_xml: Some(styles()),
             numbering_xml: None,
+            settings_xml: settings_xml.map(str::to_string),
             media,
             ..DocxSpec::a4(&[])
         }),
@@ -160,4 +182,35 @@ fn the_image_after_tabs_rides_the_tab_line() {
     assert!(!image.floating, "an inline image");
     // The T19 law: the image bottom on the baseline.
     assert_eq!(tab_line.baseline_tw.get(), 2673);
+}
+
+/// Where the text behind one and two tabs starts, past the margin.
+fn stops(name: &str, settings_xml: Option<&str>) -> [i32; 2] {
+    let dir = TempDir::new(name);
+    let text = r#"<w:r><w:t>B</w:t></w:r>"#;
+    let body = format!(
+        "<w:p>{tab}{text}</w:p><w:p>{tab}{tab}{text}</w:p>",
+        tab = tab_run()
+    );
+    let composed = fixture_with(&dir, Vec::new(), &body, settings_xml);
+    let lines = &composed.document.pages[0].lines;
+    [1, 2].map(|line: usize| lines[line].runs[0].x_tw.get() - 722)
+}
+
+#[test]
+fn the_grid_steps_by_the_declared_default_stop() {
+    // L-TABSTEP (R-20, `sonda688.py`).
+    assert_eq!(stops("grid-420", Some(&declared("420"))), [420, 840]);
+    assert_eq!(stops("grid-708", Some(&declared("708"))), [708, 1416]);
+    assert_eq!(stops("grid-1440", Some(&declared("1440"))), [1440, 2880]);
+}
+
+#[test]
+fn a_document_without_a_usable_default_stop_steps_by_the_measured_ones() {
+    // The settings say nothing: half an inch. A step of zero or less, or no
+    // settings at all: 1.25 cm (`sonda688.py`, `sonda689.py`).
+    assert_eq!(stops("grid-silent", Some(&settings(""))), [720, 1440]);
+    assert_eq!(stops("grid-zero", Some(&declared("0"))), [709, 1418]);
+    assert_eq!(stops("grid-negative", Some(&declared("-5"))), [709, 1418]);
+    assert_eq!(stops("grid-nothing", None), [709, 1418]);
 }
