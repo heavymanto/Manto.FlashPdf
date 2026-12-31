@@ -111,6 +111,15 @@ fn parse_table_inner(
         }
     }
 
+    // L-ROWJC (R-19): without an alignment of its own the table takes that
+    // of the last row that declares one.
+    let of_rows = short.iter().rev().find_map(|row| row.alignment);
+    match table.props.alignment {
+        Some(_) if of_rows.is_some() => context.note_skipped("w:trPr/w:jc"),
+        Some(_) => {}
+        None => table.props.alignment = of_rows,
+    }
+
     for (row, left_out) in table.rows.iter_mut().zip(short) {
         fill_short_row(row, left_out, table.grid.len());
     }
@@ -157,11 +166,23 @@ fn fill_short_row(row: &mut TableRow, left_out: LeftOut, columns: usize) {
     }
 }
 
-/// The grid columns a row declares as left out at its two ends.
+/// The grid columns a row declares as left out at its two ends, and the
+/// alignment it declares for its table.
 #[derive(Default)]
 struct LeftOut {
     before: u32,
     after: u32,
+    alignment: Option<TableAlignment>,
+}
+
+/// The alignment a `w:jc` names, `None` for an unknown one.
+fn table_alignment(value: &str) -> Option<TableAlignment> {
+    match value {
+        "left" | "start" => Some(TableAlignment::Left),
+        "center" => Some(TableAlignment::Center),
+        "right" | "end" => Some(TableAlignment::Right),
+        _ => None,
+    }
 }
 
 /// A cell that declares nothing.
@@ -219,16 +240,11 @@ fn parse_tblpr(
                         // right); an unknown value keeps the honest
                         // `Feature::Table` reason.
                         "w:jc" => {
-                            table.props.alignment =
-                                match scanner.attribute(&child, "w:val")?.as_deref() {
-                                    Some("left") | Some("start") => Some(TableAlignment::Left),
-                                    Some("center") => Some(TableAlignment::Center),
-                                    Some("right") | Some("end") => Some(TableAlignment::Right),
-                                    _ => {
-                                        context.note_unsupported(Feature::Table);
-                                        None
-                                    }
-                                };
+                            let value = scanner.attribute(&child, "w:val")?;
+                            table.props.alignment = value.as_deref().and_then(table_alignment);
+                            if table.props.alignment.is_none() {
+                                context.note_unsupported(Feature::Table);
+                            }
                         }
                         // T28j law L1: the direct border sides fill
                         // the props verbatim; the resolver fuses
@@ -916,16 +932,13 @@ fn parse_trpr(
                             row.cant_split = on_off(scanner, &child)?;
                             scanner.skip_content(element_empty)?;
                         }
-                        // DOCX-NEW causa 12 (L-TBLJC-BENIGN): the
-                        // row alignment is INERT on the measured
-                        // carrier (the surgical A/B probe on
-                        // L4-92: removing the 23 instances changes
-                        // nothing in the LO rendering) - it counts
-                        // as skipped transparency under a QUALIFIED
-                        // name (the plain w:jc is the paragraph and
-                        // table alignment elsewhere).
+                        // L-ROWJC (R-19): it speaks for the table.
                         "w:jc" => {
-                            context.note_skipped("w:trPr/w:jc");
+                            let value = scanner.attribute(&child, "w:val")?;
+                            left_out.alignment = value.as_deref().and_then(table_alignment);
+                            if left_out.alignment.is_none() {
+                                context.note_skipped("w:trPr/w:jc");
+                            }
                             scanner.skip_content(element_empty)?;
                         }
                         name if is_allowlisted(name) => {

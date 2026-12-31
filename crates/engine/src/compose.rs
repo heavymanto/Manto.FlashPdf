@@ -2982,8 +2982,13 @@ fn pen_eighths(style: &docx_model::BorderStyle, eighths: u32) -> u32 {
 
 /// Whether `style` draws two lines a line apart (law L-BSTYLE).
 fn is_double(style: &docx_model::BorderStyle) -> bool {
-    matches!(style, docx_model::BorderStyle::Double)
-        || matches!(style, docx_model::BorderStyle::Other(name) if name == "triple")
+    match style {
+        docx_model::BorderStyle::Double => true,
+        docx_model::BorderStyle::Other(name) => {
+            matches!(name.as_str(), "triple" | "dashDotStroked" | "doubleWave")
+        }
+        _ => false,
+    }
 }
 
 /// A paragraph rule with the pen its style draws (law L-BSTYLE).
