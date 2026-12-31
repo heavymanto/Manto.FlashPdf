@@ -410,3 +410,40 @@ fn a_shape_that_fits_its_text_is_as_high_as_it() {
         "a taller declaration shrinks to the same box"
     );
 }
+
+/// L-ANCHORNEXT (R-45, `sonda660.py`): a shape without room at the end of a
+/// page takes its paragraph to the next one, and the lines before it stay.
+/// They used to be pushed below the page end and lost (L6-113).
+#[test]
+fn a_shape_without_room_leaves_the_lines_before_it() {
+    let shape = |before: usize| {
+        let lines: String = (0..before).map(|_| text_paragraph("bb")).collect();
+        let host = wps_shape_paragraph(
+            "<wp:wrapTopAndBottom/>",
+            r#"distT="45720" distB="45720" distL="0" distR="0""#,
+            "aaaa",
+        );
+        lines + &host
+    };
+    let page = |before: usize| {
+        let composed = compose(&TempDir::new("shape-next"), &shape(before));
+        let count = |index: usize| {
+            composed
+                .document
+                .pages
+                .get(index)
+                .map_or((0, 0), |page: &pdf_out::RenderPage| {
+                    (page.lines.len(), page.textboxes.len())
+                })
+        };
+        let baselines = composed.document.pages[0].lines.iter();
+        let baselines: Vec<i32> = baselines.map(|line| line.baseline_tw.get()).collect();
+        let height = baselines.iter().max().unwrap_or(&0) - baselines.iter().min().unwrap_or(&0);
+        (count(0), count(1), height)
+    };
+    for before in 51..=56 {
+        let (first, second, height) = page(before);
+        assert_eq!((first, second), ((before, 0), (1, 1)), "{before} lines");
+        assert_eq!(height, 253 * (before as i32 - 1), "{before} lines");
+    }
+}
