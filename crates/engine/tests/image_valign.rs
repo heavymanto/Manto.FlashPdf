@@ -52,7 +52,7 @@ const PICTURE: &str = concat!(
 );
 
 /// The top of an image 2000 twips high, the baseline of its paragraph and the
-/// one of the line below, on an A4 page with 1440 and 1134 twips of margin.
+/// one of the line below, on an A4 page with margins of 720 twips.
 fn seats(relative: &str, seat: &str, wrap: &str) -> (i32, i32, i32) {
     let text = r#"<w:p><w:r><w:t>aa</w:t></w:r></w:p>"#;
     let body = format!(
@@ -64,8 +64,6 @@ fn seats(relative: &str, seat: &str, wrap: &str) -> (i32, i32, i32) {
             r#"<wp:positionV relativeFrom="{relative}"><wp:align>{seat}</wp:align></wp:positionV>"#,
             r#"<wp:extent cx="635000" cy="1270000"/>{wrap}<wp:docPr id="2" name="B"/>"#,
             r#"{graphic}</wp:anchor></w:drawing></w:r><w:r><w:t>aa</w:t></w:r></w:p>{text}"#,
-            r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1417""#,
-            r#" w:bottom="1134" w:left="1417" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>"#,
         ),
         text = text,
         relative = relative,
@@ -109,7 +107,7 @@ fn an_image_aligned_to_the_page_or_the_margins_counts_its_height() {
         ["top", "center", "bottom"].map(|seat| top("page", seat)),
         [0, 7419, 14838]
     );
-    let (from, to) = (1440, 16838 - 1134);
+    let (from, to) = (720, 16838 - 720);
     assert_eq!(
         ["top", "center", "bottom"].map(|seat| top("margin", seat)),
         [from, from + (to - from - 2000) / 2, to - 2000]

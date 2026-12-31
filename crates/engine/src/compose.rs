@@ -4804,12 +4804,16 @@ pub(crate) fn compose_document(
                                 &mut fallback_reasons,
                             )? {
                                 if let WrapKind::Floating(position) = &image_ref.wrap {
+                                    let mut position = position.clone();
+                                    let frame = &sections[section_index];
+                                    crate::box_align::settle_image(
+                                        &mut position,
+                                        &document.sections[section_index].page,
+                                        (frame.text_top_tw, frame.text_bottom_tw),
+                                    );
                                     anchored_images.push(layout::AnchoredImage {
                                         image_index: index,
-                                        position: crate::box_align::settle_image(
-                                            position,
-                                            &document.sections[section_index].page,
-                                        ),
+                                        position: position,
                                         paragraph_index: paragraphs.len(),
                                         section_index,
                                         x_tw: 0,
@@ -5246,6 +5250,12 @@ pub(crate) fn compose_document(
                                 // honest reason (topAndBottom is
                                 // stage C, the barrier push).
                                 let mut position = position.clone();
+                                let frame = &sections[section_index];
+                                crate::box_align::settle_image(
+                                    &mut position,
+                                    &document.sections[section_index].page,
+                                    (frame.text_top_tw, frame.text_bottom_tw),
+                                );
                                 let wrap = position.wrap.clone();
                                 match &wrap {
                                     docx_model::AnchorWrap::Square
@@ -5351,10 +5361,7 @@ pub(crate) fn compose_document(
                                 // (the index it will have after being pushed).
                                 anchored_images.push(layout::AnchoredImage {
                                     image_index: index,
-                                    position: crate::box_align::settle_image(
-                                        &position,
-                                        &document.sections[section_index].page,
-                                    ),
+                                    position: position,
                                     paragraph_index: paragraphs.len(),
                                     section_index,
                                     x_tw: 0,
@@ -21874,8 +21881,7 @@ fn compose_textbox(
     // paragraph's exit (last-line metrics, rule, after,
     // contextualSpacing flag, style id). The arriving paragraph's
     // first line reads the unified boundary law through it; `None`
-    // at the box's start and after a table block (the table-exit
-    // anchor is absolute).
+    // at the box's start and after a table block.
     let mut boundary: Option<BoxBoundary> = None;
 
     for block in textbox.blocks.iter() {
@@ -22083,10 +22089,9 @@ fn compose_textbox(
 /// grid) all read the body's laws; the vertical seat stays the box's
 /// own (the first baseline at the top inset, the T22f step law, the
 /// simplified inter-block advance) and the box-relative baseline
-/// rides the T12d run-offset channel. The table-exit anchor
-/// (L-TXBX-TBL): the first line after a table block anchors at the
-/// table bottom plus its own ascent; the running flow bottom feeds
-/// the next table's top anchor.
+/// rides the T12d run-offset channel. After a table the paragraph
+/// starts at its bottom like the first one of the box (L-BOXTABLE); the
+/// running flow bottom feeds the next table's top anchor.
 ///
 /// Declared lacunae (the pre-existing simplifications): an inline
 /// image or a math zone keeps its honest skip; the inter-block

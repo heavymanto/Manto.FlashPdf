@@ -4525,9 +4525,28 @@ fn position_anchored_image(
     let column = anchor_column(page, doc, img.paragraph_index);
     let x_tw = resolve_horizontal(&img.position.horizontal, frame, column, width_tw);
     // Resolve vertical position
-    let y_tw = resolve_vertical(&img.position.vertical, origin_tw, margins);
     // Convert extent from EMU to twips (1 twip = 635 EMU)
     let height_tw = (img.position.extent_cy / 635) as i32;
+    let y_tw = match &img.position.vertical {
+        // L-IMGVALIGN (R-45): on the lines of its paragraph.
+        docx_model::AnchorAxis {
+            relative_from: docx_model::RelativeFrom::Paragraph,
+            pos_or_align: docx_model::PosOrAlign::Align(keyword),
+        } => {
+            let lines = page.lines.iter();
+            let bottom_tw = lines
+                .filter(|line| line.paragraph == img.paragraph_index)
+                .map(|line| line.box_tw.y0_tw + line.box_tw.height_tw)
+                .max();
+            let room_tw = bottom_tw.map_or(0, |bottom_tw| bottom_tw - origin_tw - height_tw);
+            match keyword.as_str() {
+                "center" => origin_tw + room_tw / 2,
+                "bottom" => origin_tw + room_tw,
+                _ => origin_tw,
+            }
+        }
+        vertical => resolve_vertical(vertical, origin_tw, margins),
+    };
 
     AnchoredImage {
         image_index: img.image_index,

@@ -68,18 +68,31 @@ pub(crate) fn settle(position: &mut TextboxPosition, page: &PageSetup, text_tw: 
     }
 }
 
-/// The position of an anchored image, its horizontal alignment on the page
-/// turned into an offset.
-pub(crate) fn settle_image(position: &AnchorPosition, page: &PageSetup) -> AnchorPosition {
-    let mut position = position.clone();
-    let width_tw = (position.extent_cx / 635) as i32;
-    if position.horizontal.relative_from == RelativeFrom::Page
-        && let PosOrAlign::Align(keyword) = &position.horizontal.pos_or_align
-        && let Some(left_tw) = seat(keyword, (0, page.width.get()), width_tw)
+/// The same for an anchored image (law L-IMGVALIGN, R-45): its alignments on
+/// the page, the vertical one on the margins and the top of its paragraph.
+/// The rest follows the paragraph or the columns.
+pub(crate) fn settle_image(position: &mut AnchorPosition, page: &PageSetup, text_tw: (i32, i32)) {
+    let (width_tw, height_tw) = (position.extent_cx / 635, position.extent_cy / 635);
+    let across = &mut position.horizontal;
+    if across.relative_from == RelativeFrom::Page
+        && let PosOrAlign::Align(keyword) = &across.pos_or_align
+        && let Some(left_tw) = seat(keyword, (0, page.width.get()), width_tw as i32)
     {
-        position.horizontal.pos_or_align = PosOrAlign::Offset(left_tw);
+        across.pos_or_align = PosOrAlign::Offset(left_tw);
     }
-    position
+    let down = &mut position.vertical;
+    let PosOrAlign::Align(keyword) = &down.pos_or_align else {
+        return;
+    };
+    let edges = match down.relative_from {
+        RelativeFrom::Page => (0, page.height.get()),
+        RelativeFrom::Margin => (0, text_tw.1 - text_tw.0),
+        RelativeFrom::Paragraph if keyword == "top" => (0, 0),
+        _ => return,
+    };
+    if let Some(top_tw) = seat(keyword, edges, height_tw as i32) {
+        down.pos_or_align = PosOrAlign::Offset(top_tw);
+    }
 }
 
 /// The page position of a box of a header or a footer, `None` for an axis
