@@ -220,13 +220,34 @@ fn the_text_keeps_clear_of_a_frame_by_its_wrap() {
     assert_eq!(beside, free, "the text stands beside the frame");
 }
 
+/// The frame and the line height Word gives a drop cap of three lines.
+const DROP: &str = concat!(
+    r#"<w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text""#,
+    r#" w:hAnchor="text"/><w:spacing w:after="0" w:line="819" w:lineRule="exact"/>"#
+);
+
 #[test]
-fn a_drop_cap_stays_in_the_flow() {
-    // Declared lacuna of L-FRAMEBOX (R-29).
-    let frame = r#"<w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>"#;
-    let body = para_styled("", frame, "A") + &para_styled("", "", "Dear");
-    let spots = spots("framepr-drop", &body);
-    assert!(spots[0].0 < spots[1].0, "{spots:?}");
+fn a_drop_cap_stands_on_the_last_of_its_lines() {
+    // R-29 L-DROPCAP, `sonda643.py`: the letter shares the baseline of the
+    // third line and the three lines start behind it.
+    let host = para_styled("", "", &"abcd ".repeat(120));
+    let spots = spots("framepr-drop", &(para_styled("", DROP, "A") + &host));
+    let mut left: Vec<_> = spots.iter().filter(|spot| spot.1 < 760).collect();
+    left.sort_unstable();
+    let beside: Vec<_> = spots.iter().filter(|spot| spot.1 >= 760).collect();
+    assert_eq!(beside.len(), 3, "{spots:?}");
+    assert!(beside.iter().all(|spot| spot.1 == beside[0].1), "{spots:?}");
+    assert!((left[0].0 - beside[2].0).abs() <= 10, "{spots:?}");
+    assert!(left[1].0 > beside[2].0 + 100, "{spots:?}");
+}
+
+#[test]
+fn a_drop_cap_without_letters_stays_in_the_flow() {
+    // Declared lacuna of L-DROPCAP (R-29).
+    let body = para_styled("", DROP, " ") + &para_styled("", "", "Dear");
+    let alone = spots("framepr-drop-blank", &para_styled("", "", "Dear"));
+    let spots = spots("framepr-drop-blank", &body);
+    assert!(spots.last() > alone.last(), "{spots:?} {alone:?}");
 }
 
 /// A frame of the text, as wide as given and in the middle of the page.
