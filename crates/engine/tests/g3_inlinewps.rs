@@ -216,6 +216,29 @@ fn the_inline_shape_composes_its_own_tall_line() {
     );
 }
 
+/// L-BOXANCHOR (R-29) holds for a box in the line too; a box that fits its
+/// text has no room to share out. LibreOffice probe `sonda649.py`.
+#[test]
+fn the_text_of_an_inline_box_follows_its_anchor() {
+    let first_baseline = |anchor: &str| {
+        let shape = inline_shape(1_270_000, 635_000, 0, &txbx("box text"))
+            .replace(r#"anchor="t"/>"#, anchor);
+        let composed = compose("inlinewps-anchor", &shape_paragraph(&shape), &[]);
+        composed.document.pages[0].textboxes[0].lines[0]
+            .baseline_tw
+            .get()
+    };
+    let top = first_baseline(r#"anchor="t"/>"#);
+    let bottom = first_baseline(r#"anchor="b"/>"#);
+    let middle = first_baseline(r#"anchor="ctr"/>"#);
+    assert!(bottom > top + 400, "{bottom} under {top}");
+    assert_eq!(middle, top + (bottom - top) / 2);
+    assert_eq!(
+        first_baseline(r#"anchor="b"><a:spAutoFit/></wps:bodyPr>"#),
+        top
+    );
+}
+
 #[test]
 fn the_line_box_floor_and_the_pure_font_step_below() {
     // L-IW1 floor: a 4 pt tall shape still makes a line of the style; the boundary below reads the
