@@ -20819,6 +20819,14 @@ fn tab_segment(
     let (flow, composed) = pairs
         .last_mut()
         .expect("compose_segment returns at least the pilcrow");
+    // L-TABFIRST (R-20): a line opened by a tab has no text to take the
+    // first line box, and starts there all the same.
+    if composed.glyphs.is_empty()
+        && let Some(first) = first_box.filter(|_| number == 0)
+    {
+        flow.box_left_tw = first.left_tw;
+        flow.box_width_tw = first.width_tw;
+    }
     // The line box is indent-relative in the flow; the anchors and
     // the stops live on the absolute page the paginator places the
     // line at (the section's left margin plus the box).
