@@ -20,8 +20,13 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 /// The baselines of three paragraphs, the second with `ppr` and a second
 /// run with `rpr`, and the offset of that run.
 fn lines(ppr: &str, rpr: &str) -> ([i32; 3], i32) {
+    lines_of(&ttf(&FaceSpec::probe()), ppr, rpr)
+}
+
+/// The same with the bytes of the font.
+fn lines_of(font: &[u8], ppr: &str, rpr: &str) -> ([i32; 3], i32) {
     let dir = TempDir::new("run-position");
-    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("Probe.ttf", font);
     let line = r#"<w:p><w:r><w:t>AB</w:t></w:r></w:p>"#;
     let body = format!(
         concat!(
@@ -153,4 +158,21 @@ fn a_style_position_is_a_share_of_the_style_size() {
 fn a_level_with_its_own_alignment_leaves_the_marker_on_the_baseline() {
     let level = r#"<w:vertAlign w:val="baseline"/>"#;
     assert_eq!(lowered_by_style(level), ([0, 253, 506], [0, -33]));
+}
+
+#[test]
+fn a_font_of_east_asia_moves_the_run_by_its_taller_box() {
+    // L-CJKLINE (R-02), `sonda671.py`, `sonda672.py`: ascent and descent
+    // count 1.27 times when the font declares the Japanese code page.
+    let mut font = ttf(&FaceSpec::probe());
+    let entry = (12..)
+        .step_by(16)
+        .find(|&at| &font[at..at + 4] == b"OS/2")
+        .expect("the table");
+    let start = u32::from_be_bytes(font[entry + 8..entry + 12].try_into().expect("four bytes"));
+    font[start as usize + 79] |= 1 << 1;
+    let shift = |rpr: &str| lines_of(&font, "", rpr).1;
+    assert_eq!(shift(UP), 75);
+    assert_eq!(shift(r#"<w:vertAlign w:val="superscript"/>"#), 94);
+    assert_eq!(shift(r#"<w:vertAlign w:val="subscript"/>"#), -24);
 }
