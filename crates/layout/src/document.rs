@@ -4306,20 +4306,7 @@ fn assign_textboxes(
             tb.width_tw = tb.position.width_tw;
             tb.height_tw = tb.position.height_tw;
             // Convert TextboxPosition to AnchorAxis for horizontal resolution
-            let h_axis = docx_model::AnchorAxis {
-                relative_from: match tb.position.h_relative {
-                    docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
-                    docx_model::TextboxRelative::Margin => docx_model::RelativeFrom::Margin,
-                    docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
-                    docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
-                },
-                pos_or_align: match &tb.position.h_align {
-                    // N2-5 stage B: the DrawingML `wp:align`
-                    // keyword - the axis alternative to posOffset.
-                    Some(keyword) => docx_model::PosOrAlign::Align(keyword.clone()),
-                    None => docx_model::PosOrAlign::Offset(tb.position.left_tw),
-                },
-            };
+            let h_axis = textbox_axis(&tb.position);
             let column = anchor_column(&pages[page_idx], doc, tb.paragraph_index);
             tb.x_tw = resolve_horizontal(&h_axis, frame, column, tb.width_tw);
 
@@ -4601,6 +4588,58 @@ fn resolve_horizontal(
             "center" => origin + (extent_tw - width_tw) / 2,
             "right" => origin + extent_tw - width_tw,
             _ => origin,
+        },
+    }
+}
+
+/// The columns from `left_tw` to `right_tw` hold `column` (L-WIDEOBJECT).
+fn stands_in(frame: &SectionFrame, column: u32, (left_tw, right_tw): (i32, i32)) -> bool {
+    let start_tw = frame.column_left_tw(column);
+    left_tw < start_tw + frame.column_width_of_tw(column) && right_tw > start_tw
+}
+
+/// The left and the right edge of the object of a barrier anchored in
+/// `column`; a barrier without one spans the page.
+fn barrier_span(
+    doc: &Document,
+    barrier: &Barrier,
+    frame: &SectionFrame,
+    column: u32,
+) -> (i32, i32) {
+    let own = (
+        frame.column_left_tw(column),
+        frame.column_width_of_tw(column),
+    );
+    let (axis, width_tw) = if let Some(index) = barrier.image_index {
+        let position = &doc.anchored_images[index].position;
+        (
+            position.horizontal.clone(),
+            (position.extent_cx / 635) as i32,
+        )
+    } else if let Some(index) = barrier.textbox_index {
+        let position = &doc.textboxes[index].position;
+        (textbox_axis(position), position.width_tw)
+    } else {
+        return (i32::MIN, i32::MAX);
+    };
+    let left_tw = resolve_horizontal(&axis, frame, own, width_tw);
+    (left_tw, left_tw + width_tw)
+}
+
+/// The horizontal axis of a box.
+fn textbox_axis(position: &docx_model::TextboxPosition) -> docx_model::AnchorAxis {
+    docx_model::AnchorAxis {
+        relative_from: match position.h_relative {
+            docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
+            docx_model::TextboxRelative::Margin => docx_model::RelativeFrom::Margin,
+            docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
+            docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
+        },
+        pos_or_align: match &position.h_align {
+            // N2-5 stage B: the DrawingML `wp:align`
+            // keyword - the axis alternative to posOffset.
+            Some(keyword) => docx_model::PosOrAlign::Align(keyword.clone()),
+            None => docx_model::PosOrAlign::Offset(position.left_tw),
         },
     }
 }
@@ -5010,6 +5049,9 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
             });
     }
     let mut active_barriers: Vec<(i32, i32)> = Vec::new();
+    // L-WIDEOBJECT (R-29): the regions of the page the next columns meet,
+    // each with its page and its left and right edge.
+    let mut wide_regions: Vec<(usize, (i32, i32), (i32, i32))> = Vec::new();
     let mut barrier_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
     let mut textbox_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
     // L-ANCHORLEAD (R-45): what stands between the origin of the objects
@@ -5546,6 +5588,12 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                     // a page break (declared lacuna).
                     if last.is_none() {
                         active_barriers.clear();
+                        if column.current > 0 {
+                            let here = wide_regions.iter().filter(|(page, span, _)| {
+                                *page == pages.len() && stands_in(frame, column.current, *span)
+                            });
+                            active_barriers.extend(here.map(|&(_, _, region)| region));
+                        }
                     } else if let Ok(at) = doc
                         .line_drops
                         .binary_search_by_key(&(pi, li), |&(para, line, _)| (para, line))
@@ -5625,6 +5673,19 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         let mut moves = may_move && region_base > seat_tw;
                         let region_top = region_base - barrier.dist_t_tw;
                         let region_bottom = region_base + barrier.height_tw + barrier.dist_b_tw;
+                        // L-WIDEOBJECT: an object beside the column of its
+                        // paragraph leaves the text of that column alone.
+                        let span = barrier_span(doc, barrier, frame, column.current);
+                        let columns = frame.column_count;
+                        if !moves && columns > 1 {
+                            wide_regions.push((pages.len(), span, (region_top, region_bottom)));
+                            if !stands_in(frame, column.current, span)
+                                && (column.current + 1..columns)
+                                    .any(|next| stands_in(frame, next, span))
+                            {
+                                continue;
+                            }
+                        }
                         // The retro-push: the trailing placed lines
                         // of the flow that intersect the region
                         // re-place below its bottom, in order, with
