@@ -113,3 +113,36 @@ fn an_exact_height_below_the_text_counts_as_declared() {
     assert_eq!(next_top(SHORT, "", table(WORD, "", "")), 300);
     assert_eq!(next_top(SHORT, "", par("", WORD)), 300);
 }
+
+/// L-TBLADJ-PEN (R-22): between two tables stands the thicker of the
+/// borders they turn to each other. LibreOffice probe `sonda647.py`.
+#[test]
+fn the_thicker_border_parts_two_tables() {
+    let ruled = |side: &str, style: &str, size: u32| {
+        let borders = format!(
+            r#"</w:tcW><w:tcBorders><w:{side} w:val="{style}" w:sz="{size}" w:space="0" w:color="auto"/></w:tcBorders>"#
+        );
+        table(WORD, "", "").replace(
+            r#"<w:tcW w:w="9906" w:type="dxa"/>"#,
+            &format!(r#"<w:tcW w:w="9906" w:type="dxa">{borders}"#),
+        )
+    };
+    let gap = |above: String, below: String| {
+        let composed = compose(&format!("{above}{below}"));
+        let lines = &composed.document.pages[0].lines;
+        lines[1].baseline_tw.get() - lines[0].baseline_tw.get() - 400
+    };
+    let plain = || table(WORD, "", "");
+    assert_eq!(gap(plain(), plain()), 0);
+    assert_eq!(gap(ruled("bottom", "single", 24), plain()), 60);
+    assert_eq!(gap(plain(), ruled("top", "single", 24)), 60);
+    assert_eq!(
+        gap(ruled("bottom", "single", 24), ruled("top", "single", 24)),
+        60
+    );
+    assert_eq!(gap(ruled("bottom", "double", 24), plain()), 180);
+    assert_eq!(
+        gap(ruled("bottom", "double", 24), ruled("top", "single", 24)),
+        180
+    );
+}
