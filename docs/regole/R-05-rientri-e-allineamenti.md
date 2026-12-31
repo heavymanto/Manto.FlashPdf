@@ -376,3 +376,15 @@ I puntini di una tabulazione fanno eccezione: partono dalla penna senza i due ve
 posto. In L3-35 il numero di pagina torna così staccato dai puntini.
 
 Test: `engine/tests/tab_walk.rs`.
+
+## L-SHIFTRETURN — la riga prima di un a capo manuale
+
+Sonda `sonda677.py` (62 casi, LibreOffice 26.2.7.3), dal caso L1-11.
+
+- In un paragrafo giustificato la riga chiusa da un a capo manuale (`w:br`) **riempie la casella** come una riga spezzata: vale nel corpo, nelle celle, nei riquadri, con rientri e con spazi unificatori.
+- Lo spazio prima dell'a capo non prende parte.
+- Una parola sola resta dov'è.
+- La riga prima di un salto di pagina resta naturale, come l'ultima del paragrafo.
+- Se le impostazioni del documento hanno `w:compat/w:doNotExpandShiftReturn`, la riga resta naturale. L'impostazione vale con `compatibilityMode` 14 e 15.
+
+Dichiarazione: note e testate seguono la stessa legge per coerenza, senza misura. Il motore legge l'impostazione da solo (`shift_return.rs`): non compare nel modello pubblico.

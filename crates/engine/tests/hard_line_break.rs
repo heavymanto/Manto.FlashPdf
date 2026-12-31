@@ -280,11 +280,12 @@ fn justified_br() -> String {
 #[test]
 fn justified_line_before_br_fills_the_box() {
     // `sonda677.py`: the 68.75 pt of 2 words grow to the 178 pt column, the
-    // last line of the paragraph keeps its own width.
+    // last line of the paragraph keeps its own width. The placement floors
+    // the glyphs, hence the tolerance.
     let dir = TempDir::new("br-justify");
     let widths = widths(&compose(&dir, &justified_br()));
     assert_eq!(widths.len(), 2);
-    assert!((widths[0] - 178.0).abs() < 0.2, "got {}", widths[0]);
+    assert!((widths[0] - 178.0).abs() < 0.6, "got {}", widths[0]);
     assert!((widths[1] - 68.75).abs() < 1e-6, "got {}", widths[1]);
 }
 
@@ -297,7 +298,7 @@ fn the_blank_before_the_br_takes_no_share() {
     let line = &composed.document.pages[0].lines[0];
     let glyphs: Vec<f64> = line.runs[0].glyphs.iter().map(|g| g.advance_pt).collect();
     let drawn: f64 = glyphs[..13].iter().sum();
-    assert!((drawn - 178.0).abs() < 0.2, "got {drawn}");
+    assert!((drawn - 178.0).abs() < 0.6, "got {drawn}");
 }
 
 #[test]

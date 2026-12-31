@@ -5956,6 +5956,7 @@ pub(crate) fn compose_document(
                     }
                 };
                 walk.settle_blank_tail(number + 1 == segment_list.len(), &mut pairs, &mut table)?;
+                segment.fill_before_break(&mut pairs);
                 // The lines with a tab keep the whole thread (declared
                 // lacuna, R-29); the text behind them finds the region.
                 if let Some(mut bands) = tab_bands.take() {
@@ -7787,7 +7788,7 @@ fn compose_note_flow(
             }
         }
         for (number, segment) in kept.iter().enumerate() {
-            let pairs = compose_segment(
+            let mut pairs = compose_segment(
                 &walk,
                 &mirror_tabs(&segment.chunks),
                 number,
@@ -7795,6 +7796,7 @@ fn compose_note_flow(
                 table,
                 glue_final && number + 1 == kept.len(),
             )?;
+            segment.fill_before_break(&mut pairs);
             for (flow_line, placed) in pairs {
                 flow_lines.push(flow_line);
                 placed_lines.push(placed);
@@ -9571,7 +9573,7 @@ fn compose_hf_lines(
                 && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
                 && segment.chunks.iter().all(|chunk| chunk.note.is_none());
             if takes_tab_path {
-                let pairs = tab_segment(
+                let mut pairs = tab_segment(
                     &walk,
                     page.margins.left.get(),
                     &right_stops,
@@ -9600,6 +9602,7 @@ fn compose_hf_lines(
                 // later runs (the L4-076 PAGE number flew off the
                 // page - a post is multi-run when it carries a
                 // field).
+                segment.fill_before_break(&mut pairs);
                 for (flow, placed) in pairs {
                     stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                 }
@@ -9629,9 +9632,12 @@ fn compose_hf_lines(
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                     } else {
+                        let mut pairs = Vec::with_capacity(broken.len());
                         for line in &broken {
-                            let (flow, placed) =
-                                walk.line(shaped, line, &line_runs, &marks, None, table)?;
+                            pairs.push(walk.line(shaped, line, &line_runs, &marks, None, table)?);
+                        }
+                        segment.fill_before_break(&mut pairs);
+                        for (flow, placed) in pairs {
                             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                         }
                     }
@@ -13577,7 +13583,7 @@ fn compose_cell_paragraph(
         let can_graft = (graft.is_some() || img_graft.is_some())
             && !segment.chunks.is_empty()
             && segment.chunks.iter().all(|chunk| chunk.note.is_none());
-        let pairs = if can_graft {
+        let mut pairs = if can_graft {
             let from_image = graft.is_none();
             let (index, box_w) = graft.or(img_graft).expect("checked above");
             if from_image {
@@ -13668,6 +13674,7 @@ fn compose_cell_paragraph(
         // lands on one line; a line may bring more than one note,
         // each once). The (line, flows) pairs land on the paragraph's
         // `note_flows` for the layout.
+        segment.fill_before_break(&mut pairs);
         let base_line = flow_lines.len();
         for (local, (_, placed)) in pairs.iter().enumerate() {
             let mut flows: Vec<usize> = Vec::new();
@@ -17348,6 +17355,17 @@ impl<'a> Segment<'a> {
                     && c.note.is_none()
                     && c.image.is_none()
             })
+    }
+
+    /// L-SHIFTRETURN (R-05): the line a manual break closes shares its room
+    /// like a wrapped one.
+    fn fill_before_break(&self, pairs: &mut SegmentLines) {
+        if self.break_run.is_some()
+            && crate::shift_return::fills_the_box()
+            && let Some((_, line)) = pairs.last_mut()
+        {
+            line.last_line = false;
+        }
     }
 
     /// Nothing was put in the unit yet.
@@ -22477,7 +22495,7 @@ fn compose_textbox_paragraph(
             && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
             && (!right_stops.is_empty() || !left_stops.is_empty())
             && segment.chunks.iter().all(|chunk| chunk.note.is_none());
-        let pairs = if with_images {
+        let mut pairs = if with_images {
             part_image_rows(
                 &walk,
                 &segment_list.iter().collect::<Vec<_>>(),
@@ -22528,6 +22546,7 @@ fn compose_textbox_paragraph(
             }
             pairs
         };
+        segment.fill_before_break(&mut pairs);
 
         for (mut flow, mut placed) in pairs {
             // L-TXBX-MARK: the marker belongs to the paragraph's
