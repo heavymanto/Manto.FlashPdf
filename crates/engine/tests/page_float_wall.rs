@@ -143,3 +143,79 @@ fn a_table_clear_of_the_lines_moves_none() {
     let narrow = table(3000, 1900) + &lines(4, "word");
     assert_eq!(steps(&narrow), [400, 400, 400]);
 }
+
+/// A line of text or an empty mark with its own spacing.
+fn spaced(spacing: &str, extra: &str, text: &str) -> String {
+    let run = if text.is_empty() {
+        String::new()
+    } else {
+        format!("<w:r><w:t>{text}</w:t></w:r>")
+    };
+    format!(r#"<w:p><w:pPr><w:spacing {spacing}/>{extra}</w:pPr>{run}</w:p>"#)
+}
+
+#[test]
+fn the_space_before_stands_below_the_wall() {
+    let line = r#"w:line="400" w:lineRule="exact""#;
+    let before = |after: i32| {
+        let upper = spaced(
+            &format!(r#"w:before="0" w:after="{after}" {line}"#),
+            "",
+            "word",
+        );
+        let lower = spaced(&format!(r#"w:before="300" w:after="0" {line}"#), "", "word");
+        steps(&(lines(1, "word") + &upper + &table(WIDE, 1900) + &lower))
+    };
+    // The part that the space after of the line above does not cover.
+    assert_eq!(before(0), [400, 1600]);
+    assert_eq!(before(100), [400, 1500]);
+}
+
+#[test]
+fn only_the_first_line_of_a_paragraph_keeps_its_lead_below_the_wall() {
+    let spacing = r#"w:before="0" w:after="0" w:line="480" w:lineRule="auto""#;
+    let two = |parted: bool| {
+        let run = if parted {
+            spaced(spacing, "", "word").repeat(4)
+        } else {
+            spaced(
+                spacing,
+                "",
+                "word</w:t><w:br/><w:t>word</w:t><w:br/><w:t>word</w:t><w:br/><w:t>word",
+            )
+        };
+        steps(&(table(WIDE, 1900) + &run))
+    };
+    let (parted, whole) = (two(true), two(false));
+    let lead = parted[0] / 2;
+    let jump = parted
+        .iter()
+        .position(|step| *step != parted[0])
+        .expect("a jump");
+    assert_eq!(parted[jump] - whole[jump], lead);
+}
+
+#[test]
+fn a_section_mark_that_does_not_fit_still_gives_its_space() {
+    // The text of the first section ends at 2600: six lines and no mark.
+    let section = concat!(
+        r#"<w:sectPr><w:pgSz w:w="11906" w:h="3600"/><w:pgMar w:top="1000" w:right="1000" "#,
+        r#"w:bottom="1000" w:left="1000"/></w:sectPr>"#
+    );
+    let title = |count: usize| {
+        let mark = spaced(
+            r#"w:before="0" w:after="100" w:line="400" w:lineRule="exact""#,
+            section,
+            "",
+        );
+        let title = spaced(
+            r#"w:before="240" w:after="0" w:line="400" w:lineRule="exact""#,
+            "",
+            "word",
+        );
+        let composed = compose(&(lines(count, "word") + &mark + &title));
+        assert_eq!(composed.document.pages.len(), 2);
+        composed.document.pages[1].lines[0].baseline_tw.get()
+    };
+    assert_eq!(title(4), title(3));
+}
