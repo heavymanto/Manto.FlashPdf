@@ -13539,7 +13539,7 @@ fn compose_cell_paragraph(
             && stops.hold(&segment.chunks)
             && tabs_before_text(&segment.chunks)
         {
-            let pairs = tab_segment(
+            let mut pairs = tab_segment(
                 &walk,
                 0,
                 &stops.right,
@@ -13554,6 +13554,7 @@ fn compose_cell_paragraph(
                 Some(box_width_tw),
                 fonts,
             )?;
+            segment.fill_before_break(&mut pairs);
             for (flow, placed) in pairs {
                 flow_lines.push(flow);
                 placed_lines.push(placed);
@@ -21098,6 +21099,17 @@ fn tab_segment(
             !center_stop.is_some_and(nearer) && !aligned.is_some_and(|(_, _, stop)| nearer(stop))
         });
         let by_right = left_stop.is_none() && center_stop.is_none() && aligned.is_some();
+        // L-LASTTAB (R-05): nothing stretches behind a right or a centre tab,
+        // or where no text follows.
+        let held = post_chunks.is_empty()
+            || (left_stop.is_none() && (center_stop.is_some() || aligned.is_some()));
+        if walk.alignment == Alignment::Justify {
+            cur_composed.alignment = if held {
+                Alignment::Left
+            } else {
+                walk.alignment
+            };
+        }
         if let Some(stop) = left_stop {
             let stop_x_tw = margin_left_tw + stop.position.get();
             if let Some((shaped, _unbroken)) = &post {
@@ -21360,7 +21372,7 @@ fn tab_segment(
                     _ => (whole, &[][..]),
                 };
                 // The blanks that end the paragraph hang, unless justified.
-                let ends = group_index + 1 == groups.len() && !is_justified(cur_composed.alignment);
+                let ends = group_index + 1 == groups.len() && !is_justified(walk.alignment);
                 let start_tw = start_of(if ends {
                     tab_end_pt(shaped, line, &post_marks, &post_line_runs)
                 } else {
@@ -21385,7 +21397,7 @@ fn tab_segment(
                     let conts = continuation_lines(
                         shaped,
                         rest,
-                        cur_composed.alignment,
+                        walk.alignment,
                         (&post_line_runs, &post_marks),
                         (cont_left_tw, cont_width_tw),
                         table,
