@@ -376,6 +376,28 @@ fn the_last_line_of_a_justified_paragraph_stays_unstretched() {
 }
 
 #[test]
+fn a_justified_line_leaves_out_the_spacing_of_its_last_letter() {
+    // R-03 L-SPACINGEND, `sonda641.py`: with 20 twips behind each letter the
+    // last letter ends on the margin, and its space goes past it.
+    let last = |tracking: i32| {
+        let mut words = vec![glyph(1, 500), glyph(2, 500), space(250)];
+        words.extend([glyph(4, 500), glyph(5, 500)]);
+        let runs = vec![tracked_run(0, tracking)];
+        let line = line(Alignment::Justify, false, words, runs, 40.0);
+        let placed = place_line(&line, BOX_LEFT, 1200);
+        let run = &placed[0];
+        let before: f64 = run.glyphs[..4].iter().map(|glyph| glyph.advance_pt).sum();
+        f64::from(run.x_tw.get()) / 20.0 + before
+    };
+    assert!(
+        (last(20) - last(0)).abs() < 0.06,
+        "{} {}",
+        last(20),
+        last(0)
+    );
+}
+
+#[test]
 fn justified_lines_without_gaps_stay_natural() {
     // ENG-6: no stretchable glyph -> ng = 0 -> no stretch; the
     // law still applies (same advances as the left twin ENG-1).
