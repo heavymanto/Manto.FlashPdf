@@ -60,6 +60,7 @@ fn paragraph_carries_style_props_and_tabs() {
                 hanging: None,
             }),
             contextual_spacing: None,
+            snap_to_grid: None,
             suppress_auto_hyphens: None,
             mark_revision: false,
             page_break_before: Some(true),
@@ -422,6 +423,7 @@ fn full_document_assembles() {
             break_kind: SectionBreakKind::NextPage,
             text_direction: None,
             grid_line_pitch: None,
+            grid_char_space: None,
             line_numbering: None,
             body: vec![
                 Block::Paragraph(Paragraph {

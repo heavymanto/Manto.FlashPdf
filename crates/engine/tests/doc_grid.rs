@@ -39,6 +39,8 @@ fn styles() -> String {
             r#"</w:docDefaults>"#,
             r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
             r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Off"><w:name w:val="Off"/>"#,
+            r#"<w:basedOn w:val="Normal"/><w:pPr><w:snapToGrid w:val="0"/></w:pPr></w:style>"#,
             r#"</w:styles>"#,
         ),
         support::W_NS
@@ -96,6 +98,11 @@ fn baselines(name: &str, body: &str) -> Vec<i32> {
 
 /// [`baselines`] on a grid of `pitch` twips.
 fn baselines_on(pitch: i32, name: &str, body: &str) -> Vec<i32> {
+    baselines_of("lines", pitch, name, body)
+}
+
+/// [`baselines_on`] a grid of the given `w:type`.
+fn baselines_of(kind: &str, pitch: i32, name: &str, body: &str) -> Vec<i32> {
     let dir = TempDir::new(name);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let section = format!(
@@ -103,9 +110,9 @@ fn baselines_on(pitch: i32, name: &str, body: &str) -> Vec<i32> {
             r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
             r#"<w:pgMar w:top="1000" w:right="720" w:bottom="720" w:left="720""#,
             r#" w:header="200" w:footer="200" w:gutter="0"/>"#,
-            r#"<w:docGrid w:type="lines" w:linePitch="{}"/></w:sectPr>"#
+            r#"<w:docGrid w:type="{}" w:linePitch="{}"/></w:sectPr>"#
         ),
-        pitch
+        kind, pitch
     );
     let spec = DocxSpec::a4(&[])
         .with_extra_body(body)
@@ -153,6 +160,95 @@ fn a_line_sits_in_the_middle_of_its_grid_cells() {
             "cell {spacing}"
         );
     }
+}
+
+/// One paragraph of `count` lines under the given `w:spacing` attributes.
+fn broken(count: usize, spacing: &str) -> String {
+    let text = vec!["<w:t>AB</w:t>"; count].join("<w:br/>");
+    format!(
+        r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" {spacing}/></w:pPr><w:r>{RPR}{text}</w:r></w:p>"#
+    )
+}
+
+#[test]
+fn a_grid_of_lines_and_characters_holds_the_lines_too() {
+    // `sonda633.py`: the three active grids set the lines alike.
+    for kind in ["linesAndChars", "snapToChars"] {
+        let text = paras("");
+        assert_eq!(
+            baselines_of(kind, 312, "docgrid-chars", &text),
+            [222, 534, 846],
+            "{kind}"
+        );
+        assert_eq!(
+            baselines_of(kind, 312, "docgrid-chars-cell", &cell(&text)),
+            [222, 534, 846],
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn an_exact_line_has_its_text_in_the_middle_on_the_grid() {
+    // `sonda635.py`: 220 of text in the exact height, half the rest above
+    // it, or half the excess cut from above. Without a grid 80% of it.
+    for (line, first) in [(400, 90 + 176), (301, 40 + 176), (180, -20 + 176)] {
+        let text = paras(&format!(r#"w:line="{line}" w:lineRule="exact""#));
+        let expected = [first, first + line, first + 2 * line];
+        assert_eq!(baselines("docgrid-exact", &text), expected, "{line}");
+        assert_eq!(
+            baselines("docgrid-exact-cell", &cell(&text)),
+            expected,
+            "cell {line}"
+        );
+    }
+    let text = paras(r#"w:line="400" w:lineRule="exact""#);
+    assert_eq!(baselines_on(0, "nogrid-exact", &text), [320, 720, 1120]);
+}
+
+#[test]
+fn a_multiple_grows_the_cells_between_the_lines_of_a_paragraph() {
+    // `sonda635.py`: half a cell of 312 more between two lines, half a line
+    // of 220 below the last one.
+    let half = r#"w:line="360" w:lineRule="auto""#;
+    let text = broken(3, half);
+    assert_eq!(baselines("docgrid-multi", &text), [222, 690, 1158]);
+    assert_eq!(
+        baselines("docgrid-multi-cell", &cell(&text)),
+        [222, 690, 1158]
+    );
+    let after = broken(2, half) + &paras("");
+    assert_eq!(
+        baselines("docgrid-multi-after", &after),
+        [222, 690, 690 + 312 + 110]
+    );
+}
+
+#[test]
+fn a_paragraph_leaves_the_grid_with_snap_to_grid_off() {
+    // `sonda637.py`: the lines are the ones without a grid, in the body and
+    // in the cells, from the paragraph or from its style.
+    let off = r#"<w:snapToGrid w:val="0"/>"#;
+    let style = r#"<w:pStyle w:val="Off"/>"#;
+    for (spacing, expected) in [
+        ("", [176, 396, 616]),
+        (r#"w:line="400" w:lineRule="exact""#, [320, 720, 1120]),
+        (r#"w:line="360" w:lineRule="auto""#, [176, 506, 836]),
+        (r#"w:line="400" w:lineRule="atLeast""#, [356, 756, 1156]),
+    ] {
+        for own in [off, style] {
+            let text = paras(spacing).replace("<w:pPr>", &format!("<w:pPr>{own}"));
+            assert_eq!(baselines("docgrid-off", &text), expected, "{own} {spacing}");
+            assert_eq!(
+                baselines("docgrid-off-cell", &cell(&text)),
+                expected,
+                "cell {own} {spacing}"
+            );
+        }
+    }
+    // The paragraph wins over its style.
+    let back = paras("").replace("<w:pPr>", &format!("<w:pPr>{style}<w:snapToGrid/>"));
+    assert_eq!(baselines("docgrid-back", &back), [222, 534, 846]);
 }
 
 #[test]

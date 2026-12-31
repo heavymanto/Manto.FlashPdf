@@ -449,6 +449,10 @@ fn parse_ppr(
                         props.props.suppress_auto_hyphens = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
+                    "w:snapToGrid" => {
+                        props.props.snap_to_grid = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:contextualSpacing" => {
                         props.props.contextual_spacing = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;

@@ -150,7 +150,6 @@ const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     "w:autoSpaceDN",
     "w:bidi",
     "w:adjustRightInd",
-    "w:snapToGrid",
     "w:mirrorIndents",
     "w:suppressOverlap",
     "w:textDirection",

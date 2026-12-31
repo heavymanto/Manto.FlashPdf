@@ -72,6 +72,7 @@ pub(crate) struct SectionProps {
     /// L-GRIDLAW: `w:docGrid/@w:linePitch` of an active `lines` grid,
     /// in twips; `None` for every other section.
     pub(crate) grid_line_pitch: Option<u32>,
+    pub(crate) grid_char_space: Option<i32>,
     /// L-TBRLPAGE: `w:textDirection`, `None` until declared.
     pub(crate) text_direction: Option<crate::TextDirection>,
 }
@@ -113,6 +114,7 @@ impl Default for SectionProps {
             column_widths: Vec::new(),
             column_spaces: Vec::new(),
             grid_line_pitch: None,
+            grid_char_space: None,
             text_direction: None,
         }
     }
@@ -184,6 +186,7 @@ impl SectionProps {
         // L-GRIDLAW: the grid pitch follows the same law.
         if later.grid_line_pitch.is_some() {
             self.grid_line_pitch = later.grid_line_pitch;
+            self.grid_char_space = later.grid_char_space;
         }
         if later.text_direction.is_some() {
             self.text_direction = later.text_direction;
@@ -402,19 +405,32 @@ fn handle_section_element(
             // entry conditioned on attributes.
             // L-GRIDLAW (T-GRID, `TMP\gridlaw\verbale.md`): a
             // `lines` grid snaps every body line to whole cells of
-            // `linePitch` twips - the pitch enters the section; the
-            // character-snapping forms keep the honest reason.
+            // `linePitch` twips - the pitch enters the section. The
+            // forms with characters hold the lines alike (R-37,
+            // `sonda633.py`). `linesAndChars` widens the East Asian
+            // characters too; `snapToChars` seats them in cells, which
+            // keeps the honest reason.
             let kind = scanner.attribute(element, "w:type")?;
             let inert = kind.as_deref().is_none_or(|value| value == "default");
             if inert {
                 context.note_skipped("w:docGrid");
-            } else if kind.as_deref() == Some("lines") {
-                props.grid_line_pitch = scanner
-                    .attribute_u32(element, "w:linePitch")?
-                    .filter(|&p| p > 0);
-                context.note_skipped("w:docGrid");
             } else {
-                context.note_unsupported(feature_other("w:docGrid"));
+                let kind = kind.as_deref();
+                if matches!(kind, Some("lines" | "linesAndChars" | "snapToChars")) {
+                    props.grid_line_pitch = scanner
+                        .attribute_u32(element, "w:linePitch")?
+                        .filter(|&p| p > 0);
+                }
+                if kind == Some("linesAndChars") {
+                    props.grid_char_space = scanner
+                        .attribute(element, "w:charSpace")?
+                        .and_then(|value| value.trim().parse().ok());
+                }
+                if matches!(kind, Some("lines" | "linesAndChars")) {
+                    context.note_skipped("w:docGrid");
+                } else {
+                    context.note_unsupported(feature_other("w:docGrid"));
+                }
             }
             scanner.skip_content(empty)?;
         }

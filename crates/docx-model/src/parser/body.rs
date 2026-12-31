@@ -198,6 +198,7 @@ impl OpenSection {
             page_num_fmt: props.page_num_fmt.unwrap_or_default(),
             break_kind: props.break_kind.unwrap_or_default(),
             grid_line_pitch: props.grid_line_pitch,
+            grid_char_space: props.grid_char_space,
             line_numbering: props.line_numbering,
             page_borders: props.page_borders,
             text_direction: props.text_direction,

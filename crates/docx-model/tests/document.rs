@@ -61,6 +61,7 @@ fn empty_section() -> Section {
         break_kind: SectionBreakKind::NextPage,
         text_direction: None,
         grid_line_pitch: None,
+        grid_char_space: None,
         line_numbering: None,
         body: Vec::new(),
     }
@@ -121,6 +122,7 @@ fn landscape_section_carries_headers_and_columns() {
         break_kind: SectionBreakKind::NextPage,
         text_direction: None,
         grid_line_pitch: None,
+        grid_char_space: None,
         line_numbering: None,
         body: Vec::new(),
     };
