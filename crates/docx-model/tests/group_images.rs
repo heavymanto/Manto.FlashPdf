@@ -435,7 +435,7 @@ fn a_group_textbox_is_not_doubled_by_its_twin() {
         r#"<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/>"#,
         r#"<a:ext cx="725805" cy="338455"/></a:xfrm></wps:spPr><wps:txbx><w:txbxContent>"#,
         r#"<w:p><w:r><w:t>Year x-1</w:t></w:r></w:p></w:txbxContent></wps:txbx>"#,
-        r#"<wps:bodyPr/></wps:wsp>"#,
+        r#"<wps:bodyPr lIns="63500" bIns="0" anchor="ctr"/></wps:wsp>"#,
     );
     let size = (725805, 338455);
     let wrapper = wpg_group_anchor(1868802, 3185538, size, (0, 0), size, (0, 0), size)
@@ -456,6 +456,12 @@ fn a_group_textbox_is_not_doubled_by_its_twin() {
     let textboxes = paragraph_textboxes(&document);
     assert_eq!(textboxes.len(), 1, "one text, one box");
     assert_eq!(textboxes[0].position.left_tw, 2943, "the seat of the group");
+    let position = &textboxes[0].position;
+    let sides = (position.inset_left_tw, position.inset_right_tw);
+    assert_eq!(sides, (100, 144), "its own insets, else the defaults");
+    let ends = (position.inset_top_tw, position.inset_bottom_tw);
+    assert_eq!(ends, (72, 0));
+    assert!(position.text_middle_anchored);
     let red = textboxes[0].fill.map(|color| (color.r, color.g, color.b));
     assert_eq!(red, Some((255, 0, 0)), "the paint of the twin");
 }
