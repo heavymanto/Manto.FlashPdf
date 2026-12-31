@@ -384,6 +384,7 @@ Un font può disegnare due caratteri con lo stesso glifo: maiuscole e minuscole 
 non ha. La tabella del testo copiabile (ToUnicode) ne nomina uno solo, il primo usato. LibreOffice racchiude ogni altro uso in un
 tratto `ActualText` col testo suo (L1-09, pagine 4 e 6: `<FEFF0061>` attorno alla «a» di «Algerian»). Da noi l'uso si staccava già
 nello stesso punto, ma senza il testo: si copiava «AlgeriAn». Ora il tratto lo porta, anche nelle righe con tabulazioni.
+I caratteri invisibili (larghezza zero, segni di direzione) non hanno tratto, come in LibreOffice (L5-191, L4-129).
 
 Test: `engine/tests/label_race.rs`.
 

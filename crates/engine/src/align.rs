@@ -511,7 +511,8 @@ fn local_spans(line: &ComposedLine, covered: Range<usize>, extra: &[usize]) -> V
     // L-SHAREDGLYPH (R-10): so does every use the label race set apart,
     // whose glyph a different character of the font already names.
     for u in &line.uses {
-        let own_text = u.text == "\u{2010}" || extra.contains(&u.index);
+        let shared = extra.contains(&u.index) && !u.text.chars().all(is_invisible);
+        let own_text = u.text == "\u{2010}" || shared;
         if !own_text || u.index < first || u.index + 1 > end {
             continue;
         }
@@ -530,6 +531,15 @@ fn local_spans(line: &ComposedLine, covered: Range<usize>, extra: &[usize]) -> V
     }
     spans.sort_by_key(|span| span.start);
     spans
+}
+
+/// The characters without ink or width: the zero width ones, the joiners
+/// and the marks of direction.
+fn is_invisible(character: char) -> bool {
+    matches!(
+        character,
+        '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'
+    )
 }
 
 /// `t = round-half-away(S * 10)` on the EXACT value of the size
