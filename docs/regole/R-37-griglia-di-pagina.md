@@ -11,7 +11,7 @@ Con `w:docGrid w:type="lines"`:
    paragrafo: vedi la rettifica del 31 dicembre);
 5. con `atLeast` vale il maggiore tra il minimo e la griglia, sempre col testo centrato.
 
-**Lacune dichiarate:** `w:snapToGrid="0"`, le tabelle annidate e le intestazioni non sono misurate.
+**Lacune dichiarate:** le tabelle annidate non sono misurate.
 
 ## Il twip dispari (26 dicembre 2026)
 
@@ -56,9 +56,15 @@ Test: `engine/tests/doc_grid.rs`. **Lacuna:** `w:line` negativo.
 Evidenza: `sonda633.py` (45 casi), `sonda635.py` da 22 a 52 casi su 57 (i 5 rimasti differiscono solo per il salto pagina).
 Test: `engine/tests/doc_grid.rs`, `docx-model/tests/docgrid.rs`. Documenti: L4-133, L4-95, L1-12, L4-136, L3-134.
 
-**Lacune, misurate e non ancora applicate:**
-- con `linesAndChars` ogni carattere dell'Asia orientale si allarga di `charSpace / 204,8` twip troncati (i negativi arrotondati
-  verso il basso, salvo un corpo di base di 10 pt); il testo latino non cambia (`sonda634.py`). Con `snapToChars` ogni carattere
-  sta in una cella;
-- `w:snapToGrid="0"` nel paragrafo (diretto o dallo stile) lo toglie dalla griglia, righe e caratteri; nel run non ha effetto.
-  Finché manca, un paragrafo `exact` fuori griglia viene centrato a torto: L5-143.
+- **L-GRIDSPACE, i caratteri** (`linesAndChars`): ogni carattere dell'Asia orientale si allarga di `charSpace × 20 / 4096` twip,
+  troncati; un valore negativo si arrotonda verso il basso. Il testo latino non cambia e il corpo del testo non conta.
+- **L-GRIDOFF** (`w:snapToGrid="0"` nel paragrafo o nel suo stile, vince il paragrafo): fuori dalla griglia, righe e caratteri,
+  come se la sezione non l'avesse. Nel run non ha effetto.
+- Griglia e spazio dei caratteri valgono nel corpo e nelle celle; testate, piè di pagina, note e caselle non li leggono.
+
+Evidenza: `sonda634.py` 85 casi su 88, `sonda637.py` da 12 a 51 su 66. Test: `engine/tests/script_slot.rs`, `doc_grid.rs`.
+Documenti: L5-143, L4-133.
+
+**Lacune:** con `snapToChars` ogni carattere sta in una cella (da noi solo le righe seguono la griglia, e resta il motivo dichiarato);
+con un corpo di base di 10 pt i `charSpace` negativi si arrotondano un twip più in alto; insieme a `w:spacing` o `w:w` la somma
+può differire di un twip per carattere.
