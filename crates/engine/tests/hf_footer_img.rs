@@ -590,7 +590,8 @@ fn a_text_box_anchored_in_a_footer_cell_is_drawn() {
                 r#"<mc:Choice Requires="wps"><w:drawing><wp:anchor behindDoc="0" layoutInCell="1">"#,
                 r#"<wp:positionH relativeFrom="{}"><wp:posOffset>91440</wp:posOffset></wp:positionH>"#,
                 r#"<wp:positionV relativeFrom="{}"><wp:posOffset>38100</wp:posOffset></wp:positionV>"#,
-                r#"<wp:extent cx="914400" cy="457200"/><wp:wrapNone/><a:graphic><a:graphicData><wps:wsp>"#,
+                r#"<wp:extent cx="914400" cy="457200"/><wp:wrapNone/><a:graphic>"#,
+                r#"<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>"#,
                 r#"<wps:spPr><a:prstGeom prst="rect"/></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r>"#,
                 r#"<w:t>box</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>"#,
                 r#"</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>"#
@@ -628,5 +629,5 @@ fn a_text_box_anchored_in_a_footer_cell_is_drawn() {
     assert!((15_000..RHYTHM_TOP).contains(&y), "{y}");
     assert_eq!(seat("page", "paragraph"), (x, y));
     assert_eq!(seat("margin", "paragraph"), (720 + 144, y));
-    assert_eq!(seat("column", "margin"), (x, 720 + 60));
+    assert_eq!(seat("column", "margin"), (x, 1440 + 60));
 }

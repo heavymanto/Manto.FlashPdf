@@ -99,3 +99,15 @@ della cella; `layoutInCell="0"`.
 Le due misure valgono anche per le tabelle nei riquadri di testo (`sonda657.py`, 30 casi su 33).
 **Lacune:** il paragrafo che segue la tabella in un riquadro perde il suo spazio prima; riquadri
 ruotati (L5-211, dove la tabella resta fuori posto).
+
+## Riquadri di testo agganciati in una cella (L-HFCELLBOX, 31 dicembre 2026)
+
+Sonda `sonda665.py`, 27 casi su 36. Test: `engine/tests/hf_footer_img.rs`. Caso reale: L5-147 (il nome dell'azienda nella testata).
+
+- Il riquadro parte dal testo della sua cella e dalla cima del suo paragrafo, con i propri scostamenti; cresce col testo se lo dichiara.
+- Con `margin` in orizzontale parte dal margine sinistro della pagina; con `margin` o `page` in verticale dal margine superiore.
+- `page` in orizzontale parte dal testo della cella, come `column`.
+
+**Lacune:** il riquadro allineato con una parola chiave non si disegna (motivo dichiarato); quello che non lascia passare il testo
+(`wrapSquare`, `wrapTopAndBottom`) si disegna ma non sposta le righe della cella. Un riquadro che sporge a sinistra della cella tiene il
+testo con sé: LibreOffice lo stacca dal bordo, e quella stranezza non si copia.

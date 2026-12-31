@@ -8223,6 +8223,47 @@ impl HfTableInk {
         placed.collect()
     }
 
+    /// The text boxes of the cells with the table's origin at
+    /// `(left_tw, top_tw)` (L-HFCELLBOX, R-33): in the cell of their anchor,
+    /// or on the text of the page when they are measured from the margin.
+    fn textboxes(
+        &self,
+        left_tw: i32,
+        top_tw: i32,
+        page: &docx_model::PageSetup,
+    ) -> Vec<HfPartTextbox> {
+        use docx_model::TextboxRelative::{Margin, Page};
+        let boxes = self.1.iter().filter(|(shape, _)| shape.image.is_none());
+        let placed = boxes.map(|(shape, origin_tw)| {
+            let position = &shape.position;
+            let origin_x = match position.h_relative {
+                Margin => page.margins.left.get(),
+                _ => left_tw + shape.column_left_rel_tw,
+            };
+            let origin_y = match position.v_relative {
+                Margin | Page => page.margins.top.get().abs(),
+                _ => top_tw + origin_tw,
+            };
+            HfPartTextbox {
+                x_tw: origin_x + position.left_tw,
+                y_tw: origin_y + position.top_tw,
+                width_tw: position.width_tw,
+                height_tw: position.height_tw,
+                fill: shape.fill,
+                stroke: shape.stroke,
+                stroke_width_tw: shape.stroke_width_tw,
+                dash: stroke_dash(position.line_dash.as_deref(), shape.stroke_width_tw),
+                corner_radius_tw: corner_radius_tw(position),
+                inset_left_tw: position.inset_left_tw,
+                inset_right_tw: position.inset_right_tw,
+                lines: shape.lines.clone(),
+                variant: HfSlotVariant::Default,
+                page: None,
+            }
+        });
+        placed.collect()
+    }
+
     /// The same ink with the table's origin at `(left_tw, top_tw)`.
     fn at(self, left_tw: i32, top_tw: i32) -> RenderTable {
         moved_table(self.0, left_tw, top_tw)
@@ -8466,9 +8507,10 @@ fn flatten_hf_table(
         }
         // L-HFCELLIMG (R-33): whatever the file measures a picture from, it
         // hangs from the first line of its paragraph and from the text of
-        // its cell, or from the edge of the cell for a page offset.
+        // its cell, or from the edge of the cell for a page offset. A text
+        // box has the same seat (L-HFCELLBOX).
         for shape in &composed.cell_shapes {
-            if shape.row != rows.len() || shape.image.is_none() {
+            if shape.row != rows.len() || shape.freeform.is_some() {
                 continue;
             }
             let host = cell_lines.get(shape.cell).and_then(|lines| {
@@ -8480,7 +8522,9 @@ fn flatten_hf_table(
                 let metrics = hf_effective_metrics(&host.line_rule, &host.flow_lines[*line]);
                 let mut shape = shape.clone();
                 shape.column_left_rel_tw += composed.left_offset_tw;
-                if shape.position.h_relative == docx_model::TextboxRelative::Page {
+                if shape.image.is_some()
+                    && shape.position.h_relative == docx_model::TextboxRelative::Page
+                {
                     let margins = &composed.resolution.cell_margins;
                     shape.column_left_rel_tw -= margins.left.get();
                 }
@@ -9847,6 +9891,7 @@ fn compose_hf_lines(
             StackUnit::Table(group) => {
                 let left_tw = page.margins.left.get();
                 floats_page.extend(group.ink.pictures(left_tw, baselines[j]));
+                textboxes_page.extend(group.ink.textboxes(left_tw, baselines[j], page));
                 let mut ink = Some(group.ink.at(left_tw, baselines[j]));
                 for entry in group.entries {
                     placed.push(HfLine {
@@ -9968,6 +10013,7 @@ fn compose_hf_lines(
         };
         let table_top = top + tblp_y;
         floats_page.extend(ink.pictures(page.margins.left.get(), table_top));
+        textboxes_page.extend(ink.textboxes(page.margins.left.get(), table_top, page));
         let mut painted = Some(ink.at(page.margins.left.get(), table_top));
         for entry in entries {
             placed.push(HfLine {
