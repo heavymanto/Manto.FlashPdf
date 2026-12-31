@@ -14781,11 +14781,20 @@ impl Walk<'_> {
                 // L-POSITION (R-04): `w:position` wins over it and moves
                 // the line box too.
                 let metrics = table.face_metrics(font_index);
-                let raise_tw = raise_tw(&props, size_pt, metrics.hhea, metrics.units_per_em);
-                let placement = props
-                    .vert_align
-                    .filter(|_| raise_tw == 0)
-                    .map(|kind| vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind));
+                let raise_tw = raise_tw(
+                    &props,
+                    size_pt,
+                    table.raise_box(font_index),
+                    metrics.units_per_em,
+                );
+                let placement = props.vert_align.filter(|_| raise_tw == 0).map(|kind| {
+                    vert_align_run(
+                        size_pt,
+                        table.raise_box(font_index),
+                        metrics.units_per_em,
+                        kind,
+                    )
+                });
                 let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
                 // T12e (K1/T1): the kern consumption is boolean on
                 // val > 0 (the golden ignores the ECMA half-point
@@ -15022,11 +15031,20 @@ impl Walk<'_> {
             props.italic.unwrap_or(false),
         )?;
         let metrics = table.face_metrics(font_index);
-        let raise_tw = raise_tw(&props, size_pt, metrics.hhea, metrics.units_per_em);
-        let placement = props
-            .vert_align
-            .filter(|_| raise_tw == 0)
-            .map(|kind| vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind));
+        let raise_tw = raise_tw(
+            &props,
+            size_pt,
+            table.raise_box(font_index),
+            metrics.units_per_em,
+        );
+        let placement = props.vert_align.filter(|_| raise_tw == 0).map(|kind| {
+            vert_align_run(
+                size_pt,
+                table.raise_box(font_index),
+                metrics.units_per_em,
+                kind,
+            )
+        });
         let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
         let scale = shaping::text_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
         let glyph_scale = shaping::glyph_scale(&face, run_size_pt, props.text_scale.unwrap_or(100));
@@ -15578,7 +15596,7 @@ impl Walk<'_> {
         let raise_tw = raise_tw(
             &self.style_lowering(),
             size_pt,
-            metrics.hhea,
+            table.raise_box(font),
             metrics.units_per_em,
         );
         let shaped = self.shaper.shape(&[ShapeRun {
@@ -15921,7 +15939,7 @@ impl Walk<'_> {
             raise_tw(
                 &self.style_lowering(),
                 size_pt,
-                metrics.hhea,
+                table.raise_box(font_index),
                 metrics.units_per_em,
             )
         };
@@ -16348,6 +16366,21 @@ impl FontTable {
     /// The vertical metrics of the face behind a render font index.
     pub(crate) fn face_metrics(&self, index: usize) -> FontMetrics {
         self.metrics[index]
+    }
+
+    /// The box that moves a raised or lowered run: a font of East Asia
+    /// counts its ascent and its descent 1.27 times (L-CJKLINE, R-02).
+    fn raise_box(&self, index: usize) -> VMetrics {
+        let own = self.metrics[index].hhea;
+        if !script::declares_east_asian(&self.faces[index]) {
+            return own;
+        }
+        let taller = |units: i16| (f64::from(units) * 1.27).round() as i16;
+        VMetrics {
+            ascender: taller(own.ascender),
+            descender: taller(own.descender),
+            line_gap: own.line_gap,
+        }
     }
 
     /// The family that renders an eastAsia slot: the declared one when the
