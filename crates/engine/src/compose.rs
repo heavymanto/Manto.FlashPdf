@@ -12535,13 +12535,36 @@ fn snap_lines(lines: &mut [LineFlow], line_rule: &mut LineRule, pitch_tw: i32) {
         *line_rule = LineRule::Auto { line: 240 };
     }
     let rule = *line_rule;
+    if let LineRule::Exact { twips } = rule {
+        if lines.iter().all(|line| line.image_height_tw.is_none()) {
+            for line in lines {
+                center_exact_line(&mut line.metrics, twips);
+            }
+            // The lines are as tall as the rule wants already.
+            *line_rule = LineRule::Auto { line: 240 };
+        }
+        return;
+    }
     let floor_tw = match rule {
         LineRule::Auto { line } if line >= 240 => 0,
         // A minimum of zero leaves the grid (`sonda496.py`).
         LineRule::AtLeast { twips } if twips > 0 => twips,
         _ => return,
     };
-    for line in lines {
+    // What the multiple adds above a line of the given height.
+    let share_tw = |single_tw: i32| {
+        let flat = LineMetrics {
+            ascent_pt: 0.0,
+            ambient_ascent_pt: 0.0,
+            descent_pt: 0.0,
+            single_tw,
+            blank_single_tw: 0,
+        };
+        line_advance_tw(&flat, &flat, &rule)
+    };
+    // What the grid adds to the share of each line but the first.
+    let mut wider_tw = vec![0; lines.len()];
+    for (line, wider_tw) in lines.iter_mut().zip(&mut wider_tw) {
         let starts_with_image = line.image_height_tw.is_some();
         let metrics = &mut line.metrics;
         if starts_with_image {
@@ -12563,7 +12586,28 @@ fn snap_lines(lines: &mut [LineFlow], line_rule: &mut LineRule, pitch_tw: i32) {
         metrics.ambient_ascent_pt += above_pt;
         metrics.descent_pt += f64::from(spare_tw - above_tw) / 20.0;
         metrics.single_tw = metrics.single_tw.max(floor_tw);
+        if matches!(rule, LineRule::Auto { .. }) {
+            *wider_tw = (share_tw(box_tw) - share_tw(metrics.single_tw)).max(0);
+        }
     }
+    // Between two lines the multiple reads the cells, below the last one
+    // the text (`sonda635.py`).
+    for (line, wider_tw) in lines.iter_mut().zip(wider_tw.into_iter().skip(1)) {
+        line.metrics.descent_pt += f64::from(wider_tw) / 20.0;
+    }
+}
+
+/// On the grid the text of an exact line is in the middle of its height
+/// (`sonda635.py`), not at 80% of it.
+fn center_exact_line(metrics: &mut LineMetrics, twips: i32) {
+    let natural_tw = round_twips(metrics.ascent_pt + metrics.descent_pt);
+    let above_tw = twips.saturating_sub(natural_tw).div_euclid(2);
+    let ascent_tw = round_twips(metrics.ascent_pt).saturating_add(above_tw);
+    metrics.ascent_pt = f64::from(ascent_tw) / 20.0;
+    metrics.ambient_ascent_pt = 0.0;
+    metrics.descent_pt = f64::from(twips.saturating_sub(ascent_tw)) / 20.0;
+    metrics.single_tw = twips;
+    metrics.blank_single_tw = 0;
 }
 
 /// A line that starts with an image grows to whole grid cells with the

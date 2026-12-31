@@ -402,19 +402,26 @@ fn handle_section_element(
             // entry conditioned on attributes.
             // L-GRIDLAW (T-GRID, `TMP\gridlaw\verbale.md`): a
             // `lines` grid snaps every body line to whole cells of
-            // `linePitch` twips - the pitch enters the section; the
-            // character-snapping forms keep the honest reason.
+            // `linePitch` twips - the pitch enters the section. The
+            // forms with characters hold the lines alike (R-37,
+            // `sonda633.py`); what they do to the characters keeps the
+            // honest reason.
             let kind = scanner.attribute(element, "w:type")?;
             let inert = kind.as_deref().is_none_or(|value| value == "default");
             if inert {
                 context.note_skipped("w:docGrid");
-            } else if kind.as_deref() == Some("lines") {
-                props.grid_line_pitch = scanner
-                    .attribute_u32(element, "w:linePitch")?
-                    .filter(|&p| p > 0);
-                context.note_skipped("w:docGrid");
             } else {
-                context.note_unsupported(feature_other("w:docGrid"));
+                let kind = kind.as_deref();
+                if matches!(kind, Some("lines" | "linesAndChars" | "snapToChars")) {
+                    props.grid_line_pitch = scanner
+                        .attribute_u32(element, "w:linePitch")?
+                        .filter(|&p| p > 0);
+                }
+                if kind == Some("lines") {
+                    context.note_skipped("w:docGrid");
+                } else {
+                    context.note_unsupported(feature_other("w:docGrid"));
+                }
             }
             scanner.skip_content(empty)?;
         }

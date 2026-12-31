@@ -94,3 +94,16 @@ fn active_docgrid_lines_enters_the_section_pitch() {
     );
     assert_eq!(document.sections[0].grid_line_pitch, Some(360));
 }
+
+#[test]
+fn a_character_grid_gives_its_pitch_and_keeps_its_reason() {
+    // R-37, `sonda633.py`: the lines are held alike, the characters are
+    // not set on the grid yet.
+    for kind in ["linesAndChars", "snapToChars"] {
+        let document = parse_body(&format!(
+            r#"<w:p/><w:sectPr><w:docGrid w:type="{kind}" w:linePitch="286" w:charSpace="400"/></w:sectPr>"#
+        ));
+        assert_eq!(document.sections[0].grid_line_pitch, Some(286), "{kind}");
+        assert!(has_docgrid_unsupported(&document), "{kind}");
+    }
+}
