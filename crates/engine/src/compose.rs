@@ -7367,8 +7367,9 @@ struct NoteNumbers {
 struct NoteFlowDraft<'a> {
     /// The entry id, as written in the part.
     id: i32,
-    /// The sequence text (fn decimal, en lowercaseRoman).
-    text: String,
+    /// The sequence text (fn decimal, en lowercaseRoman), or the mark of
+    /// the author.
+    mark: Vec<RunContent>,
     /// The entry's paragraphs, in order.
     paragraphs: &'a [Paragraph],
     /// The section of the paragraph carrying the first reference.
@@ -7408,12 +7409,29 @@ fn note_text(is_endnote: bool, counter: u32) -> String {
     out
 }
 
+/// The mark the author wrote behind the note reference at `at` of `run`
+/// (L-NOTECUSTOM, R-27); empty when the note takes its number.
+fn custom_note_mark(run: &Run, at: usize) -> Vec<RunContent> {
+    let follows = run.content[at + 1..].iter().take_while(|content| {
+        matches!(content, RunContent::Symbol { .. })
+            || matches!(content, RunContent::Text(text) if !text.is_empty())
+    });
+    match run.custom_note_mark {
+        true => follows.cloned().collect(),
+        false => Vec::new(),
+    }
+}
+
+/// One fn/en reference of the text: whether it names an endnote, the id and
+/// the mark of the author.
+type NoteReference = (bool, u32, Vec<RunContent>);
+
 /// The fn/en references of one run, hyperlink runs included (T21b).
-fn collect_note_refs(run: &Run, out: &mut Vec<(bool, u32)>) {
-    for content in &run.content {
+fn collect_note_refs(run: &Run, out: &mut Vec<NoteReference>) {
+    for (at, content) in run.content.iter().enumerate() {
         match content {
-            RunContent::FootnoteRef(id) => out.push((false, id.0)),
-            RunContent::EndnoteRef(id) => out.push((true, id.0)),
+            RunContent::FootnoteRef(id) => out.push((false, id.0, custom_note_mark(run, at))),
+            RunContent::EndnoteRef(id) => out.push((true, id.0, custom_note_mark(run, at))),
             RunContent::Hyperlink(link) => {
                 for nested in &link.runs {
                     collect_note_refs(nested, out);
@@ -7429,7 +7447,7 @@ fn collect_note_refs(run: &Run, out: &mut Vec<(bool, u32)>) {
 /// document order - the same order the cell composition consumes
 /// them, so the numbers the walk assigns here are the numbers the
 /// cell references render.
-fn table_note_refs(table: &Table, out: &mut Vec<(bool, u32)>) {
+fn table_note_refs(table: &Table, out: &mut Vec<NoteReference>) {
     for row in &table.rows {
         for cell in &row.cells {
             for block in &cell.content {
@@ -7483,7 +7501,7 @@ fn assign_note_numbers<'a>(
         // sits in.
         let restart_per_chapter = section.footnote_num_restart == FootnoteNumRestart::EachSection;
         for block in &section.body {
-            let refs: Vec<(bool, u32)> = match block {
+            let refs: Vec<NoteReference> = match block {
                 Block::Paragraph(paragraph) => {
                     if restart_per_chapter && styles.outline_level(paragraph) == Some(0) {
                         fn_counter = 0;
@@ -7504,7 +7522,7 @@ fn assign_note_numbers<'a>(
                 }
                 _ => continue,
             };
-            for (is_endnote, id) in refs {
+            for (is_endnote, id, mark) in refs {
                 let map = if is_endnote {
                     &mut numbers.endnote
                 } else {
@@ -7526,18 +7544,17 @@ fn assign_note_numbers<'a>(
                     continue;
                 };
                 let counter = if is_endnote {
-                    en_counter += 1;
-                    en_counter
+                    &mut en_counter
                 } else {
-                    fn_counter += 1;
-                    fn_counter
+                    &mut fn_counter
                 };
+                *counter += u32::from(mark.is_empty());
+                let text = note_text(is_endnote, *counter);
                 let flow = if is_endnote {
                     endnote_flows.len()
                 } else {
                     footnote_flows.len()
                 };
-                let text = note_text(is_endnote, counter);
                 map.insert(
                     id,
                     NoteNumber {
@@ -7547,7 +7564,10 @@ fn assign_note_numbers<'a>(
                 );
                 let draft = NoteFlowDraft {
                     id: entry.id,
-                    text,
+                    mark: match mark.is_empty() {
+                        true => vec![RunContent::Text(text)],
+                        false => mark,
+                    },
                     paragraphs: &entry.paragraphs,
                     section: section_index,
                 };
@@ -7687,7 +7707,7 @@ fn compose_note_flow(
             // never the run that carries it.
             let mark = Run {
                 style_id: mark_style.clone(),
-                content: vec![RunContent::Text(draft.text.clone())],
+                content: draft.mark.clone(),
                 ..Run::default()
             };
             if numbered {
@@ -17899,7 +17919,9 @@ fn segments_with<'a>(
         tabs_flow: bool,
         in_cell: bool,
     ) {
-        for content in &run.content {
+        // The note whose mark is the next text of the run (L-NOTECUSTOM).
+        let mut custom: Option<NoteMark> = None;
+        for (at, content) in run.content.iter().enumerate() {
             match content {
                 RunContent::Text(value) => {
                     out.last_mut()
@@ -17910,7 +17932,7 @@ fn segments_with<'a>(
                             text: value.clone(),
                             mirror: false,
                             tab: false,
-                            note: None,
+                            note: custom.take(),
                             image: None,
                             image_slot: None,
                             sym: None,
@@ -18061,7 +18083,7 @@ fn segments_with<'a>(
                                 ptab: None,
                                 sym: Some(family.clone()),
                                 mirror: false,
-                                note: None,
+                                note: custom.take(),
                                 image: None,
                                 image_slot: None,
                                 checkbox: None,
@@ -18164,7 +18186,10 @@ fn segments_with<'a>(
                 // and the notes themselves), renders nothing: the
                 // honest reasons own those.
                 RunContent::FootnoteRef(id) => {
-                    if let Some(number) = notes.and_then(|notes| notes.footnote.get(&id.0)) {
+                    let number = notes.and_then(|notes| notes.footnote.get(&id.0));
+                    if !custom_note_mark(run, at).is_empty() {
+                        custom = number.map(|number| NoteMark::Footnote(number.flow));
+                    } else if let Some(number) = number {
                         out.last_mut()
                             .expect("the first segment opens the list")
                             .chunks
@@ -18187,7 +18212,10 @@ fn segments_with<'a>(
                     }
                 }
                 RunContent::EndnoteRef(id) => {
-                    if let Some(number) = notes.and_then(|notes| notes.endnote.get(&id.0)) {
+                    let number = notes.and_then(|notes| notes.endnote.get(&id.0));
+                    if !custom_note_mark(run, at).is_empty() {
+                        custom = number.map(|_| NoteMark::Endnote);
+                    } else if let Some(number) = number {
                         out.last_mut()
                             .expect("the first segment opens the list")
                             .chunks
