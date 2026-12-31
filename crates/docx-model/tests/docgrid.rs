@@ -19,9 +19,8 @@
 //! attributes**. In its inert form - no `w:type`, or
 //! `w:type="default"` - the element is boilerplate Word writes in
 //! every sectPr and is skipped and counted like the other benign
-//! elements; with an active `w:type` (`lines`, `linesAndChars`,
-//! `snapToChars`) it stays `Feature::Other`, because a live line grid
-//! changes the layout and MantoFlashPdf does not model it (MVP).
+//! elements. An active `w:type` gives its pitch to the section (R-37);
+//! `snapToChars` alone stays `Feature::Other` for its character cells.
 //!
 //! Evidence behind the amendment (sonda `TMP/t14/passo0/
 //! docgrid-ab-report.txt`): all 102 corpus `w:docGrid` elements carry
@@ -96,14 +95,18 @@ fn active_docgrid_lines_enters_the_section_pitch() {
 }
 
 #[test]
-fn a_character_grid_gives_its_pitch_and_keeps_its_reason() {
-    // R-37, `sonda633.py`: the lines are held alike, the characters are
-    // not set on the grid yet.
-    for kind in ["linesAndChars", "snapToChars"] {
+fn a_character_grid_gives_its_pitch_and_its_space() {
+    // R-37, `sonda633.py`: both forms hold the lines; the seats of
+    // `snapToChars` are not modeled and keep their reason.
+    for (kind, space, unsupported) in [
+        ("linesAndChars", Some(-400), false),
+        ("snapToChars", None, true),
+    ] {
         let document = parse_body(&format!(
-            r#"<w:p/><w:sectPr><w:docGrid w:type="{kind}" w:linePitch="286" w:charSpace="400"/></w:sectPr>"#
+            r#"<w:p/><w:sectPr><w:docGrid w:type="{kind}" w:linePitch="286" w:charSpace="-400"/></w:sectPr>"#
         ));
         assert_eq!(document.sections[0].grid_line_pitch, Some(286), "{kind}");
-        assert!(has_docgrid_unsupported(&document), "{kind}");
+        assert_eq!(document.sections[0].grid_char_space, space, "{kind}");
+        assert_eq!(has_docgrid_unsupported(&document), unsupported, "{kind}");
     }
 }

@@ -233,6 +233,9 @@ pub struct Section {
     /// (the inert form, the boilerplate of every Word sectPr). The
     /// pitch belongs to the section, as `column_count` does.
     pub grid_line_pitch: Option<u32>,
+    /// `w:charSpace` of a `linesAndChars` grid (I-02 amendment, R-37), in
+    /// 4096ths of a point: what each East Asian character takes more.
+    pub grid_char_space: Option<i32>,
     /// The line numbering of `w:lnNumType` (C3a, G3, law L-LN):
     /// `None` leaves the section unnumbered. The declaration
     /// numbers every placed body line (empty lines included,

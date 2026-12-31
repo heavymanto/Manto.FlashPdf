@@ -117,6 +117,7 @@ pub(crate) struct CascadeParagraph {
     pub spacing_after: Option<Twips>,
     pub indent: Option<Indent>,
     pub contextual_spacing: Option<bool>,
+    pub snap_to_grid: Option<bool>,
     pub suppress_auto_hyphens: Option<bool>,
     pub page_break_before: Option<bool>,
     pub keep_with_next: Option<bool>,
@@ -186,6 +187,7 @@ impl CascadeParagraph {
         self.spacing_after = higher.spacing_after.or(self.spacing_after);
         self.indent = merged_indent(higher.indent, self.indent);
         self.contextual_spacing = higher.contextual_spacing.or(self.contextual_spacing);
+        self.snap_to_grid = higher.snap_to_grid.or(self.snap_to_grid);
         self.suppress_auto_hyphens = higher.suppress_auto_hyphens.or(self.suppress_auto_hyphens);
         self.page_break_before = higher.page_break_before.or(self.page_break_before);
         self.keep_with_next = higher.keep_with_next.or(self.keep_with_next);
@@ -248,6 +250,7 @@ impl CascadeParagraph {
             // explicit off suppressing a style-declared on, the
             // L5-178 [89]/[91] shape; absent inherits the chain).
             contextual_spacing: direct.contextual_spacing.or(self.contextual_spacing),
+            snap_to_grid: direct.snap_to_grid.or(self.snap_to_grid),
             suppress_auto_hyphens: direct.suppress_auto_hyphens.or(self.suppress_auto_hyphens),
             // G3 (law L-PBB-DIRECT, `TMP\g3\diag-c8\verbale.md`
             // par. 1): `w:pageBreakBefore` is a VALUE - the direct

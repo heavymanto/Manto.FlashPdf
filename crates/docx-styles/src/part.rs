@@ -405,6 +405,10 @@ fn parse_ppr(
                         paragraph.suppress_auto_hyphens = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
+                    "w:snapToGrid" => {
+                        paragraph.snap_to_grid = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:contextualSpacing" => {
                         paragraph.contextual_spacing = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;

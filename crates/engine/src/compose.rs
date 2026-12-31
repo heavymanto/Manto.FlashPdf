@@ -34,7 +34,7 @@
 //! and fills are pure geometry here, the cell text lands in the
 //! page lines and its fonts merge into the render table.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
@@ -3700,6 +3700,8 @@ pub struct ComposedCellParagraph {
     /// `w:keepNext` (resolved): on the first paragraph of a row it
     /// chains the row to the next one (law L-ROWCHAIN).
     pub keep_with_next: bool,
+    /// The document grid leaves the paragraph alone (`w:snapToGrid`, R-37).
+    pub off_grid: bool,
     /// Line spacing rule of the paragraph (R-02, resolved through
     /// the L7 underlay).
     pub line_rule: LineRule,
@@ -3890,6 +3892,8 @@ pub(crate) fn compose_document(
     cell_fonts.load_embedded(package);
     table.balanced_spaces = document.balance_space_width;
     cell_fonts.balanced_spaces = document.balance_space_width;
+    // The paragraphs off the document grid (R-37).
+    let mut off_grid = HashSet::new();
     table.hyphenation = document.auto_hyphenation;
     cell_fonts.hyphenation = document.auto_hyphenation;
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
@@ -4115,6 +4119,7 @@ pub(crate) fn compose_document(
                         default_tab_stop: document.default_tab_stop,
                         html_space: HtmlSpace::of(document),
                     };
+                    cell_fonts.grid_char_tw = grid_char_tw(section.grid_char_space);
                     let table_index = compose_table(
                         docx_table,
                         section_index,
@@ -4417,6 +4422,11 @@ pub(crate) fn compose_document(
                 // L-NBSPGLUE (re-diagnosis): the document's mode gate.
                 glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
                 italic_room: document.compatibility_mode.is_some_and(|mode| mode >= 15),
+                grid_char_tw: if resolved.snap_to_grid == Some(false) {
+                    0
+                } else {
+                    grid_char_tw(section.grid_char_space)
+                },
             };
 
             // T16c/T28i: the numbering of this paragraph - the
@@ -6142,6 +6152,9 @@ pub(crate) fn compose_document(
                 html_space_tw,
                 paragraphs.last().zip(list_auto),
             ));
+            if resolved.snap_to_grid == Some(false) {
+                off_grid.insert(paragraphs.len());
+            }
             paragraphs.push(para_flow);
             lines.push(placed_lines);
             // T22d: collect anchored images from this paragraph
@@ -6518,51 +6531,55 @@ pub(crate) fn compose_document(
     Ok(WalkOutput {
         beside,
         page_wraps,
-        layout: snap_to_grid(LayoutDocument {
-            sections,
-            // T21b: the note vocabulary - the flows whose paragraphs
-            // live at the tail of `paragraphs`, and the line-level
-            // references that bind each footnote to the page of its
-            // reference (law L1). The endnote flows place in flow
-            // after the last body block (law L7); the footnote
-            // stacks bottom-anchor on their reference's page (law
-            // L2).
-            notes: Notes {
-                start: notes_start,
-                footnotes: footnote_flows,
-                endnotes: endnote_flows,
-                refs: note_refs,
-                separator_tw,
+        layout: snap_to_grid(
+            &off_grid,
+            &tables,
+            LayoutDocument {
+                sections,
+                // T21b: the note vocabulary - the flows whose paragraphs
+                // live at the tail of `paragraphs`, and the line-level
+                // references that bind each footnote to the page of its
+                // reference (law L1). The endnote flows place in flow
+                // after the last body block (law L7); the footnote
+                // stacks bottom-anchor on their reference's page (law
+                // L2).
+                notes: Notes {
+                    start: notes_start,
+                    footnotes: footnote_flows,
+                    endnotes: endnote_flows,
+                    refs: note_refs,
+                    separator_tw,
+                },
+                paragraphs,
+                tables: layout_tables,
+                blocks,
+                anchored_images: all_anchored_images.clone(),
+                textboxes: all_textboxes,
+                // G3 (law L-VLINE-WRAP, lotto 25): the `v:line`
+                // stroke-box barriers (the L-WPS3 textbox's twin).
+                vml_lines: all_vml_lines,
+                // G3 (lotto 30, law L-VMFREEFORM): the painted
+                // freeforms, stably z-sorted (probe E: the top-level
+                // shapes in ascending z; the members ride their group's
+                // z in document order, probe D).
+                freeforms: {
+                    let mut freeforms = all_freeforms;
+                    freeforms.sort_by_key(|freeform| freeform.position.z_index);
+                    freeforms
+                },
+                // C3c (G3, law L-TFPUSH): the paragraphs the walker
+                // anchors below a preceding top-level float's exit.
+                float_push,
+                // G3 (law L-SECTMARK-COALESCE): the mark-only paragraphs.
+                mark_only,
+                empty_box_hosts,
+                line_drops,
+                // G3 (law L-SPACINGSUM): the settings flag - the
+                // boundary step sums after+before instead of the max.
+                spacing_sum: document.do_not_use_html_paragraph_auto_spacing,
+                web_view: document.web_view,
             },
-            paragraphs,
-            tables: layout_tables,
-            blocks,
-            anchored_images: all_anchored_images.clone(),
-            textboxes: all_textboxes,
-            // G3 (law L-VLINE-WRAP, lotto 25): the `v:line`
-            // stroke-box barriers (the L-WPS3 textbox's twin).
-            vml_lines: all_vml_lines,
-            // G3 (lotto 30, law L-VMFREEFORM): the painted
-            // freeforms, stably z-sorted (probe E: the top-level
-            // shapes in ascending z; the members ride their group's
-            // z in document order, probe D).
-            freeforms: {
-                let mut freeforms = all_freeforms;
-                freeforms.sort_by_key(|freeform| freeform.position.z_index);
-                freeforms
-            },
-            // C3c (G3, law L-TFPUSH): the paragraphs the walker
-            // anchors below a preceding top-level float's exit.
-            float_push,
-            // G3 (law L-SECTMARK-COALESCE): the mark-only paragraphs.
-            mark_only,
-            empty_box_hosts,
-            line_drops,
-            // G3 (law L-SPACINGSUM): the settings flag - the
-            // boundary step sums after+before instead of the max.
-            spacing_sum: document.do_not_use_html_paragraph_auto_spacing,
-            web_view: document.web_view,
-        }),
+        ),
         lines,
         section_sizes,
         fonts: table,
@@ -7626,6 +7643,7 @@ fn compose_note_flow(
             in_cell: false,
             glue_modern,
             italic_room,
+            grid_char_tw: 0,
         };
         let walk = walk_of(&cloned);
 
@@ -8927,6 +8945,7 @@ fn compose_hf_lines(
             // the document's compatibility-mode gate.
             glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
             italic_room: document.compatibility_mode.is_some_and(|mode| mode >= 15),
+            grid_char_tw: 0,
         };
 
         // T27b: a math zone in a part does not compose (the T27a
@@ -10430,7 +10449,7 @@ fn upward_anchor(
     flow.box_width_tw = seat.width_tw;
     flow.image_height_tw = None;
     Some(ComposedCellParagraph {
-        // An exact rule: the document grid leaves it alone.
+        off_grid: true,
         line_rule: LineRule::Exact { twips: height_tw },
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -12503,25 +12522,34 @@ fn number_start(
 
 /// Puts the lines of the sections with a document grid on it (law
 /// L-GRIDBOX, R-37), and turns the grid off for the paginator.
-fn snap_to_grid(mut layout: LayoutDocument) -> LayoutDocument {
+/// The paragraphs of `off_grid` and the ones of the cells that say so stay
+/// off it (`sonda637.py`).
+fn snap_to_grid(
+    off_grid: &HashSet<usize>,
+    tables: &[ComposedTable],
+    mut layout: LayoutDocument,
+) -> LayoutDocument {
     let pitches: Vec<Option<i32>> = layout
         .sections
         .iter_mut()
         .map(|section| section.grid_line_pitch_tw.take().filter(|pitch| *pitch > 0))
         .collect();
     let pitch_of = |section: usize| pitches.get(section).copied().flatten();
-    for paragraph in &mut layout.paragraphs {
-        if let Some(pitch) = pitch_of(paragraph.section) {
+    for (index, paragraph) in layout.paragraphs.iter_mut().enumerate() {
+        if let Some(pitch) = pitch_of(paragraph.section).filter(|_| !off_grid.contains(&index)) {
             snap_lines(&mut paragraph.lines, &mut paragraph.line_rule, pitch);
         }
     }
-    for table in &mut layout.tables {
-        if let Some(pitch) = pitch_of(table.section) {
-            for row in &mut table.rows {
-                for paragraph in row.cells.iter_mut().flat_map(|cell| &mut cell.paragraphs) {
-                    snap_lines(&mut paragraph.lines, &mut paragraph.line_rule, pitch);
-                }
-            }
+    for (table, composed) in layout.tables.iter_mut().zip(tables) {
+        let Some(pitch) = pitch_of(table.section) else {
+            continue;
+        };
+        let own = composed.rows.iter().flat_map(|row| &row.cells);
+        let own = own.flat_map(|cell| &cell.paragraphs);
+        let cells = table.rows.iter_mut().flat_map(|row| &mut row.cells);
+        let paragraphs = cells.flat_map(|cell| &mut cell.paragraphs);
+        for (paragraph, _) in paragraphs.zip(own).filter(|(_, own)| !own.off_grid) {
+            snap_lines(&mut paragraph.lines, &mut paragraph.line_rule, pitch);
         }
     }
     layout
@@ -12744,6 +12772,11 @@ fn compose_cell_paragraph(
         // L-NBSPGLUE (re-diagnosis): the document's mode gate.
         glue_modern: ctx.glue_modern,
         italic_room: ctx.cell_compression,
+        grid_char_tw: if resolved.snap_to_grid == Some(false) {
+            0
+        } else {
+            ctx.fonts.grid_char_tw
+        },
     };
 
     let fonts = &mut *ctx.fonts;
@@ -13644,6 +13677,7 @@ fn compose_cell_paragraph(
     let list = settle_list_terms(&mut auto, &paragraph.props, &resolved, html_tw, upper);
     let composed = ComposedCellParagraph {
         keep_with_next: resolved.keep_with_next,
+        off_grid: resolved.snap_to_grid == Some(false),
         line_rule: rule,
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
@@ -14077,6 +14111,9 @@ struct Walk<'a> {
     /// L-SLANTFIT (R-03): an explicit compatibility mode of 15 or more -
     /// a line that ends in italic keeps its room.
     italic_room: bool,
+    /// What the document grid adds to each East Asian character of this
+    /// paragraph, in twips (R-37). Zero in the parts, notes and boxes.
+    grid_char_tw: i32,
 }
 
 /// Whether the run draws an underline: `none` is declared off (R-01 D8).
@@ -14576,6 +14613,12 @@ impl Walk<'_> {
                 // T12e (K1/T1): the kern consumption is boolean on
                 // val > 0 (the golden ignores the ECMA half-point
                 // threshold); the tracking law is val/20 pt per glyph.
+                // The document grid widens the East Asian text (R-37).
+                let grid_char_tw = if class == script::ScriptClass::EastAsia {
+                    self.grid_char_tw
+                } else {
+                    0
+                };
                 // DOCX-NEW causa 10 (law L-SMALLCAPS): the small-caps run
                 // uppercases with the originally-lowercase letters at
                 // 0.8x the run size and the originally-uppercase letters
@@ -14633,7 +14676,9 @@ impl Walk<'_> {
                             face: face.clone(),
                             size_pt: segment_size,
                             kern: props.kern.is_some_and(|value| value > 0),
-                            tracking_pt: f64::from(tracking_tw(&props, segment_size)) / 20.0,
+                            tracking_pt: f64::from(
+                                tracking_tw(&props, segment_size) + grid_char_tw,
+                            ) / 20.0,
                             scale_percent: props.text_scale.unwrap_or(100),
                             advance_tw: None,
                             raise_tw,
@@ -14665,7 +14710,7 @@ impl Walk<'_> {
                             baseline_offset_tw: placement
                                 .map_or(raise_tw, |placed| placed.baseline_offset_tw),
                             units_per_em: table.face_metrics(font_index).units_per_em,
-                            tracking_tw: tracking_tw(&props, segment_size),
+                            tracking_tw: tracking_tw(&props, segment_size) + grid_char_tw,
                             revision,
                             scale,
                             zero_ink,
@@ -14734,7 +14779,7 @@ impl Walk<'_> {
                     face,
                     size_pt: run_size_pt,
                     kern: props.kern.is_some_and(|value| value > 0),
-                    tracking_pt: f64::from(tracking_tw(&props, run_size_pt)) / 20.0,
+                    tracking_pt: f64::from(tracking_tw(&props, run_size_pt) + grid_char_tw) / 20.0,
                     scale_percent: props.text_scale.unwrap_or(100),
                     advance_tw: anchor.then_some(0),
                     raise_tw,
@@ -14767,7 +14812,7 @@ impl Walk<'_> {
                     baseline_offset_tw: placement
                         .map_or(raise_tw, |placed| placed.baseline_offset_tw),
                     units_per_em: table.face_metrics(font_index).units_per_em,
-                    tracking_tw: tracking_tw(&props, run_size_pt),
+                    tracking_tw: tracking_tw(&props, run_size_pt) + grid_char_tw,
                     revision,
                     scale,
                     zero_ink,
@@ -16047,6 +16092,9 @@ pub(crate) struct FontTable {
     /// The spaces of an East Asian font are half an em wide in this
     /// document (L-BALANCESPACE).
     balanced_spaces: bool,
+    /// What the grid of the section adds to the East Asian characters of
+    /// the cells being composed, in twips (R-37).
+    grid_char_tw: i32,
     /// The automatic division of words the document asks for
     /// (L-HYPHENATE).
     hyphenation: Option<docx_model::AutoHyphenation>,
@@ -16076,6 +16124,7 @@ impl FontTable {
             widths: Vec::new(),
             embedded: HashMap::new(),
             balanced_spaces: false,
+            grid_char_tw: 0,
             hyphenation: None,
             symbol_face: None,
             pictures: HashMap::new(),
@@ -16960,6 +17009,16 @@ fn balanced_parts(text: &str) -> Vec<(String, bool)> {
         }
     }
     parts
+}
+
+/// What `w:charSpace` adds to each East Asian character, in twips: it is in
+/// 4096ths of a point, cut to the twip below; a negative one is allowed a
+/// hundredth of a twip (R-37, `sonda634.py`).
+fn grid_char_tw(char_space: Option<i32>) -> i32 {
+    let space = i64::from(char_space.unwrap_or(0));
+    let slack = if space < 0 { 41 } else { 0 };
+    let tw = (space * 20 + slack).div_euclid(4096);
+    tw.clamp(-31_680, 31_680) as i32
 }
 
 /// The tracking of a run of `size_pt` points: a negative one takes a sixth
@@ -20204,6 +20263,7 @@ fn default_line_tw(
         in_cell: false,
         glue_modern: false,
         italic_room: false,
+        grid_char_tw: 0,
     };
     walk.style_single_tw(table)
 }
@@ -21966,6 +22026,7 @@ fn compose_textbox_paragraph(
         in_cell: false,
         glue_modern,
         italic_room,
+        grid_char_tw: 0,
     };
 
     let NumberStart {

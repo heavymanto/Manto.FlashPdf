@@ -235,6 +235,19 @@ fn assert_advances(composed: &engine::Composed, expected: &[f64]) {
     }
 }
 
+/// [`assert_advances`] to two thousandths of the 11 pt size: an advance
+/// with tracking is set in whole thousandths.
+fn assert_close(composed: &engine::Composed, expected: &[f64]) {
+    let actual = advances(composed);
+    assert_eq!(actual.len(), expected.len(), "one advance per glyph");
+    for (actual, expected) in actual.iter().zip(expected) {
+        assert!(
+            (actual - expected).abs() <= 0.022,
+            "{actual} (expected {expected})"
+        );
+    }
+}
+
 /// The glyph advances a probe face renders for `characters` at
 /// `size_pt` (the fixture arithmetic of the assertions).
 fn at(units: u16, size_pt: f64) -> f64 {
@@ -286,13 +299,18 @@ fn a_character_grid_widens_the_east_asian_text() {
         (400, 1.0),
         (410, 2.0),
         (4096, 20.0),
+        (-1, 0.0),
+        (-205, -1.0),
         (-400, -2.0),
+        (-410, -2.0),
     ] {
         let composed = compose_on_grid(&dir, char_space, &text);
         let wide = at(800, 11.0) + tw / 20.0;
         let latin = at(500, 11.0);
         assert_eq!(composed.decision, FallbackDecision::Convert, "{char_space}");
-        assert_advances(&composed, &[wide, wide, latin, latin]);
+        // A negative one spares the last glyph (L-TRACKEND, R-03).
+        let last = if tw < 0.0 { at(800, 11.0) } else { wide };
+        assert_close(&composed, &[wide, last, latin, latin]);
     }
     let table = |content: &str| {
         format!(
@@ -306,7 +324,7 @@ fn a_character_grid_widens_the_east_asian_text() {
     };
     let wide = at(800, 11.0) + 1.0;
     let one = paragraph(slots, "", "移");
-    assert_advances(&compose_on_grid(&dir, 4096, &table(&one)), &[wide]);
+    assert_close(&compose_on_grid(&dir, 4096, &table(&one)), &[wide]);
     // A paragraph off the grid keeps its characters too (`sonda637.py`).
     let off = one.replacen(
         "<w:p>",

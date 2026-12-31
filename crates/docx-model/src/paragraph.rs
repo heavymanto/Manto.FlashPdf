@@ -118,6 +118,9 @@ pub struct ParagraphProps {
     /// a style-declared on; `None` (absent) inherits the chain. The
     /// engine normalizes the merged flag (`unwrap_or(false)`).
     pub contextual_spacing: Option<bool>,
+    /// `w:snapToGrid` (I-02 amendment, R-37): an explicit off takes the
+    /// paragraph off the document grid; `None` inherits the chain.
+    pub snap_to_grid: Option<bool>,
     /// `w:suppressAutoHyphens` (law L-HYPHENATE, R-47).
     pub suppress_auto_hyphens: Option<bool>,
     /// Force the paragraph onto a new page. `None` = inherit from
