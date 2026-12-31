@@ -16191,9 +16191,7 @@ impl FontTable {
         let mut effective = family;
         if !self.embedded.contains_key(family) {
             let resolved = store.resolve(family);
-            let missing = script::always_substituted(family)
-                || resolved.class.is_some()
-                || resolved.origin == fonts::FontOrigin::LastResort;
+            let missing = script::always_substituted(family) || script::is_missing(&resolved);
             let substitute = script::east_asian_substitute(family);
             if missing && !store.resolves_to_last_resort(substitute) {
                 effective = substitute;
@@ -16207,10 +16205,8 @@ impl FontTable {
     /// The effective family of an upright cs slot: a missing one has its
     /// own substitutes (law L-CTLSUB, R-10).
     fn complex_family(&self, store: &FontStore, family: &str) -> String {
-        let missing = !self.embedded.contains_key(family) && {
-            let resolved = store.resolve(family);
-            resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort
-        };
+        let missing =
+            !self.embedded.contains_key(family) && { script::is_missing(&store.resolve(family)) };
         if missing && !store.resolves_to_last_resort(script::CTL_DEFAULT_FAMILY) {
             script::CTL_DEFAULT_FAMILY.to_string()
         } else {
