@@ -336,6 +336,39 @@ fn a_character_grid_widens_the_east_asian_text() {
 }
 
 #[test]
+fn a_character_grid_cuts_each_width_to_the_twip() {
+    // R-37, `sonda638.py`: 797 thousandths of 220 twips are 175.34. On the
+    // grid each character counts 175 plus its space, so ten of them fill
+    // 1760 twips, where the plain sum needs 1764.
+    let dir = TempDir::new("chargrid-fit");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    let face = FaceSpec {
+        family: "ProbeEA".to_string(),
+        subfamily: "Regular".to_string(),
+        ..FaceSpec::probe()
+    }
+    .with_glyph(CJK, 797);
+    dir.write("ProbeEA.ttf", &ttf(&face));
+    let slots = r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA""#;
+    let lines = |width: i32| {
+        // The page leaves 10466 twips.
+        let indent = format!(
+            r#"<w:p><w:pPr><w:ind w:right="{}"/></w:pPr>"#,
+            10466 - width
+        );
+        let text = paragraph(slots, "", "移移移移移移移移移移").replacen("<w:p>", &indent, 1);
+        let composed = compose_on_grid(&dir, 400, &text);
+        let page = &composed.document.pages[0];
+        page.lines
+            .iter()
+            .filter(|line| !line.runs.is_empty())
+            .count()
+    };
+    assert_eq!(lines(1760), 1);
+    assert_eq!(lines(1759), 2);
+}
+
+#[test]
 fn ctl_resolves_the_cs_slot() {
     // The L5-174/L5-176 law: the Arabic text reads the `w:cs` slot
     // (700 units = 7.7 at 11 pt), the Latin keeps the ascii face.
