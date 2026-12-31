@@ -4966,6 +4966,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
     let mut section_page_top = false;
     // L-BREAKSPACE (R-40): the space its first paragraph keeps there.
     let mut section_before = 0;
+    // The section mark that found no room and never places.
+    let mut lost_mark: Option<LastUnit> = None;
     // T20a, law L5: the page under construction is the first
     // page of `current_section` - the clamp lifts there under
     // `title_page` (law L2). True at the start (section 0's
@@ -5262,7 +5264,12 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             // carries the new section's style.
                             page_section = current_section;
                             first_page_of_section = true;
-                            section_before = section_before_tw(doc, &blocks[..bi], last, para);
+                            section_before = section_before_tw(
+                                doc,
+                                &blocks[..bi],
+                                last.or(lost_mark.take()),
+                                para,
+                            );
                             last = None;
                             section_page_top = true;
                         }
@@ -6419,6 +6426,12 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             &mut notes,
                         );
                         last = None;
+                        // Its space after still counts for the next section.
+                        lost_mark = Some(LastUnit::Para {
+                            paragraph: pi,
+                            line: 0,
+                            baseline_tw: 0,
+                        });
                         // The mark never places: `moved` stays None,
                         // the walk advances past this block and the
                         // section change owns the page break.
