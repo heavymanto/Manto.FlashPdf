@@ -129,6 +129,7 @@ fn run_carries_formatting() {
         style_id: Some("Emphasis".to_owned()),
         revision: None,
         hidden: false,
+        custom_note_mark: false,
         opens_portion: false,
         run_in: false,
         props: RunProps {
@@ -211,6 +212,7 @@ fn run_content_covers_the_contract_kinds() {
                 style_id: None,
                 revision: None,
                 hidden: false,
+                custom_note_mark: false,
                 opens_portion: false,
                 run_in: false,
                 props: RunProps::default(),
@@ -436,6 +438,7 @@ fn full_document_assembles() {
                         style_id: None,
                         revision: None,
                         hidden: false,
+                        custom_note_mark: false,
                         opens_portion: false,
                         run_in: false,
                         props: RunProps::default(),

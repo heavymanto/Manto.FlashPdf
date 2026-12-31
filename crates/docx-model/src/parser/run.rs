@@ -336,11 +336,15 @@ pub(crate) fn parse_run(
                     // until T21b renders the note areas.
                     "w:footnoteReference" => {
                         let id = scanner.attribute_u32(&element, "w:id")?.unwrap_or_default();
+                        let custom = scanner.attribute(&element, "w:customMarkFollows")?;
+                        run.custom_note_mark |= vml_on_off(custom.as_deref(), false);
                         run.content.push(RunContent::FootnoteRef(FootnoteId(id)));
                         scanner.skip_content(empty)?;
                     }
                     "w:endnoteReference" => {
                         let id = scanner.attribute_u32(&element, "w:id")?.unwrap_or_default();
+                        let custom = scanner.attribute(&element, "w:customMarkFollows")?;
+                        run.custom_note_mark |= vml_on_off(custom.as_deref(), false);
                         run.content.push(RunContent::EndnoteRef(FootnoteId(id)));
                         scanner.skip_content(empty)?;
                     }
