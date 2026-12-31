@@ -14134,10 +14134,12 @@ impl Walk<'_> {
     ) -> Result<ShapedText, EngineError> {
         let no_break: Vec<bool> = flags.iter().map(|flag| flag.no_break).collect();
         let opens: Vec<bool> = flags.iter().map(|flag| flag.opens).collect();
+        let grid: Vec<i32> = flags.iter().map(|flag| flag.grid_char_tw).collect();
         let shaped = self.shaper.shape_no_break(runs, blank_blocked, &no_break)?;
         let shaped = shaped
             .with_italic_room(self.italic_room)
-            .with_portions(&opens);
+            .with_portions(&opens)
+            .with_char_grid(&grid);
         let Some((rule, _)) = flags.iter().find_map(|flag| flag.hyphen) else {
             return Ok(shaped);
         };
@@ -14442,6 +14444,7 @@ impl Walk<'_> {
                     no_break: false,
                     opens,
                     hyphen: None,
+                    grid_char_tw: 0,
                 });
                 line_runs.push(LineRun {
                     font: font_index,
@@ -14676,9 +14679,7 @@ impl Walk<'_> {
                             face: face.clone(),
                             size_pt: segment_size,
                             kern: props.kern.is_some_and(|value| value > 0),
-                            tracking_pt: f64::from(
-                                tracking_tw(&props, segment_size) + grid_char_tw,
-                            ) / 20.0,
+                            tracking_pt: f64::from(tracking_tw(&props, segment_size)) / 20.0,
                             scale_percent: props.text_scale.unwrap_or(100),
                             advance_tw: None,
                             raise_tw,
@@ -14697,6 +14698,7 @@ impl Walk<'_> {
                             no_break: chunk.no_break_hyphen,
                             opens: std::mem::take(&mut opens),
                             hyphen: None,
+                            grid_char_tw,
                         });
                         if chunk.field {
                             marks.fields.push(line_runs.len());
@@ -14779,7 +14781,7 @@ impl Walk<'_> {
                     face,
                     size_pt: run_size_pt,
                     kern: props.kern.is_some_and(|value| value > 0),
-                    tracking_pt: f64::from(tracking_tw(&props, run_size_pt) + grid_char_tw) / 20.0,
+                    tracking_pt: f64::from(tracking_tw(&props, run_size_pt)) / 20.0,
                     scale_percent: props.text_scale.unwrap_or(100),
                     advance_tw: anchor.then_some(0),
                     raise_tw,
@@ -14799,6 +14801,7 @@ impl Walk<'_> {
                     no_break: chunk.no_break_hyphen,
                     opens: std::mem::take(&mut opens),
                     hyphen,
+                    grid_char_tw,
                 });
                 if chunk.field {
                     marks.fields.push(line_runs.len());
@@ -17038,6 +17041,8 @@ struct RunFlags {
     /// The hyphen that divides the words of the run, when it may
     /// (L-HYPHENATE).
     hyphen: Option<(shaping::Hyphenation, shaping::HyphenMark)>,
+    /// What the document grid adds to each character (L-GRIDSPACE).
+    grid_char_tw: i32,
 }
 
 /// The output of [`Walk::runs`] (G3, law L-SDT-ROOM): the shaper

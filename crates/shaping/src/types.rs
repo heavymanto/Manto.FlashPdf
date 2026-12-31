@@ -200,6 +200,32 @@ impl ShapedText {
         self
     }
 
+    /// Widens the characters of each run by the space of the document grid,
+    /// in twips and in the order of the runs given to the shaper (I-05
+    /// amendment, law L-GRIDSPACE, R-37). Under it the reference cuts the
+    /// width of every character to the twip; a run of zero is left alone.
+    pub fn with_char_grid(mut self, extra_tw: &[i32]) -> Self {
+        if extra_tw.iter().all(|extra| *extra == 0) {
+            return self;
+        }
+        let mut before = 0.0;
+        let mut shift = 0.0;
+        for (index, glyph) in self.glyphs.iter().enumerate() {
+            let after = self.prefix[index + 1];
+            let source = self.runs[glyph.run].source;
+            let extra = extra_tw.get(source).copied().unwrap_or(0);
+            // The automatic space beside a letter is not the character's.
+            let own_tw = (after - before - glyph.script_gap_pt) * 20.0;
+            if extra != 0 && own_tw > 0.0 {
+                let seat_tw = (own_tw + 1e-6).floor() + f64::from(extra);
+                shift += (seat_tw - own_tw) / 20.0;
+            }
+            self.prefix[index + 1] = after + shift;
+            before = after;
+        }
+        self
+    }
+
     /// Gives the negative tracking back to the last glyph of a run whose
     /// formatting goes on into the next one (law L-TRACKEND, R-03).
     fn join_tracking(&mut self, opens: &[bool]) {

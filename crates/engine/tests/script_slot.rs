@@ -308,9 +308,7 @@ fn a_character_grid_widens_the_east_asian_text() {
         let wide = at(800, 11.0) + tw / 20.0;
         let latin = at(500, 11.0);
         assert_eq!(composed.decision, FallbackDecision::Convert, "{char_space}");
-        // A negative one spares the last glyph (L-TRACKEND, R-03).
-        let last = if tw < 0.0 { at(800, 11.0) } else { wide };
-        assert_close(&composed, &[wide, last, latin, latin]);
+        assert_close(&composed, &[wide, wide, latin, latin]);
     }
     let table = |content: &str| {
         format!(
