@@ -178,7 +178,25 @@ fn paragraph(rfonts: &str, extra_rpr: &str, text: &str) -> String {
 }
 
 fn compose_body(dir: &TempDir, body: &str) -> engine::Composed {
-    let spec = DocxSpec::a4(&[])
+    compose_spec(dir, DocxSpec::a4(&[]), body)
+}
+
+/// [`compose_body`] on a character grid of the given `w:charSpace`.
+fn compose_on_grid(dir: &TempDir, char_space: i32, body: &str) -> engine::Composed {
+    let section = format!(
+        concat!(
+            r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+            r#"<w:pgMar w:top="1000" w:right="720" w:bottom="720" w:left="720""#,
+            r#" w:header="200" w:footer="200" w:gutter="0"/>"#,
+            r#"<w:docGrid w:type="linesAndChars" w:linePitch="312" w:charSpace="{}"/></w:sectPr>"#
+        ),
+        char_space
+    );
+    compose_spec(dir, DocxSpec::a4(&[]).with_sectpr(&section), body)
+}
+
+fn compose_spec(dir: &TempDir, spec: DocxSpec, body: &str) -> engine::Composed {
+    let spec = spec
         .with_extra_body(body)
         .with_styles(&styles())
         .with_theme(concat!(
@@ -250,6 +268,53 @@ fn cjk_resolves_the_east_asia_slot() {
         "the slot law is a modeled property, never a reason"
     );
     assert_advances(&composed, &[at(800 + SCRIPT_GAP, 11.0), at(500, 11.0)]);
+}
+
+#[test]
+fn a_character_grid_widens_the_east_asian_text() {
+    // R-37, `sonda634.py`: `charSpace` is in 4096ths of a point, cut to
+    // the twip; a negative one is rounded down. The Latin text stays.
+    let dir = TempDir::new("chargrid");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write("ProbeEA.ttf", &ttf(&probe_east_asia()));
+    let slots = r#"w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA""#;
+    let text = paragraph(slots, "", "移移") + &paragraph(slots, "", "aa");
+    for (char_space, tw) in [
+        (0, 0.0),
+        (204, 0.0),
+        (205, 1.0),
+        (400, 1.0),
+        (410, 2.0),
+        (4096, 20.0),
+        (-400, -2.0),
+    ] {
+        let composed = compose_on_grid(&dir, char_space, &text);
+        let wide = at(800, 11.0) + tw / 20.0;
+        let latin = at(500, 11.0);
+        assert_eq!(composed.decision, FallbackDecision::Convert, "{char_space}");
+        assert_advances(&composed, &[wide, wide, latin, latin]);
+    }
+    let table = |content: &str| {
+        format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr>"#,
+                r#"<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr>"#,
+                r#"<w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl><w:p/>"#
+            ),
+            content
+        )
+    };
+    let wide = at(800, 11.0) + 1.0;
+    let one = paragraph(slots, "", "移");
+    assert_advances(&compose_on_grid(&dir, 4096, &table(&one)), &[wide]);
+    // A paragraph off the grid keeps its characters too (`sonda637.py`).
+    let off = one.replacen(
+        "<w:p>",
+        r#"<w:p><w:pPr><w:snapToGrid w:val="0"/></w:pPr>"#,
+        1,
+    );
+    assert_advances(&compose_on_grid(&dir, 4096, &off), &[at(800, 11.0)]);
+    assert_advances(&compose_on_grid(&dir, 4096, &table(&off)), &[at(800, 11.0)]);
 }
 
 #[test]

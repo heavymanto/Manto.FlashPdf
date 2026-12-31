@@ -39,6 +39,8 @@ fn styles() -> String {
             r#"</w:docDefaults>"#,
             r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
             r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Off"><w:name w:val="Off"/>"#,
+            r#"<w:basedOn w:val="Normal"/><w:pPr><w:snapToGrid w:val="0"/></w:pPr></w:style>"#,
             r#"</w:styles>"#,
         ),
         support::W_NS
@@ -220,6 +222,33 @@ fn a_multiple_grows_the_cells_between_the_lines_of_a_paragraph() {
         baselines("docgrid-multi-after", &after),
         [222, 690, 690 + 312 + 110]
     );
+}
+
+#[test]
+fn a_paragraph_leaves_the_grid_with_snap_to_grid_off() {
+    // `sonda637.py`: the lines are the ones without a grid, in the body and
+    // in the cells, from the paragraph or from its style.
+    let off = r#"<w:snapToGrid w:val="0"/>"#;
+    let style = r#"<w:pStyle w:val="Off"/>"#;
+    for (spacing, expected) in [
+        ("", [176, 396, 616]),
+        (r#"w:line="400" w:lineRule="exact""#, [320, 720, 1120]),
+        (r#"w:line="360" w:lineRule="auto""#, [176, 506, 836]),
+        (r#"w:line="400" w:lineRule="atLeast""#, [356, 756, 1156]),
+    ] {
+        for own in [off, style] {
+            let text = paras(spacing).replace("<w:pPr>", &format!("<w:pPr>{own}"));
+            assert_eq!(baselines("docgrid-off", &text), expected, "{own} {spacing}");
+            assert_eq!(
+                baselines("docgrid-off-cell", &cell(&text)),
+                expected,
+                "cell {own} {spacing}"
+            );
+        }
+    }
+    // The paragraph wins over its style.
+    let back = paras("").replace("<w:pPr>", &format!("<w:pPr>{style}<w:snapToGrid/>"));
+    assert_eq!(baselines("docgrid-back", &back), [222, 534, 846]);
 }
 
 #[test]
