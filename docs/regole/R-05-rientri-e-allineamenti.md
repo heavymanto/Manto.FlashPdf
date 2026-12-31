@@ -388,3 +388,13 @@ Sonda `sonda677.py` (62 casi, LibreOffice 26.2.7.3), dal caso L1-11.
 - Se le impostazioni del documento hanno `w:compat/w:doNotExpandShiftReturn`, la riga resta naturale. L'impostazione vale con `compatibilityMode` 14 e 15.
 
 Dichiarazione: note e testate seguono la stessa legge per coerenza, senza misura. Il motore legge l'impostazione da solo (`shift_return.rs`): non compare nel modello pubblico.
+
+## L-LASTTAB — la riga giustificata con tabulazioni
+
+Sonda `sonda678.py` (14 casi, 13 esatti).
+
+- Si allargano **solo gli spazi dopo l'ultima tabulazione**, che si dividono tutto il posto fino al margine. Quello che sta prima resta naturale.
+- Gli spazi subito dopo la tabulazione prendono la loro parte.
+- Se l'ultima tabulazione è destra o centrata, o se dopo non c'è testo, la riga resta naturale.
+
+Lacune: il passo predefinito nelle celle senza `w:defaultTabStop` (709 contro 720 twip, nessun documento); le righe compresse con tabulazioni, non misurate a parte.

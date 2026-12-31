@@ -48,3 +48,11 @@ Restano fuori i caratteri invisibili e l'area a uso privato.
 - Tra testo latino e testo cinese o giapponese LibreOffice aggiunge il 20% del corpo per lato: non riprodotto.
 - LibreOffice disegna gli emoji a colori, noi in nero.
 - Per thai e hindi LibreOffice preferisce Microsoft Sans Serif e Nirmala UI, noi Tahoma e Arial Unicode MS.
+
+## L-SYMFALL sulle righe spezzate
+
+Sonda `sonda679.py`, dal caso L1-11 (Open Sans reso con OpenSymbol, lettere prese da Segoe UI).
+
+L'altezza del font del testo vale **su ogni riga** che i caratteri in prestito raggiungono, non solo sulla prima. Prima della correzione una riga fatta di caratteri in prestito e spazi finiva sopra la precedente.
+
+Lacune: con `OpenSymbol` nominato direttamente nel documento l'ascendente misurato è 8,3 pt a corpo 12 invece di 10,1; il font di ☑ e ☒ dentro una frase cambia con i caratteri vicini (MS Gothic o OpenSymbol), noi scegliamo sempre lo stesso.

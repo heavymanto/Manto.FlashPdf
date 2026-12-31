@@ -8199,7 +8199,7 @@ fn ptab_hf_line(
             glyph_index: start,
             x_offset_tw,
         });
-        metrics = merge_metrics(metrics, broken.metrics);
+        metrics = merge_metrics(metrics, text_box(&shaped, &broken, &marks));
     }
     flow.metrics = metrics;
     Ok((flow, composed))
@@ -14571,6 +14571,7 @@ impl Walk<'_> {
         let mut no_break = Vec::new();
         let mut line_runs = Vec::new();
         let mut marks = RunMarks::default();
+        let mut last_box: Option<((usize, u64, i32), LineMetrics)> = None;
         let mut last_run: Option<&Run> = None;
         let mut last_class = None;
         for chunk in chunks {
@@ -14696,6 +14697,7 @@ impl Walk<'_> {
             last_class = pieces.back().map(|(class, _)| *class).or(last_class);
             // The font the last segment asked for, before it borrowed.
             let mut own_font = None;
+            let mut own_face: Option<FontFace> = None;
             while let Some((class, piece)) = pieces.pop_front() {
                 // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
                 // in its declared family - the `w:sym` font, not the
@@ -14754,6 +14756,7 @@ impl Walk<'_> {
                         let split = table.symbol_pieces(self.store, &face, &text, bold, italic)?;
                         if !split.is_empty() {
                             own_font = Some(font_index);
+                            own_face = Some(face.clone());
                             for piece in split.into_iter().rev() {
                                 pieces.push_front((class, piece));
                             }
@@ -14996,6 +14999,17 @@ impl Walk<'_> {
                 if chunk.field {
                     marks.fields.push(line_runs.len());
                 }
+                // L-SYMFALL (R-38): the box is the one of the text's font on
+                // every line the borrowed characters reach.
+                if let Some(own) = own_face.as_ref().filter(|_| borrowed) {
+                    let key = (mover, size_pt.to_bits(), raise_tw);
+                    let own_box = match last_box {
+                        Some((last, own_box)) if last == key => own_box,
+                        _ => self.probe_box(own.clone(), size_pt, raise_tw, 100)?,
+                    };
+                    last_box = Some((key, own_box));
+                    marks.borrowed.push((line_runs.len(), own_box));
+                }
                 line_runs.push(LineRun {
                     font: font_index,
                     size_pt: run_size_pt,
@@ -15108,7 +15122,7 @@ impl Walk<'_> {
         let metrics = if self.only_blanks() {
             self.pilcrow_metrics(table)?
         } else {
-            broken_line.metrics
+            text_box(shaped, broken_line, marks)
         };
         Ok((
             LineFlow {
@@ -15606,6 +15620,17 @@ impl Walk<'_> {
             table.raise_box(font),
             metrics.units_per_em,
         );
+        self.probe_box(face, size_pt, raise_tw, props.text_scale.unwrap_or(100))
+    }
+
+    /// The box one letter of `face` gives to its line.
+    fn probe_box(
+        &self,
+        face: FontFace,
+        size_pt: f64,
+        raise_tw: i32,
+        scale_percent: u32,
+    ) -> Result<LineMetrics, EngineError> {
         let shaped = self.shaper.shape(&[ShapeRun {
             text: "x".to_string(),
             face,
@@ -15617,7 +15642,7 @@ impl Walk<'_> {
             // simplification, not a regression.
             kern: false,
             tracking_pt: 0.0,
-            scale_percent: props.text_scale.unwrap_or(100),
+            scale_percent,
             advance_tw: None,
             raise_tw,
             box_size_pt: None,
@@ -17134,6 +17159,22 @@ struct RunMarks {
     checkboxes: Vec<(usize, CheckBoxGeom)>,
     /// The runs that hold the value of a field (L-ENDFIELD, R-05).
     fields: Vec<usize>,
+    /// The runs of borrowed characters, with the box of the text's own font.
+    borrowed: Vec<(usize, LineMetrics)>,
+}
+
+/// The box of a line, with the one of the text whose characters another
+/// font draws there (L-SYMFALL, R-38).
+fn text_box(shaped: &ShapedText, line: &shaping::Line, marks: &RunMarks) -> LineMetrics {
+    if marks.borrowed.is_empty() {
+        return line.metrics;
+    }
+    let boxes = (line.glyph_start..line.glyph_end).filter_map(|index| {
+        let run = shaped.glyph(index).run;
+        let at = marks.borrowed.binary_search_by_key(&run, |(run, _)| *run);
+        at.ok().map(|at| marks.borrowed[at].1)
+    });
+    boxes.fold(line.metrics, merge_metrics)
 }
 
 /// The width an alignment reads of a line that ends the paragraph: the
@@ -20613,7 +20654,7 @@ fn continuation_lines(
             width_pt: line.width_pt,
         };
         let flow = LineFlow {
-            metrics: line.metrics,
+            metrics: text_box(shaped, line, line_marks),
             box_left_tw: left_tw,
             box_width_tw: width_tw,
             page_break_after: false,
@@ -21227,7 +21268,7 @@ fn tab_segment(
                         }
                         pending.push((
                             LineFlow {
-                                metrics: line.metrics,
+                                metrics: text_box(shaped, line, &post_marks),
                                 box_left_tw: cont_left_tw,
                                 box_width_tw: cont_width_tw,
                                 page_break_after: false,
@@ -21275,7 +21316,11 @@ fn tab_segment(
                         glyph_index: start,
                         x_offset_tw: stop_rel_tw,
                     });
-                    line_metrics = merge_ink(&mut mark, line_metrics, first.metrics);
+                    line_metrics = merge_ink(
+                        &mut mark,
+                        line_metrics,
+                        text_box(shaped, first, &post_marks),
+                    );
                     // C3c (G3, law L-STYLETABS - the L4-149 TOC shape):
                     // the pen resumes at the post's INK END. A following
                     // tab in the same paragraph (the toc entry's right
@@ -21390,7 +21435,8 @@ fn tab_segment(
                     glyph_index: start,
                     x_offset_tw: start_tw - box_left_tw,
                 });
-                line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                line_metrics =
+                    merge_ink(&mut mark, line_metrics, text_box(shaped, line, &post_marks));
                 end_pt = f64::from(start_tw - box_left_tw) / 20.0 + line.width_pt;
                 if !rest.is_empty() {
                     cur_composed.last_line = false;
@@ -21495,7 +21541,8 @@ fn tab_segment(
                             glyph_index: start,
                             x_offset_tw: post_start_tw - box_left_tw,
                         });
-                        line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                        line_metrics =
+                            merge_ink(&mut mark, line_metrics, text_box(shaped, line, &post_marks));
                     }
                     // The pen resumes at the stop - the post's right
                     // edge.
@@ -21527,7 +21574,11 @@ fn tab_segment(
                                 glyph_index: start,
                                 x_offset_tw: stop_x_tw - box_left_tw,
                             });
-                            line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                            line_metrics = merge_ink(
+                                &mut mark,
+                                line_metrics,
+                                text_box(shaped, line, &post_marks),
+                            );
                             pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0 + post_width_pt;
                         } else {
                             pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
@@ -21549,7 +21600,11 @@ fn tab_segment(
                                 glyph_index: start,
                                 x_offset_tw: pen_tw - box_left_tw,
                             });
-                            line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                            line_metrics = merge_ink(
+                                &mut mark,
+                                line_metrics,
+                                text_box(shaped, line, &post_marks),
+                            );
                         }
                         for chunk in post_chunks {
                             if let Some((index, width_tw, height_tw)) = chunk.image_slot {
