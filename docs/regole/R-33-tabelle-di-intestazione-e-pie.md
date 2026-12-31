@@ -95,3 +95,7 @@ l'allineamento verticale della cella. Caso reale: L6-115 (il marchio della licen
 
 **Lacune:** immagini dietro il testo o ritagliate, allineate con una parola chiave, più larghe
 della cella; `layoutInCell="0"`.
+
+Le due misure valgono anche per le tabelle nei riquadri di testo (`sonda657.py`, 30 casi su 33).
+**Lacune:** il paragrafo che segue la tabella in un riquadro perde il suo spazio prima; riquadri
+ruotati (L5-211, dove la tabella resta fuori posto).
