@@ -640,3 +640,9 @@ Sonda `sonda667.py` (LibreOffice 26.2.7.3), 24 casi su 30 (tre differiscono di 0
 **Lacune:** gli spazi ideografici in fondo alla riga contano come lettere in LibreOffice, da noi no.
 **Scelta:** in L5-127 un testo allineato a destra finisce con spazi ideografici, il posto da compilare. LibreOffice li toglie e porta
 la parola sul margine; noi teniamo lo spazio dell'autore.
+
+## L-QUOTESPACE — lo spazio fra una virgoletta e un'apertura
+
+Sonda `sonda680.py` (24 segni prima dello spazio per 19 dopo, 456 coppie, tutte esatte), dal caso L4-43.
+
+Dopo una virgoletta (`" ' ” ’ » “ « ‘`) e uno spazio la riga si può chiudere **liberamente** anche davanti a `( [ { „`: `"nome"` | `(sigla)`. UAX#14 (LB15) lo vieta e la regola L-SPACEBREAK lo ammetteva solo con lo spazio sporgente. Resta il divieto dopo `(` e `„`.
