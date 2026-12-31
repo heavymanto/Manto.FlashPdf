@@ -41,8 +41,14 @@ Il passo è quello di `w:defaultTabStop`, **ovunque**: corpo, celle, riquadri, i
 Prima il corpo e i riquadri usavano sempre 720. Evidenza: `sonda688.py` e `sonda689.py`. Test: `tab_default_grid.rs`,
 `docx-model/tests/settings.rs`.
 
-## 5. Lacune dichiarate
+## 5. L-TABFIRST — la tabulazione che apre il paragrafo (31 dicembre 2026, LibreOffice 26.2.7.3)
 
+Una riga aperta da una tabulazione comincia dal rientro di prima riga, positivo o sporgente, e la tabulazione porta al primo arresto
+**oltre quel rientro**. Prima partiva dal rientro sinistro. Evidenza: `sonda690.py`, 24 casi su 24 (prima 0). Test: `tab_default_grid.rs`.
+
+## 6. Lacune dichiarate
+
+- Dopo un arresto a destra lontano dal margine LibreOffice riprende la griglia; noi apriamo una riga.
 - Paragrafi con arresti a destra o centrati: esclusi. Con un arresto a destra sul margine la modalità
   15 apre una riga per ogni tabulazione in più, la 14 no.
 - Un passo più largo della riga: LibreOffice a volte lascia la tabulazione senza larghezza, noi apriamo una riga (nessun documento).
