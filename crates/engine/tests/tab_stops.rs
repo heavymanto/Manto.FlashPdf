@@ -812,3 +812,19 @@ fn leader_stretches_past_the_natural_pitch() {
     assert_eq!(runs[1].glyphs.len(), 5);
     assert_fill_pitch(&runs, 254.0);
 }
+
+/// L-NEGGRID (R-24): the default stops go on left of the margin, and the
+/// text of a hanging paragraph starts at its indent also when that is zero
+/// or negative. LibreOffice probe `sonda666.py`.
+#[test]
+fn the_default_stops_go_on_left_of_the_margin() {
+    let post = |ind: &str| {
+        let dir = TempDir::new("tab-negative");
+        let runs = plain_line(&dir, ind, "");
+        runs.last().expect("the post text").x_tw.get() - 720
+    };
+    assert_eq!(post(r#"<w:ind w:left="-600"/>"#), 0);
+    assert_eq!(post(r#"<w:ind w:left="0" w:hanging="600"/>"#), 0);
+    assert_eq!(post(r#"<w:ind w:left="-100" w:hanging="600"/>"#), -100);
+    assert_eq!(post(r#"<w:ind w:left="-100"/>"#), 720);
+}
