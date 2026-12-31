@@ -159,7 +159,7 @@ fn three_segments_header_places_center_and_right() {
     let xs = line_xs(&composed.document.pages[0], 536);
     assert_eq!(
         xs,
-        vec![722, 5623, 10306],
+        vec![722, 5625, 10308],
         "pre at the line origin, mid centered on the filo, post at the right edge"
     );
 }
@@ -181,7 +181,7 @@ fn leading_ptab_composes_on_the_pilcrow_line() {
     let xs = line_xs(&composed.document.pages[0], 536);
     assert_eq!(
         xs,
-        vec![5623],
+        vec![5625],
         "the centered segment rides the pilcrow line"
     );
 }

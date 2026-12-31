@@ -8165,13 +8165,12 @@ fn ptab_hf_line(
         }
     };
     let mut metrics = flow.metrics;
-    // The pre anchors at the line origin: the emission law's +2 tw
-    // calibration. An empty pre (the pilcrow base) carries no
+    // The pre anchors at the line origin. An empty pre (the pilcrow base) carries no
     // glyphs, so no anchor.
     if !composed.glyphs.is_empty() {
         composed.anchors.push(LineAnchor {
             glyph_index: 0,
-            x_offset_tw: 2,
+            x_offset_tw: 0,
         });
     }
     let box_width_tw = walk.box_width_tw;
@@ -21069,7 +21068,7 @@ fn tab_segment(
         };
         let aligned = right_stop.and_then(|stop| {
             let stop_x_tw = margin_left_tw + stop.position.get();
-            let post_start_tw = stop_x_tw - round_twips(end_width_pt);
+            let post_start_tw = stop_x_tw - (end_width_pt * 20.0 + 1e-6).floor() as i32;
             (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
         });
         // L-CELLTAB (R-34): a nearer center or right stop serves first.
@@ -21434,7 +21433,9 @@ fn tab_segment(
                         cur_composed.runs.push(tab_line_run);
                         cur_composed.anchors.push(LineAnchor {
                             glyph_index: cur_composed.glyphs.len(),
-                            x_offset_tw: pen_tw - box_left_tw,
+                            // The dots fill from the bare pen, floored
+                            // (L-TABWALK).
+                            x_offset_tw: (pen_pt * 20.0 + 1e-6).floor() as i32 - 2,
                         });
                         for _ in 0..n {
                             cur_composed.glyphs.push(LineGlyph {

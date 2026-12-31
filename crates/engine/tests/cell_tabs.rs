@@ -115,7 +115,7 @@ fn stops(list: &[(&str, i32)]) -> String {
 #[test]
 fn a_declared_stop_serves_inside_a_cell() {
     // "BB" is 220 tw wide.
-    for (val, x) in [("left", 2000), ("center", 1890), ("right", 1780)] {
+    for (val, x) in [("left", 2002), ("center", 1892), ("right", 1782)] {
         let ppr = stops(&[(val, 2000)]);
         assert_eq!(at("celltab-stop", 7000, &ppr, "A|BB"), [(x, 0)], "{val}");
     }
@@ -124,16 +124,16 @@ fn a_declared_stop_serves_inside_a_cell() {
 #[test]
 fn the_nearest_stop_wins_whatever_its_kind() {
     let ppr = stops(&[("center", 2000), ("left", 5000)]);
-    assert_eq!(at("celltab-near", 7000, &ppr, "|BB"), [(1890, 0)]);
+    assert_eq!(at("celltab-near", 7000, &ppr, "|BB"), [(1892, 0)]);
     let ppr = stops(&[("center", 2000), ("right", 5000)]);
-    assert_eq!(at("celltab-both", 7000, &ppr, "A|BB|CC"), [(4780, 0)]);
+    assert_eq!(at("celltab-both", 7000, &ppr, "A|BB|CC"), [(4782, 0)]);
 }
 
 #[test]
 fn a_tab_without_stops_reads_the_default_grid_from_the_content_edge() {
-    assert_eq!(at("celltab-grid", 7000, "", "A|BB"), [(709, 0)]);
+    assert_eq!(at("celltab-grid", 7000, "", "A|BB"), [(711, 0)]);
     let ppr = r#"<w:ind w:left="400"/>"#;
-    assert_eq!(at("celltab-indent", 7000, ppr, "A|BB"), [(709, 0)]);
+    assert_eq!(at("celltab-indent", 7000, ppr, "A|BB"), [(711, 0)]);
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn a_stop_past_the_cell_keeps_the_text_visible() {
 fn a_stop_past_the_cell_leaves_the_nearer_ones_in_service() {
     // L4-120: the Header style brings stops wider than the cell.
     let ppr = stops(&[("center", 2000), ("right", 9360)]);
-    assert_eq!(at("celltab-wide", 7000, &ppr, "|BB"), [(1890, 0)]);
+    assert_eq!(at("celltab-wide", 7000, &ppr, "|BB"), [(1892, 0)]);
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn the_hanging_indent_is_a_stop() {
         r#"{}<w:ind w:left="600" w:hanging="600"/>"#,
         stops(&[("left", 1000)])
     );
-    assert_eq!(at("celltab-hanging", 7000, &ppr, "A|BB"), [(600, 0)]);
+    assert_eq!(at("celltab-hanging", 7000, &ppr, "A|BB"), [(602, 0)]);
     let ppr = r#"<w:ind w:left="1000" w:hanging="1000"/>"#;
-    assert_eq!(at("celltab-mask", 7000, ppr, "A|BB"), [(1000, 0)]);
+    assert_eq!(at("celltab-mask", 7000, ppr, "A|BB"), [(1002, 0)]);
 }

@@ -415,8 +415,8 @@ pub struct CheckBoxMark {
 ///   the integer e-rule (see [`justify_stretch`]);
 /// - the numbering marker keeps natural advances at
 ///   `box_left + 2 + x_offset_tw`;
-/// - lines with tab anchors keep the legacy T12/T18c placement (the
-///   whole line is exempt from this law, ENG-12).
+/// - a run at a tab anchor starts at its offset and walks the same
+///   (L-TABWALK, R-05); the dots of a leader keep their pitch.
 ///
 /// Glyphs group into `PlacedRun`s by contiguous run span; the
 /// advances stay f64 pt (R-06: rounding happens at PDF emission),
@@ -461,9 +461,6 @@ pub fn place_line_reanchors(
         }
         None => (line, extra),
     };
-    if !line.anchors.is_empty() {
-        return place_line_legacy(line, box_left_tw, box_width_tw, extra);
-    }
     place_line_law(line, box_left_tw, box_width_tw, extra)
 }
 
@@ -540,6 +537,16 @@ fn is_invisible(character: char) -> bool {
         character,
         '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'
     )
+}
+
+/// Whether the glyph at `index`, in a run at a tab anchor, is a dot of a
+/// leader: its pitch fills the room, and no character of the text uses it.
+fn fills(line: &ComposedLine, index: usize) -> bool {
+    let glyph = &line.glyphs[index];
+    let run = &line.runs[glyph.run];
+    let natural = f64::from(glyph.advance_units) / f64::from(run.units_per_em) * run.size_pt;
+    let stretched = (glyph.advance_pt - natural * run.scale).abs() > 1e-3;
+    !line.uses.iter().any(|used| used.index == index) && (stretched || !line.uses.is_empty())
 }
 
 /// `t = round-half-away(S * 10)` on the EXACT value of the size
@@ -1014,9 +1021,18 @@ fn place_line_law(
     // The walk: per run, spans split at marks and re-anchor at every
     // cluster base. The pen is an exact rational `pen_num / upem`;
     // the run origin telescopes.
+    // L-IMGJUST: the text after an image follows the stretch before it.
+    let in_row = line.images.iter().any(|image| image.in_row.is_some());
     let mut origin_cursor = line_origin;
     let mut i = 0usize;
     while i < glyphs.len() {
+        // L-TABWALK (R-05): a run at a tab anchor starts at the offset of
+        // the anchor, and walks from there like any other.
+        let anchor = line.anchors.iter().find(|anchor| anchor.glyph_index == i);
+        if let Some(anchor) = anchor {
+            let moved: i32 = if in_row { stretch[..i].iter().sum() } else { 0 };
+            origin_cursor = line_origin + anchor.x_offset_tw + moved;
+        }
         for (after, width_tw) in &grafts {
             if *after == i {
                 origin_cursor += *width_tw;
@@ -1140,7 +1156,9 @@ fn place_line_law(
             // multiplies the law-quantized natural advance (the Tm
             // matrix sx), the law's inputs stay natural and the
             // tracking and the stretch join after it (L-WTRACK).
-            let advance_pt = if scaled {
+            let advance_pt = if anchor.is_some() && group.is_none() && fills(line, i) {
+                glyph.advance_pt
+            } else if scaled {
                 advance_pt * run.scale + st as f64 / 20.0
             } else {
                 advance_pt
@@ -1189,172 +1207,6 @@ fn place_line_law(
         // run uniformly) - the next run's origin follows.
         let pen_tw = scaled_tw(pen_num.div_euclid(upem), run) + stretch_run;
         origin_cursor = run_origin + pen_tw as i32;
-    }
-    placed
-}
-
-/// The T12/T18c law, kept verbatim for anchored lines (exempt from
-/// the T22g placement walk, ENG-12): left lines start at the box left,
-/// centered lines split the slack, right lines take it all, justified
-/// lines stretch every space glyph - unless the line closes the
-/// paragraph (exemption) or carries no space. The T18c tab anchors
-/// override the origin of their spans (the leader at the pen, the
-/// post at the stop); L-JTAB (G3): the justify stretch is the T22g
-/// integer e-rule vector with the tab jumps subtracted from its
-/// budget (the anchored post stretches to the margin, the esr06
-/// author lines). The numbering marker keeps its pre-T22g origin (the
-/// marker+anchor combination never occurs in the corpus; declared
-/// decision).
-fn place_line_legacy(
-    line: &ComposedLine,
-    box_left_tw: i32,
-    box_width_tw: i32,
-    extra: &[usize],
-) -> Vec<PlacedRun> {
-    let mut placed = Vec::new();
-    if let Some(marker) = &line.marker
-        && !marker.glyphs.is_empty()
-    {
-        let glyphs = marker
-            .glyphs
-            .iter()
-            .map(|glyph| PlacedGlyph {
-                id: glyph.id,
-                advance_pt: glyph.advance_pt,
-                x_offset_pt: 0.0,
-            })
-            .collect();
-        let spans = marker
-            .actual
-            .iter()
-            .map(|span| ActualTextSpan {
-                start: span.start,
-                end: span.end,
-                text: span.text.clone(),
-            })
-            .collect();
-        placed.push(PlacedRun {
-            font: marker.run.font,
-            size_pt: marker.run.size_pt,
-            x_tw: Twips::new(box_left_tw + marker.x_offset_tw),
-            color: marker.run.color,
-            underline: marker.run.underline,
-            highlight: marker.run.highlight,
-            baseline_offset_tw: Twips::new(marker.run.baseline_offset_tw),
-            glyphs,
-            spans,
-            revision: marker.run.revision,
-            text_scale: marker.run.glyph_scale,
-        });
-    }
-    if line.glyphs.is_empty() {
-        return placed;
-    }
-    let slack_pt = f64::from(box_width_tw) / 20.0 - end_width_pt(line);
-
-    // L-JTAB (G3): the anchored line participates in the T22g
-    // integer e-rule - the per-glyph stretch vector (with the tab
-    // jumps subtracted from its budget inside `justify_stretch`)
-    // replaces the legacy float split. Non-justified and last lines
-    // keep the all-zero vector: byte-identical placement.
-    let stretch = justify_stretch(line, box_width_tw);
-
-    // The origin shift of the whole line (justify acts from the
-    // left, like the reference).
-    let shift_pt = match line.alignment {
-        Alignment::Center => slack_pt / 2.0,
-        Alignment::Right => slack_pt,
-        _ => 0.0,
-    };
-    let line_x_tw = box_left_tw + round_twips(shift_pt);
-
-    // L-IMGJUST: the text after an image follows the stretch before it.
-    let in_row = line.images.iter().any(|image| image.in_row.is_some());
-    let row_stretch_tw = |index: usize| -> i32 {
-        if in_row {
-            stretch[..index].iter().sum()
-        } else {
-            0
-        }
-    };
-
-    let mut cursor_pt = 0.0f64;
-    let mut index = 0usize;
-    while index < line.glyphs.len() {
-        // One contiguous span of one run.
-        let run_index = line.glyphs[index].run;
-        let run = &line.runs[run_index];
-        // T18c: a span starting at an anchor jumps the cursor to
-        // the box-relative offset - the leader at the pen, the post
-        // at the stop. The anchored span sits at the offset without
-        // the `w:jc` shift (its stretch rides the e-rule vector
-        // below, the L-JTAB law); the cursor resumes after it so a
-        // later span flows on from the anchored ink.
-        let anchor = line
-            .anchors
-            .iter()
-            .find(|anchor| anchor.glyph_index == index);
-        let anchor = anchor.map(|anchor| anchor.x_offset_tw + row_stretch_tw(index));
-        if let Some(offset_tw) = anchor {
-            cursor_pt = f64::from(offset_tw) / 20.0;
-        }
-        // G3 (law L-HFTAB, the jc clause): an anchored span reads
-        // the SHIFTED line origin too - a `w:jc` center/right line
-        // moves its tab posts with the whole line (sonda4
-        // v01/v03/v06, the L4-076 footer). `line_x_tw` equals
-        // `box_left_tw` whenever the shift is zero (left and
-        // justified lines - the frozen T18c shape, byte-identical),
-        // and the post's later runs stay contiguous: they flow from
-        // the cursor the anchor set.
-        let span_x_tw = if let Some(offset_tw) = anchor {
-            line_x_tw + offset_tw
-        } else {
-            line_x_tw + round_twips(cursor_pt)
-        };
-        let mut glyphs = Vec::new();
-        while index < line.glyphs.len() && line.glyphs[index].run == run_index {
-            let glyph = &line.glyphs[index];
-            // L-JTAB: the e-rule vector stretches every glyph of the
-            // line - the anchored post included, letters and spaces
-            // (the gap split gives the letter before a space its own
-            // half; the esr06 law: the justified tab line reaches
-            // the margin).
-            let advance_pt = glyph.advance_pt + f64::from(stretch[index]) / 20.0;
-            // L-ZEROINK (G3): the spaces-only run advances the
-            // cursor but its glyphs never join a placed run.
-            if !run.zero_ink {
-                glyphs.push(PlacedGlyph {
-                    id: glyph.id,
-                    advance_pt,
-                    // T22g: a decomposition mark of a tab line keeps its
-                    // GPOS offset here too (the legacy law predates the
-                    // marks; with `ccmp` on, tab lines can carry them).
-                    x_offset_pt: glyph.x_offset_pt,
-                });
-            }
-            cursor_pt += advance_pt;
-            index += 1;
-        }
-        // L-ZEROINK: a run whose every glyph stayed out of the
-        // placement (the spaces-only run of an anchored line) emits
-        // nothing - the cursor already moved past its spaces.
-        if glyphs.is_empty() {
-            continue;
-        }
-        let first = index - glyphs.len();
-        placed.push(PlacedRun {
-            font: run.font,
-            size_pt: run.size_pt,
-            x_tw: Twips::new(span_x_tw),
-            color: run.color,
-            underline: run.underline,
-            highlight: run.highlight,
-            baseline_offset_tw: Twips::new(run.baseline_offset_tw),
-            glyphs,
-            spans: local_spans(line, first..index, extra),
-            revision: run.revision,
-            text_scale: run.glyph_scale,
-        });
     }
     placed
 }
@@ -1433,13 +1285,8 @@ pub fn place_checkboxes(
         Alignment::Right => slack_pt,
         _ => 0.0,
     };
-    // The +2-twips text-origin bias of the T22g law; an anchored
-    // (tab) line keeps the legacy origin.
-    let line_origin = if line.anchors.is_empty() {
-        box_left_tw + 2 + round_twips(shift_pt)
-    } else {
-        box_left_tw + round_twips(shift_pt)
-    };
+    // The +2-twips text-origin bias of the T22g law.
+    let line_origin = box_left_tw + 2 + round_twips(shift_pt);
     let stretch = justify_stretch(line, box_width_tw);
     line.checkboxes
         .iter()

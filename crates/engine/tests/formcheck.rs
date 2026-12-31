@@ -261,9 +261,9 @@ fn a_checkbox_after_a_tab_keeps_its_square() {
         .iter()
         .map(|mark| (mark.x_tw.get(), mark.checked))
         .collect();
-    assert_eq!(squares, [(4745, false), (6745, true)]);
+    assert_eq!(squares, [(4747, false), (6747, true)]);
     let last = line.runs.last().expect("the last run");
-    assert_eq!(last.x_tw, Twips::new(6940), "EF follows the square");
+    assert_eq!(last.x_tw, Twips::new(6942), "EF follows the square");
 }
 
 #[test]

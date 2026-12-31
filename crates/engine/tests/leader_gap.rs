@@ -150,7 +150,9 @@ fn gap_tw(runs: &[pdf_out::PlacedRun]) -> f64 {
     let leader = &runs[1];
     let post = &runs[2];
     let width_pt: f64 = leader.glyphs.iter().map(|g| g.advance_pt).sum();
-    post.x_tw.get() as f64 - (leader.x_tw.get() as f64 + width_pt * 20.0)
+    // The text starts 2 tw right of the anchor of the post, the dots do not
+    // (L-TABWALK, R-05): the gap is the one before those 2 tw.
+    f64::from(post.x_tw.get() - 2) - (f64::from(leader.x_tw.get()) + width_pt * 20.0)
 }
 
 #[test]
@@ -186,7 +188,7 @@ fn leader_fill_leaves_the_lo_gap_on_the_toc_pitch() {
         (0.0..=32.0).contains(&gap),
         "the gap stays in LO's [0, 1.61] pt window"
     );
-    assert_eq!(runs[2].x_tw.get(), 7858, "the post anchor is unchanged");
+    assert_eq!(runs[2].x_tw.get(), 7860, "the post anchor is unchanged");
 }
 
 #[test]

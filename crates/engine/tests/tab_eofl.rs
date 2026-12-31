@@ -180,7 +180,7 @@ fn the_tab_at_the_filo_breaks_the_line_before_itself() {
     let (second, x) = &lines[1];
     assert_eq!(second, "zzzz yyyy xxxx", "the post renders whole");
     assert_eq!(
-        *x, 1440,
+        *x, 1442,
         "the re-served tab anchors the post at the first grid stop \
          (the margin 720 + the grid 720): {x}"
     );
@@ -198,7 +198,7 @@ fn the_stylated_paragraph_takes_the_same_law() {
     assert_eq!(lines.len(), 2, "the stylated paragraph: {:?}", lines);
     assert_eq!(lines[0].0.trim_end(), format!("aa{}", PRE.trim_end()));
     assert_eq!(lines[1].0, "zzzz yyyy xxxx");
-    assert_eq!(lines[1].1, 1440, "the re-served grid stop");
+    assert_eq!(lines[1].1, 1442, "the re-served grid stop");
 }
 
 #[test]

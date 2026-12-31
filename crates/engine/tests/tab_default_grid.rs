@@ -120,7 +120,7 @@ fn the_default_grid_advances_a_text_post() {
     assert_eq!(tab_line.runs.len(), 1, "the post run");
     assert_eq!(
         tab_line.runs[0].x_tw.get(),
-        1440,
+        1442,
         "the post begins at the first default stop (the margin 720 + the grid 720): {}",
         tab_line.runs[0].x_tw.get()
     );

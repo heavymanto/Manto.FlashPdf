@@ -359,3 +359,20 @@ hanno questo effetto; testo dopo il campo riporta alla regola generale.
 campo è riconoscibile nel modello. Nel corpo il risultato memorizzato arriva
 come testo comune e lo spazio sporge (uno spazio di differenza). Le righe
 interne di un paragrafo non sono state misurate.
+
+## L-TABWALK — il testo di una riga con tabulazioni (31 dicembre 2026)
+
+In LibreOffice il testo prima e dopo una tabulazione si posa come quello di ogni altra riga: due ventesimi di punto a destra della sua
+origine, poi un passo intero per lettera. Da noi seguiva ancora il vecchio calcolo in virgola mobile, senza i due ventesimi: la prima
+lettera stava 0,1 pt a sinistra e lo scarto cambiava lungo la riga. Misura (`TMP\handover\mossi.py`, i caratteri di 387 documenti
+che si sono mossi, contro il riferimento): circa 120 000 più vicini, quasi tutti esatti; circa 9 000 più lontani, per lo più in righe
+già spostate per altre cause.
+
+Il testo allineato a destra finisce sulla tabulazione con la sua larghezza troncata al ventesimo di punto, non arrotondata: inizio riga e
+numero di pagina sono esatti in 674 righe d'indice su 674 (24 documenti, escluso L4-52 che è già spostato per altro). Vale anche per
+il testo accanto a un'immagine sulla stessa riga (`sonda498.py`, 526 parole su 579 esatte, le altre entro due ventesimi).
+
+I puntini di una tabulazione fanno eccezione: partono dalla penna senza i due ventesimi, troncata, e tengono il passo che riempie il
+posto. In L3-35 il numero di pagina torna così staccato dai puntini.
+
+Test: `engine/tests/tab_walk.rs`.

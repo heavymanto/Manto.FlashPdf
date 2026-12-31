@@ -56,8 +56,8 @@
 //!   `e_s = e - e_l`; the last glyph is never stretched;
 //! - the numbering marker keeps natural advances at
 //!   `box_left + 2 + x_offset_tw`;
-//! - lines with tab anchors keep the legacy T18c placement (the
-//!   whole line is exempt from this law).
+//! - a run at a tab anchor starts at its offset and walks the same
+//!   (L-TABWALK, R-05);
 //!
 //! RED stage: compile-time (`LineGlyph::advance_units`,
 //! `LineGlyph::x_offset_pt`, `LineRun::units_per_em`,
@@ -591,10 +591,9 @@ fn the_numbering_marker_keeps_natural_advances() {
 }
 
 #[test]
-fn anchored_lines_keep_the_legacy_t18c_placement() {
-    // ENG-12: a line with a tab anchor is exempt from the law: the
-    // legacy algorithm places it - origin 1440 (no +2 bias),
-    // natural advances, the anchored span at the stop.
+fn anchored_lines_walk_from_their_anchors() {
+    // L-TABWALK (R-05): a line with a tab anchor follows the law too:
+    // origin 1442, the anchored span two twips past its stop.
     let glyphs = vec![glyph(40, 511), space(250), glyph_in_run(41, 511, 1)];
     let width = (2.0 * 511.0 + 250.0) / 1000.0 * 11.0;
     let mut composed = line(Alignment::Left, false, glyphs, vec![run(0), run(1)], width);
@@ -606,8 +605,8 @@ fn anchored_lines_keep_the_legacy_t18c_placement() {
     assert_runs(
         &placed,
         &[
-            (1440, &[(40, 5.621, 0.0), (3, 2.75, 0.0)]),
-            (3440, &[(41, 5.621, 0.0)]),
+            (1442, &[(40, 5.599, 0.0), (3, 2.75, 0.0)]),
+            (3442, &[(41, 5.599, 0.0)]),
         ],
     );
 }

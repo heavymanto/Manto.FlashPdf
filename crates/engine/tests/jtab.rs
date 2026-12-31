@@ -121,10 +121,10 @@ fn justified_tab_line_stretches_to_the_margin() {
     let first = &lines[0];
     // The pre 'aa' and the anchored post: two runs on the first line.
     assert_eq!(first.len(), 2, "the pre run and the anchored post run");
-    assert_eq!(first[0].x_tw.get(), 720, "the pre starts at the column");
+    assert_eq!(first[0].x_tw.get(), 722, "the pre starts at the column");
     assert_eq!(
         first[1].x_tw.get(),
-        1440,
+        1442,
         "the post anchors at the grid stop"
     );
     // The three spaces of the first line carry the stretch (the
@@ -194,7 +194,7 @@ fn last_tab_line_of_a_single_line_paragraph_stays_natural() {
     assert_eq!(lines.len(), 1, "the short post stays on one line");
     let runs = &lines[0].runs;
     assert_eq!(runs.len(), 2);
-    assert_eq!(runs[1].x_tw.get(), 1440, "the post anchors at the stop");
+    assert_eq!(runs[1].x_tw.get(), 1442, "the post anchors at the stop");
     let spaces: Vec<f64> = runs[1]
         .glyphs
         .iter()

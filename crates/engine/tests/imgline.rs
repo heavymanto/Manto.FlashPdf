@@ -305,8 +305,8 @@ fn text_after_an_image_joins_its_line() {
         "the text merged onto the image line"
     );
     assert!(
-        merged.runs.iter().any(|run| run.x_tw.get() == 3720),
-        "the text pen starts at the image's right edge (720 + 3000), got {:?}",
+        merged.runs.iter().any(|run| run.x_tw.get() == 3722),
+        "the text pen starts at the image's right edge (720 + 3000 + 2), got {:?}",
         merged
             .runs
             .iter()
@@ -324,12 +324,12 @@ fn text_after_an_image_joins_its_line() {
 fn the_label_of_a_list_stands_on_the_image_line() {
     // L-IMGLABEL (R-30, probe 491): the label counts as text beside the
     // image: 2640 + 44 + 200 + 176 = 3060, alone or before more text. Its
-    // pen is 2 twips inside the hanging edge, but not on an anchored line.
+    // pen is 2 twips inside the hanging edge.
     let ppr = concat!(
         r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
         r#"<w:spacing w:after="200"/>"#
     );
-    for (trailing, pens) in [("", vec![722]), ("Grafted", vec![720, 4440])] {
+    for (trailing, pens) in [("", vec![722]), ("Grafted", vec![722, 4442])] {
         let dir = TempDir::new("imgline-label");
         let text = if trailing.is_empty() {
             String::new()
