@@ -264,7 +264,7 @@ impl NumberLabel {
 /// stop at or past the end of the number, among `left` - a stop of the
 /// hanging geometry only, a `w:firstLine` has none - the level's own
 /// stop and the left stops of the paragraph; past all of them the
-/// default grid serves.
+/// default grid serves, from the margin on (L-NEGGRID, R-24).
 fn number_tab_stop_tw(
     resolved: &ParagraphProps,
     marker_end: i32,
@@ -282,7 +282,7 @@ fn number_tab_stop_tw(
         .chain(hanging.then_some(left))
         .filter(|stop| *stop >= marker_end)
         .min()
-        .unwrap_or_else(|| ((marker_end + grid_tw - 1) / grid_tw).max(1) * grid_tw)
+        .unwrap_or_else(|| ((marker_end + grid_tw - 1) / grid_tw).max(0) * grid_tw)
 }
 
 /// The width of one glyph in the 1000-unit glyph space (I-07
@@ -4675,11 +4675,16 @@ pub(crate) fn compose_document(
             // and, law L-TABGRID, past the last declared stop when all of
             // them are left stops or one is a center stop.
             let only_left = left_stops.len() == resolved.tabs.len();
+            // L-NEGGRID (R-24): the grid goes on left of the margin, and a
+            // hanging text starts at its indent wherever that is.
+            let first_left_tw = thread.first.as_ref().map(|first| first.left_tw);
+            let hangs = first_left_tw.is_some_and(|first_tw| first_tw < thread.left_tw);
+            let edge_tw = first_left_tw.unwrap_or(thread.left_tw).min(0);
             if has_tabs && (only_left || !center_stops.is_empty()) {
                 let filo_tw = filo(&document.sections[section_index]).0;
                 let declared = resolved.tabs.iter().map(|stop| stop.position.get()).max();
                 left_stops.extend(
-                    (1..)
+                    (edge_tw.div_euclid(720) + 1..)
                         .map(|k| k * 720)
                         .take_while(|pos| *pos <= filo_tw + 720)
                         .filter(|pos| declared.is_none_or(|last| *pos > last))
@@ -4710,7 +4715,9 @@ pub(crate) fn compose_document(
             // the tab path reads it: a center-stops paragraph keeps
             // the space mirror (the T18c control), and the cells keep
             // their own mirror (a declared lacuna, unchanged).
-            if has_tabs && thread.left_tw > 0 && (!right_stops.is_empty() || !left_stops.is_empty())
+            if has_tabs
+                && (thread.left_tw > 0 || hangs)
+                && (!right_stops.is_empty() || !left_stops.is_empty())
             {
                 let implicit = TabStop {
                     position: Twips::new(thread.left_tw),

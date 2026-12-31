@@ -102,3 +102,15 @@ Test: `layout/tests/section_continuous.rs`.
 
 **Lacune:** colonne di larghezza diversa, dove il testo va a capo di nuovo (`disug`: una riga in più); pagine con note a piè di pagina, che restano
 riempite in ordine e non sono state misurate.
+
+## 5. L-NEGGRID — le tacche a sinistra del margine (31 dicembre 2026)
+
+Sonda `sonda666.py` (LibreOffice 26.2.7.3), 31 casi su 36. Test: `number_stops.rs`, `tab_stops.rs`. Caso reale: L5-147.
+
+- Le tacche predefinite continuano a sinistra del margine, a multipli di 720 tw, e il margine stesso è una tacca.
+- Dopo un numero di elenco che finisce a sinistra del margine il testo va **sul margine**, anche se prima ci sarebbe un'altra tacca.
+- In un paragrafo con la prima riga sporgente (`w:hanging`) il testo dopo la tabulazione parte dal rientro anche quando è zero o negativo.
+
+**Lacune:** una riga che comincia esattamente su una tacca negativa resta ferma in LibreOffice e da noi va alla successiva;
+con `settings.xml` senza `w:defaultTabStop` il passo dopo un numero è 720 tw, noi usiamo 709 (nessun documento dei gruppi);
+riquadri di testo, celle e testate non hanno le tacche negative.
