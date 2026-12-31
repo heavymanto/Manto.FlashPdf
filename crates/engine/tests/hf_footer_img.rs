@@ -574,3 +574,59 @@ fn a_picture_anchored_in_a_footer_cell_follows_the_cell() {
     assert_eq!(seat("margin", "margin"), (x, y));
     assert_eq!(seat("page", "page"), (x - 108, y));
 }
+
+/// L-HFCELLBOX (R-33): the text box anchored in a cell of the footer hangs
+/// from the first line of its paragraph and from the text of its cell.
+/// LibreOffice probe `sonda665.py`.
+#[test]
+fn a_text_box_anchored_in_a_footer_cell_is_drawn() {
+    let seat = |h_rel: &str, v_rel: &str| {
+        let anchor = format!(
+            concat!(
+                r#"<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" "#,
+                r#"xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" "#,
+                r#"xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" "#,
+                r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#,
+                r#"<mc:Choice Requires="wps"><w:drawing><wp:anchor behindDoc="0" layoutInCell="1">"#,
+                r#"<wp:positionH relativeFrom="{}"><wp:posOffset>91440</wp:posOffset></wp:positionH>"#,
+                r#"<wp:positionV relativeFrom="{}"><wp:posOffset>38100</wp:posOffset></wp:positionV>"#,
+                r#"<wp:extent cx="914400" cy="457200"/><wp:wrapNone/><a:graphic><a:graphicData><wps:wsp>"#,
+                r#"<wps:spPr><a:prstGeom prst="rect"/></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r>"#,
+                r#"<w:t>box</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>"#,
+                r#"</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>"#
+            ),
+            h_rel, v_rel
+        );
+        let cell = |content: &str| {
+            format!(
+                r#"<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p>{content}</w:p></w:tc>"#
+            )
+        };
+        let table = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblCellMar>"#,
+                r#"<w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>"#,
+                r#"</w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/>"#,
+                r#"<w:gridCol w:w="3000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#
+            ),
+            cell("<w:r><w:t>uno</w:t></w:r>"),
+            cell(&format!("{anchor}<w:r><w:t>due</w:t></w:r>")),
+        );
+        let part =
+            footer_xml(None).replace("<w:p><w:r><w:t>FF", &format!("{table}<w:p><w:r><w:t>FF"));
+        let dir = TempDir::new("hf-footer-cell-box");
+        let composed = compose_fixture(&dir, &part);
+        for page in &composed.document.pages {
+            assert_eq!(page.textboxes.len(), 1, "{h_rel} {v_rel}");
+        }
+        let textbox = &composed.document.pages[0].textboxes[0];
+        assert_eq!(textbox.lines.len(), 1, "its text");
+        (textbox.x_tw.get(), textbox.y_tw.get())
+    };
+    let (x, y) = seat("column", "paragraph");
+    assert!((720 + 3000..720 + 3000 + 300).contains(&x), "{x}");
+    assert!((15_000..RHYTHM_TOP).contains(&y), "{y}");
+    assert_eq!(seat("page", "paragraph"), (x, y));
+    assert_eq!(seat("margin", "paragraph"), (720 + 144, y));
+    assert_eq!(seat("column", "margin"), (x, 720 + 60));
+}
