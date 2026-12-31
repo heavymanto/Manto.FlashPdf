@@ -275,8 +275,7 @@ Un livello con `w:lvlPicBulletId` disegna l'immagine del `w:numPicBullet` al pos
 
 Un'immagine dichiarata ma non usata da nessun paragrafo resta fuori dal PDF. Un'immagine che non si legge lascia il testo del livello e dichiara il motivo. Vale nel corpo, nelle celle, nei riquadri e nelle note.
 Evidenza: `sonda492.py`, da 0 a 31 casi su 35. Documenti: L2-17, L4-95, L5-132, L5-144, L5-145. Test: `engine/tests/picture_bullet.rs`.
-Lacune: con `w:suff="space"` la riga di LibreOffice scende di altri 57 twip; senza `w:defaultTabStop` la griglia del riferimento è di
-720 twip, da noi di 709.
+Lacune: con `w:suff="space"` la riga di LibreOffice scende di altri 57 twip.
 
 ## L-SKIPLVL — livelli saltati e ripartenze (28 dicembre 2026, LibreOffice 26.2.7.3)
 
@@ -397,4 +396,4 @@ Sonda `sonda678.py` (14 casi, 13 esatti).
 - Gli spazi subito dopo la tabulazione prendono la loro parte.
 - Se l'ultima tabulazione è destra o centrata, o se dopo non c'è testo, la riga resta naturale.
 
-Lacune: il passo predefinito nelle celle senza `w:defaultTabStop` (709 contro 720 twip, nessun documento); le righe compresse con tabulazioni, non misurate a parte.
+Lacune: le righe compresse con tabulazioni, non misurate a parte.
