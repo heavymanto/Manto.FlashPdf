@@ -111,6 +111,7 @@ pub(crate) fn clear_edge(textbox: &Textbox, in_part: bool, lines: &mut [TextboxL
     if on_page && (in_part || position.fits_text) {
         for entry in lines {
             entry.top_tw += shift_tw;
+            entry.baseline_tw += shift_tw;
             for run in &mut entry.line.runs {
                 run.baseline_offset_tw += shift_tw;
             }

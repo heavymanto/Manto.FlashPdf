@@ -792,13 +792,12 @@ fn cell_box_line(
     for run in &mut runs {
         run.font = remap[run.font];
     }
-    let first = entry.line.runs.first();
     pdf_out::RenderLine {
         rotated: false,
         downward: false,
-        baseline_tw: Twips::new(first.map_or(0, |run| run.baseline_offset_tw)),
+        baseline_tw: entry.drawn_baseline(),
         runs,
-        images: Vec::new(),
+        images: entry.images(inset_left_tw),
         math: Vec::new(),
         checkboxes: place_checkboxes(&entry.line, left_tw, width_tw),
     }
@@ -1849,15 +1848,9 @@ pub fn assemble_document(
                             pdf_out::RenderLine {
                                 rotated: false,
                                 downward: false,
-                                baseline_tw: mantoconvert_units::Twips::new(
-                                    tl.line
-                                        .runs
-                                        .first()
-                                        .map(|r| r.baseline_offset_tw)
-                                        .unwrap_or(0),
-                                ),
+                                baseline_tw: tl.drawn_baseline(),
                                 runs: placed_runs,
-                                images: Vec::new(),
+                                images: tl.images(tb.inset_left_tw),
                                 math: Vec::new(),
                                 checkboxes: place_checkboxes(
                                     &tl.line,
@@ -1994,15 +1987,9 @@ pub fn assemble_document(
                                 pdf_out::RenderLine {
                                     rotated: false,
                                     downward: false,
-                                    baseline_tw: mantoconvert_units::Twips::new(
-                                        tl.line
-                                            .runs
-                                            .first()
-                                            .map(|r| r.baseline_offset_tw)
-                                            .unwrap_or(0),
-                                    ),
+                                    baseline_tw: tl.drawn_baseline(),
                                     runs: placed_runs,
-                                    images: Vec::new(),
+                                    images: tl.images(tb.position.inset_left_tw),
                                     // T27b: a zone in a textbox does
                                     // not compose (zero instances).
                                     math: Vec::new(),
@@ -2075,15 +2062,9 @@ pub fn assemble_document(
                                         pdf_out::RenderLine {
                                             rotated: false,
                                             downward: false,
-                                            baseline_tw: mantoconvert_units::Twips::new(
-                                                tl.line
-                                                    .runs
-                                                    .first()
-                                                    .map(|r| r.baseline_offset_tw)
-                                                    .unwrap_or(0),
-                                            ),
+                                            baseline_tw: tl.drawn_baseline(),
                                             runs: placed_runs,
-                                            images: Vec::new(),
+                                            images: tl.images(tb.inset_left_tw),
                                             math: Vec::new(),
                                             // G3 (law L-FORMCHECK): the
                                             // part textbox places its
@@ -3272,6 +3253,22 @@ pub struct TextboxLine {
     /// The top of the line below the box top; a table's line keeps the
     /// top of its table (L-BOXCLIP).
     pub top_tw: i32,
+    /// The baseline below the box top, where the images of the line stand.
+    pub(crate) baseline_tw: i32,
+}
+
+impl TextboxLine {
+    /// The images of the line in box space (L-BOXIMAGE, R-29).
+    fn images(&self, inset_left_tw: i32) -> Vec<pdf_out::RenderImage> {
+        let left_tw = inset_left_tw + self.box_left_tw;
+        place_images(&self.line, left_tw, self.box_width_tw.max(1))
+    }
+
+    /// The first text of the line tells its baseline, else its images.
+    fn drawn_baseline(&self) -> Twips {
+        let first = self.line.runs.first();
+        Twips::new(first.map_or(self.baseline_tw, |run| run.baseline_offset_tw))
+    }
 }
 
 /// One inline `wps:wsp` shape collected by the walk (G3, lotto 32,
@@ -5011,7 +5008,7 @@ pub(crate) fn compose_document(
                         crate::box_align::clear_edge(textbox, false, &mut textbox_composed_lines);
                         all_textbox_lines.push(textbox_composed_lines);
                         let mut position = textbox.position.clone();
-                        crate::box_align::grow(&mut position, needed_tw, holds_only_text(textbox));
+                        crate::box_align::grow(&mut position, needed_tw, holds_only_lines(textbox));
                         if position.horizontal_rule {
                             position.width_tw = walk.box_width_tw;
                             // Behind a text it opens a line of its own.
@@ -9101,7 +9098,7 @@ fn compose_hf_lines(
                     )?;
                     crate::box_align::clear_edge(textbox, true, &mut lines);
                     let mut position = textbox.position.clone();
-                    crate::box_align::grow(&mut position, needed_tw, holds_only_text(textbox));
+                    crate::box_align::grow(&mut position, needed_tw, holds_only_lines(textbox));
                     crate::box_align::settle_in_part(&mut position, page);
                     // L-VMLINLINE (R-43): a shape alone in the line of a part
                     // takes its room there, with its effect extents.
@@ -13300,7 +13297,7 @@ fn compose_cell_paragraph(
                             ctx.seat.content_width_tw,
                         )?;
                         let mut position = textbox.position.clone();
-                        crate::box_align::grow(&mut position, needed_tw, holds_only_text(textbox));
+                        crate::box_align::grow(&mut position, needed_tw, holds_only_lines(textbox));
                         if position.horizontal_rule {
                             position.width_tw = ctx.seat.content_width_tw;
                         }
@@ -18731,15 +18728,20 @@ fn part_tab_images(
 /// lines (law L-HFIMGTEXT, R-30). Tabs, notes and anchored objects keep the
 /// lines of their own.
 fn mixes_images_and_text(segments: &[&Segment<'_>]) -> bool {
-    let plain = |chunk: &Chunk<'_>| !chunk.tab && chunk.ptab.is_none() && chunk.note.is_none();
-    let inline = |image: &ImageRef| matches!(image.wrap, WrapKind::Inline) && !image.group_member;
-    segments.iter().any(|segment| segment.image.is_some())
+    images_in_line(segments)
         && segments.iter().any(|segment| {
             segment
                 .chunks
                 .iter()
                 .any(|chunk| !chunk.text.trim().is_empty())
         })
+}
+
+/// Whether a paragraph has images, all of them inline, and no tab or note.
+fn images_in_line(segments: &[&Segment<'_>]) -> bool {
+    let plain = |chunk: &Chunk<'_>| !chunk.tab && chunk.ptab.is_none() && chunk.note.is_none();
+    let inline = |image: &ImageRef| matches!(image.wrap, WrapKind::Inline) && !image.group_member;
+    segments.iter().any(|segment| segment.image.is_some())
         && segments.iter().all(|segment| {
             segment.image.as_ref().is_none_or(inline) && segment.chunks.iter().all(plain)
         })
@@ -21674,13 +21676,23 @@ fn corner_radius_tw(position: &docx_model::TextboxPosition) -> i32 {
 /// Whether every run of a box is text the box measures: a picture or a
 /// nested shape it skips would make the box too short (L-BOXGROW).
 fn holds_only_text(textbox: &docx_model::Textbox) -> bool {
+    holds_only(textbox, |_| false)
+}
+
+/// The same with the inline images, lines of the box too (L-BOXIMAGE).
+fn holds_only_lines(textbox: &docx_model::Textbox) -> bool {
+    holds_only(textbox, |image| {
+        matches!(image.wrap, WrapKind::Inline) && !image.group_member
+    })
+}
+
+fn holds_only(textbox: &docx_model::Textbox, image_fits: impl Fn(&ImageRef) -> bool) -> bool {
     textbox.blocks.iter().all(|block| match block {
         docx_model::Block::Paragraph(para) => para.runs.iter().all(|run| {
-            !run.content.iter().any(|content| {
-                matches!(
-                    content,
-                    RunContent::Image(_) | RunContent::Textbox(_) | RunContent::Math(_)
-                )
+            run.content.iter().all(|content| match content {
+                RunContent::Image(image) => image_fits(image),
+                RunContent::Textbox(_) | RunContent::Math(_) => false,
+                _ => true,
             })
         }),
         _ => false,
@@ -21848,6 +21860,9 @@ fn compose_textbox(
                     cell_compression,
                     textbox.fill.is_some_and(background_is_dark),
                     values,
+                    package,
+                    images,
+                    fallback_reasons,
                 )?;
                 // L-TXBX-MARK: the honest reasons of the box's
                 // paragraphs surface once composed (the table branch
@@ -21944,6 +21959,7 @@ fn compose_textbox(
                 box_left_tw: entry.flow.box_left_tw,
                 box_width_tw: entry.flow.box_width_tw.max(1),
                 top_tw: table_top_tw,
+                baseline_tw: baseline,
             });
         }
         flow_bottom_tw = table_top_tw + height_tw;
@@ -21968,6 +21984,7 @@ fn compose_textbox(
         };
         for entry in &mut composed_lines {
             entry.top_tw += delta;
+            entry.baseline_tw += delta;
             for run in &mut entry.line.runs {
                 run.baseline_offset_tw += delta;
             }
@@ -22050,6 +22067,9 @@ fn compose_textbox_paragraph(
     // L-AUTOCONTRAST: the box is dark, its text without color is white.
     dark_box: bool,
     values: Option<&FieldValues>,
+    package: &Package,
+    images: &mut ImageTable,
+    fallback_reasons: &mut Vec<FallbackReason>,
 ) -> Result<(), EngineError> {
     use shaping::ShapeRun;
 
@@ -22145,6 +22165,10 @@ fn compose_textbox_paragraph(
     // Split paragraph into segments (hard breaks, etc.)
     let segment_list = segments_with(para, values, None, tabs_flow, false);
 
+    // L-BOXIMAGE (R-29): the inline images of a box and the text beside
+    // them share the lines of the cells.
+    let with_images = images_in_line(&segment_list.iter().collect::<Vec<_>>());
+
     // The step law of the box (T22f second cycle, R-02/I-05): the
     // resolved spacing of the content paragraph - the auto multiple
     // folds from the docDefaults pPrDefault like the body paragraphs
@@ -22169,9 +22193,14 @@ fn compose_textbox_paragraph(
     // The lines this paragraph landed (the empty-paragraph exit
     // below discriminates on it).
     let mut landed = 0usize;
+    let mut ends_on_image = false;
     for (number, segment) in segment_list.iter().enumerate() {
-        if let Some(_image_ref) = &segment.image {
-            // Inline image in textbox - not supported in MVP
+        if with_images && number > 0 {
+            break;
+        }
+        if !with_images && segment.image.is_some() {
+            let feature = Feature::Other("image in textbox".to_string());
+            push_reason_once(fallback_reasons, feature, "textbox");
             continue;
         }
         // T27b: a math zone in a textbox stays uncomposed (the
@@ -22183,12 +22212,16 @@ fn compose_textbox_paragraph(
         // The visible chunks of the segment (a tab chunk carries no
         // text - it rides the tab path below; a checkbox chunk is
         // visible content, L-FORMCHECK).
-        let has_visible = segment
-            .chunks
-            .iter()
-            .any(|chunk| !chunk.text.is_empty() || chunk.checkbox.is_some());
+        let has_visible = with_images
+            || segment
+                .chunks
+                .iter()
+                .any(|chunk| !chunk.text.is_empty() || chunk.checkbox.is_some());
         let has_tab_chunks = segment.chunks.iter().any(|chunk| chunk.tab);
-        let blank = walk.blank_break_metrics(segment, table)?;
+        let blank = match with_images {
+            true => None,
+            false => walk.blank_break_metrics(segment, table)?,
+        };
         if blank.is_none()
             && !has_visible
             && !has_tab_chunks
@@ -22249,7 +22282,16 @@ fn compose_textbox_paragraph(
             && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
             && (!right_stops.is_empty() || !left_stops.is_empty())
             && segment.chunks.iter().all(|chunk| chunk.note.is_none());
-        let pairs = if takes_tab_path {
+        let pairs = if with_images {
+            part_image_rows(
+                &walk,
+                &segment_list.iter().collect::<Vec<_>>(),
+                resolved.line_spacing,
+                true,
+                table,
+                &mut |image| images.intern(package, image, "textbox", fallback_reasons),
+            )?
+        } else if takes_tab_path {
             // The stops measure from the CONTENT BORDER of the box
             // (the verbale's A2: the wrap origin is the content
             // origin and the paragraph's own `w:ind` never shifts
@@ -22369,11 +22411,13 @@ fn compose_textbox_paragraph(
             // The line's box is its own thread box (the first
             // line's firstLine/hanging box included) - the table's
             // cell lines carry their own, L-TXBX-TBL.
+            ends_on_image = !placed.images.is_empty();
             composed_lines.push(TextboxLine {
                 line: placed,
                 box_left_tw: flow.box_left_tw,
                 box_width_tw: flow.box_width_tw.max(1),
                 top_tw: *current_baseline_tw - ascent_tw(&flow.metrics),
+                baseline_tw: *current_baseline_tw + shift_tw,
             });
             landed += 1;
             *flow_bottom_tw = *current_baseline_tw + shift_tw + below_tw;
@@ -22395,7 +22439,14 @@ fn compose_textbox_paragraph(
     // carrier's Arial mark, not the style's default declaration).
     let contextual = resolved.contextual_spacing.unwrap_or(false);
     if landed > 0 {
-        if let Some(last) = prev_metrics {
+        if let Some(mut last) = prev_metrics {
+            // L-BOXIMAGE: the line of an image has the room of its rule
+            // already, and ends at its own descent.
+            let mut rule = rule;
+            if ends_on_image {
+                last.single_tw = ascent_tw(&last) + descent_tw(&last);
+                rule = LineRule::Auto { line: 240 };
+            }
             *boundary = Some(BoxBoundary {
                 metrics: last,
                 rule,

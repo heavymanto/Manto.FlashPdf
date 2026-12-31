@@ -5566,11 +5566,11 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         {
                             region_base = seat_tw;
                         }
-                        // L-ANCHORNEXT (R-45): a picture placed by its
+                        // L-ANCHORNEXT (R-45): a picture or a shape placed by its
                         // paragraph. On a fresh page it never climbs
                         // above the text area; elsewhere, without room
                         // below, it takes the paragraph to the next page.
-                        let paragraph_picture = barrier.image_index.is_some() && by_paragraph;
+                        let paragraph_picture = object && by_paragraph;
                         if paragraph_picture && last.is_none() {
                             region_base = region_base.max(area_top);
                         }
