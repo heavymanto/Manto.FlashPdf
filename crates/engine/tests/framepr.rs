@@ -81,7 +81,10 @@ fn para_styled(style: &str, frame: &str, text: &str) -> String {
 }
 
 fn fixture(dir: &TempDir, body: &str) -> Composed {
-    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write(
+        "Probe.ttf",
+        &ttf(&FaceSpec::probe().with_ink('A', 0, 500, 0, 700)),
+    );
     let docx = dir.write(
         "input.docx",
         &docx_bytes(&DocxSpec {

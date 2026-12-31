@@ -298,7 +298,7 @@ impl Line {
 }
 
 /// The face of a run and the height of its line, in ems.
-fn load(store: &FontStore, props: &docx_model::RunProps) -> Option<(FontFace, f64)> {
+pub(crate) fn load(store: &FontStore, props: &docx_model::RunProps) -> Option<(FontFace, f64)> {
     let family = props.font_family.as_deref().unwrap_or_default();
     let family = match crate::named_font::plain_name(family) {
         Some(name) if crate::compose::is_present(store, name) => name,
