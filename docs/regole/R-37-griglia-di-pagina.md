@@ -57,7 +57,9 @@ Evidenza: `sonda633.py` (45 casi), `sonda635.py` da 22 a 52 casi su 57 (i 5 rima
 Test: `engine/tests/doc_grid.rs`, `docx-model/tests/docgrid.rs`. Documenti: L4-133, L4-95, L1-12, L4-136, L3-134.
 
 - **L-GRIDSPACE, i caratteri** (`linesAndChars`): ogni carattere dell'Asia orientale si allarga di `charSpace × 20 / 4096` twip,
-  troncati; un valore negativo si arrotonda verso il basso. Il testo latino non cambia e il corpo del testo non conta.
+  troncati; un valore negativo si arrotonda verso il basso. Il testo latino non cambia e il corpo del testo non conta. Per
+  decidere dove finisce la riga la larghezza di ogni carattere così allargato si **tronca al twip** (`sonda638.py`, da 48 a 60
+  casi su 60); lo spazio dopo l'ultimo carattere conta.
 - **L-GRIDOFF** (`w:snapToGrid="0"` nel paragrafo o nel suo stile, vince il paragrafo): fuori dalla griglia, righe e caratteri,
   come se la sezione non l'avesse. Nel run non ha effetto.
 - Griglia e spazio dei caratteri valgono nel corpo e nelle celle; testate, piè di pagina, note e caselle non li leggono.
