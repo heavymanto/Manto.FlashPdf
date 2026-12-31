@@ -205,6 +205,9 @@ pub enum Alignment {
     Center,
     Right,
     Justify,
+    /// `distribute` (R-03, L-DISTRIBUTE): every line is justified,
+    /// the last one of the paragraph too.
+    Distribute,
 }
 
 /// Line spacing rule (I-02, R-02).

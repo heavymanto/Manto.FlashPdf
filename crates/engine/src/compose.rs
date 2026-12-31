@@ -217,6 +217,11 @@ pub fn postscript_name(family: &str, subfamily: &str) -> String {
     }
 }
 
+/// Whether the lines of a paragraph fill their box (L-DISTRIBUTE, R-03).
+fn is_justified(alignment: Alignment) -> bool {
+    matches!(alignment, Alignment::Justify | Alignment::Distribute)
+}
+
 /// The explicit column breaks of a paragraph: those before any other
 /// content, and all of them.
 fn column_breaks(paragraph: &Paragraph) -> (usize, usize) {
@@ -4470,7 +4475,7 @@ pub(crate) fn compose_document(
                 // T28x-e: the justified-compression budget of a
                 // compatibilityMode >= 15 document (the corpus
                 // generator writes 14, so the corpus never fires it).
-                justify_compression: resolved.alignment == Some(Alignment::Justify)
+                justify_compression: resolved.alignment.is_some_and(is_justified)
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
                 cond_run: Default::default(),
                 dark_cell: box_sides(&resolved, 0).fill.is_some_and(background_is_dark),
@@ -7713,7 +7718,7 @@ fn compose_note_flow(
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
             // L-SQUEEZEALL (R-03): the budget of the body.
-            justify_compression: italic_room && resolved.alignment == Some(Alignment::Justify),
+            justify_compression: italic_room && resolved.alignment.is_some_and(is_justified),
             cond_run: Default::default(),
             dark_cell: false,
             in_cell: false,
@@ -9074,7 +9079,7 @@ fn compose_hf_lines(
             width_pt: thread.width_pt,
             // L-SQUEEZEALL (R-03): the budget of the body.
             justify_compression: document.compatibility_mode.is_some_and(|mode| mode >= 15)
-                && resolved.alignment == Some(Alignment::Justify),
+                && resolved.alignment.is_some_and(is_justified),
             cond_run: Default::default(),
             dark_cell: false,
             in_cell: false,
@@ -12901,7 +12906,7 @@ fn compose_cell_paragraph(
         box_left_tw: box_left_tw + thread.left_tw,
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
-        justify_compression: ctx.cell_compression && resolved.alignment == Some(Alignment::Justify),
+        justify_compression: ctx.cell_compression && resolved.alignment.is_some_and(is_justified),
         cond_run: ctx.cond_run.clone(),
         // G3 (law L-AUTOCONTRAST)
         // - the effective background the caller resolved.
@@ -13057,7 +13062,10 @@ fn compose_cell_paragraph(
     let mut segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
     anchors_first(&mut segment_list);
     let cell_stops = (!ctx.rotated
-        && matches!(walk.alignment, Alignment::Left | Alignment::Justify))
+        && matches!(
+            walk.alignment,
+            Alignment::Left | Alignment::Justify | Alignment::Distribute
+        ))
     .then(|| {
         let grid_tw = ctx
             .numbering
@@ -18583,7 +18591,10 @@ fn compose_beside(
 /// Give every image of a line of images its place in the row (law
 /// L-IMGFLOW, R-30), so that the alignment moves it with the line.
 fn stand_in_row(line: &mut ComposedLine) {
-    let padded = !matches!(line.alignment, Alignment::Left | Alignment::Justify);
+    let padded = !matches!(
+        line.alignment,
+        Alignment::Left | Alignment::Justify | Alignment::Distribute
+    );
     let mut pen_tw = 0;
     for image in &mut line.images {
         if image.x_offset_tw.is_none() {
@@ -18717,8 +18728,10 @@ fn part_tab_images(
         return Ok(Vec::new());
     };
     let chunks = &segment.chunks;
-    let plain = matches!(walk.alignment, Alignment::Left | Alignment::Justify)
-        && segment.math.is_none()
+    let plain = matches!(
+        walk.alignment,
+        Alignment::Left | Alignment::Justify | Alignment::Distribute
+    ) && segment.math.is_none()
         && chunks.iter().any(|chunk| chunk.image.is_some())
         && chunks.iter().all(|chunk| chunk.note.is_none());
     if !plain {
@@ -20987,7 +21000,7 @@ fn tab_segment(
         // post start the pen has not passed; everything else
         // degenerates to the zero-advance glue.
         // L-ENDHANG (R-05): the blanks that end the paragraph hang.
-        let ends = group_index + 1 == groups.len() && walk.alignment != Alignment::Justify;
+        let ends = group_index + 1 == groups.len() && !is_justified(walk.alignment);
         let end_width_pt = match &post {
             Some((shaped, line)) if ends => tab_end_pt(shaped, line, &post_marks, &post_line_runs),
             _ => post_width_pt,
@@ -21268,8 +21281,7 @@ fn tab_segment(
                     _ => (whole, &[][..]),
                 };
                 // The blanks that end the paragraph hang, unless justified.
-                let ends =
-                    group_index + 1 == groups.len() && cur_composed.alignment != Alignment::Justify;
+                let ends = group_index + 1 == groups.len() && !is_justified(cur_composed.alignment);
                 let start_tw = start_of(if ends {
                     tab_end_pt(shaped, line, &post_marks, &post_line_runs)
                 } else {
@@ -22221,7 +22233,7 @@ fn compose_textbox_paragraph(
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
         // L-SQUEEZEALL (R-03): the budget of the body.
-        justify_compression: italic_room && resolved.alignment == Some(Alignment::Justify),
+        justify_compression: italic_room && resolved.alignment.is_some_and(is_justified),
         cond_run: Default::default(),
         dark_cell: dark_box,
         in_cell: false,

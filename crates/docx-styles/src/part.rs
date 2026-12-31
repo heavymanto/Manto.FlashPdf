@@ -394,6 +394,7 @@ fn parse_ppr(
                                 Some("center") => Some(Alignment::Center),
                                 Some("right") | Some("end") => Some(Alignment::Right),
                                 Some("both") => Some(Alignment::Justify),
+                                Some("distribute") => Some(Alignment::Distribute),
                                 _ => {
                                     drop_one(dropped, Property::Other("w:jc".to_owned()));
                                     None

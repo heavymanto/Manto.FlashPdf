@@ -368,6 +368,7 @@ fn parse_ppr(
                                 Some("center") => Some(Alignment::Center),
                                 Some("right") | Some("end") => Some(Alignment::Right),
                                 Some("both") => Some(Alignment::Justify),
+                                Some("distribute") => Some(Alignment::Distribute),
                                 // Other ST values stay undeclared:
                                 // counted, never silent (R-01 D9).
                                 _ => {
