@@ -307,16 +307,11 @@ fn footer_table_bottom_anchors_its_content() {
 }
 
 #[test]
-fn valign_box_reads_the_line_stacks_not_the_after() {
-    // The taratura probe (TMP\docx-new\taratura-c3b, law L-HFTBL-2):
-    // the trailing `after` of a cell paragraph extends the ROW
-    // BOTTOM, it never enters the vAlign arithmetic - the golden
-    // master keeps every baseline fixed when the after moves the box
-    // bottom by its full height (v1), and the shorter cell
-    // bottom-aligns to the tallest cell's LINE bottom (v3). Here the
-    // 11 pt cell (stack 220) carries after 200, the 12 pt sibling
-    // (stack 240) defines the box: the short cell shifts by
-    // 240 - 220 = 20 tw only, NOT by the after.
+fn valign_box_reads_the_after_of_every_cell() {
+    // LibreOffice probe `sonda656.py`, 72 of 72 (law L-HFTBL-2): a cell
+    // aligns with its own trailing `after`, as in the body. The 11 pt cell
+    // (220 + after 200) fills the row and stays; the 12 pt one (240)
+    // drops to the bottom of the 420 tw box.
     let dir = TempDir::new("hf-tbl-valign-after");
     let short = format!(
         r#"<w:p><w:pPr><w:spacing w:after="200"/></w:pPr>{}</w:p>"#,
@@ -338,14 +333,10 @@ fn valign_box_reads_the_line_stacks_not_the_after() {
     let spec = base(&["Corpo"]).with_header(&header);
     let composed = compose(&dir, &spec);
     assert_eq!(composed.decision, FallbackDecision::Convert);
-    // The 11 pt cell: content top 360 + shift 20 + A(176) = 556.
-    assert_eq!(
-        xs_at(&composed.document.pages[0], 556),
-        vec![830],
-        "the short cell bottom-aligns to the line stacks, not to the after"
-    );
-    // The 12 pt cell anchors natural: 360 + A(192) = 552.
-    assert_eq!(xs_at(&composed.document.pages[0], 552), vec![4830]);
+    // The 11 pt cell stays: content top 360 + A(176) = 536.
+    assert_eq!(xs_at(&composed.document.pages[0], 536), vec![830]);
+    // The 12 pt cell: 360 + shift 180 + A(192) = 732.
+    assert_eq!(xs_at(&composed.document.pages[0], 732), vec![4830]);
 }
 
 #[test]

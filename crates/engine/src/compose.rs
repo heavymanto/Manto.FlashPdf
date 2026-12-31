@@ -8136,10 +8136,29 @@ struct HfTableGroup {
 }
 
 /// The borders and fills of one part table (law L-HFTBLINK, R-33), drawn
-/// from the page's left edge with the table top at zero.
-struct HfTableInk(RenderTable);
+/// from the page's left edge with the table top at zero, and the pictures
+/// anchored in its cells with the top of their paragraph (L-HFCELLIMG).
+struct HfTableInk(RenderTable, Vec<(CellAnchorShape, i32)>);
 
 impl HfTableInk {
+    /// The pictures of the cells with the table's origin at
+    /// `(left_tw, top_tw)`.
+    fn pictures(&self, left_tw: i32, top_tw: i32) -> Vec<HfFloatingImage> {
+        let placed = self.1.iter().filter_map(|(shape, origin_tw)| {
+            Some(HfFloatingImage {
+                image_index: shape.image?,
+                x_tw: left_tw + shape.column_left_rel_tw + shape.position.left_tw,
+                y_tw: top_tw + origin_tw + shape.position.top_tw,
+                width_tw: shape.position.width_tw,
+                height_tw: shape.position.height_tw,
+                behind_doc: false,
+                variant: HfSlotVariant::Default,
+                crop: None,
+            })
+        });
+        placed.collect()
+    }
+
     /// The same ink with the table's origin at `(left_tw, top_tw)`.
     fn at(self, left_tw: i32, top_tw: i32) -> RenderTable {
         let x = |at: Twips| Twips::new(at.get() + left_tw);
@@ -8260,6 +8279,7 @@ fn flatten_hf_table(
         }
     }
     let composed = &upright;
+    let mut pictures = Vec::new();
     // The running content bottom, table-top relative.
     let mut b = 0i32;
     for row in &composed.rows {
@@ -8406,6 +8426,29 @@ fn flatten_hf_table(
                 *baseline += offset;
             }
         }
+        // L-HFCELLIMG (R-33): whatever the file measures a picture from, it
+        // hangs from the first line of its paragraph and from the text of
+        // its cell, or from the edge of the cell for a page offset.
+        for shape in &composed.cell_shapes {
+            if shape.row != rows.len() || shape.image.is_none() {
+                continue;
+            }
+            let host = cell_lines.get(shape.cell).and_then(|lines| {
+                let mut lines = lines.iter();
+                lines.find(|(_, paragraph, line)| *paragraph == shape.paragraph && *line == 0)
+            });
+            if let Some((baseline, paragraph, line)) = host {
+                let host = &row.cells[shape.cell].paragraphs[*paragraph];
+                let metrics = hf_effective_metrics(&host.line_rule, &host.flow_lines[*line]);
+                let mut shape = shape.clone();
+                shape.column_left_rel_tw += composed.left_offset_tw;
+                if shape.position.h_relative == docx_model::TextboxRelative::Page {
+                    let margins = &composed.resolution.cell_margins;
+                    shape.column_left_rel_tw -= margins.left.get();
+                }
+                pictures.push((shape, baseline - ascent_tw(&metrics)));
+            }
+        }
         // The entries: each cell line on its own box, at its own
         // baseline, in row/cell order.
         for (ci, baselines) in cell_lines.into_iter().enumerate() {
@@ -8435,7 +8478,7 @@ fn flatten_hf_table(
         rows,
         clip_right_tw: None,
     };
-    let ink = HfTableInk(render_table(&fragment, composed));
+    let ink = HfTableInk(render_table(&fragment, composed), pictures);
     // L-HFTBOTTOM (R-33): the pen of the last border takes room too.
     let pen_tw = composed.rows.last().map_or(0, |row| row.border_bottom_tw);
     (entries, b + pen_tw, ink)
@@ -9764,7 +9807,9 @@ fn compose_hf_lines(
                 })
             }
             StackUnit::Table(group) => {
-                let mut ink = Some(group.ink.at(page.margins.left.get(), baselines[j]));
+                let left_tw = page.margins.left.get();
+                floats_page.extend(group.ink.pictures(left_tw, baselines[j]));
+                let mut ink = Some(group.ink.at(left_tw, baselines[j]));
                 for entry in group.entries {
                     placed.push(HfLine {
                         line: entry.line,
@@ -9884,6 +9929,7 @@ fn compose_hf_lines(
             continue;
         };
         let table_top = top + tblp_y;
+        floats_page.extend(ink.pictures(page.margins.left.get(), table_top));
         let mut painted = Some(ink.at(page.margins.left.get(), table_top));
         for entry in entries {
             placed.push(HfLine {
