@@ -54,6 +54,10 @@ fn styles() -> String {
             r#"<w:pPr><w:framePr w:w="4082" w:h="578" w:hRule="exact""#,
             r#" w:wrap="around" w:vAnchor="page" w:hAnchor="page""#,
             r#" w:x="1430" w:y="5132"/></w:pPr></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Mitte">"#,
+            r#"<w:name w:val="Mitte"/><w:basedOn w:val="Normal"/>"#,
+            r#"<w:pPr><w:framePr w:w="4000" w:vAnchor="text" w:hAnchor="page""#,
+            r#" w:xAlign="center" w:y="1"/></w:pPr></w:style>"#,
             r#"</w:styles>"#,
         ),
         support::W_NS
@@ -223,4 +227,61 @@ fn a_drop_cap_stays_in_the_flow() {
     let body = para_styled("", frame, "A") + &para_styled("", "", "Dear");
     let spots = spots("framepr-drop", &body);
     assert!(spots[0].0 < spots[1].0, "{spots:?}");
+}
+
+/// A frame of the text, as wide as given and in the middle of the page.
+fn middle(width: i32, y: i32, more: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:framePr w:w="{}" w:wrap="notBeside" w:vAnchor="text""#,
+            r#" w:hAnchor="page" w:y="{}" {}/>"#
+        ),
+        width, y, more
+    )
+}
+
+const CENTER: &str = r#"w:xAlign="center""#;
+
+#[test]
+fn two_different_frames_in_a_row_stand_one_below_the_other() {
+    // R-29 L-FRAMESTACK, `sonda636.py`: the page is 11906 twips wide, so
+    // the frames start at 3953 and 4453; the text is at the margin.
+    let dir = TempDir::new("framepr-stack");
+    let first = para_styled("", &middle(4000, 1, CENTER), "Aaaa");
+    let second = para_styled("", &middle(3000, 1, CENTER), "Bbbb");
+    let text = para_styled("", "", "Cccc");
+    let both = pens(&fixture(&dir, &format!("{first}{second}{text}")));
+    let alone = pens(&fixture(&dir, &format!("{first}{text}")));
+    assert_eq!(both.len(), 3, "{both:?}");
+    // The first one stays, the second takes the line below it.
+    let near = |a: i32, b: i32| (a - b).abs() <= 3;
+    assert!(near(both[0].1, 3953) && near(both[1].1, 4453), "{both:?}");
+    assert!(near(both[0].0, alone[0].0), "{both:?} {alone:?}");
+    let line = both[1].0 - both[0].0;
+    assert!(line > 200, "{both:?}");
+    assert!(near(both[2].0 - alone[1].0, line), "{both:?} {alone:?}");
+}
+
+#[test]
+fn frames_moved_down_keep_their_own_places() {
+    // `sonda642.py`: from 20 twips down they overlap.
+    let dir = TempDir::new("framepr-apart");
+    let first = para_styled("", &middle(4000, 100, CENTER), "Aaaa");
+    let second = para_styled("", &middle(3000, 100, CENTER), "Bbbb");
+    let text = para_styled("", "", "Cccc");
+    let spots = pens(&fixture(&dir, &format!("{first}{second}{text}")));
+    assert_eq!(spots[0].0, spots[1].0, "{spots:?}");
+}
+
+#[test]
+fn a_place_of_its_own_wins_over_the_alignment_of_the_style() {
+    // R-29 L-FRAMESTACK, L5-110: the style centres, the paragraph gives `w:x`.
+    let dir = TempDir::new("framepr-own-x");
+    let own = r#"<w:framePr w:wrap="around" w:x="2000"/>"#;
+    let body = para_styled("Mitte", own, "Aaaa") + &para_styled("", "", "Bbbb");
+    let spots = pens(&fixture(&dir, &body));
+    assert!(
+        spots.iter().any(|spot| (spot.1 - 2000).abs() <= 3),
+        "{spots:?}"
+    );
 }
