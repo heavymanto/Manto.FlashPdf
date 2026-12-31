@@ -63,6 +63,14 @@ Evidenza: `sonda406.py`, `sonda407.py`, `sonda408.py`. Caso reale: L4-162. Test:
 
 Test: `float_barrier.rs` (anche L-FLOATWIDE), `adjacent_tables.rs`. Casi reali: L5-186, L4-169, L2-019, L2-020.
 
+## 4. L-TBLADJ-PEN — il bordo fra due tabelle
+
+31 dicembre 2026, LibreOffice 26.2.7.3. Fra due tabelle attaccate, non flottanti, c'è lo spazio del **più grosso** fra il bordo inferiore
+dell'ultima riga della prima e quello superiore della prima riga della seconda, non la somma. Basta che lo abbia una sola cella.
+
+Evidenza: `sonda647.py` (40 casi su 40). Test: `adjacent_tables.rs`. Caso reale: L4-94 (somiglianza da 0,814 a 0,973, con L-ROWJC e i
+bordi `dashDotStroked` di R-19).
+
 ## Lacune dichiarate
 
 - Tabelle ancorate alla **pagina** (`vertAnchor="page"`): la regola «resta sopra se entra» non vale; il testo va
