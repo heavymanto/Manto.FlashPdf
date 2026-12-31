@@ -28,9 +28,10 @@
 //! the line into segments and each segment's gaps stretch against its
 //! own room (the post's segment spans [anchor, box right]). The
 //! pre-tab text keeps its natural advances when it carries no space
-//! (every measured instance: the «N)» labels; a justified tab line
-//! with spaces before the tab is a declared lacuna, zero instances in
-//! corpus, campaign and G3).
+//! (every measured instance: the «N)» labels).
+//!
+//! L-LASTTAB (`sonda678.py`): only the spaces behind the last tab share
+//! the room, and none when that tab is a right or a centre one.
 //!
 //! Fixture arithmetic: page 5000 tw, margins 720 -> the column is
 //! [720, 4280] = 3560 tw = 178.0 pt. The paragraph is jc=both with
@@ -207,4 +208,61 @@ fn last_tab_line_of_a_single_line_paragraph_stays_natural() {
         "the last line keeps the natural space (got {})",
         spaces[0]
     );
+}
+
+/// The runs of the first line of a justified paragraph: `ppr`, then `texts`
+/// parted by tabs, then a manual break.
+fn first_line(tag: &str, ppr: &str, texts: &[&str]) -> Vec<pdf_out::PlacedRun> {
+    let dir = TempDir::new(tag);
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let tab = format!("<w:r>{RPR}<w:tab/></w:r>");
+    let run = |text: &&str| format!(r#"<w:r>{RPR}<w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let content = texts.iter().map(run).collect::<Vec<_>>().join(&tab);
+    let body = format!(
+        r#"<w:p><w:pPr>{ppr}<w:jc w:val="both"/></w:pPr>{content}<w:r><w:br/><w:t>aa</w:t></w:r></w:p>"#
+    );
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&body)
+        .with_styles(&styles())
+        .with_narrow_page(5000);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    composed.document.pages[0].lines[0].runs.clone()
+}
+
+fn width(run: &pdf_out::PlacedRun) -> f64 {
+    run.glyphs.iter().map(|glyph| glyph.advance_pt).sum()
+}
+
+#[test]
+fn the_spaces_before_the_last_tab_take_no_share() {
+    let runs = first_line("jtab-spaces", "", &["a a", "a a", "a a a"]);
+    assert_eq!(runs.len(), 3);
+    // Two letters and a space, at their natural width.
+    for run in &runs[..2] {
+        assert!((width(run) - 13.75).abs() < 0.11, "got {}", width(run));
+    }
+    let end = f64::from(runs[2].x_tw.get()) + width(&runs[2]) * 20.0;
+    assert!((end - 4280.0).abs() < 12.0, "got {end}");
+}
+
+#[test]
+fn a_right_or_centre_tab_leaves_the_line_natural() {
+    for (tag, value, position) in [
+        ("jtab-right", "right", 2400),
+        ("jtab-centre", "center", 2400),
+    ] {
+        let stop = format!(r#"<w:tabs><w:tab w:val="{value}" w:pos="{position}"/></w:tabs>"#);
+        for run in first_line(tag, &stop, &["a a", "a a"]) {
+            assert!(
+                (width(&run) - 13.75).abs() < 0.11,
+                "{value}: {}",
+                width(&run)
+            );
+        }
+    }
 }

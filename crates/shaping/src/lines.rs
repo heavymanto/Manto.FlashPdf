@@ -1345,9 +1345,14 @@ impl ShapedText {
                 let mut next = self.text[pos..].chars();
                 let decimal = matches!(next.next(), Some('.' | ',' | ':' | ';'))
                     && next.next().is_some_and(|digit| digit.is_ascii_digit());
+                // L-QUOTESPACE (R-03): a space behind a quote opens too,
+                // where UAX#14 (LB15) glues an opening mark to it.
+                let quote = |c: char| "\"'”’»“«‘".contains(c);
+                let quoted = self.text[..pos].trim_end_matches(' ').ends_with(quote)
+                    && (is_opening(character) || character == '„');
                 out.push(Opportunity {
                     pos,
-                    glued: !decimal,
+                    glued: !decimal && !quoted,
                     hyphen: false,
                     punct: false,
                     structural: false,

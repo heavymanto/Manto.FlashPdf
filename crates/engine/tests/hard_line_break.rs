@@ -28,9 +28,9 @@
 //! so the gates cannot observe these):
 //! - a TRAILING br-line places one empty line (the pilcrow step of an
 //!   empty unit), like the reference renders an empty last line;
-//! - the line before a br-line is exempt from the justify stretch,
-//!   consistent with the R-03 exemption of the line before an
-//!   embedded page break;
+//! - the line before a br-line of a justified paragraph fills the box,
+//!   unless the document sets `w:doNotExpandShiftReturn` (L-SHIFTRETURN,
+//!   R-05); the line before an embedded page break stays exempt;
 //! - `w:br type="column"` keeps the T10 space mirror (out of
 //!   vocabulary, control test below).
 //!
@@ -121,10 +121,19 @@ fn styles() -> String {
 
 /// Composes `body` (raw paragraph XML) on the narrow fixture page.
 fn compose(dir: &TempDir, body: &str) -> engine::Composed {
+    compose_with(dir, body, "")
+}
+
+/// The same with the `w:compat` content of the settings.
+fn compose_with(dir: &TempDir, body: &str, compat: &str) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let mut spec = DocxSpec::a4(&[])
         .with_extra_body(body)
-        .with_styles(&styles());
+        .with_styles(&styles())
+        .with_settings(&format!(
+            r#"<w:settings xmlns:w="{}"><w:compat>{compat}</w:compat></w:settings>"#,
+            support::W_NS
+        ));
     spec.page = (PAGE_W, 16838);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
@@ -258,24 +267,79 @@ fn trailing_br_line_places_an_empty_line() {
     );
 }
 
-#[test]
-fn justified_line_before_br_is_not_stretched() {
-    // The justify exemption, consistent with the line before an
-    // embedded page break (R-03): 2 words + br + 2 words justified -
-    // each line keeps its natural 68.75 pt, no space is stretched.
-    // Declared lacuna: the corpus has no justified br-line paragraph.
-    let dir = TempDir::new("br-justify");
-    let body = para_br(r#"<w:jc w:val="both"/>"#, BR, &words(2), &words(2));
-    let composed = compose(&dir, &body);
+/// The widths of the lines of the first page.
+fn widths(composed: &engine::Composed) -> Vec<f64> {
     let lines = &composed.document.pages[0].lines;
-    assert_eq!(lines.len(), 2);
-    for line in lines {
-        assert!(
-            (advance_sum(line) - 68.75).abs() < 1e-6,
-            "the pre-br line keeps its natural width, got {}",
-            advance_sum(line)
-        );
+    lines.iter().map(advance_sum).collect()
+}
+
+fn justified_br() -> String {
+    para_br(r#"<w:jc w:val="both"/>"#, BR, &words(2), &words(2))
+}
+
+#[test]
+fn justified_line_before_br_fills_the_box() {
+    // `sonda677.py`: the 68.75 pt of 2 words grow to the 178 pt column, the
+    // last line of the paragraph keeps its own width. The placement floors
+    // the glyphs, hence the tolerance.
+    let dir = TempDir::new("br-justify");
+    let widths = widths(&compose(&dir, &justified_br()));
+    assert_eq!(widths.len(), 2);
+    assert!((widths[0] - 178.0).abs() < 0.6, "got {}", widths[0]);
+    assert!((widths[1] - 68.75).abs() < 1e-6, "got {}", widths[1]);
+}
+
+#[test]
+fn the_blank_before_the_br_takes_no_share() {
+    let dir = TempDir::new("br-justify-blank");
+    let pre = format!("{} ", words(2));
+    let body = para_br(r#"<w:jc w:val="both"/>"#, BR, &pre, &words(2));
+    let composed = compose(&dir, &body);
+    let line = &composed.document.pages[0].lines[0];
+    let glyphs: Vec<f64> = line.runs[0].glyphs.iter().map(|g| g.advance_pt).collect();
+    let drawn: f64 = glyphs[..13].iter().sum();
+    assert!((drawn - 178.0).abs() < 0.6, "got {drawn}");
+}
+
+#[test]
+fn the_document_can_forbid_the_stretch() {
+    let dir = TempDir::new("br-justify-off");
+    for (compat, stretched) in [
+        ("<w:doNotExpandShiftReturn/>", false),
+        (r#"<w:doNotExpandShiftReturn w:val="1"/>"#, false),
+        (r#"<w:doNotExpandShiftReturn w:val="0"/>"#, true),
+    ] {
+        let widths = widths(&compose_with(&dir, &justified_br(), compat));
+        assert_eq!(widths[0] > 100.0, stretched, "{compat}: {}", widths[0]);
     }
+}
+
+#[test]
+fn justified_line_before_a_page_break_is_not_stretched() {
+    let dir = TempDir::new("br-justify-page");
+    let page = r#"<w:br w:type="page"/>"#;
+    let body = para_br(r#"<w:jc w:val="both"/>"#, page, &words(2), &words(2));
+    let widths = widths(&compose(&dir, &body));
+    assert!((widths[0] - 68.75).abs() < 1e-6, "got {}", widths[0]);
+}
+
+#[test]
+fn a_cell_stretches_the_line_before_br_too() {
+    let dir = TempDir::new("br-justify-cell");
+    let body = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="3000" w:type="dxa"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc>"#,
+            r#"<w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl><w:p/>"#
+        ),
+        justified_br()
+    );
+    let composed = compose(&dir, &body);
+    let page = &composed.document.pages[0];
+    let cell = page.lines.iter().map(advance_sum);
+    let widths: Vec<f64> = cell.collect();
+    assert!(widths[0] > 100.0, "got {}", widths[0]);
+    assert!((widths[1] - 68.75).abs() < 1e-6, "got {}", widths[1]);
 }
 
 #[test]

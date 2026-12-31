@@ -165,3 +165,22 @@ fn a_symbol_font_keeps_the_characters_of_its_private_page() {
         assert!(drawn[1].contains(family), "{drawn:?}");
     }
 }
+
+/// The gaps between the lines of the first page, in twips.
+fn gaps(text: &str) -> Vec<i32> {
+    let composed = compose(&[text, "a"]);
+    let lines = &composed.document.pages[0].lines;
+    lines
+        .windows(2)
+        .map(|pair| pair[1].baseline_tw.get() - pair[0].baseline_tw.get())
+        .collect()
+}
+
+#[test]
+fn every_wrapped_line_of_borrowed_symbols_keeps_the_box_of_the_run() {
+    // `sonda679.py`: only blanks stand beside the symbols, on every line.
+    let text = gaps(&"aaaaaa ".repeat(40));
+    let symbols = gaps(&"✓✓✓✓✓✓ ".repeat(40));
+    assert!(symbols.len() > 2, "the symbols wrap");
+    assert!(symbols.iter().all(|gap| *gap == text[0]), "{symbols:?}");
+}

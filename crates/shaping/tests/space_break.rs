@@ -135,3 +135,20 @@ fn a_squeezed_line_counts_the_space_before_a_sign_as_squeezed() {
     assert_eq!(first(32.6), 34);
     assert_eq!(first(32.4), 29);
 }
+
+/// L-QUOTESPACE (`sonda680.py`): the space behind a quote closes a line that
+/// holds it, an opening mark behind it or not.
+#[test]
+fn a_space_behind_a_quote_closes_a_line_before_an_opening_mark() {
+    for quote in ['"', '\'', '”', '’', '»', '“', '«', '‘'] {
+        for mark in ['(', '[', '{', '„'] {
+            let text = format!("aa bb{quote} {mark}cccc");
+            let lines = break_uniform(&text, 8.0, 0.0);
+            let first = lines[0].text.trim_end();
+            assert_eq!(first, format!("aa bb{quote}"), "{text}");
+        }
+    }
+    // A closing mark still holds the word before the space.
+    let lines = break_uniform("aa bb\" )cccc", 8.0, 0.0);
+    assert_eq!(lines[0].text.trim_end(), "aa");
+}

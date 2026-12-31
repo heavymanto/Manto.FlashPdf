@@ -5956,6 +5956,7 @@ pub(crate) fn compose_document(
                     }
                 };
                 walk.settle_blank_tail(number + 1 == segment_list.len(), &mut pairs, &mut table)?;
+                segment.fill_before_break(&mut pairs);
                 // The lines with a tab keep the whole thread (declared
                 // lacuna, R-29); the text behind them finds the region.
                 if let Some(mut bands) = tab_bands.take() {
@@ -7787,7 +7788,7 @@ fn compose_note_flow(
             }
         }
         for (number, segment) in kept.iter().enumerate() {
-            let pairs = compose_segment(
+            let mut pairs = compose_segment(
                 &walk,
                 &mirror_tabs(&segment.chunks),
                 number,
@@ -7795,6 +7796,7 @@ fn compose_note_flow(
                 table,
                 glue_final && number + 1 == kept.len(),
             )?;
+            segment.fill_before_break(&mut pairs);
             for (flow_line, placed) in pairs {
                 flow_lines.push(flow_line);
                 placed_lines.push(placed);
@@ -8197,7 +8199,7 @@ fn ptab_hf_line(
             glyph_index: start,
             x_offset_tw,
         });
-        metrics = merge_metrics(metrics, broken.metrics);
+        metrics = merge_metrics(metrics, text_box(&shaped, &broken, &marks));
     }
     flow.metrics = metrics;
     Ok((flow, composed))
@@ -9571,7 +9573,7 @@ fn compose_hf_lines(
                 && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
                 && segment.chunks.iter().all(|chunk| chunk.note.is_none());
             if takes_tab_path {
-                let pairs = tab_segment(
+                let mut pairs = tab_segment(
                     &walk,
                     page.margins.left.get(),
                     &right_stops,
@@ -9600,6 +9602,7 @@ fn compose_hf_lines(
                 // later runs (the L4-076 PAGE number flew off the
                 // page - a post is multi-run when it carries a
                 // field).
+                segment.fill_before_break(&mut pairs);
                 for (flow, placed) in pairs {
                     stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                 }
@@ -9629,9 +9632,12 @@ fn compose_hf_lines(
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                     } else {
+                        let mut pairs = Vec::with_capacity(broken.len());
                         for line in &broken {
-                            let (flow, placed) =
-                                walk.line(shaped, line, &line_runs, &marks, None, table)?;
+                            pairs.push(walk.line(shaped, line, &line_runs, &marks, None, table)?);
+                        }
+                        segment.fill_before_break(&mut pairs);
+                        for (flow, placed) in pairs {
                             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                         }
                     }
@@ -11882,6 +11888,9 @@ struct HtmlSpace {
     /// `w:doNotUseHTMLParagraphAutoSpacing`: the two spaces of a
     /// boundary add up (L-SPACINGSUM).
     sum: bool,
+    /// The next cell opens a table right below a paragraph of a cell
+    /// (L-TABLEAUTO).
+    below_paragraph: bool,
 }
 
 impl HtmlSpace {
@@ -11894,7 +11903,11 @@ impl HtmlSpace {
         } else {
             280
         };
-        Self { tw, sum }
+        Self {
+            tw,
+            sum,
+            below_paragraph: false,
+        }
     }
 }
 
@@ -11993,7 +12006,13 @@ fn settle_cell_spacing(
         let terms = paragraphs[index].auto.clone();
         let mut before = settled(terms.before_auto, terms.before_tw);
         let mut after = settled(terms.after_auto, terms.after_tw);
-        if at == 0 && terms.before_auto == Some(true) && !html.sum {
+        // L-TABLEAUTO: below a table of the cell it vanishes, and it stands
+        // where the cell opens a table right below a paragraph.
+        let edge = match at.checked_sub(1).map(|above| &blocks[above]) {
+            None => !html.below_paragraph,
+            Some(above) => matches!(above, CellBlock::Table(_)),
+        };
+        if edge && terms.before_auto == Some(true) && !html.sum {
             before = 0;
         }
         let in_list = terms.num_id.is_some_and(|id| id != 0);
@@ -12263,6 +12282,8 @@ fn compose_cell_blocks(
     let width_pt = box_width_tw as f64 / 20.0;
     let mut paragraphs = Vec::new();
     let mut blocks = Vec::new();
+    let html = ctx.numbering.html_space;
+    ctx.numbering.html_space.below_paragraph = false;
     // LN4: whether the previous content block was an interned
     // nested table - the empty paragraph that follows collapses.
     let mut after_table = false;
@@ -12375,6 +12396,8 @@ fn compose_cell_blocks(
                 // the host tuple carries this table's own left margin
                 // (law L1: the LN1 content-box left).
                 let host = Some((start_tw, width_tw, host_bt, margins.left.get()));
+                ctx.numbering.html_space.below_paragraph =
+                    matches!(blocks.last(), Some(CellBlock::Paragraph(_)));
                 match compose_table(
                     nested,
                     section,
@@ -12410,7 +12433,8 @@ fn compose_cell_blocks(
             }
         }
     }
-    settle_cell_spacing(&mut paragraphs, &blocks, ctx.numbering.html_space);
+    ctx.numbering.html_space.below_paragraph = false;
+    settle_cell_spacing(&mut paragraphs, &blocks, html);
     crate::cell_box::settle_boxes(&mut paragraphs, &blocks);
     Ok((paragraphs, blocks))
 }
@@ -13533,7 +13557,7 @@ fn compose_cell_paragraph(
             && stops.hold(&segment.chunks)
             && tabs_before_text(&segment.chunks)
         {
-            let pairs = tab_segment(
+            let mut pairs = tab_segment(
                 &walk,
                 0,
                 &stops.right,
@@ -13548,6 +13572,7 @@ fn compose_cell_paragraph(
                 Some(box_width_tw),
                 fonts,
             )?;
+            segment.fill_before_break(&mut pairs);
             for (flow, placed) in pairs {
                 flow_lines.push(flow);
                 placed_lines.push(placed);
@@ -13577,7 +13602,7 @@ fn compose_cell_paragraph(
         let can_graft = (graft.is_some() || img_graft.is_some())
             && !segment.chunks.is_empty()
             && segment.chunks.iter().all(|chunk| chunk.note.is_none());
-        let pairs = if can_graft {
+        let mut pairs = if can_graft {
             let from_image = graft.is_none();
             let (index, box_w) = graft.or(img_graft).expect("checked above");
             if from_image {
@@ -13668,6 +13693,7 @@ fn compose_cell_paragraph(
         // lands on one line; a line may bring more than one note,
         // each once). The (line, flows) pairs land on the paragraph's
         // `note_flows` for the layout.
+        segment.fill_before_break(&mut pairs);
         let base_line = flow_lines.len();
         for (local, (_, placed)) in pairs.iter().enumerate() {
             let mut flows: Vec<usize> = Vec::new();
@@ -14563,6 +14589,7 @@ impl Walk<'_> {
         let mut no_break = Vec::new();
         let mut line_runs = Vec::new();
         let mut marks = RunMarks::default();
+        let mut last_box: Option<((usize, u64, i32), LineMetrics)> = None;
         let mut last_run: Option<&Run> = None;
         let mut last_class = None;
         for chunk in chunks {
@@ -14688,6 +14715,7 @@ impl Walk<'_> {
             last_class = pieces.back().map(|(class, _)| *class).or(last_class);
             // The font the last segment asked for, before it borrowed.
             let mut own_font = None;
+            let mut own_face: Option<FontFace> = None;
             while let Some((class, piece)) = pieces.pop_front() {
                 // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
                 // in its declared family - the `w:sym` font, not the
@@ -14746,6 +14774,7 @@ impl Walk<'_> {
                         let split = table.symbol_pieces(self.store, &face, &text, bold, italic)?;
                         if !split.is_empty() {
                             own_font = Some(font_index);
+                            own_face = Some(face.clone());
                             for piece in split.into_iter().rev() {
                                 pieces.push_front((class, piece));
                             }
@@ -14988,6 +15017,17 @@ impl Walk<'_> {
                 if chunk.field {
                     marks.fields.push(line_runs.len());
                 }
+                // L-SYMFALL (R-38): the box is the one of the text's font on
+                // every line the borrowed characters reach.
+                if let Some(own) = own_face.as_ref().filter(|_| borrowed) {
+                    let key = (mover, size_pt.to_bits(), raise_tw);
+                    let own_box = match last_box {
+                        Some((last, own_box)) if last == key => own_box,
+                        _ => self.probe_box(own.clone(), size_pt, raise_tw, 100)?,
+                    };
+                    last_box = Some((key, own_box));
+                    marks.borrowed.push((line_runs.len(), own_box));
+                }
                 line_runs.push(LineRun {
                     font: font_index,
                     size_pt: run_size_pt,
@@ -15100,7 +15140,7 @@ impl Walk<'_> {
         let metrics = if self.only_blanks() {
             self.pilcrow_metrics(table)?
         } else {
-            broken_line.metrics
+            text_box(shaped, broken_line, marks)
         };
         Ok((
             LineFlow {
@@ -15598,6 +15638,17 @@ impl Walk<'_> {
             table.raise_box(font),
             metrics.units_per_em,
         );
+        self.probe_box(face, size_pt, raise_tw, props.text_scale.unwrap_or(100))
+    }
+
+    /// The box one letter of `face` gives to its line.
+    fn probe_box(
+        &self,
+        face: FontFace,
+        size_pt: f64,
+        raise_tw: i32,
+        scale_percent: u32,
+    ) -> Result<LineMetrics, EngineError> {
         let shaped = self.shaper.shape(&[ShapeRun {
             text: "x".to_string(),
             face,
@@ -15609,7 +15660,7 @@ impl Walk<'_> {
             // simplification, not a regression.
             kern: false,
             tracking_pt: 0.0,
-            scale_percent: props.text_scale.unwrap_or(100),
+            scale_percent,
             advance_tw: None,
             raise_tw,
             box_size_pt: None,
@@ -17126,6 +17177,22 @@ struct RunMarks {
     checkboxes: Vec<(usize, CheckBoxGeom)>,
     /// The runs that hold the value of a field (L-ENDFIELD, R-05).
     fields: Vec<usize>,
+    /// The runs of borrowed characters, with the box of the text's own font.
+    borrowed: Vec<(usize, LineMetrics)>,
+}
+
+/// The box of a line, with the one of the text whose characters another
+/// font draws there (L-SYMFALL, R-38).
+fn text_box(shaped: &ShapedText, line: &shaping::Line, marks: &RunMarks) -> LineMetrics {
+    if marks.borrowed.is_empty() {
+        return line.metrics;
+    }
+    let boxes = (line.glyph_start..line.glyph_end).filter_map(|index| {
+        let run = shaped.glyph(index).run;
+        let at = marks.borrowed.binary_search_by_key(&run, |(run, _)| *run);
+        at.ok().map(|at| marks.borrowed[at].1)
+    });
+    boxes.fold(line.metrics, merge_metrics)
 }
 
 /// The width an alignment reads of a line that ends the paragraph: the
@@ -17348,6 +17415,17 @@ impl<'a> Segment<'a> {
                     && c.note.is_none()
                     && c.image.is_none()
             })
+    }
+
+    /// L-SHIFTRETURN (R-05): the line a manual break closes shares its room
+    /// like a wrapped one.
+    fn fill_before_break(&self, pairs: &mut SegmentLines) {
+        if self.break_run.is_some()
+            && crate::shift_return::fills_the_box()
+            && let Some((_, line)) = pairs.last_mut()
+        {
+            line.last_line = false;
+        }
     }
 
     /// Nothing was put in the unit yet.
@@ -20594,7 +20672,7 @@ fn continuation_lines(
             width_pt: line.width_pt,
         };
         let flow = LineFlow {
-            metrics: line.metrics,
+            metrics: text_box(shaped, line, line_marks),
             box_left_tw: left_tw,
             box_width_tw: width_tw,
             page_break_after: false,
@@ -21080,6 +21158,17 @@ fn tab_segment(
             !center_stop.is_some_and(nearer) && !aligned.is_some_and(|(_, _, stop)| nearer(stop))
         });
         let by_right = left_stop.is_none() && center_stop.is_none() && aligned.is_some();
+        // L-LASTTAB (R-05): nothing stretches behind a right or a centre tab,
+        // or where no text follows.
+        let held = post_chunks.is_empty()
+            || (left_stop.is_none() && (center_stop.is_some() || aligned.is_some()));
+        if walk.alignment == Alignment::Justify {
+            cur_composed.alignment = if held {
+                Alignment::Left
+            } else {
+                walk.alignment
+            };
+        }
         if let Some(stop) = left_stop {
             let stop_x_tw = margin_left_tw + stop.position.get();
             if let Some((shaped, _unbroken)) = &post {
@@ -21197,7 +21286,7 @@ fn tab_segment(
                         }
                         pending.push((
                             LineFlow {
-                                metrics: line.metrics,
+                                metrics: text_box(shaped, line, &post_marks),
                                 box_left_tw: cont_left_tw,
                                 box_width_tw: cont_width_tw,
                                 page_break_after: false,
@@ -21245,7 +21334,11 @@ fn tab_segment(
                         glyph_index: start,
                         x_offset_tw: stop_rel_tw,
                     });
-                    line_metrics = merge_ink(&mut mark, line_metrics, first.metrics);
+                    line_metrics = merge_ink(
+                        &mut mark,
+                        line_metrics,
+                        text_box(shaped, first, &post_marks),
+                    );
                     // C3c (G3, law L-STYLETABS - the L4-149 TOC shape):
                     // the pen resumes at the post's INK END. A following
                     // tab in the same paragraph (the toc entry's right
@@ -21342,7 +21435,7 @@ fn tab_segment(
                     _ => (whole, &[][..]),
                 };
                 // The blanks that end the paragraph hang, unless justified.
-                let ends = group_index + 1 == groups.len() && !is_justified(cur_composed.alignment);
+                let ends = group_index + 1 == groups.len() && !is_justified(walk.alignment);
                 let start_tw = start_of(if ends {
                     tab_end_pt(shaped, line, &post_marks, &post_line_runs)
                 } else {
@@ -21360,14 +21453,15 @@ fn tab_segment(
                     glyph_index: start,
                     x_offset_tw: start_tw - box_left_tw,
                 });
-                line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                line_metrics =
+                    merge_ink(&mut mark, line_metrics, text_box(shaped, line, &post_marks));
                 end_pt = f64::from(start_tw - box_left_tw) / 20.0 + line.width_pt;
                 if !rest.is_empty() {
                     cur_composed.last_line = false;
                     let conts = continuation_lines(
                         shaped,
                         rest,
-                        cur_composed.alignment,
+                        walk.alignment,
                         (&post_line_runs, &post_marks),
                         (cont_left_tw, cont_width_tw),
                         table,
@@ -21465,7 +21559,8 @@ fn tab_segment(
                             glyph_index: start,
                             x_offset_tw: post_start_tw - box_left_tw,
                         });
-                        line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                        line_metrics =
+                            merge_ink(&mut mark, line_metrics, text_box(shaped, line, &post_marks));
                     }
                     // The pen resumes at the stop - the post's right
                     // edge.
@@ -21497,7 +21592,11 @@ fn tab_segment(
                                 glyph_index: start,
                                 x_offset_tw: stop_x_tw - box_left_tw,
                             });
-                            line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                            line_metrics = merge_ink(
+                                &mut mark,
+                                line_metrics,
+                                text_box(shaped, line, &post_marks),
+                            );
                             pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0 + post_width_pt;
                         } else {
                             pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
@@ -21519,7 +21618,11 @@ fn tab_segment(
                                 glyph_index: start,
                                 x_offset_tw: pen_tw - box_left_tw,
                             });
-                            line_metrics = merge_ink(&mut mark, line_metrics, line.metrics);
+                            line_metrics = merge_ink(
+                                &mut mark,
+                                line_metrics,
+                                text_box(shaped, line, &post_marks),
+                            );
                         }
                         for chunk in post_chunks {
                             if let Some((index, width_tw, height_tw)) = chunk.image_slot {
@@ -22001,6 +22104,7 @@ fn compose_textbox(
         html_space: HtmlSpace {
             tw: 280,
             sum: false,
+            below_paragraph: false,
         },
     };
     // G3 (lotto 33, laws L-TXBX-BOUNDARY + L-TXBX-PARAFTER unified -
@@ -22477,7 +22581,7 @@ fn compose_textbox_paragraph(
             && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
             && (!right_stops.is_empty() || !left_stops.is_empty())
             && segment.chunks.iter().all(|chunk| chunk.note.is_none());
-        let pairs = if with_images {
+        let mut pairs = if with_images {
             part_image_rows(
                 &walk,
                 &segment_list.iter().collect::<Vec<_>>(),
@@ -22528,6 +22632,7 @@ fn compose_textbox_paragraph(
             }
             pairs
         };
+        segment.fill_before_break(&mut pairs);
 
         for (mut flow, mut placed) in pairs {
             // L-TXBX-MARK: the marker belongs to the paragraph's

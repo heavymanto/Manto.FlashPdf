@@ -716,7 +716,7 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
             }
             for anchor in &line.anchors {
                 if anchor.glyph_index == i {
-                    jumps += anchor.x_offset_tw - pen_total as i32;
+                    jumps = anchor.x_offset_tw - pen_total as i32;
                 }
             }
             let run = &line.runs[glyph.run];
@@ -747,14 +747,19 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     // The gaps: a run of stretchable glyphs inside the content,
     // with a non-mark letter before it.
     let mut gaps: Vec<(Option<usize>, usize)> = Vec::new();
-    let mut m = 0usize;
+    // L-LASTTAB (R-05): what stands before the last tab keeps its width.
+    let from = match (row_end, line.anchors.last()) {
+        (None, Some(anchor)) => anchor.glyph_index,
+        _ => 0,
+    };
+    let mut m = from;
     while m < content {
         if glyphs[m].stretchable {
             let mut j = m;
             while j < content && glyphs[j].stretchable && (j == m || !beside_image(j)) {
                 j += 1;
             }
-            if beside_image(m) {
+            if beside_image(m) || (m == from && from > 0) {
                 gaps.push((None, j - 1));
             } else if j < content || closed {
                 let mut li = m as isize - 1;
@@ -775,7 +780,7 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     // aside. The space keeps its own.
     let mut shares: Vec<usize> = Vec::new();
     if !line.compressed {
-        shares.extend((0..content.saturating_sub(1)).filter(|&i| {
+        shares.extend((from..content.saturating_sub(1)).filter(|&i| {
             let next = glyphs[i + 1..content].iter().find(|g| !g.stretchable);
             !glyphs[i].stretchable
                 && !is_mark(&glyphs[i + 1])

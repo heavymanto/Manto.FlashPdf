@@ -1453,6 +1453,11 @@ fn autospacing_term_tw(doc: &Document, attr: Option<bool>, declared: i32) -> i32
     }
 }
 
+/// The space a paragraph opens with below a table (L-TABLEAUTO, R-04).
+fn opening_space_tw(doc: &Document, para: &ParagraphFlow) -> i32 {
+    autospacing_term_tw(doc, para.before_autospacing, para.spacing_before_tw).max(0)
+}
+
 /// The font-metric part of a paragraph boundary: the R-04 errata step
 /// when the section has no line pitch, the docGrid quantized step
 /// (L-GRIDLAW, `ceil(natural / pitch) * pitch`) when it does.
@@ -5576,8 +5581,10 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
 
                                 step -= departing_extra(&cell_para.line_rule, &dep_eff) - dbg_lead;
                             }
+                            // L-TABLEAUTO (R-04): an automatic space holds
+                            // below a table too.
                             let step = step
-                                + para.spacing_before_tw.max(0)
+                                + opening_space_tw(doc, para)
                                 + exit_border_pile_tw(doc, &host_of, table, row)
                                 + doc.tables[table].rows[row].margin_bottom_tw
                                 + slack_tw
@@ -5630,7 +5637,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                         leads[pi] = if joined { 0 } else { border }
                             + match last {
                                 Some(LastUnit::Para { .. }) => kept_before_tw(doc, last, para),
-                                Some(LastUnit::Cell { .. }) => para.spacing_before_tw.max(0),
+                                Some(LastUnit::Cell { .. }) => opening_space_tw(doc, para),
                                 None => opening_before,
                             };
                     }
