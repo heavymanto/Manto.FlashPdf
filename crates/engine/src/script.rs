@@ -64,12 +64,14 @@ pub const CTL_FALLBACK_LADDER: [&str; 7] = [
 /// The family that stands in for a missing `family` of the eastAsia slot
 /// (law L-EASTASIASUB, R-10), whatever the language of the text.
 pub fn east_asian_substitute(family: &str) -> &'static str {
-    match family {
+    match family.trim_start_matches('@') {
         "黑体" | "SimHei" => "SimSun",
         "楷体" | "FangSong" | "MingLiU" | "PMingLiU" | "新細明體" | "MS Mincho" | "ＭＳ 明朝"
-        | "MS PMincho" | "Batang" | "바탕" | "" => "Arial Unicode MS",
+        | "MS PMincho" | "Batang" | "BatangChe" | "Gungsuh" | "GungsuhChe" | "바탕" | "" => {
+            "Arial Unicode MS"
+        }
         "Meiryo" => "MS Gothic",
-        "Gulim" | "돋움" => "Malgun Gothic",
+        "Gulim" | "GulimChe" | "Dotum" | "DotumChe" | "돋움" => "Malgun Gothic",
         _ => "MS UI Gothic",
     }
 }
@@ -97,6 +99,44 @@ pub fn is_missing(resolved: &fonts::ResolvedFamily) -> bool {
         asian && hit.original != "宋体" && stand_ins.contains(&hit.replacement.as_str())
     });
     latin_only || resolved.class.is_some() || resolved.origin == fonts::FontOrigin::LastResort
+}
+
+/// Whether the font declares a code page of East Asia, bits 17-21 of the
+/// `ulCodePageRange1` of its `OS/2` table (law L-CJKLINE, R-02).
+pub(crate) fn declares_east_asian(face: &fonts::FontFace) -> bool {
+    code_pages(&face.bytes, face.face_index).is_some_and(|ranges| ranges >> 17 & 0b1_1111 != 0)
+}
+
+/// The `ulCodePageRange1` of a face, when its `OS/2` table has one.
+fn code_pages(bytes: &[u8], face_index: u32) -> Option<u32> {
+    let short = |at: usize| {
+        let raw = bytes.get(at..at.checked_add(2)?)?;
+        Some(u16::from_be_bytes(raw.try_into().ok()?))
+    };
+    let long = |at: usize| {
+        let raw = bytes.get(at..at.checked_add(4)?)?;
+        Some(u32::from_be_bytes(raw.try_into().ok()?))
+    };
+    let start = if bytes.starts_with(b"ttcf") {
+        long(
+            usize::try_from(face_index)
+                .ok()?
+                .checked_mul(4)?
+                .checked_add(12)?,
+        )? as usize
+    } else {
+        0
+    };
+    let tables = usize::from(short(start.checked_add(4)?)?);
+    let entry = (0..tables)
+        .map(|table| start + 12 + table * 16)
+        .find(|&at| bytes.get(at..at + 4) == Some(b"OS/2"))?;
+    let table = long(entry + 8)? as usize;
+    // Version 0 ends before the code pages.
+    if short(table)? == 0 {
+        return None;
+    }
+    long(table.checked_add(78)?)
 }
 
 /// Whether `face` maps every non-whitespace character of `text`

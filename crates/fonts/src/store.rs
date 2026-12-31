@@ -180,7 +180,7 @@ const METRIC_STYLE_TOKENS: [&str; 16] = [
 
 /// The Asian families LibreOffice replaces by name in Latin text too,
 /// whatever the voice of the font table (L-ASIANLATIN, R-10).
-const ASIAN_SUBSTITUTIONS: [(&str, &str); 17] = [
+const ASIAN_SUBSTITUTIONS: [(&str, &str); 28] = [
     ("ＭＳ 明朝", "Arial Unicode MS"),
     ("ＭＳ Ｐ明朝", "Arial Unicode MS"),
     ("MS PMincho", "Arial Unicode MS"),
@@ -198,6 +198,18 @@ const ASIAN_SUBSTITUTIONS: [(&str, &str); 17] = [
     ("Gulim", "Malgun Gothic"),
     ("돋움", "Malgun Gothic"),
     ("HGｺﾞｼｯｸM", "MS UI Gothic"),
+    ("MingLiU", "Arial Unicode MS"),
+    ("BatangChe", "Arial Unicode MS"),
+    ("Gungsuh", "Arial Unicode MS"),
+    ("GungsuhChe", "Arial Unicode MS"),
+    ("GulimChe", "Malgun Gothic"),
+    ("Dotum", "Malgun Gothic"),
+    ("DotumChe", "Malgun Gothic"),
+    // The other names it knows (`sonda675.py`).
+    ("Gautami", "Nirmala UI"),
+    ("MT Extra", "OpenSymbol"),
+    ("Bookshelf Symbol 7", "OpenSymbol"),
+    ("MS Outlook", "OpenSymbol"),
 ];
 
 /// What LibreOffice reads for any other family with an Asian name, and
@@ -594,7 +606,6 @@ impl FontStore {
                         crate::context::FontClass::Swiss => {
                             Some(ClassResolution::Swiss { fixed_pitch: false })
                         }
-                        crate::context::FontClass::Script => Some(ClassResolution::Script),
                         _ => None,
                     });
             }
@@ -602,7 +613,9 @@ impl FontStore {
         }
         // 3a. The Asian families (L-ASIANLATIN), before the theme and the
         //     class: neither counts for a name LibreOffice knows.
-        if let Some(hit) = self.table_hit(family, &requested, &ASIAN_SUBSTITUTIONS) {
+        //     The sign of the vertical twin of a font does not count.
+        let upright = requested.trim_start_matches('@');
+        if let Some(hit) = self.table_hit(family, upright, &ASIAN_SUBSTITUTIONS) {
             return hit;
         }
         if is_asian_name(family) {
@@ -740,13 +753,15 @@ impl FontStore {
                 .chain_font(family)
                 .and_then(|literal| context.voice_class(literal))
         });
+        // L-SCRIPTNAME (R-10): the name makes a script, never the voice.
+        let script = family.to_lowercase().contains("script");
         let decision = match class {
+            _ if script => ClassResolution::Script,
             Some(crate::context::FontClass::Swiss) => ClassResolution::Swiss {
                 fixed_pitch: context.voice_pitch(family)
                     == Some(crate::context::FontPitchKind::Fixed),
             },
-            Some(crate::context::FontClass::Script) => ClassResolution::Script,
-            // Roman, modern, decorative and the no-class fallthrough
+            // Roman, modern, decorative, script and the no-class fallthrough
             // share the serif default.
             _ => ClassResolution::SerifDefault,
         };
@@ -769,7 +784,7 @@ impl FontStore {
         let mut resolved = self.substituted(family, target)?;
         // L-FONTWEIGHT (R-10): a light name keeps its class, and its bold
         // usage reads the bold family of it.
-        if matches!(token, None | Some(NameToken::Light)) {
+        if script || matches!(token, None | Some(NameToken::Light)) {
             resolved.class = Some(decision);
         }
         Some(resolved)
@@ -886,7 +901,9 @@ impl FontStore {
         // FAMILY (Arial Black / Segoe Script / Bodoni MT Black); the
         // mono posture and every token-switched resolution read the
         // family's own bold face through `nearest_face`.
+        let slanted_script = style.italic && resolved.class == Some(ClassResolution::Script);
         if style.bold
+            && !slanted_script
             && let Some(bold_family) = resolved.class.and_then(|class| class.bold_family())
             && let Some(bold_resolved) = self.substituted(family, bold_family)
         {

@@ -328,7 +328,8 @@ qualunque sia `w:lang` (`sonda190.py`, 33 nomi, cinque lingue):
 | 黑体, SimHei | SimSun |
 | 楷体, FangSong, MingLiU, PMingLiU, 新細明體, MS Mincho, ＭＳ 明朝, MS PMincho, Batang, 바탕 | Arial Unicode MS |
 | Meiryo | MS Gothic |
-| Gulim, 돋움 | Malgun Gothic |
+| Gulim, GulimChe, Dotum, DotumChe, 돋움 | Malgun Gothic |
+| BatangChe, Gungsuh, GungsuhChe | Arial Unicode MS |
 | ogni altro (等线, DengXian, KaiTi, Yu Mincho, Noto Sans CJK…) | MS UI Gothic |
 
 I caratteri che il sostituto non ha seguono il ripiego per singolo carattere già in uso. Se nemmeno il sostituto c'è (un
@@ -351,7 +352,10 @@ installato, decide il nome, anche in grassetto e per l'altezza delle righe vuote
 | ＭＳ 明朝, ＭＳ Ｐ明朝, MS Mincho, MS PMincho, 楷体, FangSong, 新細明體, PMingLiU, 바탕, Batang | Arial Unicode MS |
 | メイリオ, Meiryo | MS Gothic |
 | 黑体, SimHei | SimSun |
-| 굴림, Gulim, 돋움 | Malgun Gothic |
+| 굴림, Gulim, GulimChe, Dotum, DotumChe, 돋움 | Malgun Gothic |
+| MingLiU, BatangChe, Gungsuh, GungsuhChe | Arial Unicode MS |
+| Gautami | Nirmala UI |
+| MT Extra, Bookshelf Symbol 7, MS Outlook | OpenSymbol |
 | HGｺﾞｼｯｸM | MS UI Gothic |
 | ogni altro nome scritto in caratteri orientali (游明朝, 等线, 仿宋, 標楷體…) | SimSun; MS UI Gothic se `fontTable.xml` lo dice `swiss` |
 
@@ -360,6 +364,29 @@ di L-EASTASIASUB. Se il sostituto non è installato valgono le regole di prima.
 
 Evidenza: `sonda652.py` (46 su 46), `sonda653.py` (100 su 100, con `fontTable.xml`), `sonda654.py` (grassetto, 18 su 18), `sonda651.py`.
 Test: `fonts/tests/asian_latin.rs`. Casi reali: L5-146 (somiglianza da 0,822 a 0,985), L5-127 (da 0,859 a 0,974).
+
+La `@` davanti al nome (la versione per il testo verticale) non conta, in nessuno dei due slot (`sonda675.py`, 95 nomi per 7 voci:
+642 su 665 nello slot latino; restano le lettere dei tre font di simboli e David e Miriam `swiss`). Documento: L1-09, da 0,973 a 0,999.
+
+## L-SCRIPTNAME — che cosa fa di un font mancante una scrittura a mano (31 dicembre 2026)
+
+LibreOffice 26.2.7.3, `sonda676.py` (41 nomi, tre voci, quattro stili). Un font non installato diventa **Palace Script MT** (in
+grassetto Segoe Script, in grassetto corsivo ancora Palace Script MT) se il suo **nome contiene «script»**, in qualunque punto e
+qualunque sia la voce di `fontTable.xml`. La voce `script` da sola **non conta**: vale come nessuna voce. La lettura precedente
+l'attribuiva alla voce perché il font di prova si chiamava «Zzz Script».
+
+Test: `fonts/tests/g3_fonttable_struct.rs`. **Lacune:** altre parole del nome che LibreOffice riconosce (Hand, Handwriting,
+Calligraphy, Chancery, Mono, Typewriter, Symbol, Dingbats, Titling, Capitals), «Script Bold» senza grassetto, «Serif» con voce `swiss`.
+
+## L-SHAREDGLYPH — due caratteri con lo stesso disegno (31 dicembre 2026)
+
+Un font può disegnare due caratteri con lo stesso glifo: maiuscole e minuscole di Algerian, o il segno di «manca» di ogni lettera che
+non ha. La tabella del testo copiabile (ToUnicode) ne nomina uno solo, il primo usato. LibreOffice racchiude ogni altro uso in un
+tratto `ActualText` col testo suo (L1-09, pagine 4 e 6: `<FEFF0061>` attorno alla «a» di «Algerian»). Da noi l'uso si staccava già
+nello stesso punto, ma senza il testo: si copiava «AlgeriAn». Ora il tratto lo porta, anche nelle righe con tabulazioni.
+I caratteri invisibili (larghezza zero, segni di direzione) non hanno tratto, come in LibreOffice (L5-191, L4-129).
+
+Test: `engine/tests/label_race.rs`.
 
 ## L-EATHEME — font orientale preso dal tema (26 dicembre 2026)
 

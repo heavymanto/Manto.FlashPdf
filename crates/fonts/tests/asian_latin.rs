@@ -73,6 +73,13 @@ fn a_known_asian_name_has_its_own_stand_in_whatever_its_voice() {
         ("Meiryo", "MS Gothic"),
         ("SimHei", "SimSun"),
         ("굴림", "Malgun Gothic"),
+        // `sonda675.py`: the monospaced twins and the vertical names.
+        ("DotumChe", "Malgun Gothic"),
+        ("GungsuhChe", "Arial Unicode MS"),
+        ("MingLiU", "Arial Unicode MS"),
+        ("@Gulim", "Malgun Gothic"),
+        ("@SimHei", "SimSun"),
+        ("@MS PMincho", "Arial Unicode MS"),
     ] {
         for class in [FontClass::Roman, FontClass::Swiss] {
             let voices = [(name.to_string(), Some(class), None)];

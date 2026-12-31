@@ -369,6 +369,31 @@ fn class_script_maps_to_palace_script() {
     assert_eq!(bold.subfamily, "Bold");
 }
 
+/// L-SCRIPTNAME (R-10, `sonda676.py`): the name decides, whatever the voice;
+/// the script voice of any other name counts like no voice.
+#[test]
+fn the_name_and_not_the_voice_makes_a_script() {
+    let dir = bench_park("ft-script-name");
+    let store = open_store(&dir);
+    let both = FontStyle {
+        bold: true,
+        italic: true,
+    };
+    for class in [FontClass::Swiss, FontClass::Roman, FontClass::Script] {
+        let voices = vec![("Scriptina Abc", Some(class), None)];
+        let _guard = set_document_context(context_with_voices(voices));
+        let family = |style| selected_family(&store, "Scriptina Abc", style);
+        assert_eq!(family(FontStyle::default()), "Palace Script MT");
+        assert_eq!(family(both), "Palace Script MT");
+    }
+    let voices = vec![("Zzz Plain", Some(FontClass::Script), None)];
+    let _guard = set_document_context(context_with_voices(voices));
+    assert_eq!(
+        selected_family(&store, "Zzz Plain", FontStyle::default()),
+        "Liberation Serif"
+    );
+}
+
 /// §2.1: roman, modern and decorative (and the no-class fallthrough)
 /// read LiberationSerif; the BOLD usage switches family to Bodoni
 /// MT Black (M1).

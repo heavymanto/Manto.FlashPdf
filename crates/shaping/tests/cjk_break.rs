@@ -151,3 +151,20 @@ fn marks_and_spaces_take_no_automatic_space() {
         assert_eq!(lines(text, natural), [text], "{text}");
     }
 }
+
+#[test]
+fn enclosed_raised_and_roman_numbers_take_no_automatic_space() {
+    // L-SCRIPTGAP (R-03, `sonda670.py`).
+    for text in [
+        "上①下",
+        "上⑳下",
+        "上Ⓐ下",
+        "上❶下",
+        "上Ⅲ下",
+        "上ⅷ下",
+        "上²下",
+    ] {
+        assert_eq!(lines(text, 30.0), [text], "{text}");
+    }
+    assert_eq!(lines("上½下", 30.0), ["上½", "下"]);
+}

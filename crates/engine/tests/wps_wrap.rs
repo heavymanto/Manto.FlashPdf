@@ -447,3 +447,31 @@ fn a_shape_without_room_leaves_the_lines_before_it() {
         assert_eq!(height, 253 * (before as i32 - 1), "{before} lines");
     }
 }
+
+#[test]
+fn the_text_below_a_shape_clears_half_its_outline() {
+    // L-BOXOUTLINE (R-29), `sonda673.py`: the larger of the distance and
+    // half the outline.
+    let first = |line_emu: u32, dist_emu: u32| {
+        let dists = format!(r#"distT="0" distB="{dist_emu}" distL="0" distR="0""#);
+        let body = wps_shape_paragraph("<wp:wrapTopAndBottom/>", &dists, "aa").replace(
+            r#"<wps:cNvSpPr txBox="1"/>"#,
+            &format!(
+                concat!(
+                    r#"<wps:cNvSpPr txBox="1"/><wps:spPr><a:prstGeom prst="rect"><a:avLst/>"#,
+                    r#"</a:prstGeom><a:ln w="{}"><a:solidFill><a:srgbClr val="000000"/>"#,
+                    r#"</a:solidFill></a:ln></wps:spPr>"#
+                ),
+                line_emu
+            ),
+        );
+        let composed = compose(&TempDir::new("wps-outline"), &body);
+        let page = &composed.document.pages[0];
+        assert_eq!(page.textboxes.len(), 1);
+        page.lines[0].baseline_tw.get()
+    };
+    // 3 pt and 6 pt of outline, 5 pt of distance.
+    assert_eq!(first(76200, 0) - first(38100, 0), 30);
+    assert_eq!(first(38100, 63500), first(76200, 63500));
+    assert_eq!(first(38100, 63500) - first(38100, 0), 70);
+}

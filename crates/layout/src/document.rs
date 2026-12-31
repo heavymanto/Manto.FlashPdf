@@ -5012,6 +5012,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
             && (tb.position.v_relative == docx_model::TextboxRelative::Text
                 || tb.position.v_align.is_none())
         {
+            // Half the outline stands outside the box.
+            let outline_tw = tb.stroke.map_or(0, |_| (tb.stroke_width_tw + 1) / 2);
             barriers
                 .entry(tb.paragraph_index)
                 .or_default()
@@ -5021,15 +5023,17 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                     v_origin,
                     offset_tw: tb.position.top_tw,
                     height_tw: tb.position.height_tw,
-                    // L-BOXEFFECT (R-29).
+                    // L-BOXEFFECT, L-BOXOUTLINE (R-29).
                     dist_t_tw: widened_tw(
                         tb.position.dist_top.get(),
                         tb.position.effect_extent[1].get(),
-                    ),
+                    )
+                    .max(outline_tw),
                     dist_b_tw: widened_tw(
                         tb.position.dist_bottom.get(),
                         tb.position.effect_extent[3].get(),
-                    ),
+                    )
+                    .max(outline_tw),
                 });
         }
     }

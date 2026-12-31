@@ -437,6 +437,9 @@ Fra un ideogramma o un kana (compresi 々, 〇 e ー) e una lettera o una cifra 
 spazio pari a **un quinto del corpo del carattere che sta a sinistra** del confine.
 
 - Non si apre accanto a coreano, punteggiatura, segni, simboli, caratteri a larghezza piena, spazi.
+- Non si apre nemmeno accanto ai numeri che sono segni: cerchiati e fra parentesi (①, ⑴, ⒈, Ⓐ, ❶), romani in un solo carattere
+  (Ⅲ, ⅷ), in apice o pedice (², ₂), frazioni come ⅓. Si apre invece accanto a ½, ¼, ª, º, µ e ⁿ (31 dicembre 2026, `sonda670.py`,
+  109 su 114; restano ebraico, arabo e ㇰ). Documento: L5-146.
 - `w:autoSpaceDE` e `w:autoSpaceDN` a zero non lo tolgono. `w:w` non lo scala. Con l'apice vale il corpo ridotto.
 - Si somma a `w:spacing` e vale anche fra due run diversi.
 - **A fine riga non conta**, né per l'a capo né per l'allineamento.

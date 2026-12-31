@@ -533,3 +533,36 @@ fn a_cluster_without_marks_is_anchored_too() {
         assert_eq!(placed[1].spans.len(), 1);
     }
 }
+
+#[test]
+fn a_naked_reanchor_extracts_its_own_text() {
+    // L-SHAREDGLYPH: a font may draw two characters with one glyph (the
+    // capital and the small letter of Algerian). The ToUnicode entry
+    // says the first; the other use carries its text in a span.
+    let glyphs: Vec<LineGlyph> = (0..3).map(|_| glyph(40, 107)).collect();
+    let used = |(index, text): (usize, &str)| LineUse {
+        index,
+        text: text.to_string(),
+    };
+    let uses = [(0, "A"), (1, "a"), (2, "A")].map(used).to_vec();
+    let mut line = line_with(glyphs, Vec::new(), uses, 3.0 * 107.0 / 1000.0 * 11.0);
+    let texts = |line: &ComposedLine| -> Vec<String> {
+        let extra = LabelRace::new().refine(line, |font| font);
+        place_line_reanchors(line, BOX_LEFT, BOX_WIDTH, &extra)
+            .iter()
+            .flat_map(|run| &run.spans)
+            .map(|span| format!("{}..{} {}", span.start, span.end, span.text))
+            .collect()
+    };
+    assert_eq!(texts(&line), ["0..1 a"]);
+    // A character without ink or width leaves no text of its own.
+    line.uses[1].text = "\u{200b}".to_string();
+    assert!(texts(&line).is_empty());
+    line.uses[1].text = "a".to_string();
+    // A line with a tab stays in one placed run.
+    line.anchors = vec![engine::align::LineAnchor {
+        glyph_index: 0,
+        x_offset_tw: 0,
+    }];
+    assert_eq!(texts(&line), ["1..2 a"]);
+}

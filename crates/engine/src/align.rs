@@ -20,6 +20,8 @@
 //! width and the glyph advances - the walk that produces the
 //! inputs lives in [`crate::compose`].
 
+use std::ops::Range;
+
 use docx_model::Alignment;
 use mantoconvert_units::Twips;
 use pdf_out::{
@@ -460,7 +462,7 @@ pub fn place_line_reanchors(
         None => (line, extra),
     };
     if !line.anchors.is_empty() {
-        return place_line_legacy(line, box_left_tw, box_width_tw);
+        return place_line_legacy(line, box_left_tw, box_width_tw, extra);
     }
     place_line_law(line, box_left_tw, box_width_tw, extra)
 }
@@ -477,7 +479,8 @@ fn is_mark(glyph: &LineGlyph) -> bool {
 /// placement law closes the run span before the group's base and
 /// after the group's last mark, the legacy law splits at run
 /// boundaries only.
-fn local_spans(line: &ComposedLine, first: usize, end: usize) -> Vec<ActualTextSpan> {
+fn local_spans(line: &ComposedLine, covered: Range<usize>, extra: &[usize]) -> Vec<ActualTextSpan> {
+    let Range { start: first, end } = covered;
     let mut spans: Vec<ActualTextSpan> = line
         .actual
         .iter()
@@ -505,8 +508,12 @@ fn local_spans(line: &ComposedLine, first: usize, end: usize) -> Vec<ActualTextS
     // first hyphen-family note is the U+2010 cluster is a declared
     // lacuna (zero instances in the park, census
     // `TMP\g3\hdranchor-bis\census2010.txt`).
+    // L-SHAREDGLYPH (R-10): so does every use the label race set apart,
+    // whose glyph a different character of the font already names.
     for u in &line.uses {
-        if u.text != "\u{2010}" || u.index < first || u.index + 1 > end {
+        let shared = extra.contains(&u.index) && !u.text.chars().all(is_invisible);
+        let own_text = u.text == "\u{2010}" || shared;
+        if !own_text || u.index < first || u.index + 1 > end {
             continue;
         }
         if line
@@ -524,6 +531,15 @@ fn local_spans(line: &ComposedLine, first: usize, end: usize) -> Vec<ActualTextS
     }
     spans.sort_by_key(|span| span.start);
     spans
+}
+
+/// The characters without ink or width: the zero width ones, the joiners
+/// and the marks of direction.
+fn is_invisible(character: char) -> bool {
+    matches!(
+        character,
+        '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'
+    )
 }
 
 /// `t = round-half-away(S * 10)` on the EXACT value of the size
@@ -882,8 +898,8 @@ fn push_span(
     line: &ComposedLine,
     run: &LineRun,
     origin: i32,
-    first: usize,
-    end: usize,
+    covered: Range<usize>,
+    extra: &[usize],
     span_glyphs: &mut Vec<PlacedGlyph>,
 ) {
     placed.push(PlacedRun {
@@ -895,7 +911,7 @@ fn push_span(
         highlight: run.highlight,
         baseline_offset_tw: Twips::new(run.baseline_offset_tw),
         glyphs: std::mem::take(span_glyphs),
-        spans: local_spans(line, first, end),
+        spans: local_spans(line, covered, extra),
         revision: run.revision,
         text_scale: run.glyph_scale,
     });
@@ -1058,7 +1074,15 @@ fn place_line_law(
                 && let Some(origin) = span_origin.take()
             {
                 let first = i - span_glyphs.len();
-                push_span(&mut placed, line, run, origin, first, i, &mut span_glyphs);
+                push_span(
+                    &mut placed,
+                    line,
+                    run,
+                    origin,
+                    first..i,
+                    extra,
+                    &mut span_glyphs,
+                );
             }
             if span_origin.is_none() {
                 let pen_tw = scaled_tw(pen_num.div_euclid(upem), run) + stretch_run;
@@ -1084,8 +1108,8 @@ fn place_line_law(
                         line,
                         run,
                         origin,
-                        first,
-                        i + 1,
+                        first..i + 1,
+                        extra,
                         &mut span_glyphs,
                     );
                 }
@@ -1141,8 +1165,8 @@ fn place_line_law(
                     line,
                     run,
                     origin,
-                    first,
-                    i + 1,
+                    first..i + 1,
+                    extra,
                     &mut span_glyphs,
                 );
             }
@@ -1150,7 +1174,15 @@ fn place_line_law(
         }
         if let Some(origin) = span_origin.take() {
             let first = i - span_glyphs.len();
-            push_span(&mut placed, line, run, origin, first, i, &mut span_glyphs);
+            push_span(
+                &mut placed,
+                line,
+                run,
+                origin,
+                first..i,
+                extra,
+                &mut span_glyphs,
+            );
         }
         // G3 (law L-WSCALE): the run's pen scales with the same
         // factor as its placed advances (the matrix moves the whole
@@ -1173,7 +1205,12 @@ fn place_line_law(
 /// author lines). The numbering marker keeps its pre-T22g origin (the
 /// marker+anchor combination never occurs in the corpus; declared
 /// decision).
-fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<PlacedRun> {
+fn place_line_legacy(
+    line: &ComposedLine,
+    box_left_tw: i32,
+    box_width_tw: i32,
+    extra: &[usize],
+) -> Vec<PlacedRun> {
     let mut placed = Vec::new();
     if let Some(marker) = &line.marker
         && !marker.glyphs.is_empty()
@@ -1314,7 +1351,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             highlight: run.highlight,
             baseline_offset_tw: Twips::new(run.baseline_offset_tw),
             glyphs,
-            spans: local_spans(line, first, index),
+            spans: local_spans(line, first..index, extra),
             revision: run.revision,
             text_scale: run.glyph_scale,
         });

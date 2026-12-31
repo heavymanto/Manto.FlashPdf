@@ -528,6 +528,9 @@ fn a_missing_east_asian_family_has_its_own_substitutes() {
         ("바탕", 750),
         ("Meiryo", 800),
         ("돋움", 850),
+        ("GulimChe", 850),
+        ("Gungsuh", 750),
+        ("@MingLiU", 750),
         ("等线", 900),
         ("Noto Sans CJK SC", 900),
         // Never the installed Malgun Gothic, nor the SimSun of the ascii slot.
