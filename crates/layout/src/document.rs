@@ -6892,11 +6892,22 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                                                 dep_cell.lead_single_tw,
                                             )
                                     };
+                                    // L-TBLADJ-PEN: the opening row brings its
+                                    // own top border; a thicker one above it
+                                    // keeps the rest of its room. A float
+                                    // counts the whole band below.
+                                    let pen_tw = if top_float.is_some() {
+                                        0
+                                    } else {
+                                        let above = doc.tables[dt].rows[dr].cells_bottom_tw;
+                                        (above - table.entry_bt_tw).max(0)
+                                    };
                                     baseline_tw
                                         + descent_tw(&dep_eff)
                                         + doc.tables[dt].rows[dr].margin_bottom_tw
                                         + trailing_after
                                         + slack_tw
+                                        + pen_tw
                                 }
                             };
                             (top, reopened)
