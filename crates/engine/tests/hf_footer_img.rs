@@ -535,3 +535,42 @@ fn a_frame_without_a_width_is_as_wide_as_its_picture() {
     assert_eq!(left(2000), (11_906 - 2000) / 2);
     assert_eq!(left(10_900), 720);
 }
+
+/// L-HFCELLIMG (R-33): the picture anchored in a cell of the footer hangs
+/// from its paragraph and its cell, also when the file measures it from the
+/// page or the margin. LibreOffice probe `sonda655.py`.
+#[test]
+fn a_picture_anchored_in_a_footer_cell_follows_the_cell() {
+    let seat = |h_rel: &str, v_rel: &str| {
+        let anchor = anchor_run(h_rel, 144, v_rel, 60, 720, 360, "none");
+        let cell = |content: &str| {
+            format!(
+                r#"<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p>{content}</w:p></w:tc>"#
+            )
+        };
+        let table = format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblCellMar>"#,
+                r#"<w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>"#,
+                r#"</w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/>"#,
+                r#"<w:gridCol w:w="3000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#
+            ),
+            cell("<w:r><w:t>uno</w:t></w:r>"),
+            cell(&format!("{anchor}<w:r><w:t>due</w:t></w:r>")),
+        );
+        let part =
+            footer_xml(None).replace("<w:p><w:r><w:t>FF", &format!("{table}<w:p><w:r><w:t>FF"));
+        let dir = TempDir::new("hf-footer-cell");
+        let composed = compose_fixture(&dir, &part);
+        for page in &composed.document.pages {
+            assert_eq!(page.anchored_images.len(), 1, "{h_rel} {v_rel}");
+        }
+        let image = &composed.document.pages[0].anchored_images[0];
+        (image.x_tw.get(), image.y_tw.get())
+    };
+    let (x, y) = seat("column", "paragraph");
+    assert!((720 + 3000..720 + 3000 + 300).contains(&x), "{x}");
+    assert!((15_000..RHYTHM_TOP).contains(&y), "{y}");
+    assert_eq!(seat("margin", "margin"), (x, y));
+    assert_eq!(seat("page", "page"), (x - 108, y));
+}
