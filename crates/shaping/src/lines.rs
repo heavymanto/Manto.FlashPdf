@@ -1701,7 +1701,14 @@ pub(crate) fn takes_script_gap(left: char, right: char) -> bool {
                 '\u{3005}' | '\u{3007}' | '\u{30fc}' | '\u{20000}'..='\u{3ffff}'
             )
     };
-    let other = |c: char| c.is_alphanumeric() && !is_justified_east_asian(c);
+    // Raised, enclosed and Roman numbers are signs (`sonda670.py`).
+    let sign = |c: char| {
+        matches!(
+            c,
+            '\u{b2}' | '\u{b3}' | '\u{b9}' | '\u{2070}' | '\u{2074}'..='\u{2079}' | '\u{2080}'..='\u{2089}' | '\u{2150}'..='\u{2188}' | '\u{2460}'..='\u{24ff}' | '\u{2776}'..='\u{2793}'
+        )
+    };
+    let other = |c: char| c.is_alphanumeric() && !sign(c) && !is_justified_east_asian(c);
     east(left) && other(right) || other(left) && east(right)
 }
 
