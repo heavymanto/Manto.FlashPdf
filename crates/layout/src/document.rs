@@ -1326,6 +1326,25 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
     }
 }
 
+/// What the multiple of a paragraph leaves below a line of images
+/// (L-SEPLINE, R-27): part of the descent, but not of the text. The
+/// descent is `(ratio - 1) * strut` plus what an image shorter than the
+/// strut, the line of the style, leaves empty; no other line has a zero
+/// single.
+fn image_excess_tw(rule: &shaping::LineRule, line: &LineFlow) -> i32 {
+    match (rule, line.image_height_tw) {
+        (&shaping::LineRule::Auto { line: n }, Some(_))
+            if n > 240 && line.metrics.single_tw == 0 =>
+        {
+            let (height_tw, descent_tw) = (ascent_tw(&line.metrics), descent_tw(&line.metrics));
+            let strut_tw = f64::from(height_tw + descent_tw) * 240.0 / f64::from(n);
+            let empty_tw = (strut_tw.round() as i32 - height_tw).max(0);
+            descent_tw - empty_tw
+        }
+        _ => 0,
+    }
+}
+
 /// G3 (law L-ATLEAST-ANCHOR, `TMP\g3\diag-c10\verbale.md` section 1,
 /// probes `TMP\g3\wt-atleast\step0_leggi.py`): under
 /// `atLeast { twips: N }` with N beyond the line's NATURAL box
@@ -8640,7 +8659,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
         }
     }
 
-    // Law L7: the FIRST endnote line anchors one full line height below
+    // Law L7: the FIRST endnote line anchors one separator line below
     // the body content bottom - `last` still carries the last body unit
     // for the anchor calculation in the endnote loop below.
 
@@ -8649,9 +8668,8 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
     // the fit test, the page-top anchor on a fresh page, the
     // R-04 rhythm between them, the footnote floor of lacuna 1 -
     // with two note-specific laws: the FIRST endnote line anchors
-    // one full line height of its own metrics below the body
-    // content bottom (measured on leg-10: body bottom 181.94 pt
-    // -> endnote top 194.85 pt = bottom + (A + D)), and the area
+    // one line of the default paragraph style below the body
+    // content bottom (L-SEPLINE, `sonda348.py`), and the area
     // opens with its separator (laws L3/L4, emitted by
     // `close_page`). A page that carries endnote lines only still
     // materializes.
@@ -8705,13 +8723,16 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                 baseline_tw,
             }) => {
                 let step = if ei == 0 {
-                    // Law L7: one full line height of the arriving
-                    // line between the body content bottom and the
+                    // L-SEPLINE (R-27): the line of the separator
+                    // between the body content bottom and the
                     // endnote top, then the ascent.
                     let dep_para = &doc.paragraphs[paragraph];
                     let dep_eff =
                         effective_metrics(&dep_para.line_rule, &dep_para.lines[prev_line]);
-                    descent_tw(&dep_eff) + ascent_tw(&eff) + descent_tw(&eff) + ascent_tw(&eff)
+                    descent_tw(&dep_eff)
+                        - image_excess_tw(&dep_para.line_rule, &dep_para.lines[prev_line])
+                        + doc.notes.separator_tw
+                        + ascent_tw(&eff)
                 } else {
                     step_between(doc, (paragraph, prev_line), (pi, li))
                 };
@@ -8733,11 +8754,7 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                 // instances in corpus and campaign.
                 let cell_para = &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
                 let dep_eff = effective_metrics(&cell_para.line_rule, &cell_para.lines[prev_line]);
-                baseline_tw
-                    + descent_tw(&dep_eff)
-                    + ascent_tw(&eff)
-                    + descent_tw(&eff)
-                    + ascent_tw(&eff)
+                baseline_tw + descent_tw(&dep_eff) + doc.notes.separator_tw + ascent_tw(&eff)
             }
         };
 

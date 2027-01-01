@@ -65,6 +65,10 @@ Misure: `sonda487` 40/40, `sonda489` 72/72, `sonda488`. Test: `g3_inlinewps.rs`.
 **Lacune**: forma dopo una tabulazione (L5-177), da noi va a capo; forma più bassa della riga seguita da testo, dove LibreOffice
 tiene l'altezza dello stile; membri di un gruppo centrato o dopo un testo, che restano a sinistra; celle, testate e piè di pagina.
 
+**Nelle caselle** (1 gennaio 2027): un rettangolo, anche arrotondato, senza testo segue la stessa legge in una casella, nel corpo e nei
+piè di pagina: resta nella riga del testo, con le sue sporgenze. Misura: `sonda701.py` 32 su 32. Caso reale: L4-72. Lacune dichiarate:
+le forme con testo e gli altri contorni in una casella; il colore preso dal tema (`wps:style`), che lascia il posto ma non disegna.
+
 ## L-VMLINLINE: riquadri VML in linea
 
 30 dicembre 2026, LibreOffice 26.2.7.3. Una forma VML con testo che nello stile non dichiara `position` (o dichiara `static`) è un

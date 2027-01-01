@@ -34,7 +34,7 @@
 //!   104 tw above the first note line top;
 //! - L5: the body rhythm (R-04) holds inside the note area;
 //! - L7: the endnote area follows the last body line in flow - the
-//!   first endnote line top sits one full line height (A + D = 300)
+//!   first endnote line top sits one line of the default style (255)
 //!   below the body content bottom;
 //! - lacuna 1 of the verbale (never exercised by the corpus): the
 //!   note area pulls the body fit floor up to its separator top.
@@ -648,9 +648,9 @@ fn cell_lines(count: usize) -> Vec<LineFlow> {
 fn endnote_area_flows_after_the_body() {
     // One body line (baseline 1200, content bottom 1300) and a
     // two-line endnote flow. L7: the first endnote line top sits
-    // one full line height below the body content bottom -
-    // 1300 + 300 = 1600, baseline 1800 - and the second line steps
-    // 300 to 2100. The separator tops 1600 - 104 = 1496.
+    // one line of the default style (255) below the body content bottom -
+    // 1300 + 255 = 1555, baseline 1755 - and the second line steps
+    // 300 to 2055. The separator tops 1555 - 104 = 1451.
     let doc = note_document(
         vec![para(lines(1))],
         vec![note_para(lines(2), 0)],
@@ -661,11 +661,11 @@ fn endnote_area_flows_after_the_body() {
     let pages = run(&doc);
     assert_eq!(pages.len(), 1);
     assert_eq!(baselines(&pages[0]), vec![1200]);
-    assert_eq!(endnote_triples(&pages[0]), vec![(1, 0, 1800), (1, 1, 2100)]);
+    assert_eq!(endnote_triples(&pages[0]), vec![(1, 0, 1755), (1, 1, 2055)]);
     let note = &pages[0].endnotes[0];
     assert_eq!(note.box_tw.x0_tw, 1000);
-    assert_eq!(note.box_tw.y0_tw, 1600);
-    assert_eq!(pages[0].endnote_separator, Some(separator(1496)));
+    assert_eq!(note.box_tw.y0_tw, 1555);
+    assert_eq!(pages[0].endnote_separator, Some(separator(1451)));
     assert!(pages[0].footnotes.is_empty());
     assert_eq!(pages[0].footnote_separators, Vec::new());
 }
@@ -673,7 +673,7 @@ fn endnote_area_flows_after_the_body() {
 #[test]
 fn endnote_area_overflows_to_the_next_page() {
     // A 12-line endnote flow: the first 11 lines fit page 1
-    // (baselines 1800..4800, bottom 4900), line 11 (baseline 5100)
+    // (baselines 1755..4755, bottom 4855), line 11 (baseline 5055)
     // does not and restarts on page 2 at the page-top anchor 1200.
     // Only the page where the area opens carries the separator.
     let doc = note_document(
@@ -686,8 +686,8 @@ fn endnote_area_overflows_to_the_next_page() {
     let pages = run(&doc);
     assert_eq!(pages.len(), 2);
     assert_eq!(endnote_triples(&pages[0]).len(), 11);
-    assert_eq!(endnote_triples(&pages[0])[10], (1, 10, 4800));
-    assert_eq!(pages[0].endnote_separator, Some(separator(1496)));
+    assert_eq!(endnote_triples(&pages[0])[10], (1, 10, 4755));
+    assert_eq!(pages[0].endnote_separator, Some(separator(1451)));
     assert!(pages[1].lines.is_empty());
     assert_eq!(endnote_triples(&pages[1]), vec![(1, 11, 1200)]);
     assert_eq!(pages[1].endnote_separator, None);
@@ -698,7 +698,7 @@ fn footnote_and_endnote_areas_coexist() {
     // One body line carrying a footnote reference, one endnote
     // flow: both areas land on the same page, each with its own
     // separator - the footnote stack bottom-anchored (4900), the
-    // endnote area in flow (1800).
+    // endnote area in flow (1755).
     let doc = note_document(
         vec![para(lines(1))],
         vec![note_para(lines(1), 0), note_para(lines(1), 0)],
@@ -710,8 +710,60 @@ fn footnote_and_endnote_areas_coexist() {
     assert_eq!(pages.len(), 1);
     assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
     assert_eq!(pages[0].footnote_separators, vec![separator(4596)]);
-    assert_eq!(endnote_triples(&pages[0]), vec![(2, 0, 1800)]);
-    assert_eq!(pages[0].endnote_separator, Some(separator(1496)));
+    assert_eq!(endnote_triples(&pages[0]), vec![(2, 0, 1755)]);
+    assert_eq!(pages[0].endnote_separator, Some(separator(1451)));
+}
+
+#[test]
+fn the_endnotes_start_one_default_line_below_the_body() {
+    // L-SEPLINE (R-27, `sonda348.py`, `sonda699.py`): the room above the
+    // endnotes is the line of the separator, whatever their first line.
+    for separator_tw in [115, 255, 368] {
+        for height_pt in [0.0, 40.0] {
+            let mut tall = lines(1);
+            tall[0].metrics.ascent_pt += height_pt;
+            let mut doc = note_document(
+                vec![para(lines(1))],
+                vec![note_para(tall, 0)],
+                Vec::new(),
+                vec![flow(&[1])],
+                Vec::new(),
+            );
+            doc.notes.separator_tw = separator_tw;
+            let pages = run(&doc);
+            let note = &pages[0].endnotes[0];
+            assert_eq!(note.box_tw.y0_tw, 1300 + separator_tw, "{height_pt}");
+        }
+    }
+}
+
+#[test]
+fn the_room_under_a_last_image_does_not_push_the_endnotes() {
+    // L-SEPLINE (R-27, `sonda700.py`): the multiple of a line of images
+    // leaves its room below them, and the separator does not count it. A
+    // short image keeps the line of its style, 200 here.
+    for (height_tw, descent_tw, below_tw) in [(800, 100, 0), (160, 140, 40)] {
+        let mut body = para(lines(1));
+        body.line_rule = shaping::LineRule::Auto { line: 360 };
+        body.lines[0].image_height_tw = Some(height_tw);
+        body.lines[0].metrics = LineMetrics {
+            ascent_pt: f64::from(height_tw) / 20.0,
+            ambient_ascent_pt: 0.0,
+            descent_pt: f64::from(descent_tw) / 20.0,
+            single_tw: 0,
+            blank_single_tw: 0,
+        };
+        let doc = note_document(
+            vec![body],
+            vec![note_para(lines(1), 0)],
+            Vec::new(),
+            vec![flow(&[1])],
+            Vec::new(),
+        );
+        let page = &run(&doc)[0];
+        let bottom_tw = page.lines[0].baseline_tw + below_tw;
+        assert_eq!(page.endnotes[0].box_tw.y0_tw, bottom_tw + 255);
+    }
 }
 
 // --- the reference set ------------------------------------------------------

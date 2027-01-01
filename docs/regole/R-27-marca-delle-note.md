@@ -57,7 +57,19 @@ dichiarati nella voce `separator`.
 
 Sostituisce due valori fissi (104 e 178 twip) e la prova sulla linea di base (L-NOTEFLOOR, L-SEPASCENT), tarati su un solo documento.
 Evidenza: `sonda347.py` (20 soglie su 20), `sonda348.py` (note di chiusura). Documenti: L4-088 e L5-194 (da B ad A).
-**Lacuna:** se Normal è più piccolo del testo, le note di chiusura cominciano qualche punto troppo in basso.
+
+Le **note di chiusura** cominciano a distanza *H* dal fondo dell'ultima riga del testo, qualunque sia la loro prima riga (carattere,
+interlinea, immagine): sostituisce la legge L7 di T21b, che usava l'altezza della prima riga di nota. Se il testo finisce con una riga
+di sole immagini, l'aria che l'interlinea multipla lascia sotto l'immagine non conta. Evidenza: `sonda348.py` (10 su 10),
+`sonda699.py` (22 casi di chiusura), `sonda700.py` (54 su 54). Documenti: L3-32, L4-69, L4-70.
+
+## L-NOTEIMAGE — immagini nel testo di una nota (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+Un'immagine in linea (`wp:inline` o VML) dentro una nota, a piè di pagina o di chiusura, segue le regole del testo: sta nella riga, col
+fondo sulla linea di base, e la riga diventa alta quanto lei; se non ci sta va a capo; l'interlinea esatta non cresce.
+
+Evidenza: `sonda699.py` (42 casi su 44, prima 0). Documenti: L4-69, L4-70.
+**Lacuna:** un paragrafo di nota con una tabulazione e un'immagine non disegna l'immagine (i 2 casi `tab`; nessun documento).
 
 ## L-NOTESPLIT — note divise fra due pagine (27 dicembre 2026, LibreOffice 26.2.7.3)
 
