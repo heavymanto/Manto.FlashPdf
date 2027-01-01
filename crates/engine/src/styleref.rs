@@ -287,6 +287,12 @@ impl Titles {
                 pages: None,
             });
         }
+        // The frames and the text boxes of the paragraph stand on its page.
+        for block in boxed_blocks(&paragraph.runs) {
+            if let Block::Paragraph(inner) = block {
+                self.note(seat, inner);
+            }
+        }
     }
 
     /// The title of the page: the first on it (or the last one), the last of
@@ -313,6 +319,17 @@ impl Titles {
             .or_else(|| placed.iter().find(|(_, (from, _))| *from > page))
             .map(|(entry, _)| *entry)
     }
+}
+
+/// The blocks of the text boxes the runs anchor.
+fn boxed_blocks(runs: &[Run]) -> impl Iterator<Item = &Block> {
+    let contents = runs.iter().flat_map(|run| &run.content);
+    contents
+        .filter_map(|content| match content {
+            RunContent::Textbox(textbox) => Some(&textbox.blocks),
+            _ => None,
+        })
+        .flatten()
 }
 
 /// Hands every visible piece of text over, with the run that writes it.

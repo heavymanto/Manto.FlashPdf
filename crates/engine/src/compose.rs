@@ -6785,7 +6785,10 @@ impl FieldValues {
                 let format = switched_format(instruction).unwrap_or(self.page_fmt);
                 Some(render_page_number(self.page, format))
             }
-            "numpages" => Some(self.total_pages.to_string()),
+            "numpages" => {
+                let format = switched_format(instruction).unwrap_or_default();
+                Some(render_page_number(self.total_pages, format))
+            }
             "filename" => source_file_name(),
             "styleref" => crate::styleref::value(instruction),
             _ => None,
