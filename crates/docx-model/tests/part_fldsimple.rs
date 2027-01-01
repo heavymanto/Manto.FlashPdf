@@ -129,7 +129,7 @@ fn other_fldsimple_in_a_part_flows_its_saved_result() {
     // L-PARTCACHE (R-13): like the same field written with its
     // `w:fldChar` marks, and like the body.
     let document = parse_footer(
-        r#"<w:p><w:fldSimple w:instr=" STYLEREF &quot;Heading 1&quot; "><w:r><w:t>capitolo</w:t></w:r></w:fldSimple></w:p>"#,
+        r#"<w:p><w:fldSimple w:instr=" TITLE "><w:r><w:t>capitolo</w:t></w:r></w:fldSimple></w:p>"#,
     );
     assert_eq!(field_reasons(&document), Vec::<&str>::new());
     assert!(part_field_instructions(&document).is_empty());
@@ -141,6 +141,20 @@ fn other_fldsimple_in_a_part_flows_its_saved_result() {
     // Without one nothing shows, and the reason says so.
     let document = parse_footer(r#"<w:p><w:fldSimple w:instr=" TITLE "/></w:p>"#);
     assert_eq!(field_reasons(&document), vec!["word/footer1.xml"]);
+}
+
+#[test]
+fn a_repeated_title_becomes_the_placeholder() {
+    // L-STYLEREF (R-13): the page tells which title, so the saved one
+    // never shows.
+    let document = parse_footer(
+        r#"<w:p><w:fldSimple w:instr=" STYLEREF &quot;Heading 1&quot; "><w:r><w:t>capitolo</w:t></w:r></w:fldSimple></w:p>"#,
+    );
+    assert_eq!(
+        part_field_instructions(&document),
+        vec![" STYLEREF \"Heading 1\" ".to_string()]
+    );
+    assert_eq!(field_reasons(&document), Vec::<&str>::new());
 }
 
 #[test]

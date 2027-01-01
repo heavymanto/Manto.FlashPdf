@@ -22,8 +22,8 @@
 //! observed through the public compose result - the placed lines
 //! and the fallback decision - never the walk internals.
 //!
-//! T20b renders no field-carrying part (the honest `Feature::Field`
-//! keeps com-09/tec-09 untouched); multi-line parts, first/even
+//! A field without a saved result leaves the rest of its part (R-13,
+//! law L-PARTCACHE); multi-line parts, first/even
 //! references and images in parts are honest reasons, not output.
 //!
 //! Fixture arithmetic: A4 11906 x 16838, margins 720, header/footer

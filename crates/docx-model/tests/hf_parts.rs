@@ -269,11 +269,11 @@ fn field_in_part_reports_at_the_part_location() {
     // keeps its own "body" line, the footer's PAGE fldSimple is the
     // placeholder (no reason) - the two never deduplicate (the
     // transparency report stays per-location). The footer's
-    // STYLEREF has no saved result either.
+    // REF has no saved result either.
     let body = r#"<w:p><w:r><w:t>testo</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:sectPr><w:footerReference w:type="default" r:id="rId7"/><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#;
     let footer = ftr(concat!(
         r#"<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>7</w:t></w:r></w:fldSimple></w:p>"#,
-        r#"<w:p><w:fldSimple w:instr=" STYLEREF 1 "/></w:p>"#,
+        r#"<w:p><w:fldSimple w:instr=" REF segno "/></w:p>"#,
     ));
     let document = parse_parts(
         body,
