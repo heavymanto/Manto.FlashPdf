@@ -414,6 +414,24 @@ fn page_fldsimple_footer_renders_per_page() {
 }
 
 #[test]
+fn a_field_without_a_value_leaves_the_rest_of_the_part() {
+    // L-PARTCACHE (R-13, `sonda691.py`): the text around the field and the
+    // live page number still render; the reason stays.
+    let dir = TempDir::new("hf-field-empty");
+    let footer = ftr(concat!(
+        r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr><w:t xml:space="preserve">Pagina </w:t></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+        r#"<w:r><w:instrText xml:space="preserve"> IF 1 = 2 "x" </w:instrText></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p>"#,
+    ));
+    let composed = compose(&dir, &base(&["Corpo"]).with_footer(&footer));
+    assert!(reasons(&composed).contains(&"Field@word/footer1.xml".to_string()));
+    assert!(has_line_at(&composed.document.pages[0], 16450));
+}
+
+#[test]
 fn two_paragraph_footer_places_both_lines() {
     // T28d (law HF-L3) abrogates the T20a single-line law this test
     // used to pin: a two-paragraph footer now composes - the last
