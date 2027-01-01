@@ -6763,9 +6763,8 @@ impl FieldValues {
     /// The value of one placeholder instruction (law L6): the first
     /// whitespace token, case-insensitive. Anything else resolves
     /// to nothing - the parser only emits placeholders for
-    /// PAGE/NUMPAGES/FILENAME, and a `w:fldSimple` (or a
-    /// non-evaluable instruction) keeps its part unrendered through
-    /// the honest `Feature::Field` reason.
+    /// PAGE/NUMPAGES/FILENAME, every other field shows its saved
+    /// result (law L-PARTCACHE, R-13).
     fn resolve(&self, instruction: &str) -> Option<String> {
         let token = instruction.split_whitespace().next()?;
         match token.to_ascii_lowercase().as_str() {
@@ -7909,12 +7908,7 @@ fn hf_slot(
     let Some(part) = document.header_footer_parts.get(name) else {
         return Ok(HfSlot::Static(Vec::new()));
     };
-    if !part_carries_fields(part)
-        || document
-            .unsupported_features()
-            .iter()
-            .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
-    {
+    if !part_carries_fields(part) {
         let (lines, part_floats, part_textboxes, part_freeforms) = compose_hf_lines(
             kind,
             Some(name),
@@ -8110,10 +8104,9 @@ pub(crate) fn resolve_hf_pages(
 /// divergence: an image-only line carries NO descent (HF-L4 -
 /// the banner bottom sits on the anchor; the body law keeps the
 /// pilcrow's 44, both measured on their own ground, the
-/// divergence declared in the verbale). A field-carrying part
-/// whose field reason is still standing renders nothing (the
-/// parser's `Feature::Field` at the part location already carries
-/// the reason); a part with no paragraphs is blank; a referenced
+/// divergence declared in the verbale). A field without a saved
+/// result writes nothing and leaves the rest of the part (law
+/// L-PARTCACHE, R-13); a part with no paragraphs is blank; a referenced
 /// part missing from the package is the parser's documented gap.
 /// DOCX-NEW causa 3a (law L-PTAB): the positional-tab line of a
 /// header/footer part - one line segmented by the ptab chunks. The
@@ -8635,16 +8628,8 @@ fn compose_hf_lines(
     let Some(part) = document.header_footer_parts.get(name) else {
         return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     };
-    // T20b perimeter: a field in the part keeps it unrendered - the
-    // parser already reported `Feature::Field` at this location, so
-    // com-09/tec-09 keep their measured shape.
-    if document
-        .unsupported_features()
-        .iter()
-        .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
-    {
-        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
-    }
+    // L-PARTCACHE (R-13): a field without a value leaves the rest of the
+    // part where it is; the parser reported it.
     // T21a: a fn/en reference inside a header/footer part renders
     // nothing and says so - but the rest of the lines still compose
     // (the reference is one silent chunk). `push_reason_once`: a

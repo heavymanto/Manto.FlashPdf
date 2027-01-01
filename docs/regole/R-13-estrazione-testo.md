@@ -161,9 +161,8 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
    fluisce se e solo se **ogni** campo aperto ha visto il proprio `separate` — la regione
    di istruzione di un campo esterno nasconde il risultato cached di un campo interno.
 5. **Parti invariate** (perimetro header/footer): nei header/footer il campo complesso PAGE/
-   NUMPAGES resta `RunContent::Field(FieldRef)` valutato per pagina dal motore, ogni
-   altra istruzione e ogni `w:fldSimple` tengono il motivo onesto alla locazione della
-   parte e non rendono.
+   NUMPAGES resta `RunContent::Field(FieldRef)` valutato per pagina dal motore. Per ogni
+   altra istruzione e per `w:fldSimple` vale L-PARTCACHE (in fondo).
 6. **Lacuna semantica dichiarata**: il golden **valuta** i campi dinamici (DATE mostra la
    data di conversione, con nomi di mese del proprio locale), noi rendiamo il cache — il
    determinismo binario (I-07) vieta le date. Misurato: campagna `8 November 2026`
@@ -206,6 +205,23 @@ il run `end` non contano (`sonda233.py` 36 casi su 36, `sonda234.py` 30 su 30). 
 **Lacuna:** nel **corpo** del documento mostriamo il valore memorizzato; LibreOffice lo ricalcola (nessun documento del corpus).
 
 Casi reali: L4-107, L5-227. Test: `docx-model/tests/hf_fields.rs`.
+
+## L-PARTCACHE: i campi nelle testate e nei piè di pagina (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+**Errata di T20b** (un campo non valutabile faceva sparire tutta la parte). Un campo in una testata o in un piè di pagina non nasconde
+mai il testo che ha intorno:
+
+- `PAGE` e `NUMPAGES`, anche in `w:fldSimple`, valgono il numero della pagina e il totale;
+- ogni altro campo, complesso o `w:fldSimple`, mostra il **risultato salvato**, con il suo formato;
+- un campo senza risultato salvato non scrive niente e lascia il motivo `Feature::Field` alla parte.
+
+Evidenza: `sonda691.py`, 31 campi nelle due forme. LibreOffice disegna sempre il resto della riga.
+
+**Differenze volute:** LibreOffice ricalcola titolo, oggetto, date, `STYLEREF`, `REF` e `IF`; noi mostriamo il risultato salvato, che è
+ciò che Word mostra all'apertura, e le date restano fuori per avere un'uscita sempre uguale. **Lacuna:** i campi senza risultato salvato
+(`STYLEREF`, `SYMBOL`).
+
+Documenti: L4-51, L5-118, L2-25. Test: `docx-model/tests/part_fldsimple.rs`, `docx-model/tests/hf_parts.rs`, `engine/tests/hf.rs`.
 
 ## L-XMLSPACE: gli spazi ai bordi di un testo (30 dicembre 2026, LibreOffice 26.2.7.3)
 

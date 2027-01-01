@@ -51,8 +51,8 @@ use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepre
 /// open no text flows, the instruction accumulates from the
 /// `w:instrText` runs, and a field that closes at depth zero is
 /// classified - PAGE/NUMPAGES become a placeholder the engine
-/// evaluates per page, anything else keeps the honest reason; a
-/// `w:fldSimple` in a part keeps the honest reason as well.
+/// evaluates per page, anything else shows its saved result; a
+/// `w:fldSimple` does the same (law L-PARTCACHE, R-13).
 pub(crate) struct FieldState {
     /// The open fields, innermost last.
     open: Vec<OpenField>,

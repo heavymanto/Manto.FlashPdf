@@ -101,14 +101,11 @@ pub(crate) fn parse_paragraph(
                             attach(&mut paragraph, RunContent::Hyperlink(hyperlink));
                         }
                         "w:fldSimple" => {
-                            if context.is_part() {
-                                if let Some(field) =
-                                    parse_fld_simple(scanner, context, &element, false)?
-                                {
-                                    attach(&mut paragraph, RunContent::Field(field));
-                                }
+                            if let Some(field) = live_field(scanner, context, &element)? {
+                                scanner.skip_content(false)?;
+                                attach(&mut paragraph, RunContent::Field(field));
                             } else {
-                                parse_fld_simple_body(
+                                parse_fld_simple(
                                     scanner,
                                     context,
                                     false,
@@ -198,14 +195,11 @@ pub(crate) fn parse_paragraph(
                             attach(&mut paragraph, RunContent::Hyperlink(hyperlink));
                         }
                         "w:fldSimple" => {
-                            if context.is_part() {
-                                if let Some(field) =
-                                    parse_fld_simple(scanner, context, &element, true)?
-                                {
-                                    attach(&mut paragraph, RunContent::Field(field));
-                                }
+                            if let Some(field) = live_field(scanner, context, &element)? {
+                                scanner.skip_content(true)?;
+                                attach(&mut paragraph, RunContent::Field(field));
                             } else {
-                                parse_fld_simple_body(
+                                parse_fld_simple(
                                     scanner,
                                     context,
                                     true,
@@ -927,15 +921,13 @@ fn parse_hyperlink(
     Ok(hyperlink)
 }
 
-/// Parse one `w:fldSimple` of a body paragraph (T22c, law C2): the
+/// Parse one `w:fldSimple` (T22c, law C2; the parts too, law L-PARTCACHE): the
 /// child runs are the field's cached result and enter the paragraph
 /// as ordinary runs - their properties and `xml:space` preserved,
 /// the enclosing field law deciding whether the text is visible
 /// (`FieldState`). A simple field without child runs carries no
-/// cached result: the honest `Feature::Field` stands. The parts keep
-/// the T20b law ([`parse_fld_simple`]): honest reason, content
-/// skipped.
-fn parse_fld_simple_body(
+/// cached result: the honest `Feature::Field` stands.
+fn parse_fld_simple(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
@@ -1078,28 +1070,17 @@ fn parse_omath_para(
     Ok(())
 }
 
-/// Parse one `w:fldSimple` of a part (R-13 par. 5, DOCX-NEW causa 16
-/// law L-PARTFLDSIMPLE): a **PAGE or NUMPAGES** instruction - the two
-/// `FieldValues` channels - becomes the per-page PLACEHOLDER
-/// (`RunContent::Field`): the cached result (the child runs) is
-/// skipped, the engine resolves the live value per page (the stale
-/// cache never renders). Any other instruction keeps the T20b
-/// frontier: the honest `Feature::Field` stands and no placeholder
-/// attaches (the live evaluation of STYLEREF and friends is out of
-/// perimeter).
-fn parse_fld_simple(
-    scanner: &mut Scanner<'_>,
-    context: &mut ParseContext,
+/// The page number or the page count a `w:fldSimple` of a part asks for
+/// (R-13 par. 5, law L-PARTFLDSIMPLE): the engine writes the live value on
+/// every page, and the saved one never shows.
+fn live_field(
+    scanner: &Scanner<'_>,
+    context: &ParseContext,
     element: &BytesStart<'_>,
-    empty: bool,
 ) -> Result<Option<FieldRef>, ModelError> {
     let instruction = scanner.attribute(element, "w:instr")?.unwrap_or_default();
-    scanner.skip_content(empty)?;
     let token = instruction.split_whitespace().next().unwrap_or("");
-    if token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages") {
-        Ok(Some(FieldRef { instruction }))
-    } else {
-        context.note_unsupported(Feature::Field);
-        Ok(None)
-    }
+    let live = context.is_part()
+        && (token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages"));
+    Ok(live.then_some(FieldRef { instruction }))
 }
