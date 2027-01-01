@@ -423,7 +423,7 @@ fn a_field_without_a_value_leaves_the_rest_of_the_part() {
         r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr><w:t xml:space="preserve">Pagina </w:t></w:r>"#,
         r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
         r#"<w:r><w:instrText xml:space="preserve"> IF 1 = 2 "x" </w:instrText></w:r>"#,
-        r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr><w:fldChar w:fldCharType="end"/></w:r>"#,
         r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p>"#,
     ));
     let composed = compose(&dir, &base(&["Corpo"]).with_footer(&footer));
