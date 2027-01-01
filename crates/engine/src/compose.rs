@@ -1967,7 +1967,11 @@ pub fn assemble_document(
                             .filter(move |img| img.variant == variant)
                             .map(|img| pdf_out::RenderImage {
                                 image: img.image_index,
-                                x_tw: mantoconvert_units::Twips::new(img.x_tw),
+                                x_tw: mantoconvert_units::Twips::new(crate::mirror::part_x(
+                                    img.x_tw,
+                                    img.on_page,
+                                    index,
+                                )),
                                 y_tw: mantoconvert_units::Twips::new(img.y_tw),
                                 width_tw: mantoconvert_units::Twips::new(img.width_tw),
                                 height_tw: mantoconvert_units::Twips::new(img.height_tw),
@@ -2101,7 +2105,9 @@ pub fn assemble_document(
                                     })
                                     .collect();
                                 pdf_out::RenderTextbox {
-                                    x_tw: mantoconvert_units::Twips::new(tb.x_tw),
+                                    x_tw: mantoconvert_units::Twips::new(crate::mirror::part_x(
+                                        tb.x_tw, tb.on_page, index,
+                                    )),
                                     y_tw: mantoconvert_units::Twips::new(tb.y_tw),
                                     width_tw: mantoconvert_units::Twips::new(tb.width_tw),
                                     height_tw: mantoconvert_units::Twips::new(tb.height_tw),
@@ -2157,7 +2163,12 @@ pub fn assemble_document(
                             .freeforms
                             .iter()
                             .filter(move |freeform| freeform.variant == variant)
-                            .map(|freeform| freeform.clone().into_render())
+                            .map(move |freeform| {
+                                let mut freeform = freeform.clone();
+                                freeform.x_tw =
+                                    crate::mirror::part_x(freeform.x_tw, freeform.on_page, index);
+                                freeform.into_render()
+                            })
                     }))
                     .collect(),
             })
@@ -6804,6 +6815,9 @@ impl FieldValues {
 /// anchor, every preceding paragraph contributes its line step).
 #[derive(Debug, Clone)]
 pub struct HfFloatingImage {
+    /// Whether it is anchored to the page itself, which the mirrored
+    /// margins do not move (L-MIRROR).
+    pub(crate) on_page: bool,
     /// Index into the interned image table.
     pub image_index: usize,
     /// Absolute page x, in twips.
@@ -6849,6 +6863,9 @@ pub enum HfSlotVariant {
 /// same per-page slot selection as the part's own text (L-HF-SLOT).
 #[derive(Debug, Clone)]
 pub struct HfFreeform {
+    /// Whether it is anchored to the page itself, which the mirrored
+    /// margins do not move (L-MIRROR).
+    pub(crate) on_page: bool,
     /// Absolute page x, in twips.
     pub x_tw: i32,
     /// Absolute page y (top-down), in twips.
@@ -6942,6 +6959,9 @@ fn page_hf_variant(section_hf: &SectionHf, first_of_section: bool, page: usize) 
 /// the offset delta from that top).
 #[derive(Debug, Clone)]
 pub struct HfPartTextbox {
+    /// Whether it is anchored to the page itself, which the mirrored
+    /// margins do not move (L-MIRROR).
+    pub(crate) on_page: bool,
     /// Absolute page x of the box, in twips.
     pub x_tw: i32,
     /// Absolute page y (top-down) of the box, in twips.
@@ -8256,6 +8276,7 @@ impl HfTableInk {
     fn pictures(&self, left_tw: i32, top_tw: i32) -> Vec<HfFloatingImage> {
         let placed = self.1.iter().filter_map(|(shape, origin_tw)| {
             Some(HfFloatingImage {
+                on_page: false,
                 image_index: shape.image?,
                 x_tw: left_tw + shape.column_left_rel_tw + shape.position.left_tw,
                 y_tw: top_tw + origin_tw + shape.position.top_tw,
@@ -8291,6 +8312,7 @@ impl HfTableInk {
                 _ => top_tw + origin_tw,
             };
             HfPartTextbox {
+                on_page: false,
                 x_tw: origin_x + position.left_tw,
                 y_tw: origin_y + position.top_tw,
                 width_tw: position.width_tw,
@@ -9049,6 +9071,7 @@ fn compose_hf_lines(
                     docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
                 );
             let shape = HfFreeform {
+                on_page: normalized.position.h_relative == docx_model::TextboxRelative::Page,
                 x_tw: 0,
                 y_tw: 0,
                 width_tw: normalized.position.width_tw,
@@ -9273,6 +9296,7 @@ fn compose_hf_lines(
                     }
                     let page_textbox = position.v_relative == docx_model::TextboxRelative::Page;
                     let part_textbox = HfPartTextbox {
+                        on_page: textbox.position.h_relative == docx_model::TextboxRelative::Page,
                         x_tw: position.left_tw,
                         y_tw: if page_textbox { position.top_tw } else { 0 },
                         width_tw: position.width_tw,
@@ -9392,6 +9416,8 @@ fn compose_hf_lines(
                         match images.intern(package, image_ref, name, fallback_reasons)? {
                             Some(index) => {
                                 let image = HfFloatingImage {
+                                    on_page: position.horizontal.relative_from
+                                        == RelativeFrom::Page,
                                     image_index: index,
                                     x_tw,
                                     // G3 (law L-HF-PAGEREL): a

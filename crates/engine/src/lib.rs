@@ -52,6 +52,7 @@ pub mod hidden_mark;
 mod image;
 pub mod labels;
 mod math;
+mod mirror;
 mod named_font;
 mod page_side;
 mod part_frame;
@@ -322,6 +323,7 @@ impl Engine {
                 .collect(),
             default_font,
         };
+        let _mirror = mirror::install(&model, &package, &mut pages);
         let mut document = assemble_document(
             &walked.section_sizes,
             &walked.lines,
@@ -338,6 +340,7 @@ impl Engine {
             &line_numbers,
             &pgframe::section_frames(&model),
         )?;
+        mirror::turn(&mut document.pages);
         for (page, placed) in document.pages.iter_mut().zip(&pages) {
             let section = model.sections.get(placed.section);
             if section.is_some_and(vertical_page::is_turned) {
