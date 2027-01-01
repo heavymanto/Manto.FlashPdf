@@ -3833,6 +3833,7 @@ pub(crate) fn compose_document(
     // explicit column breaks tell.
     column_runs: &crate::columns::ColumnRuns,
 ) -> Result<WalkOutput, EngineError> {
+    crate::styleref::restart();
     let mut beside: Vec<(usize, usize)> = Vec::new();
     let mut page_wraps: Vec<(usize, i32)> = Vec::new();
     // L-TALLMARGIN: the boxes aligned between the margins, with their seat.
@@ -4181,6 +4182,7 @@ pub(crate) fn compose_document(
                         html_space: HtmlSpace::of(document),
                     };
                     cell_fonts.grid_char_tw = grid_char_tw(section.grid_char_space);
+                    crate::styleref::in_body_table(true);
                     let table_index = compose_table(
                         docx_table,
                         section_index,
@@ -4210,6 +4212,7 @@ pub(crate) fn compose_document(
                         &mut cell_images,
                         &mut cell_numbering,
                     )?;
+                    crate::styleref::in_body_table(false);
                     for reason in std::mem::take(&mut cell_numbering.reasons) {
                         push_reason_once(&mut fallback_reasons, reason.feature, &reason.location);
                     }
@@ -6238,6 +6241,7 @@ pub(crate) fn compose_document(
             if resolved.snap_to_grid == Some(false) {
                 off_grid.insert(paragraphs.len());
             }
+            crate::styleref::body_paragraph(lines.len(), paragraph);
             paragraphs.push(para_flow);
             lines.push(placed_lines);
             // T22d: collect anchored images from this paragraph
@@ -6763,7 +6767,7 @@ impl FieldValues {
     /// The value of one placeholder instruction (law L6): the first
     /// whitespace token, case-insensitive. Anything else resolves
     /// to nothing - the parser only emits placeholders for
-    /// PAGE/NUMPAGES/FILENAME, every other field shows its saved
+    /// PAGE/NUMPAGES/FILENAME/STYLEREF, every other field shows its saved
     /// result (law L-PARTCACHE, R-13).
     fn resolve(&self, instruction: &str) -> Option<String> {
         let token = instruction.split_whitespace().next()?;
@@ -6771,6 +6775,7 @@ impl FieldValues {
             "page" => Some(render_page_number(self.page, self.page_fmt)),
             "numpages" => Some(self.total_pages.to_string()),
             "filename" => source_file_name(),
+            "styleref" => crate::styleref::value(instruction),
             _ => None,
         }
     }
@@ -7972,6 +7977,9 @@ fn hf_slot(
         package,
         images,
     )?;
+    if crate::styleref::take_missed() {
+        push_reason_once(fallback_reasons, Feature::Field, name);
+    }
     // T28x-g: the floats are page-independent (absolute
     // coordinates) - the representative's copy is the one that
     // renders on every page. G3 (law L-HF-SLOT): the floats carry
@@ -8012,6 +8020,7 @@ pub(crate) fn resolve_hf_pages(
     walked: &mut WalkOutput,
 ) -> Result<(), EngineError> {
     let total_pages = u32::try_from(pages.len()).unwrap_or(u32::MAX);
+    crate::styleref::place(pages);
     // The pages of every section, in document order (the global
     // number is only the fallback of the logical run below).
     let mut section_pages: Vec<Vec<u32>> = vec![Vec::new(); walked.hf.len()];
@@ -8050,7 +8059,8 @@ pub(crate) fn resolve_hf_pages(
             let HfSlot::PerPage(per_page) = slot else {
                 continue;
             };
-            for (offset, _) in section_pages[section_index].iter().enumerate() {
+            for (offset, number) in section_pages[section_index].iter().enumerate() {
+                crate::styleref::turn_to(*number as usize - 1);
                 let values = FieldValues {
                     page: base.saturating_add(offset as u32),
                     page_fmt: section.page_num_fmt,
@@ -11050,6 +11060,7 @@ fn compose_table<'w>(
     if table.grid.is_empty() {
         return Ok(None);
     }
+    let titles_before = crate::styleref::noted();
     let resolution = styles.resolve_table(table);
     // T28n laws W1-W3: a top-level percentage width quantizes down
     // to whole percent (floor), takes that share of the text
@@ -11829,6 +11840,7 @@ fn compose_table<'w>(
     };
     let index = tables.len();
     tables.push(composed);
+    crate::styleref::close_table(titles_before, index);
     Ok(Some(index))
 }
 
@@ -13083,6 +13095,7 @@ fn compose_cell_paragraph(
     // reference that resolves becomes its sequence-number chunk (the
     // body law of T21b, mirrored), and the placed lines record the
     // note flows they carry for the layout's note areas.
+    crate::styleref::cell_paragraph(ctx.seat.row, ctx.seat.cell, paragraph_index, paragraph);
     let mut segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
     anchors_first(&mut segment_list);
     let cell_stops = (!ctx.rotated
@@ -15875,6 +15888,7 @@ impl Walk<'_> {
                 None => return Ok(None),
             }
         };
+        crate::styleref::numbered(self.paragraph, &text);
         // G3 (law L-MARKER-CHAIN, `TMP\g3\diag-render\verbale.md`
         // legge L5 - the T28i/T28m joint amendment): when the level
         // declares no rPr, the marker inherits from the paragraph

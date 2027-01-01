@@ -30,7 +30,7 @@ use crate::table::BorderStyle;
 use crate::unsupported::Feature;
 
 use super::math::parse_math_zone;
-use super::run::{FieldState, parse_run, rgb, run_shading};
+use super::run::{FieldState, is_evaluable, parse_run, rgb, run_shading};
 use super::section::SectionProps;
 use super::{
     ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off,
@@ -1070,17 +1070,14 @@ fn parse_omath_para(
     Ok(())
 }
 
-/// The page number or the page count a `w:fldSimple` of a part asks for
-/// (R-13 par. 5, law L-PARTFLDSIMPLE): the engine writes the live value on
-/// every page, and the saved one never shows.
+/// The field of a part the engine writes on every page (R-13 par. 5, laws
+/// L-PARTFLDSIMPLE and L-STYLEREF): the saved value never shows.
 fn live_field(
     scanner: &Scanner<'_>,
     context: &ParseContext,
     element: &BytesStart<'_>,
 ) -> Result<Option<FieldRef>, ModelError> {
     let instruction = scanner.attribute(element, "w:instr")?.unwrap_or_default();
-    let token = instruction.split_whitespace().next().unwrap_or("");
-    let live = context.is_part()
-        && (token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages"));
+    let live = context.is_part() && is_evaluable(&instruction);
     Ok(live.then_some(FieldRef { instruction }))
 }

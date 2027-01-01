@@ -169,13 +169,14 @@ impl FieldState {
 
 /// Whether a completed field instruction is evaluable in a part
 /// (T20b, law L6): the first whitespace token, case-insensitive,
-/// is PAGE or NUMPAGES. An empty instruction is not evaluable (an
+/// is PAGE, NUMPAGES, FILENAME or STYLEREF. An empty instruction is not evaluable (an
 /// unclosed or instruction-less field keeps the honest reason).
-fn is_evaluable(instruction: &str) -> bool {
+pub(crate) fn is_evaluable(instruction: &str) -> bool {
     instruction.split_whitespace().next().is_some_and(|token| {
         token.eq_ignore_ascii_case("page")
             || token.eq_ignore_ascii_case("numpages")
             || token.eq_ignore_ascii_case("filename")
+            || token.eq_ignore_ascii_case("styleref")
     })
 }
 

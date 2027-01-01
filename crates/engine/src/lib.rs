@@ -61,6 +61,7 @@ mod run_walk;
 pub mod script;
 mod shadow;
 mod shift_return;
+mod styleref;
 mod text_area;
 mod tiff;
 mod vertical_page;
@@ -212,6 +213,7 @@ impl Engine {
         drop_cap::raise(&mut model, &styles, &self.store, &self.shaper);
         let undrawn = wordart::draw(&mut model, &styles, &self.store);
         let _shift_return = shift_return::install(&package);
+        let _titles = styleref::install(&model, &package);
         let _source_name = compose::set_source_file_name(
             docx.file_name()
                 .map(|name| name.to_string_lossy().into_owned()),
