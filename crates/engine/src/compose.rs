@@ -14626,7 +14626,13 @@ impl Walk<'_> {
         let mut marks = RunMarks::default();
         let mut last_box: Option<((usize, u64, i32), LineMetrics)> = None;
         let mut last_run: Option<&Run> = None;
-        let mut last_class = None;
+        // L-NEUTRALRUN (R-10): what opens the line follows the text after it,
+        // up to a tab.
+        let mut last_class = script::opening_class(
+            (chunks.iter())
+                .take_while(|chunk| !chunk.mirror && !chunk.tab)
+                .map(|chunk| chunk.text.as_str()),
+        );
         for chunk in chunks {
             // L-PORTIONFIT: only the first piece of a run opens one.
             let mut opens = chunk.run.opens_portion
@@ -14731,6 +14737,9 @@ impl Walk<'_> {
             // (the `lo-ctl3` per-glyph probe). The kerning across a
             // segment boundary is lost (the small-caps lacuna's
             // shape).
+            if chunk.mirror || chunk.tab {
+                last_class = Some(script::ScriptClass::Latin);
+            }
             let mut pieces: VecDeque<(script::ScriptClass, SymbolPiece)> =
                 script::segments_after(&text, props.font_hint, last_class)
                     .into_iter()
@@ -14747,7 +14756,11 @@ impl Walk<'_> {
                         })
                     })
                     .collect();
-            last_class = pieces.back().map(|(class, _)| *class).or(last_class);
+            last_class = if chunk.mirror || chunk.tab {
+                Some(script::ScriptClass::Latin)
+            } else {
+                pieces.back().map(|(class, _)| *class).or(last_class)
+            };
             // The font the last segment asked for, before it borrowed.
             let mut own_font = None;
             let mut own_face: Option<FontFace> = None;

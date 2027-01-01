@@ -274,6 +274,15 @@ fn push_or_extend(result: &mut Vec<(ScriptClass, String)>, class: ScriptClass, t
     }
 }
 
+/// The class the neutrals at the start of a paragraph take, the one of its
+/// first strong character (L-NEUTRALRUN).
+pub(crate) fn opening_class<'a>(texts: impl Iterator<Item = &'a str>) -> Option<ScriptClass> {
+    texts
+        .flat_map(str::chars)
+        .filter(|&character| !is_shared_mark(character))
+        .find_map(strong_class)
+}
+
 /// The maximal same-class segments of `text` (L-SIZCS +
 /// L-SCRIPTSLOT): the neutrals (whitespace) attach to the preceding
 /// strong segment, the leading ones to the first strong class, and a
@@ -284,8 +293,8 @@ pub fn segments(text: &str, hint: Option<FontHint>) -> Vec<(ScriptClass, String)
 }
 
 /// [`segments`] of a run whose line already holds text ending in the
-/// class `previous`: the shared mark opening the run follows it
-/// (L-MARKRUN).
+/// class `previous`: the shared mark and the spaces opening the run
+/// follow it (L-MARKRUN, L-NEUTRALRUN).
 pub(crate) fn segments_after(
     text: &str,
     hint: Option<FontHint>,
@@ -320,7 +329,8 @@ pub(crate) fn segments_after(
                 // preceding strong segment; before the first strong
                 // character they join the class now starting.
                 if !pending.is_empty() {
-                    let target = result.last().map_or(class, |(class, _)| *class);
+                    let before = result.last().map(|(class, _)| *class);
+                    let target = before.or(previous).unwrap_or(class);
                     let neutrals = std::mem::take(&mut pending);
                     push_or_extend(&mut result, target, neutrals);
                 }
@@ -338,14 +348,8 @@ pub(crate) fn segments_after(
         }
     }
     if !pending.is_empty() {
-        let target = result.last().map_or(
-            if hint_east_asia {
-                ScriptClass::EastAsia
-            } else {
-                ScriptClass::Latin
-            },
-            |(class, _)| *class,
-        );
+        let before = result.last().map(|(class, _)| *class);
+        let target = before.or(previous).unwrap_or(ScriptClass::Latin);
         push_or_extend(&mut result, target, pending);
     }
     result.retain(|(_, segment)| !segment.is_empty());

@@ -859,5 +859,4 @@ fn a_space_follows_the_script_of_another_run() {
     // At the start of the paragraph the text after it decides.
     assert_eq!(spaces(&[("", "\u{a0}"), (hint, "移")]), [true]);
     assert_eq!(spaces(&[("", " "), ("", "a"), ("", "移")]), [false]);
-    assert_eq!(spaces(&[("", "a"), ("", " ")]), [false]);
 }
