@@ -345,6 +345,13 @@ Documento: L5-53, da 687 a 776 righe uguali su 809. Test: `shaping/tests/cjk_bre
 **Lacune:** la lingua si riconosce dalla presenza di kana nel paragrafo, non da `w:lang` (senza lingua dichiarata LibreOffice segue le regole giapponesi: `！ ？ ： ；` non sporgono, `︰` e `·` aprono una riga); nel testo giustificato LibreOffice
 allarga lo spazio tra tutti i caratteri; restano diversi i casi di `・ ー っ ッ 〜` in un testo cinese.
 
+**Completamento (1 gennaio 2027, LibreOffice 26.2.7.3, `sonda703.py` 754 casi su 754, `sonda704.py` 666 su 676):**
+
+- **L-LATINCOLON:** `︰` e `·` aprono una riga dietro un segno (`）`, `」`, `、`, `。`) che segue una parola latina o un numero: `11）︰`.
+- **L-SIGNBRACKET:** prima di `（` e `「` si va a capo anche dopo `~ * % # $ & + = @ \ ^ _ < >`, non dopo `. , : ; { } ( ) [ ]`.
+
+Lacune: dopo `/` LibreOffice non va a capo davanti a `（`; `…` non apre una riga dietro il segno di una parola latina.
+
 ## L-JUSTLATIN — la compressione conta lo spazio latino (26 dicembre 2026)
 
 In una riga giustificata (modalità 15) LibreOffice 26.2.7.3 accetta un'eccedenza di un quarto degli spazi. La larghezza che
