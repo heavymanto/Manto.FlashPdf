@@ -727,3 +727,75 @@ fn a_custom_mark_takes_the_place_of_the_number() {
         "no mark follows"
     );
 }
+
+#[test]
+fn a_note_draws_the_images_of_its_text() {
+    // L-NOTEIMAGE (R-27, `sonda699.py`): the image stands in the line of
+    // the note, its bottom on the baseline, and the text goes on beside it.
+    let image = concat!(
+        r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+        r#"<wp:extent cx="254000" cy="381000"/><wp:docPr id="1" name="i"/>"#,
+        r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+        r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="i"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+        r#"<pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+        r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="254000" cy="381000"/></a:xfrm>"#,
+        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+        r#"</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+    );
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let names = concat!(
+        r#" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#,
+        r#" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing""#,
+        r#" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#,
+        r#" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:w="#
+    );
+    let note = paragraph(&(run(RPR, "aa") + image + &run(RPR, "bb")));
+    for kind in ["footnote", "endnote"] {
+        let dir = TempDir::new(&format!("note-image-{kind}"));
+        dir.write("Probe.ttf", &ttf(&notes_face()));
+        let entry = footnote_entry(1, &note);
+        let part = match kind {
+            "footnote" => footnotes_part(&entry),
+            _ => endnotes_part(&entry),
+        }
+        .replacen(" xmlns:w=", names, 1);
+        let rels = format!(
+            concat!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+                r#"<Relationship Id="rId1" Type="{}/image" Target="media/image1.png"/></Relationships>"#
+            ),
+            office
+        );
+        let spec = DocxSpec::a4(&[])
+            .with_extra_body(&paragraph(&(run(RPR, "a") + &reference(kind, 1))))
+            .with_styles(&styles())
+            .with_media("word/media/image1.png", support::flat_png(4, 4, 2, 0x7B))
+            .with_media(&format!("word/_rels/{kind}s.xml.rels"), rels.into_bytes());
+        let spec = match kind {
+            "footnote" => spec.with_footnotes(&part),
+            _ => spec.with_endnotes(&part),
+        };
+        let docx = dir.write("input.docx", &docx_bytes(&spec));
+        let engine = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds");
+        let composed = engine.compose(&docx).expect("the fixture composes");
+        assert_eq!(reasons(&composed), Vec::<String>::new(), "{kind}");
+        let lines = &composed.document.pages[0].lines;
+        let texts = lines.iter().map(|line| line_text(&notes_face(), line));
+        let texts = texts.collect::<Vec<_>>();
+        assert_eq!(
+            lines.len(),
+            2,
+            "{kind}: the reference and the note, {texts:?}"
+        );
+        let note = &lines[1];
+        assert_eq!(note.images.len(), 1, "{kind}");
+        let image = &note.images[0];
+        assert_eq!((image.width_tw.get(), image.height_tw.get()), (400, 600));
+        assert!(line_text(&notes_face(), note).ends_with("aabb"), "{kind}");
+        // The line is as tall as the image.
+        assert!(note.baseline_tw.get() - 600 >= lines[0].baseline_tw.get());
+    }
+}
