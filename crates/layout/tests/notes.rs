@@ -737,6 +737,35 @@ fn the_endnotes_start_one_default_line_below_the_body() {
     }
 }
 
+#[test]
+fn the_room_under_a_last_image_does_not_push_the_endnotes() {
+    // L-SEPLINE (R-27, `sonda700.py`): the multiple of a line of images
+    // leaves its room below them, and the separator does not count it. A
+    // short image keeps the line of its style, 200 here.
+    for (height_tw, descent_tw, below_tw) in [(800, 100, 0), (160, 140, 40)] {
+        let mut body = para(lines(1));
+        body.line_rule = shaping::LineRule::Auto { line: 360 };
+        body.lines[0].image_height_tw = Some(height_tw);
+        body.lines[0].metrics = LineMetrics {
+            ascent_pt: f64::from(height_tw) / 20.0,
+            ambient_ascent_pt: 0.0,
+            descent_pt: f64::from(descent_tw) / 20.0,
+            single_tw: 0,
+            blank_single_tw: 0,
+        };
+        let doc = note_document(
+            vec![body],
+            vec![note_para(lines(1), 0)],
+            Vec::new(),
+            vec![flow(&[1])],
+            Vec::new(),
+        );
+        let page = &run(&doc)[0];
+        let bottom_tw = page.lines[0].baseline_tw + below_tw;
+        assert_eq!(page.endnotes[0].box_tw.y0_tw, bottom_tw + 255);
+    }
+}
+
 // --- the reference set ------------------------------------------------------
 
 #[test]
