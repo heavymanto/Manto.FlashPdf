@@ -1103,9 +1103,8 @@ pub fn assemble_document(
                 // L-HF-SLOT): the same selection decides the
                 // section's floating images below - one law, one
                 // helper.
-                let physical = (index + 1) as u32;
                 let (header_slot, footer_slot) =
-                    match page_hf_variant(section_hf, first_of_section, physical) {
+                    match page_hf_variant(section_hf, first_of_section, index) {
                         HfSlotVariant::First => {
                             (&section_hf.first_header, &section_hf.first_footer)
                         }
@@ -1892,7 +1891,7 @@ pub fn assemble_document(
             }
             if let Some(section_hf) = hf.get(page.section) {
                 let number = page_in_section[index];
-                let variant = page_hf_variant(section_hf, number == 0, (index + 1) as u32);
+                let variant = page_hf_variant(section_hf, number == 0, index);
                 let boxes = section_hf.textboxes.iter().filter(|tb| {
                     tb.variant == variant && tb.page.is_none_or(|page| page == number)
                 });
@@ -1960,11 +1959,8 @@ pub fn assemble_document(
                     // on the section's first page under `titlePg`,
                     // never without it).
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
-                        let variant = page_hf_variant(
-                            section_hf,
-                            page_in_section[index] == 0,
-                            (index + 1) as u32,
-                        );
+                        let variant =
+                            page_hf_variant(section_hf, page_in_section[index] == 0, index);
                         section_hf
                             .floating_images
                             .iter()
@@ -2068,8 +2064,7 @@ pub fn assemble_document(
                         // inside this body (a lazy map would let the
                         // capture escape).
                         let page_number = page_in_section[index];
-                        let variant =
-                            page_hf_variant(section_hf, page_number == 0, (index + 1) as u32);
+                        let variant = page_hf_variant(section_hf, page_number == 0, index);
                         section_hf
                             .textboxes
                             .iter()
@@ -2156,11 +2151,8 @@ pub fn assemble_document(
                     .filter(|drawing| drawing.shadow.is_none())
                     .map(render_freeform)
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
-                        let variant = page_hf_variant(
-                            section_hf,
-                            page_in_section[index] == 0,
-                            (index + 1) as u32,
-                        );
+                        let variant =
+                            page_hf_variant(section_hf, page_in_section[index] == 0, index);
                         section_hf
                             .freeforms
                             .iter()
@@ -6735,6 +6727,23 @@ fn render_page_number(value: u32, fmt: docx_model::PageNumFmt) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
+/// The format a `\*` switch of the field asks for, which wins over the one
+/// of the section.
+fn switched_format(instruction: &str) -> Option<docx_model::PageNumFmt> {
+    instruction.split("\\*").skip(1).find_map(|switch| {
+        let name = switch.split_whitespace().next()?;
+        let upper = name.starts_with(char::is_uppercase);
+        match name.to_ascii_lowercase().as_str() {
+            "arabic" => Some(docx_model::PageNumFmt::Decimal),
+            "roman" if upper => Some(docx_model::PageNumFmt::UpperRoman),
+            "roman" => Some(docx_model::PageNumFmt::LowerRoman),
+            "alphabetic" if upper => Some(docx_model::PageNumFmt::UpperLetter),
+            "alphabetic" => Some(docx_model::PageNumFmt::LowerLetter),
+            _ => None,
+        }
+    })
+}
+
 thread_local! {
     /// The source file name of the document under composition (the
     /// file name with its extension, verbatim): the FILENAME field's
@@ -6772,7 +6781,10 @@ impl FieldValues {
     fn resolve(&self, instruction: &str) -> Option<String> {
         let token = instruction.split_whitespace().next()?;
         match token.to_ascii_lowercase().as_str() {
-            "page" => Some(render_page_number(self.page, self.page_fmt)),
+            "page" => {
+                let format = switched_format(instruction).unwrap_or(self.page_fmt);
+                Some(render_page_number(self.page, format))
+            }
             "numpages" => Some(self.total_pages.to_string()),
             "filename" => source_file_name(),
             "styleref" => crate::styleref::value(instruction),
@@ -6903,12 +6915,12 @@ impl HfFreeform {
 /// text's own T28d selection - the FIRST pair on the section's
 /// first page under `w:titlePg` (a missing first slot stays
 /// blank, never the default fallback), the EVEN pair on a
-/// physical even page under the settings flag, the default pair
-/// everywhere else.
-fn page_hf_variant(section_hf: &SectionHf, first_of_section: bool, physical: u32) -> HfSlotVariant {
+/// page of the even side under the settings flag (L-PAGESIDE), the
+/// default pair everywhere else.
+fn page_hf_variant(section_hf: &SectionHf, first_of_section: bool, page: usize) -> HfSlotVariant {
     if first_of_section && section_hf.title_page {
         HfSlotVariant::First
-    } else if section_hf.even_headers && physical.is_multiple_of(2) {
+    } else if section_hf.even_headers && crate::page_side::is_even(page) {
         HfSlotVariant::Even
     } else {
         HfSlotVariant::Default
@@ -8021,13 +8033,11 @@ pub(crate) fn resolve_hf_pages(
 ) -> Result<(), EngineError> {
     let total_pages = u32::try_from(pages.len()).unwrap_or(u32::MAX);
     crate::styleref::place(pages);
-    // The pages of every section, in document order (the global
-    // number is only the fallback of the logical run below).
-    let mut section_pages: Vec<Vec<u32>> = vec![Vec::new(); walked.hf.len()];
+    // The pages of every section, in document order.
+    let mut section_pages: Vec<Vec<usize>> = vec![Vec::new(); walked.hf.len()];
     for (index, page) in pages.iter().enumerate() {
-        let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
         if let Some(list) = section_pages.get_mut(page.section) {
-            list.push(number);
+            list.push(index);
         }
     }
     let mut hf = std::mem::take(&mut walked.hf);
@@ -8036,15 +8046,11 @@ pub(crate) fn resolve_hf_pages(
     // first page N, a bare one continues the run (measured: after a
     // lowerRoman start=10 section of two pages, the bare section
     // renders 12, 13). The shape is the section's own (never
-    // inherited, L-PN2).
-    let mut natural: u32 = 1;
+    // inherited, L-PN2). The blank sheets count (L-PAGESIDE).
     for (section_index, section_hf) in hf.iter_mut().enumerate() {
         let Some(section) = document.sections.get(section_index) else {
             continue;
         };
-        let base = section.page_num_start.unwrap_or(natural);
-        let count = section_pages[section_index].len() as u32;
-        natural = base.saturating_add(count);
         // T28d: every variant slot composes - the assembly picks
         // which one a page carries.
         let mut textboxes = Vec::new();
@@ -8059,10 +8065,10 @@ pub(crate) fn resolve_hf_pages(
             let HfSlot::PerPage(per_page) = slot else {
                 continue;
             };
-            for (offset, number) in section_pages[section_index].iter().enumerate() {
-                crate::styleref::turn_to(*number as usize - 1);
+            for (offset, page) in section_pages[section_index].iter().enumerate() {
+                crate::styleref::turn_to(*page);
                 let values = FieldValues {
-                    page: base.saturating_add(offset as u32),
+                    page: crate::page_side::number(*page),
                     page_fmt: section.page_num_fmt,
                     total_pages,
                 };

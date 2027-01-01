@@ -53,6 +53,7 @@ mod image;
 pub mod labels;
 mod math;
 mod named_font;
+mod page_side;
 mod part_frame;
 mod pgframe;
 mod picture_bullet;
@@ -214,6 +215,7 @@ impl Engine {
         let undrawn = wordart::draw(&mut model, &styles, &self.store);
         let _shift_return = shift_return::install(&package);
         let _titles = styleref::install(&model, &package);
+        let _sides = page_side::install(&model, &package);
         let _source_name = compose::set_source_file_name(
             docx.file_name()
                 .map(|name| name.to_string_lossy().into_owned()),
@@ -260,6 +262,13 @@ impl Engine {
             walked = walk(&parted, &above, &plan)?;
             plan.hold(&mut walked.layout);
             pages = paginate(&walked.layout)?;
+        }
+        // L-PAGESIDE (R-12): a blank sheet turns the even headers, and the
+        // room they leave.
+        page_side::learn(&model, &pages);
+        if page_side::turn(&mut walked.layout.sections, &pages) {
+            pages = paginate(&walked.layout)?;
+            page_side::learn(&model, &pages);
         }
         // T20b (law L6): the per-page header/footer values compose
         // between the pagination and the assembly - PAGE needs the
