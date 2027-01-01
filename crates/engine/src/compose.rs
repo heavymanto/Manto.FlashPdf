@@ -4078,10 +4078,12 @@ pub(crate) fn compose_document(
             let Block::Paragraph(paragraph) = block else {
                 // N2-1 stage B: a table block closes the region
                 // (the flow cursor only walks paragraphs). A float right
-                // behind another one still counts it (L-FLOATSIDE).
-                let above = (float_lanes.take().zip(wrap_bands.take())).filter(|_| {
-                    block_index > 0 && matches!(section.body[block_index - 1], Block::Table(_))
-                });
+                // behind another one still counts it (L-FLOATSIDE), and so
+                // does one that starts beside it (L-FLOATROW).
+                let attached =
+                    block_index > 0 && matches!(section.body[block_index - 1], Block::Table(_));
+                let above = (float_lanes.take().zip(wrap_bands.take()))
+                    .filter(|(_, bands)| attached || bands.is_open());
                 // T17e: an in-vocabulary table is parsed (T17a),
                 // composed (T17c), interleaved (T17d) and rendered
                 // - the walk no longer owns a `Feature::Table`
@@ -4305,7 +4307,12 @@ pub(crate) fn compose_document(
                                 let mut region = lanes.region(props.tblp_y.get(), height_tw);
                                 let mut free = Some(lanes);
                                 if let Some((other, bands)) = above {
-                                    free = free.and_then(|lanes| lanes.between(&other));
+                                    if attached && other.tables == 1 {
+                                        free = free.and_then(|lanes| lanes.between(&other));
+                                    } else {
+                                        free = free.map(|lanes| lanes.among(&other));
+                                        region = region.behind(&bands);
+                                    }
                                     region.region_top_tw =
                                         region.region_top_tw.min(bands.region_top_tw);
                                     region.region_bottom_tw =
@@ -19586,6 +19593,8 @@ pub(crate) fn is_text_float(table: &Table) -> bool {
 struct FloatLanes {
     left: (i32, i32),
     right: (i32, i32),
+    /// How many tables leave this room (law L-FLOATROW).
+    tables: usize,
 }
 
 /// Where a paragraph behind a floating table goes.
@@ -19651,6 +19660,7 @@ impl FloatLanes {
         let lanes = FloatLanes {
             left: (0, table_left_tw - left_gap_tw),
             right: (right_tw, column_tw - right_tw),
+            tables: 1,
         };
         (lanes.left.1.max(lanes.right.1) >= MIN_LANE_TW).then_some(lanes)
     }
@@ -19671,7 +19681,21 @@ impl FloatLanes {
         lanes.sort_unstable();
         let left = *lanes.first()?;
         let right = lanes.get(1).copied().unwrap_or((left.0 + left.1, 0));
-        Some(FloatLanes { left, right })
+        Some(FloatLanes {
+            left,
+            right,
+            tables: self.tables + other.tables,
+        })
+    }
+
+    /// The room all the tables of a row leave, even if it is none (law
+    /// L-FLOATROW).
+    fn among(&self, other: &Self) -> Self {
+        self.between(other).unwrap_or(FloatLanes {
+            left: (0, 0),
+            right: (0, 0),
+            tables: self.tables + other.tables,
+        })
     }
 
     /// The region the table covers, from the first line top of the
@@ -19745,6 +19769,10 @@ impl FloatLanes {
             });
         if !plain {
             return Ok(LaneFit::Below);
+        }
+        // L-FLOATROW: behind three tables without room the empty lines stay.
+        if texts.is_empty() && self.tables > 2 && self.left.1 + self.right.1 == 0 {
+            return Ok(LaneFit::Clear);
         }
         let first_left_tw = first_box.map_or(walk.box_left_tw, |first| first.left_tw);
         for (lane_left_tw, lane_width_tw) in [self.left, self.right] {
@@ -20021,6 +20049,24 @@ impl WrapBands {
         };
         self.curr_rule = rule;
         self.new_paragraph = true;
+    }
+
+    /// This region, measured from the line after `above`, in the walk of
+    /// `above` (law L-FLOATROW).
+    fn behind(&self, above: &WrapBands) -> WrapBands {
+        let here_tw = above.last.map_or(0, |(baseline, eff, rule)| {
+            baseline
+                + descent_tw(&eff)
+                + trailing_extra_tw(rule, &eff).max(0)
+                + above.prev_after_tw
+                + above.prev_border_tw
+        });
+        WrapBands {
+            region_top_tw: here_tw + self.region_top_tw,
+            region_bottom_tw: here_tw + self.region_bottom_tw,
+            side: self.side,
+            ..above.clone()
+        }
     }
 
     /// Whether the last line ends above the bottom of the region.
