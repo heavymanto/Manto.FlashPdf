@@ -41,8 +41,9 @@ pub(crate) fn parse_notes(
     part: &str,
     rels: Vec<ooxml_pkg::Relationship>,
     hidden_styles: std::rc::Rc<super::hidden_styles::HiddenStyles>,
+    theme: std::rc::Rc<super::theme_ink::ThemeInk>,
 ) -> Result<(Vec<NoteEntry>, ParseContext), ModelError> {
-    let mut context = ParseContext::for_part(rels, part.to_owned(), hidden_styles);
+    let mut context = ParseContext::for_part(rels, part.to_owned(), hidden_styles, theme);
     let mut scanner = Scanner::new(xml, part.to_owned());
     let mut entries = Vec::new();
 

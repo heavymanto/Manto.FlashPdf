@@ -362,11 +362,10 @@ fn e_filled_bare_vml_frame_paints_its_fill() {
     assert_eq!(textbox.position.height_tw, 72, "height 3.6pt");
 }
 
-/// L-CHOICE-BOX: the bare twin keeps its own ink. The Choice colour
-/// reads without its `a:shade` child, so stamping it over the twin
-/// painted #4472C4 where the golden draws the shaded #2f528f family.
+/// L-CHOICE-BOX with L-THEMEINK (R-29): the ink of the Choice, its
+/// `a:shade` applied, wins over the one a bare twin repeats.
 #[test]
-fn g_bare_twin_keeps_its_own_stroke_colour() {
+fn g_bare_twin_takes_the_shaded_stroke_of_the_choice() {
     let shaded = CHOICE_FALLBACK_FRAME
         .replace(
             r#"<a:srgbClr val="1F3763"/>"#,
@@ -378,7 +377,7 @@ fn g_bare_twin_keeps_its_own_stroke_colour() {
     let stroke = body_textbox(&document)
         .and_then(|textbox| textbox.stroke)
         .expect("the outline carries its stroke");
-    assert_eq!((stroke.r, stroke.g, stroke.b), (0x2f, 0x52, 0x8f));
+    assert_eq!((stroke.r, stroke.g, stroke.b), (0x32, 0x54, 0x91));
 }
 
 /// L-CHOICE-BOX, second errata (the real L1-005): Word writes no

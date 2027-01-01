@@ -21,6 +21,7 @@
 use quick_xml::events::{BytesStart, Event};
 
 use super::ink::Ink;
+use super::theme_ink::ThemeInk;
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
@@ -298,6 +299,14 @@ pub(crate) fn parse_run(
                         if content_flows(fields, context) {
                             fields.mark_produced();
                             run.content.push(RunContent::NoBreakHyphen);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // L-SOFTHYPHEN (R-47): the character of the same name.
+                    "w:softHyphen" => {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
+                            push_text(&mut run.content, "\u{ad}", true);
                         }
                         scanner.skip_content(empty)?;
                     }
@@ -3250,6 +3259,8 @@ struct WpsChoice {
     /// (L-SHADOW).
     style_effect: Option<u32>,
     shadow: Option<Shadow>,
+    /// The fill is a gradient, a pattern or a picture, which do not draw.
+    fill_unread: bool,
     /// Whether the Choice can SERVE a shape alone (G3 lotto 33): the
     /// historical condition - a txbxContent, a wrap or the inline
     /// form. The Choice data now collects REGARDLESS (a painted
@@ -3317,7 +3328,7 @@ fn block_arrow(
 }
 
 /// The `a:ln/@cap` of a dashed line (law L-DASH, R-29).
-fn line_cap(raw: Option<&str>) -> LineCap {
+pub(super) fn line_cap(raw: Option<&str>) -> LineCap {
     match raw {
         Some("rnd") => LineCap::Round,
         Some("sq") => LineCap::Square,
@@ -3480,6 +3491,13 @@ fn parse_wps_choice(
     // law L-CONNECTOR-INK: under an lnRef the default never reaches
     // the vocabulary - the theme reference owns the paint).
     let mut stroke_explicit = false;
+    // L-THEMEINK (R-29): what the `wps:spPr` says of the fill and of the
+    // line, and what the `wps:style` refers to.
+    let mut fill_declared = false;
+    let mut fill_unread = false;
+    let mut stroke_removed = false;
+    let mut line_color: Option<Color> = None;
+    let mut style_fill: Option<(u32, Color)> = None;
     // The `wps:style/a:lnRef/a:schemeClr/@val` scheme name (G3 law
     // L-CONNECTOR-INK): the theme reference the bare `a:ln` hangs
     // its paint on.
@@ -3889,9 +3907,21 @@ fn parse_wps_choice(
                                         // approximation, zero
                                         // instances in the census).
                                         "a:solidFill" => {
-                                            fill = parse_wps_solid_fill(scanner, inner_empty)?;
+                                            fill_declared = true;
+                                            fill = parse_wps_solid_fill(
+                                                scanner,
+                                                &context.theme,
+                                                inner_empty,
+                                            )?;
+                                        }
+                                        "a:gradFill" | "a:pattFill" | "a:blipFill" => {
+                                            fill_declared = true;
+                                            fill_unread = true;
+                                            context.note_skipped(element.name().as_ref());
+                                            scanner.skip_content(inner_empty)?;
                                         }
                                         "a:noFill" => {
+                                            fill_declared = true;
                                             fill = None;
                                             scanner.skip_content(inner_empty)?;
                                         }
@@ -3923,7 +3953,9 @@ fn parse_wps_choice(
                                                                 "a:solidFill" => {
                                                                     if let Some(color) =
                                                                         parse_wps_solid_fill(
-                                                                            scanner, ln_empty,
+                                                                            scanner,
+                                                                            &context.theme,
+                                                                            ln_empty,
                                                                         )?
                                                                     {
                                                                         stroke = Some(color);
@@ -3939,6 +3971,7 @@ fn parse_wps_choice(
                                                                 // paint phantom rects).
                                                                 "a:noFill" => {
                                                                     stroke = None;
+                                                                    stroke_removed = true;
                                                                     scanner
                                                                         .skip_content(ln_empty)?;
                                                                 }
@@ -4030,30 +4063,19 @@ fn parse_wps_choice(
                                             style_line = scanner
                                                 .attribute(element, "idx")?
                                                 .and_then(|idx| idx.trim().parse().ok());
-                                            let ref_depth = scanner.depth;
-                                            loop {
-                                                let event = scanner.next()?;
-                                                let clr_empty = matches!(event, Event::Empty(_));
-                                                match event {
-                                                    Event::Start(ref element)
-                                                    | Event::Empty(ref element) => {
-                                                        if element.name().as_ref() == "a:schemeClr"
-                                                            && let Some(name) =
-                                                                scanner.attribute(element, "val")?
-                                                        {
-                                                            style_scheme = Some(name);
-                                                        }
-                                                        scanner.skip_content(clr_empty)?;
-                                                    }
-                                                    Event::End(_) if scanner.depth < ref_depth => {
-                                                        break;
-                                                    }
-                                                    Event::Eof => {
-                                                        return Err(scanner.xml_error());
-                                                    }
-                                                    _ => {}
-                                                }
-                                            }
+                                            let (name, color) =
+                                                parse_style_color(scanner, &context.theme)?;
+                                            style_scheme = name;
+                                            line_color = color;
+                                        } else if element.name().as_ref() == "a:fillRef"
+                                            && !ref_empty
+                                        {
+                                            let index = scanner
+                                                .attribute(element, "idx")?
+                                                .and_then(|idx| idx.trim().parse().ok());
+                                            let (_, color) =
+                                                parse_style_color(scanner, &context.theme)?;
+                                            style_fill = index.zip(color);
                                         } else {
                                             if element.name().as_ref() == "a:effectRef" {
                                                 style_effect = scanner
@@ -4134,13 +4156,34 @@ fn parse_wps_choice(
     // (the stamp on the winning fallback twin), and a non-rect
     // preset keeps its typed reason even unserved. Only the
     // no-fallback path reads `served`.
+    // L-THEMEINK (R-29): the style gives what the shape does not say. An
+    // index of 0 gives nothing.
+    if let (false, Some((index @ 1.., color))) = (fill_declared, style_fill) {
+        fill = context.theme.fill(index, color);
+        fill_unread = fill.is_none();
+    }
+    if let (false, Some(index @ 1..), Some(color)) = (stroke_removed, style_line, line_color)
+        && let Some((ink, width_tw, dash)) = context.theme.line(index, color)
+    {
+        if let (false, Some(ink)) = (stroke_explicit, ink) {
+            stroke = Some(ink);
+            stroke_explicit = true;
+        }
+        if stroke_width_tw == 0 {
+            stroke_width_tw = width_tw;
+        }
+        line_dash = line_dash.or_else(|| dash.cloned());
+    }
     position.inline = inline_shape;
     position.rotation_60000 = rotation_60000;
     position.line_dash = line_dash.map(Box::new);
     let served = seen_shape
         || wrap != AnchorWrap::None
         || inline_shape
-        || matches!(prst_geom.as_deref(), Some("straightConnector1" | "line"));
+        || matches!(prst_geom.as_deref(), Some("straightConnector1" | "line"))
+        // A box with ink and no text stands over or under the text.
+        || (matches!(prst_geom.as_deref(), Some("rect" | "roundRect"))
+            && (fill.is_some() || (stroke_explicit && stroke_width_tw > 0)));
     position.wrap = wrap;
     // L-ROUNDBOX: only these presets have the round outline.
     let round_adj = match prst_geom.as_deref() {
@@ -4160,6 +4203,7 @@ fn parse_wps_choice(
     *choice = Some(WpsChoice {
         position,
         block_arrow,
+        fill_unread,
         paragraphs,
         blocks,
         fill,
@@ -4182,14 +4226,48 @@ fn parse_wps_choice(
     Ok(())
 }
 
+/// The color of an `a:lnRef` or `a:fillRef`, with its name in the scheme.
+fn parse_style_color(
+    scanner: &mut Scanner<'_>,
+    theme: &ThemeInk,
+) -> Result<(Option<String>, Option<Color>), ModelError> {
+    let depth = scanner.depth;
+    let (mut scheme, mut color) = (None, None);
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                let base = match element.name().as_ref() {
+                    "a:schemeClr" => {
+                        scheme = scanner.attribute(element, "val")?;
+                        scheme.as_deref().and_then(|name| theme.color(name))
+                    }
+                    "a:srgbClr" => scanner
+                        .attribute(element, "val")?
+                        .and_then(|raw| parse_vml_color(&format!("#{raw}"))),
+                    _ => None,
+                };
+                match base {
+                    Some(base) => color = parse_ink(scanner, empty, base)?,
+                    None => scanner.skip_content(empty)?,
+                }
+            }
+            Event::End(_) if scanner.depth < depth => return Ok((scheme, color)),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
 /// The fill color of one `a:solidFill` (G3, lotto 32, law INLINE-WPS):
-/// the theme's text and background pair (`lt1`/`bg1` white, `dk1`/`tx1`
-/// black - the value of every theme of the corpus) and the hex forms
+/// the colors of the theme (law L-THEMEINK) and the hex forms
 /// (`a:srgbClr/@val`, `a:sysClr/@lastClr`), each with its modifiers
 /// (law L-INKMOD); every other color
 /// vocabulary reads `None` (un-painted, a declared approximation).
 fn parse_wps_solid_fill(
     scanner: &mut Scanner<'_>,
+    theme: &ThemeInk,
     element_empty: bool,
 ) -> Result<Option<Color>, ModelError> {
     if element_empty {
@@ -4204,20 +4282,9 @@ fn parse_wps_solid_fill(
             Event::Start(ref element) | Event::Empty(ref element) => {
                 match element.name().as_ref() {
                     "a:schemeClr" => {
-                        let base = match scanner.attribute(element, "val")?.as_deref() {
-                            Some("lt1" | "bg1") => Some(255),
-                            Some("dk1" | "tx1") => Some(0),
-                            _ => None,
-                        };
-                        match base {
-                            Some(level) => {
-                                let base = Color {
-                                    r: level,
-                                    g: level,
-                                    b: level,
-                                };
-                                color = Some(parse_ink(scanner, inner_empty, base)?);
-                            }
+                        let name = scanner.attribute(element, "val")?;
+                        match name.and_then(|name| theme.color(&name)) {
+                            Some(base) => color = parse_ink(scanner, inner_empty, base)?,
                             None => scanner.skip_content(inner_empty)?,
                         }
                     }
@@ -4227,7 +4294,7 @@ fn parse_wps_solid_fill(
                             .attribute(element, value)?
                             .and_then(|raw| parse_vml_color(&format!("#{raw}")));
                         match base {
-                            Some(base) => color = Some(parse_ink(scanner, inner_empty, base)?),
+                            Some(base) => color = parse_ink(scanner, inner_empty, base)?,
                             None => scanner.skip_content(inner_empty)?,
                         }
                     }
@@ -4245,13 +4312,14 @@ fn parse_wps_solid_fill(
 }
 
 /// `base` after its modifier children, in document order (law
-/// L-INKMOD, R-29).
+/// L-INKMOD, R-29); `None` when an `a:alpha` of 0 hides it.
 fn parse_ink(
     scanner: &mut Scanner<'_>,
     element_empty: bool,
     base: Color,
-) -> Result<Color, ModelError> {
+) -> Result<Option<Color>, ModelError> {
     let mut ink = Ink::new(base);
+    let mut hidden = false;
     if !element_empty {
         let depth = scanner.depth;
         loop {
@@ -4263,6 +4331,7 @@ fn parse_ink(
                         .attribute(element, "val")?
                         .and_then(|raw| raw.parse::<i32>().ok());
                     if let Some(value) = value {
+                        hidden |= value == 0 && element.name().as_ref() == "a:alpha";
                         ink.modify(element.name().as_ref(), f64::from(value) / 100_000.0);
                     }
                     scanner.skip_content(inner_empty)?;
@@ -4273,7 +4342,7 @@ fn parse_ink(
             }
         }
     }
-    Ok(ink.color())
+    Ok((!hidden).then(|| ink.color()))
 }
 
 /// The `relativeFrom` origin of a DrawingML anchor axis (N2-5):
@@ -4581,7 +4650,7 @@ fn collect_wpg_group(
                                             .and_then(|raw| parse_vml_color(&format!("#{raw}")));
                                         if let Some(base) = base {
                                             let Color { r, g, b } =
-                                                parse_ink(scanner, empty, base)?;
+                                                parse_ink(scanner, empty, base)?.unwrap_or(base);
                                             stroke_hex = Some(format!("{r:02X}{g:02X}{b:02X}"));
                                         }
                                     }
@@ -5243,10 +5312,12 @@ fn parse_alternate_content(
             textbox.position.inset_right_tw = right;
             textbox.position.inset_right_declared = Some(right);
         }
-        // L-CHOICE-BOX: a bare twin keeps its own ink (the Choice
-        // colour reads without its shade transform).
+        // L-CHOICE-BOX: a bare twin keeps its own ink when the one of the
+        // Choice does not draw (L-THEMEINK, R-29).
         let bare_twin = textbox.paragraphs.is_empty() && textbox.blocks.is_empty();
-        if !bare_twin && (wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0)) {
+        if !(bare_twin && wps.fill_unread)
+            && (wps.fill.is_some() || (wps.stroke.is_some() && wps.stroke_width_tw > 0))
+        {
             textbox.fill = wps.fill;
             textbox.stroke = wps.stroke;
             textbox.stroke_width_tw = wps.stroke_width_tw;
@@ -5482,7 +5553,7 @@ fn vml_coord_x(raw: Option<&str>) -> Option<i32> {
 }
 
 /// Parse VML color string (e.g., "#F2F2F2" or "red")
-fn parse_vml_color(s: &str) -> Option<Color> {
+pub(super) fn parse_vml_color(s: &str) -> Option<Color> {
     let s = s.trim();
     let s = s.split_once(' ').map_or(s, |(hex, _)| hex);
     if s.starts_with('#') && s.len() == 4 {

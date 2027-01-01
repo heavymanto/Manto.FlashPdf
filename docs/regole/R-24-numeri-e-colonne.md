@@ -92,6 +92,12 @@ sotto la colonna più lunga. Se invece segue una sezione su pagina nuova, o il d
 - Nelle colonne pareggiate `w:widowControl` non conta: una riga può restare sola.
 - Le righe di tabella si dividono fra le colonne come i paragrafi.
 
+### L-COLREFLOW — colonne pareggiate di larghezza diversa (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+L'altezza è la minima per cui il testo, **ricomposto** alla larghezza di ogni colonna, ci sta. Se il motore oscilla fra più divisioni, tiene la più
+corta fra quelle che reggono: quelle che, ricomposte, non chiedono colonne più alte. Evidenza: `sonda705.py`, da 50 a 64 casi su 72.
+Test: `engine/tests/column_wrap.rs`. Caso reale: L5-53 (pagina 3).
+
 ## L-COLTOP — l'inizio delle colonne a metà pagina
 
 Lo spazio sopra il **primo paragrafo** di una sezione continua a più colonne sta sopra **tutte** le colonne, non solo sopra la prima. Anche una
@@ -100,7 +106,7 @@ tabella che prosegue nella colonna seguente riparte da lì (prima ripartiva dal 
 Evidenza: `sonda484.py` (20 varianti di L5-187, tutte uguali), `sonda485.py` (35 su 35), `sonda486.py` (41 su 42). Documento: L5-187 da B ad A.
 Test: `layout/tests/section_continuous.rs`.
 
-**Lacune:** colonne di larghezza diversa, dove il testo va a capo di nuovo (`disug`: una riga in più); pagine con note a piè di pagina, che restano
+**Lacune:** colonne di larghezza diversa con la prima più stretta (`sonda705.py`): può restare una riga in più; pagine con note a piè di pagina, che restano
 riempite in ordine e non sono state misurate.
 
 ## 5. L-NEGGRID — le tacche a sinistra del margine (31 dicembre 2026)

@@ -216,3 +216,29 @@ fn a_line_breaks_between_a_word_and_a_full_width_bracket() {
     assert_eq!(lines("上下 VT 19（1979）", 56.0)[0], "上下 VT 19");
     assert_eq!(lines("上下IV（丐）", 36.0)[0], "上下IV");
 }
+
+#[test]
+fn a_latin_sign_lets_go_of_a_full_width_bracket() {
+    // L-SIGNBRACKET (R-03, `sonda703.py`, `sonda704.py`).
+    for sign in "~*%#$&+=@\\^_<>".chars() {
+        let word = format!("上下IV{sign}");
+        assert_eq!(lines(&format!("{word}（丐）"), 42.0)[0], word, "{sign}");
+    }
+    for sign in "{([".chars() {
+        let text = format!("上下IV{sign}（丐）");
+        assert_ne!(lines(&text, 42.0)[0], format!("上下IV{sign}"), "{sign}");
+    }
+}
+
+#[test]
+fn a_vertical_colon_opens_the_line_behind_a_latin_mark() {
+    // L-LATINCOLON (R-03, `sonda703.py`): the sign before it belongs to a
+    // Latin word or to a number.
+    let eight = &TEN[..24];
+    for mark in "︰·".chars() {
+        let text = format!("{eight}13）{mark}丐丑");
+        assert_eq!(lines(&text, 106.0)[0], format!("{eight}13）"), "{mark}");
+        let text = format!("{eight}五）{mark}丐丑");
+        assert_ne!(lines(&text, 106.0)[0], format!("{eight}五）"), "{mark}");
+    }
+}

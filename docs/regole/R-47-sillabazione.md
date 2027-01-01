@@ -58,3 +58,14 @@ Parole singole: 1303 tagli britannici su 1303 e 1315 americani su 1325. Righe: 2
 - Dieci tagli americani in più di LibreOffice (`ar-rangements`, `over-view`, `pipe-line`…).
 - Parola a metà fra due formattazioni o due lingue: qualche riga diversa.
 - Interruzione prima della barra rovesciata.
+
+## L-SOFTHYPHEN — il trattino facoltativo (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+`w:softHyphen` e il carattere U+00AD segnano un punto dove la parola può continuare nella riga dopo. Il trattino si vede **solo** se la riga
+finisce lì, e deve starci anche lui; altrimenti non occupa posto. Fra più punti vale l'ultimo che ci sta. Non conta la lingua, né se il documento
+chiede la sillabazione.
+
+Evidenza: `sonda706.py`, 808 casi su 952. Test: `engine/tests/soft_hyphen.rs`. Casi reali: L5-118, L4-97, L5-104, L4-89, L4-43.
+
+**Lacune:** segno in testa a una parola o dopo un altro trattino (LibreOffice ne disegna uno in più); segno davanti a `/`; segno di corpo diverso
+dal testo, che LibreOffice disegna col corpo suo.

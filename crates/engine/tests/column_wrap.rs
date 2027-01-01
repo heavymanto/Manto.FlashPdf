@@ -141,3 +141,27 @@ fn the_columns_fill_the_page_in_proportion() {
     let body = words(false).repeat(200);
     assert_eq!(words_per_column(body, cols), [(0, 7), (3890, 10)]);
 }
+
+#[test]
+fn balanced_columns_keep_the_most_in_the_first() {
+    // L-COLREFLOW (`sonda705.py`): six words a line, then three. The columns
+    // are as short as the text allows, wrapped again where it goes on.
+    let cols = concat!(
+        r#"<w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="11906" w:h="16838"/>"#,
+        r#"<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" "#,
+        r#"w:header="720" w:footer="720" w:gutter="0"/>"#,
+        r#"<w:cols w:num="2" w:space="720" w:equalWidth="0"><w:col w:w="3100" w:space="4326"/>"#,
+        r#"<w:col w:w="1600"/></w:cols></w:sectPr>"#
+    );
+    for count in [40, 56, 60, 66, 75, 90, 110, 120] {
+        let text = vec!["aaaa"; count].join(" ");
+        let body = format!(
+            r#"<w:p><w:pPr>{cols}</w:pPr><w:r>{RPR}<w:t>{text}</w:t></w:r></w:p>
+            <w:p><w:pPr><w:ind w:left="200"/></w:pPr><w:r>{RPR}<w:t>aaaa</w:t></w:r></w:p>"#
+        );
+        let lines = lines_per_column(body, r#"<w:type w:val="continuous"/>"#);
+        let first = count.div_ceil(9);
+        let second = (count - 6 * first).div_ceil(3);
+        assert_eq!(lines, [first, 1, second], "{count} words");
+    }
+}

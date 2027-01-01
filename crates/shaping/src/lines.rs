@@ -718,7 +718,10 @@ impl ShapedText {
             // L-HYPHENATE: a part of the word behind the chosen break
             // still fits.
             let from = chosen.map_or(start, |(_, next, _, _)| next);
-            if let Some((end, mark)) = self.word_division(start, from, width_pt, &lines) {
+            let division = self.word_division(start, from, width_pt, &lines);
+            let soft = self.soft_division(start, from, width_pt);
+            let latest = division.into_iter().chain(soft).max_by_key(|(end, _)| *end);
+            if let Some((end, mark)) = latest {
                 let mut line = self.line(start, end, BreakKind::WordDivision, false);
                 line.width_pt += mark.advance_pt;
                 line.centre_pt += mark.advance_pt;
@@ -757,6 +760,21 @@ impl ShapedText {
         }
 
         lines
+    }
+
+    /// The last soft hyphen behind the glyph `from` that fits the line which
+    /// opens at `start`, its hyphen included (law L-SOFTHYPHEN, R-47).
+    fn soft_division(
+        &self,
+        start: usize,
+        from: usize,
+        width_pt: f64,
+    ) -> Option<(usize, HyphenMark)> {
+        let fits = |&&(glyph, mark): &&(usize, HyphenMark)| {
+            glyph > from.max(start)
+                && self.width_between(start, glyph) + mark.advance_pt <= width_pt
+        };
+        self.soft_hyphens.iter().rfind(fits).copied()
     }
 
     /// The last place behind the glyph `from` where a word may be divided
@@ -1325,11 +1343,14 @@ impl ShapedText {
                     punct: false,
                     structural: true,
                 }),
-                // L-CJKBREAK (R-03): two marks open no Chinese line.
+                // L-CJKBREAK (R-03): two marks open no Chinese line, but
+                // behind the sign of a Latin word (L-LATINCOLON).
                 before
                     if before.is_some_and(is_east_asian)
                         && self.text[pos..].starts_with(['\u{fe30}', '\u{b7}'])
-                        && !self.kana() => {}
+                        && !self.kana()
+                        && (before.is_some_and(char::is_alphanumeric)
+                            || !self.latin_before(pos)) => {}
                 // L-CJKBREAK (R-03): Chinese and Japanese text breaks
                 // between its characters, where the classifier keeps the
                 // closing marks up and the opening ones down.
@@ -1428,13 +1449,15 @@ impl ShapedText {
         // the outer side of the curly quotes and between the two halves
         // of a dash, and a Latin word lets go of a full-width bracket;
         // the classifier offers none of them.
+        // L-SIGNBRACKET (R-03): so do the ASCII signs that close nothing.
+        let lets_go = |c: char| c.is_ascii_alphanumeric() || "~*%#$&+=@\\^_<>".contains(c);
         let mut before = None;
         for (index, character) in self.text.char_indices() {
             if (character == '\u{2026}' || (matches!(character, '%' | '\u{ff05}') && !self.kana()))
                 && before.is_some_and(is_east_asian)
                 || matches!(character, '\u{2018}' | '\u{201c}') && before.is_some_and(is_east_asian)
                 || matches!(before, Some('\u{2019}' | '\u{201d}')) && is_ideograph(character)
-                || character == '\u{ff08}' && before.is_some_and(|c| c.is_ascii_alphanumeric())
+                || matches!(character, '\u{ff08}' | '\u{300c}') && before.is_some_and(lets_go)
                 || matches!(character, '\u{2014}' | '\u{2500}')
                     && before == Some(character)
                     && self.text[..index]

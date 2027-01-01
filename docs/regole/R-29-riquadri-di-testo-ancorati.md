@@ -526,3 +526,17 @@ L5-56, L5-76.
 Un `w:top` o un `w:bottom` negativo è una **distanza esatta**: il testo comincia (o finisce) a quella distanza dal bordo, anche se la
 testata o il piè sono più alti e gli finiscono sotto. Se la testata comincia oltre il margine, il testo parte un millimetro sotto il suo
 inizio; lo stesso vale per il piè. Lo stesso valore, senza segno, vale per il bordo di pagina e per gli oggetti ancorati al margine.
+
+## L-THEMEINK — colori delle forme presi dal tema (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+- `a:schemeClr` prende il colore dal tema del documento: `dk1`, `lt1`, `dk2`, `lt2`, `accent1-6`, `hlink`, `folHlink`; `tx1`, `bg1`,
+  `tx2`, `bg2` valgono `dk1`, `lt1`, `dk2`, `lt2`. I modificatori (L-INKMOD) si applicano dopo.
+- Se `wps:spPr` non dichiara il riempimento, lo dà `a:fillRef`: lo stile numero `idx` del tema sul colore del riferimento. `idx` 0 = nulla;
+  oltre la fine dell'elenco vale l'ultimo.
+- Se `a:ln` non dichiara il colore, lo dà `a:lnRef` allo stesso modo; anche la larghezza e il tratteggio, se mancano. `a:noFill` toglie.
+- Un `a:alpha` di 0 vuol dire nessun colore.
+- I colori della `mc:Choice` vincono su quelli ripetuti nella copia VML, tranne quando il riempimento è di un tipo che non disegniamo.
+- Un rettangolo ancorato senza testo e senza copia VML si disegna, se ha un colore.
+
+Evidenza: `sonda702.py` (62 casi su 67, prima 5). Documenti: L4-72, L4-52, L5-191, L5-192, L5-230.
+**Lacune:** sfumature, motivi e immagini come riempimento; le trasparenze parziali; un documento senza tema (LibreOffice usa il nero).
