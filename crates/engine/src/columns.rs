@@ -13,6 +13,7 @@
 
 use std::collections::BTreeMap;
 
+use docx_model::SectionBreakKind;
 use layout::{Document, Page, SectionFrame};
 
 /// The columns of a paragraph, as (first line, column). Only for the
@@ -97,6 +98,19 @@ fn column_runs(document: &Document, pages: &[Page]) -> (ColumnRuns, Starts) {
     (runs, starts)
 }
 
+/// Whether the columns of the page balance (law L-COLBALANCE): their
+/// section ends there, and a continuous one follows.
+fn balanced(document: &Document, pages: &[Page], paragraph: usize, page: usize) -> bool {
+    let section = document.paragraphs[paragraph].section;
+    let next = document.sections.get(section + 1);
+    let of_section = |page: &Page| {
+        let mut lines = page.lines.iter();
+        lines.any(|placed| document.paragraphs[placed.paragraph].section == section)
+    };
+    next.is_some_and(|next| next.break_kind == SectionBreakKind::Continuous)
+        && pages.iter().rposition(of_section) == Some(page)
+}
+
 type Starts = BTreeMap<usize, (usize, u32)>;
 
 /// The columns of one paragraph and the page and column it starts in.
@@ -120,7 +134,10 @@ impl ColumnPlan {
         let (mut placed, starts) = column_runs(document, pages);
         let short = self.held.iter().find(|(paragraph, line)| {
             let flow = &document.paragraphs[**paragraph];
-            **line > 0 && flow.widow_control && flow.lines.len() < **line + 2
+            **line > 0
+                && flow.widow_control
+                && flow.lines.len() < **line + 2
+                && !balanced(document, pages, **paragraph, starts[*paragraph].0)
         });
         if let Some(paragraph) = short.map(|(paragraph, _)| *paragraph) {
             let turned = self.runs[&paragraph].clone();
@@ -143,7 +160,11 @@ impl ColumnPlan {
             let seats = self.seen.entry(paragraph).or_default();
             if seats.contains(&seat) && !self.held.contains_key(&paragraph) {
                 let seats = std::mem::take(seats);
-                let held = self.settle(document, paragraph, &seats);
+                let held = if balanced(document, pages, paragraph, starts[&paragraph].0) {
+                    self.fill(document, paragraph, &seats, &seat)
+                } else {
+                    self.settle(document, paragraph, &seats)
+                };
                 placed.insert(paragraph, held);
             } else {
                 seats.push(seat);
@@ -171,6 +192,34 @@ impl ColumnPlan {
         }
         self.held.insert(paragraph, turned[turned.len() - 1].0);
         turned.clone()
+    }
+
+    /// Ends the swing in balanced columns (law L-COLREFLOW): the shortest
+    /// first column that holds, and one holds when its text, reflowed,
+    /// calls for no deeper one. The seats come in their order and the last
+    /// leads back to one of them, `back`.
+    fn fill(
+        &mut self,
+        document: &Document,
+        paragraph: usize,
+        seats: &[Seat],
+        back: &Seat,
+    ) -> Vec<(usize, u32)> {
+        let kept = |(runs, start): &Seat| {
+            let turn = runs.get(1).map_or(usize::MAX, |(line, _)| *line);
+            (std::cmp::Reverse(*start), turn)
+        };
+        let next = seats.iter().skip(1).chain([back]);
+        let holding = seats.iter().zip(next);
+        let holding = holding.filter(|(seat, next)| kept(next) <= kept(seat));
+        let shortest = holding.map(|(seat, _)| seat).min_by_key(|seat| kept(seat));
+        let runs = &shortest.unwrap_or(back).0;
+        if runs.len() > 1 {
+            self.held.insert(paragraph, runs[runs.len() - 1].0);
+        } else if paragraph + 1 < document.paragraphs.len() {
+            self.held.insert(paragraph + 1, 0);
+        }
+        runs.clone()
     }
 
     /// Takes one more line of the paragraph to its last column; the whole
