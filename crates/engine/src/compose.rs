@@ -6295,6 +6295,8 @@ pub(crate) fn compose_document(
             glue_modern,
             cell_compression,
             &mut note_numbering,
+            package,
+            &mut images,
         )?);
     }
     let mut endnote_flows: Vec<NoteFlow> = Vec::with_capacity(endnote_drafts.len());
@@ -6314,6 +6316,8 @@ pub(crate) fn compose_document(
             glue_modern,
             cell_compression,
             &mut note_numbering,
+            package,
+            &mut images,
         )?);
     }
 
@@ -7717,6 +7721,8 @@ fn compose_note_flow(
     // L-SLANTFIT: the explicit >= 15 gate.
     italic_room: bool,
     numbering: &mut CellNumbering<'_>,
+    package: &Package,
+    images: &mut ImageTable,
 ) -> Result<NoteFlow, EngineError> {
     let location = format!("{kind_name}s[{}]", draft.id);
     for original in draft.paragraphs {
@@ -7837,7 +7843,26 @@ fn compose_note_flow(
                 placed_lines.push(placed);
             }
         }
+        // L-NOTEIMAGE (R-27): the images stand in the lines of the text.
+        let with_images = images_in_line(&kept);
+        if with_images {
+            let lines = part_image_rows(
+                &walk,
+                &kept,
+                resolved.line_spacing,
+                glue_final,
+                table,
+                &mut |image| images.intern(package, image, &location, fallback_reasons),
+            )?;
+            for (flow_line, placed) in lines {
+                flow_lines.push(flow_line);
+                placed_lines.push(placed);
+            }
+        }
         for (number, segment) in kept.iter().enumerate() {
+            if with_images {
+                break;
+            }
             let mut pairs = compose_segment(
                 &walk,
                 &mirror_tabs(&segment.chunks),
