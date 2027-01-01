@@ -3972,7 +3972,6 @@ pub(crate) fn compose_document(
     let mut all_textbox_lines: Vec<Vec<TextboxLine>> = Vec::new();
     // G3 (lotto 32, law INLINE-WPS): the as-character shapes, placed
     // by the assembly at their host line's seat.
-    let mut inline_textboxes: Vec<InlineTextbox> = Vec::new();
     // G3 (law L-VLINE-WRAP, lotto 25): the `v:line` stroke-box
     // barriers - the wrapped, paragraph-relative lines the layout
     // arms on their anchor paragraph's flow (the L-WPS3 textbox's
@@ -5021,46 +5020,7 @@ pub(crate) fn compose_document(
                                 None,
                                 wrap_widths[section_index].0,
                             )?;
-                            let degrees = (textbox.position.rotation_60000 / 60_000) % 360;
-                            let degrees = if degrees < 0 { degrees + 360 } else { degrees };
-                            let rotated = degrees % 180 == 90;
-                            let h_eff_tw = if rotated {
-                                textbox.position.width_tw
-                            } else {
-                                textbox.position.height_tw
-                            };
-                            let drawn_width_tw = if rotated {
-                                textbox.position.height_tw
-                            } else {
-                                textbox.position.width_tw
-                            };
-                            // L-SHAPELINE (R-43): the line holds the shape
-                            // with its effect extents, like an image.
-                            let [left_tw, top_tw, right_tw, bottom_tw] = textbox
-                                .position
-                                .effect_extent
-                                .map(|extent| emu_to_twips(extent.get()));
-                            seat = Some((
-                                SHAPE_SEAT + inline_textboxes.len(),
-                                left_tw + drawn_width_tw + right_tw,
-                                top_tw + h_eff_tw + bottom_tw,
-                            ));
-                            inline_textboxes.push(InlineTextbox {
-                                left_tw,
-                                top_tw,
-                                width_tw: drawn_width_tw,
-                                height_tw: h_eff_tw,
-                                fill: textbox.fill,
-                                stroke: textbox.stroke,
-                                stroke_width_tw: textbox.stroke_width_tw,
-                                dash: stroke_dash(
-                                    textbox.position.line_dash.as_deref(),
-                                    textbox.stroke_width_tw,
-                                ),
-                                corner_radius_tw: corner_radius_tw(&textbox.position),
-                                inset_left_tw: textbox.position.inset_left_tw,
-                                lines: textbox_composed_lines,
-                            });
+                            seat = Some(images.seat_shape(textbox, textbox_composed_lines));
                         }
                     }
                     if seat.is_none()
@@ -6690,11 +6650,11 @@ pub(crate) fn compose_document(
         fallback_reasons,
         tables,
         table_fonts: cell_fonts,
+        inline_textboxes: std::mem::take(&mut images.shapes),
         images,
         anchored_images: all_anchored_images,
         hf,
         textbox_lines: all_textbox_lines,
-        inline_textboxes,
     })
 }
 
@@ -10217,6 +10177,8 @@ pub(crate) struct ImageTable {
     /// The vector figures (law L-FIGURE) and their XObject index:
     /// they render at [`ImageTable::finish`], where the fonts are.
     figures: Vec<(usize, Drawing)>,
+    /// The shapes the lines hold like images (`SHAPE_SEAT`, L-SHAPELINE).
+    shapes: Vec<InlineTextbox>,
 }
 
 /// A vector figure waiting for the fonts.
@@ -10232,7 +10194,44 @@ impl ImageTable {
             by_part: HashMap::new(),
             images: Vec::new(),
             figures: Vec::new(),
+            shapes: Vec::new(),
         }
+    }
+
+    /// Takes a shape that stands in a line (L-SHAPELINE, R-43) and gives its
+    /// seat there - an image index, a width and a height - which holds the
+    /// effect extents too. A quarter turn swaps the sides of the box.
+    fn seat_shape(
+        &mut self,
+        textbox: &docx_model::Textbox,
+        lines: Vec<TextboxLine>,
+    ) -> (usize, i32, i32) {
+        let position = &textbox.position;
+        let turned = (position.rotation_60000 / 60_000).rem_euclid(180) == 90;
+        let (width_tw, height_tw) = match turned {
+            true => (position.height_tw, position.width_tw),
+            false => (position.width_tw, position.height_tw),
+        };
+        let extents = position.effect_extent.map(|e| emu_to_twips(e.get()));
+        let [left_tw, top_tw, right_tw, bottom_tw] = extents;
+        self.shapes.push(InlineTextbox {
+            left_tw,
+            top_tw,
+            width_tw,
+            height_tw,
+            fill: textbox.fill,
+            stroke: textbox.stroke,
+            stroke_width_tw: textbox.stroke_width_tw,
+            dash: stroke_dash(position.line_dash.as_deref(), textbox.stroke_width_tw),
+            corner_radius_tw: corner_radius_tw(position),
+            inset_left_tw: position.inset_left_tw,
+            lines,
+        });
+        (
+            SHAPE_SEAT + self.shapes.len() - 1,
+            left_tw + width_tw + right_tw,
+            top_tw + height_tw + bottom_tw,
+        )
     }
 
     /// Interns one media part: reads it from the package, parses
@@ -13392,23 +13391,44 @@ fn compose_cell_paragraph(
         // zero real instances. A rejected channel keeps the pilcrow
         // line and the intern's typed reason (the body law).
         if let Some(image_ref) = &segment.image {
+            let shape = match &image_ref.wrap {
+                WrapKind::Textbox(textbox) if is_empty_inline_shape(textbox) => Some(textbox),
+                _ => None,
+            };
             match &image_ref.wrap {
-                WrapKind::Inline => {
-                    let width_tw = emu_to_twips(image_ref.dimensions.width.get());
-                    let height_tw = emu_to_twips(image_ref.dimensions.height.get());
+                wrap if matches!(wrap, WrapKind::Inline) || shape.is_some() => {
                     let first = if number == 0 {
                         first_box.as_ref()
                     } else {
                         None
                     };
-                    let found = ctx.images.table.intern(
-                        ctx.images.package,
-                        image_ref,
-                        &ctx.images.location,
-                        &mut ctx.images.reasons,
-                    )?;
+                    // L-SHAPELINE (R-43): a shape without text is an image
+                    // to its line; the assembly draws it there.
+                    let found = match shape {
+                        Some(textbox) => {
+                            if textbox.fill.is_none() && textbox.stroke.is_none() {
+                                let feature = "wps shape in table cell: no ink".to_string();
+                                ctx.images.reasons.push(FallbackReason {
+                                    feature: Feature::Other(feature),
+                                    location: ctx.images.location.clone(),
+                                });
+                            }
+                            Some(ctx.images.table.seat_shape(textbox, Vec::new()))
+                        }
+                        None => {
+                            let index = ctx.images.table.intern(
+                                ctx.images.package,
+                                image_ref,
+                                &ctx.images.location,
+                                &mut ctx.images.reasons,
+                            )?;
+                            let width_tw = emu_to_twips(image_ref.dimensions.width.get());
+                            let height_tw = emu_to_twips(image_ref.dimensions.height.get());
+                            index.map(|index| (index, width_tw, height_tw))
+                        }
+                    };
                     match found {
-                        Some(index) => {
+                        Some((index, width_tw, height_tw)) => {
                             let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
                             let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
                             let (flow, placed) = walk.image_line(
@@ -18012,6 +18032,14 @@ fn segments_without_math<'a>(list: &'a [Segment<'a>]) -> Vec<&'a Segment<'a>> {
         kept.push(segment);
     }
     kept
+}
+
+/// Whether a shape stands in the line, has nothing to write and is a box: the
+/// other outlines are not drawn in a cell.
+fn is_empty_inline_shape(textbox: &docx_model::Textbox) -> bool {
+    let empty = textbox.paragraphs.is_empty() && textbox.blocks.is_empty();
+    let drawn = matches!(textbox.prst_geom.as_deref(), Some("rect" | "roundRect"));
+    empty && drawn && textbox.position.inline
 }
 
 /// Whether a box is a VML shape in the line, by the room it keeps on its
