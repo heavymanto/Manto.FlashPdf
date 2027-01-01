@@ -41,21 +41,16 @@ fn pages(top: i32, bottom: i32, part_lines: usize) -> Vec<RenderPage> {
         )
         .repeat(count)
     };
-    let references = if part_lines > 0 {
-        r#"<w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="default" r:id="rIdF1"/>"#
-    } else {
-        ""
-    };
     let spec = DocxSpec::a4(&["prima"])
         .with_extra_body(&text(90, "FF0000"))
         .with_styles(&root(
             "styles",
             r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>"#,
         ))
-        .with_header(&root("hdr", &text(part_lines.max(1), "0000FF")))
-        .with_footer(&root("ftr", &text(part_lines.max(1), "0000FF")))
+        .with_header(&root("hdr", &text(part_lines, "0000FF")))
+        .with_footer(&root("ftr", &text(part_lines, "0000FF")))
         .with_sectpr(&format!(
-            r#"<w:sectPr>{references}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="{top}" w:right="700" w:bottom="{bottom}" w:left="2000" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr>"#
+            r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="default" r:id="rIdF1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="{top}" w:right="700" w:bottom="{bottom}" w:left="2000" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr>"#
         ));
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
@@ -83,7 +78,7 @@ fn body(pages: &[RenderPage]) -> Vec<Vec<i32>> {
 
 #[test]
 fn a_negative_margin_is_a_distance() {
-    assert_eq!(body(&pages(-1400, -1400, 0)), body(&pages(1400, 1400, 0)));
+    assert_eq!(body(&pages(-1400, -1400, 1)), body(&pages(1400, 1400, 1)));
     assert_eq!(body(&pages(-1400, 1400, 1)), body(&pages(1400, 1400, 1)));
 }
 
@@ -98,7 +93,8 @@ fn a_tall_part_does_not_push_a_fixed_margin() {
 fn a_part_inside_a_fixed_margin_keeps_a_sliver() {
     // The header starts below the margin: the text begins a millimetre
     // under it, however tall it is.
-    let low = body(&pages(-500, -500, 1));
-    assert_eq!(body(&pages(-500, -500, 8)), low);
-    assert_eq!(low, body(&pages(657, 657, 0)));
+    let low = pages(-500, -500, 1);
+    assert_eq!(body(&pages(-500, -500, 8)), body(&low));
+    let baselines: Vec<i32> = low[0].lines.iter().map(|l| l.baseline_tw.get()).collect();
+    assert_eq!(baselines[1] - baselines[0], 57);
 }

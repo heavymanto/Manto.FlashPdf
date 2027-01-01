@@ -47,6 +47,7 @@ mod drawing;
 mod drop_cap;
 mod emf;
 mod figure;
+mod fixed_margin;
 mod frame_box;
 pub mod hidden_mark;
 mod image;

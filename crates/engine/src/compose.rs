@@ -3861,8 +3861,8 @@ pub(crate) fn compose_document(
                 .map(|j| column_gaps_tw.get(j).copied().unwrap_or(column_gap_tw))
                 .collect();
             SectionFrame {
-                text_top_tw: page.margins.top.get(),
-                text_bottom_tw: page.height.get() - page.margins.bottom.get(),
+                text_top_tw: page.margins.top.get().abs(),
+                text_bottom_tw: page.height.get() - page.margins.bottom.get().abs(),
                 text_left_tw: page.margins.left.get(),
                 column_width_tw: if column_count > 1 {
                     (filo - (column_count as i32 - 1) * column_gap_tw) / column_count as i32
@@ -4265,7 +4265,7 @@ pub(crate) fn compose_document(
                             });
                             let from_margin_tw = (clear
                                 && props.vert_anchor == docx_model::VertAnchor::Margin)
-                                .then(|| section.page.margins.top.get());
+                                .then(|| section.page.margins.top.get().abs());
                             tables[index].top_float = Some(layout::TopFloat {
                                 width_tw: successor_width,
                                 x_tw: named_x
@@ -6508,14 +6508,17 @@ pub(crate) fn compose_document(
         let effective_title_page = section.title_page
             && (section_index == 0
                 || section.break_kind != docx_model::SectionBreakKind::Continuous);
-        sections[section_index].header_extent_bottom_tw = slot_clamp(&header);
-        sections[section_index].footer_extent_top_tw = slot_clamp(&footer);
+        // L-FIXMARGIN (R-29): a negative margin holds whatever the part.
+        let bottom_of = |slot| crate::fixed_margin::header_bottom(slot_clamp(slot), &section.page);
+        let top_of = |slot| crate::fixed_margin::footer_top(slot_clamp(slot), &section.page);
+        sections[section_index].header_extent_bottom_tw = bottom_of(&header);
+        sections[section_index].footer_extent_top_tw = top_of(&footer);
         sections[section_index].title_page = effective_title_page;
         sections[section_index].hf_variants = layout::HfVariantClamps {
-            first_header_bottom_tw: slot_clamp(&first_header),
-            first_footer_top_tw: slot_clamp(&first_footer),
-            even_header_bottom_tw: slot_clamp(&even_header),
-            even_footer_top_tw: slot_clamp(&even_footer),
+            first_header_bottom_tw: bottom_of(&first_header),
+            first_footer_top_tw: top_of(&first_footer),
+            even_header_bottom_tw: bottom_of(&even_header),
+            even_footer_top_tw: top_of(&even_footer),
             even_active: document.even_and_odd_headers,
         };
         // L-TALLMARGIN: the layout seats the boxes below the header, and

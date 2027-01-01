@@ -517,3 +517,12 @@ Misura: L5-147 contro il riferimento, parole della prima pagina tutte al loro po
 - La figura di un gruppo tiene il proprio ritaglio (`a:srcRect`, L-SRCRECT).
 
 **Lacuna:** un riquadro ancorato dentro una cella della testata non si scrive (L5-147, pagina 2).
+
+## L-FIXMARGIN — i margini negativi (1 gennaio 2027)
+
+Misura: `sonda696.py` (LibreOffice 26.2.7.3), 24 casi su 24 (prima 6). Test: `engine/tests/fixed_margin.rs`. Casi reali: L2-25, L5-55,
+L5-56, L5-76.
+
+Un `w:top` o un `w:bottom` negativo è una **distanza esatta**: il testo comincia (o finisce) a quella distanza dal bordo, anche se la
+testata o il piè sono più alti e gli finiscono sotto. Se la testata comincia oltre il margine, il testo parte un millimetro sotto il suo
+inizio; lo stesso vale per il piè. Lo stesso valore, senza segno, vale per il bordo di pagina e per gli oggetti ancorati al margine.
