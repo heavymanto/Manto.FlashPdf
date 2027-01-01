@@ -204,6 +204,9 @@ il run `end` non contano (`sonda233.py` 36 casi su 36, `sonda234.py` 30 su 30). 
 
 **Lacuna:** nel **corpo** del documento mostriamo il valore memorizzato; LibreOffice lo ricalcola (nessun documento del corpus).
 
+Il numero prende anche il formato scritto nel campo: `\* roman`, `ROMAN`, `alphabetic`, `ALPHABETIC`, `Arabic`. `ArabicDash`, `Ordinal`,
+`CardText` e `\# 000` si ignorano, come in LibreOffice (`sonda693.py`).
+
 Casi reali: L4-107, L5-227. Test: `docx-model/tests/hf_fields.rs`.
 
 ## L-PARTCACHE: i campi nelle testate e nei piè di pagina (1 gennaio 2027, LibreOffice 26.2.7.3)
@@ -212,16 +215,35 @@ Casi reali: L4-107, L5-227. Test: `docx-model/tests/hf_fields.rs`.
 mai il testo che ha intorno:
 
 - `PAGE` e `NUMPAGES`, anche in `w:fldSimple`, valgono il numero della pagina e il totale;
+- `STYLEREF` vale il titolo della pagina (L-STYLEREF, sotto);
 - ogni altro campo, complesso o `w:fldSimple`, mostra il **risultato salvato**, con il suo formato;
 - un campo senza risultato salvato non scrive niente e lascia il motivo `Feature::Field` alla parte.
 
 Evidenza: `sonda691.py`, 31 campi nelle due forme. LibreOffice disegna sempre il resto della riga.
 
-**Differenze volute:** LibreOffice ricalcola titolo, oggetto, date, `STYLEREF`, `REF` e `IF`; noi mostriamo il risultato salvato, che è
+**Differenze volute:** LibreOffice ricalcola titolo, oggetto, date, `REF` e `IF`; noi mostriamo il risultato salvato, che è
 ciò che Word mostra all'apertura, e le date restano fuori per avere un'uscita sempre uguale. **Lacuna:** i campi senza risultato salvato
-(`STYLEREF`, `SYMBOL`).
+(`SYMBOL`).
 
 Documenti: L4-51, L5-118, L2-25. Test: `docx-model/tests/part_fldsimple.rs`, `docx-model/tests/hf_parts.rs`, `engine/tests/hf.rs`.
+
+## L-STYLEREF: il titolo ripetuto in testata (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+`STYLEREF stile` in una testata o in un piè di pagina si ricalcola pagina per pagina. Vale il testo del **primo** paragrafo di quello
+stile nella pagina (con `\l` dell'**ultimo**); se la pagina non ne ha, dell'ultimo precedente; se non c'è nemmeno quello, del primo
+seguente.
+
+- Lo stile si riconosce dal nome, da un alias, dall'id, da un elenco separato da `,` o `;`; una cifra, «Titolo 1» o «Überschrift 1»
+  indicano `heading N`.
+- `\n`, `\r` e `\w` danno il numero del paragrafo senza il punto finale.
+- Contano anche i titoli nelle celle, nelle cornici e nei riquadri. Un titolo vuoto vale testo vuoto.
+- `\p`, `\t` e `\* Upper` non si applicano.
+
+Evidenza: `sonda692.py`, `sonda694.py`. **Differenze volute:** con uno stile di carattere scriviamo solo il testo che lo porta, come
+dice lo standard (LibreOffice scrive il paragrafo intero); se nessun testo ha quello stile non scriviamo niente e lasciamo il motivo
+`Feature::Field` (LibreOffice stampa un messaggio d'errore, anche in L5-118 dove il titolo esiste).
+
+Documenti: L4-51, L4-52, L5-118. Test: `engine/tests/styleref.rs`.
 
 ## L-XMLSPACE: gli spazi ai bordi di un testo (30 dicembre 2026, LibreOffice 26.2.7.3)
 
