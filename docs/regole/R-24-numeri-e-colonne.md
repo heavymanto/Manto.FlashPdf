@@ -100,7 +100,8 @@ tabella che prosegue nella colonna seguente riparte da lì (prima ripartiva dal 
 Evidenza: `sonda484.py` (20 varianti di L5-187, tutte uguali), `sonda485.py` (35 su 35), `sonda486.py` (41 su 42). Documento: L5-187 da B ad A.
 Test: `layout/tests/section_continuous.rs`.
 
-**Lacune:** colonne di larghezza diversa, dove il testo va a capo di nuovo (`disug`: una riga in più); pagine con note a piè di pagina, che restano
+**Lacune:** colonne di larghezza diversa, dove il testo va a capo di nuovo (`sonda705.py`, 50 casi su 72; caso reale L5-53 pagina 3): l'altezza
+va cercata ricomponendo il testo a ogni prova, oggi si cerca con le righe già spezzate; pagine con note a piè di pagina, che restano
 riempite in ordine e non sono state misurate.
 
 ## 5. L-NEGGRID — le tacche a sinistra del margine (31 dicembre 2026)

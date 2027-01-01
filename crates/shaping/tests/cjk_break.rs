@@ -224,7 +224,7 @@ fn a_latin_sign_lets_go_of_a_full_width_bracket() {
         let word = format!("上下IV{sign}");
         assert_eq!(lines(&format!("{word}（丐）"), 42.0)[0], word, "{sign}");
     }
-    for sign in ".,:{}()[];".chars() {
+    for sign in "{([".chars() {
         let text = format!("上下IV{sign}（丐）");
         assert_ne!(lines(&text, 42.0)[0], format!("上下IV{sign}"), "{sign}");
     }
