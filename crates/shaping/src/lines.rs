@@ -718,7 +718,10 @@ impl ShapedText {
             // L-HYPHENATE: a part of the word behind the chosen break
             // still fits.
             let from = chosen.map_or(start, |(_, next, _, _)| next);
-            if let Some((end, mark)) = self.word_division(start, from, width_pt, &lines) {
+            let division = self.word_division(start, from, width_pt, &lines);
+            let soft = self.soft_division(start, from, width_pt);
+            let latest = division.into_iter().chain(soft).max_by_key(|(end, _)| *end);
+            if let Some((end, mark)) = latest {
                 let mut line = self.line(start, end, BreakKind::WordDivision, false);
                 line.width_pt += mark.advance_pt;
                 line.centre_pt += mark.advance_pt;
@@ -757,6 +760,21 @@ impl ShapedText {
         }
 
         lines
+    }
+
+    /// The last soft hyphen behind the glyph `from` that fits the line which
+    /// opens at `start`, its hyphen included (law L-SOFTHYPHEN, R-47).
+    fn soft_division(
+        &self,
+        start: usize,
+        from: usize,
+        width_pt: f64,
+    ) -> Option<(usize, HyphenMark)> {
+        let fits = |&&(glyph, mark): &&(usize, HyphenMark)| {
+            glyph > from.max(start)
+                && self.width_between(start, glyph) + mark.advance_pt <= width_pt
+        };
+        self.soft_hyphens.iter().rfind(fits).copied()
     }
 
     /// The last place behind the glyph `from` where a word may be divided

@@ -302,6 +302,14 @@ pub(crate) fn parse_run(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // L-SOFTHYPHEN (R-47): the character of the same name.
+                    "w:softHyphen" => {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
+                            push_text(&mut run.content, "\u{ad}", true);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     // G3 (law L-SDT-ROOM): the boundary marker the
                     // sdt strip injects (see [`RunContent::SdtEdge`]).
                     // Structural, never gated on the field state - a

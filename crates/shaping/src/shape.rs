@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use fonts::FontFace;
 use rustybuzz::{Direction, Script, ShapePlan, UnicodeBuffer};
 
+use crate::hyphen::{HyphenLanguage, HyphenMark};
 use crate::lines::takes_script_gap;
 use crate::types::{Glyph, RunInfo, ShapeRun, ShapedText, ShapingError};
 
@@ -183,8 +184,22 @@ impl Shaper {
         let mut prefix: Vec<f64> = Vec::with_capacity(64);
         prefix.push(0.0);
 
+        // L-SOFTHYPHEN (R-47): a soft hyphen has no glyph, only its place.
+        let mut soft_bytes = Vec::new();
         for (run_index, run) in runs.iter().enumerate() {
-            if run.text.is_empty() {
+            let mut run_text = std::borrow::Cow::Borrowed(run.text.as_str());
+            if run.text.contains(SOFT_HYPHEN) {
+                let mut kept = String::with_capacity(run.text.len());
+                for character in run.text.chars() {
+                    if character == SOFT_HYPHEN {
+                        soft_bytes.push(text.len() + kept.len());
+                    } else {
+                        kept.push(character);
+                    }
+                }
+                run_text = kept.into();
+            }
+            if run_text.is_empty() {
                 continue;
             }
             let face = rustybuzz::Face::from_slice(&run.face.bytes, run.face.face_index).ok_or(
@@ -219,7 +234,7 @@ impl Shaper {
             // Segment properties from the content itself, so the plan
             // always matches the buffer (shape_with_plan asserts it).
             let mut buffer = UnicodeBuffer::new();
-            buffer.push_str(&run.text);
+            buffer.push_str(&run_text);
             buffer.guess_segment_properties();
             let direction = buffer.direction();
             let script = buffer.script();
@@ -262,7 +277,7 @@ impl Shaper {
             }
 
             let run_start = text.len();
-            text.push_str(&run.text);
+            text.push_str(&run_text);
             let run_end = text.len();
             // The glyph-to-run index is the position in `infos`, not
             // in the input slice: empty runs are skipped above, so
@@ -291,7 +306,7 @@ impl Shaper {
                 // blocked run counts its own box, the measured
                 // golden behaviour (probe 1 S1: 24.1 pt above /
                 // 16.2 pt below on the sz-44 questionnaire coda).
-                metrics_exempt: run.text.bytes().all(|b| b == b' ')
+                metrics_exempt: run_text.bytes().all(|b| b == b' ')
                     && !blank_blocked.get(run_index).copied().unwrap_or(false),
                 compression_space_pt: run.compression_space_pt,
                 space_pt: space_width_pt(&face, run, size),
@@ -351,10 +366,10 @@ impl Shaper {
                     let next = if index + 1 < count {
                         glyph_infos[index + 1].cluster as usize
                     } else {
-                        run.text.len()
+                        run_text.len()
                     };
                     let space = next > cluster
-                        && run.text.as_bytes()[cluster..next]
+                        && run_text.as_bytes()[cluster..next]
                             .iter()
                             .all(|&b| b == b' ');
                     if space {
@@ -384,7 +399,7 @@ impl Shaper {
             // the ones that go on.
             let no_break_space = |index: usize| {
                 glyph_infos.get(index).is_some_and(|info| {
-                    run.text
+                    run_text
                         .get(info.cluster as usize..)
                         .is_some_and(|rest| rest.starts_with('\u{a0}'))
                 })
@@ -497,6 +512,10 @@ impl Shaper {
         let byte_monotonic = glyphs
             .windows(2)
             .all(|pair| pair[0].byte_start <= pair[1].byte_start);
+        let soft_hyphens = match byte_monotonic {
+            true => soft_hyphens(&infos, &glyphs, &soft_bytes),
+            false => Vec::new(),
+        };
         Ok(ShapedText {
             text,
             runs: infos,
@@ -506,6 +525,7 @@ impl Shaper {
             italic_room: false,
             portions: Vec::new(),
             divisions: None,
+            soft_hyphens,
         })
     }
 
@@ -635,4 +655,27 @@ fn space_width_pt(face: &rustybuzz::Face<'_>, run: &ShapeRun, size: f64) -> f64 
         f64::from(advance.unwrap_or(0)) / f64::from(face.units_per_em())
     });
     em * size * f64::from(run.scale_percent) / 100.0
+}
+
+const SOFT_HYPHEN: char = '\u{ad}';
+
+/// The glyphs that open a line behind a soft hyphen, each with the hyphen
+/// that closes the line before it (law L-SOFTHYPHEN, R-47).
+fn soft_hyphens(infos: &[RunInfo], glyphs: &[Glyph], bytes: &[usize]) -> Vec<(usize, HyphenMark)> {
+    let mark_at = |&byte: &usize| {
+        let next = glyphs.partition_point(|glyph| glyph.byte_start < byte);
+        let run = &infos[glyphs.get(next.checked_sub(1)?)?.run];
+        (glyphs.get(next)?.byte_start == byte).then_some(())?;
+        let face = rustybuzz::Face::from_slice(&run.face.bytes, run.face.face_index)?;
+        let id = face.glyph_index('-')?;
+        let units = i32::from(face.glyph_hor_advance(id)?);
+        let mark = HyphenMark {
+            language: HyphenLanguage::AmericanEnglish,
+            glyph: u32::from(id.0),
+            advance_pt: f64::from(units) * run.size_pt / f64::from(run.units_per_em),
+            advance_units: units,
+        };
+        Some((next, mark))
+    };
+    bytes.iter().filter_map(mark_at).collect()
 }

@@ -166,6 +166,9 @@ pub struct ShapedText {
     pub(crate) portions: Vec<usize>,
     /// Where the words may be divided (law L-HYPHENATE, R-47).
     pub(crate) divisions: Option<Divisions>,
+    /// The soft hyphens (law L-SOFTHYPHEN, R-47): the glyph behind each, in
+    /// order, and the hyphen it shows.
+    pub(crate) soft_hyphens: Vec<(usize, HyphenMark)>,
 }
 
 impl ShapedText {
