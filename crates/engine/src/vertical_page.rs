@@ -51,9 +51,9 @@ pub(crate) fn stand_upright(document: &mut Document, styles: &Styles) -> Vec<Fal
         std::mem::swap(&mut page.width, &mut page.height);
         let margins = page.margins;
         page.margins.top = margins.right;
-        page.margins.right = margins.bottom;
+        page.margins.right = Twips::new(margins.bottom.get().abs());
         page.margins.bottom = margins.left;
-        page.margins.left = margins.top;
+        page.margins.left = Twips::new(margins.top.get().abs());
     }
     reasons
 }

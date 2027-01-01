@@ -181,7 +181,7 @@ pub fn section_frame(section: &Section) -> Option<RenderPageFrame> {
     let top = borders
         .top
         .as_ref()
-        .map(|side| top_band(side, margins.top.get(), borders.from_text));
+        .map(|side| top_band(side, margins.top.get().abs(), borders.from_text));
     let left = borders
         .left
         .as_ref()
@@ -193,7 +193,7 @@ pub fn section_frame(section: &Section) -> Option<RenderPageFrame> {
     let unshifted_bottom = borders
         .bottom
         .as_ref()
-        .map(|side| bottom_band(side, margins.bottom.get(), height, borders.from_text));
+        .map(|side| bottom_band(side, margins.bottom.get().abs(), height, borders.from_text));
 
     // The shadow shift: the right and bottom sides move inward by
     // their own thickness, vacating the outer ring.
@@ -221,10 +221,10 @@ pub fn section_frame(section: &Section) -> Option<RenderPageFrame> {
     let x_end = right
         .map(|b| b.outer)
         .unwrap_or(width - margins.right.get());
-    let y_start = top.map(|b| b.outer).unwrap_or(margins.top.get());
+    let y_start = top.map(|b| b.outer).unwrap_or(margins.top.get().abs());
     let y_end = bottom
         .map(|b| b.outer)
-        .unwrap_or(height - margins.bottom.get());
+        .unwrap_or(height - margins.bottom.get().abs());
 
     let color_of = |side: &Option<PageBorderSide>| {
         side.and_then(|side| side.color).map(|color| Color {
@@ -296,7 +296,7 @@ pub fn section_frame(section: &Section) -> Option<RenderPageFrame> {
     // left side's inner edge to the unshifted right's outer edge
     // (the ring's far edge, `x_end` of the unshifted frame).
     if let (true, Some(ring)) = (shadow_right, unshifted_right) {
-        let top_inner = top.map(|b| b.inner).unwrap_or(margins.top.get());
+        let top_inner = top.map(|b| b.inner).unwrap_or(margins.top.get().abs());
         strokes.push(vertical(
             ring.centerline(),
             top_inner,

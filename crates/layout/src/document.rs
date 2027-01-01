@@ -8566,7 +8566,17 @@ fn flow(doc: &Document, balance: &Balance) -> Result<Flow, LayoutError> {
                             {
                                 *baseline_tw += float.bottom_gap_tw;
                             }
-                            float_dep = last;
+                            // L-FLOATROW (R-21): of the floats side by side
+                            // the deepest one holds the text.
+                            let deeper = float_dep.filter(|above| {
+                                float_dep_page == pages.len()
+                                    && pages.len() == pages_before
+                                    && float_exit_tw(doc, &host_of, above)
+                                        > last
+                                            .as_ref()
+                                            .and_then(|own| float_exit_tw(doc, &host_of, own))
+                            });
+                            float_dep = deeper.or(last);
                             float_dep_page = pages.len();
                         }
                         last = if pages.len() > pages_before {

@@ -342,6 +342,17 @@ se seguono un carattere orientale, se aprono un testo orientale, o se il run ha 
 
 Test: `engine/tests/script_slot.rs`.
 
+## L-NEUTRALRUN — spazi e segni in comune fra pezzi diversi (1 gennaio 2027)
+
+LibreOffice 26.2.7.3, `sonda698.py`, da 59 a 80 casi su 98. Uno spazio (anche unificatore o tipografico) prende lo slot dell'**ultimo
+carattere vero che lo precede nel paragrafo**, anche se sta in un altro run con un altro formato; all'inizio del paragrafo quello del
+primo che segue, saltando i segni in comune. Con `w:hint="eastAsia"` resta orientale. Dopo una tabulazione è latino. Prima guardavamo
+solo il run dello spazio: accanto al testo cinese usciva latino, e più stretto.
+
+Test: `engine/tests/script_slot.rs`. Documento: L1-12. **Lacune:** dopo un a capo forzato o una tabulazione che apre un tratto composto
+a parte LibreOffice usa il latino anche per i segni in comune, noi guardiamo il testo che segue (12 casi; gli altri 6 differiscono solo
+nell'ordine in cui si estrae l'arabo). In L1-12 LibreOffice lascia uscire dal margine destro le righe in `Emphasis`: noi no.
+
 ## L-ASIANLATIN — un carattere orientale mancante nel testo latino (31 dicembre 2026)
 
 LibreOffice 26.2.7.3. Quando il carattere dello slot **latino** (`w:ascii`, `w:hAnsi`, anche preso dal tema) ha un nome orientale e non è

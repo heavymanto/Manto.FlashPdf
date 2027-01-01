@@ -544,3 +544,36 @@ fn between_two_floats_the_text_keeps_clear_of_both() {
     // No room in the middle: below the two.
     assert_eq!(last(pair(4800), &par("", WORD)), (2, 7));
 }
+
+/// A row of three tables that leaves no room, each behind an empty line.
+fn full_row(rows: usize) -> String {
+    let empty = par("", "");
+    [
+        margin_float(3100, 0, rows),
+        empty.clone(),
+        margin_float(3100, 3300, rows),
+        empty,
+        margin_float(3300, 6600, rows),
+    ]
+    .concat()
+}
+
+#[test]
+fn the_text_keeps_clear_of_every_float_above() {
+    // L-FLOATROW (R-21), `sonda697.py`: the empty lines between the tables
+    // stand beside them, the text meets them all.
+    let pair = margin_float(3000, 0, 6) + &par("", "") + &margin_float(3000, 3200, 6);
+    assert_eq!(last(pair.clone(), &par("", WORD)), (6382, 2));
+    let two = par("", WORD) + &par("", WORD);
+    assert_eq!(last(pair, &two), (6382, 3));
+    assert_eq!(last(full_row(6), &par("", WORD)), (2, 9));
+}
+
+#[test]
+fn below_a_row_of_floats_the_deepest_one_counts() {
+    let pair = margin_float(4700, 0, 12) + &par("", "") + &margin_float(4900, 4900, 4);
+    assert_eq!(last(pair, &par("", WORD)), (2, 13));
+    // A second row of tables over the first.
+    let rest = par("", "") + &full_row(7) + &par("", WORD);
+    assert_eq!(last(full_row(6), &rest), (2, 13));
+}

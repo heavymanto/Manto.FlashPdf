@@ -124,6 +124,18 @@ Test: `page_float_wall.rs`.
 sola, se ci entra (`sonda683.py`). **Lacune:** la tabella fissata alla pagina e stretta (con `horzAnchor="page"` il testo va ancora tutto
 sotto) e `vertAnchor="margin"`, che nessun documento usa.
 
+## 10. L-FLOATROW — una fila di tabelle flottanti (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+Il testo evita **tutte** le tabelle flottanti ancora aperte alla sua altezza, non solo l'ultima, anche quando fra l'una e l'altra ci sono
+paragrafi vuoti o testo. Sta nello spazio che tutte lasciano libero; se non c'è, va sotto la più profonda. Prima si scriveva sopra
+le tabelle più in alto nel file.
+
+I paragrafi vuoti dietro due tabelle senza spazio vanno sotto; dietro tre o più restano dove sono.
+
+Evidenza: `sonda697.py`, da 4 a 14 casi su 16. Documenti: L5-132 (da 27 a 28 pagine, come LibreOffice e Word), L5-144. Test:
+`float_beside.rs`. **Lacune:** quando una tabella finisce prima delle altre LibreOffice fa ripartire il testo lì accanto, noi sotto tutte
+(caso `alti_r`); due file di tabelle sovrapposte e più alte di mezza pagina distano 6,6 pt (`file2_g`).
+
 ## Lacune dichiarate
 
 - `tblpXSpec="inside"` e `"outside"`: a pagina 1 LibreOffice le tratta come `left`; le pagine pari non sono misurate.

@@ -818,3 +818,45 @@ fn a_missing_open_sans_reads_the_symbol_face() {
         assert_advances(&composed, &[at(units, 11.0)]);
     }
 }
+
+#[test]
+fn a_space_follows_the_script_of_another_run() {
+    // L-NEUTRALRUN (R-10, `sonda698.py`): the spaces look past their own
+    // run, whose format may differ.
+    let dir = TempDir::new("neutral-run");
+    dir.write("Probe.ttf", &ttf(&probe_latin()));
+    dir.write(
+        "ProbeEA.ttf",
+        &ttf(&probe_east_asia().with_glyph('\u{a0}', 300)),
+    );
+    let spaces = |runs: &[(&str, &str)]| {
+        let body: String = (runs.iter().enumerate())
+            .map(|(index, (hint, text))| {
+                format!(
+                    concat!(
+                        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe" w:eastAsia="ProbeEA" {}/>"#,
+                        r#"<w:color w:val="00000{}"/></w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#
+                    ),
+                    hint, index, text
+                )
+            })
+            .collect();
+        let composed = compose_body(&dir, &format!("<w:p>{body}</w:p>"));
+        let texts: String = runs.iter().map(|(_, text)| *text).collect();
+        let advances = advances(&composed);
+        assert_eq!(advances.len(), texts.chars().count());
+        (texts.chars().zip(advances))
+            .filter(|(character, _)| character.is_whitespace())
+            .map(|(_, advance)| (advance - at(300, 11.0)).abs() < 1e-9)
+            .collect::<Vec<bool>>()
+    };
+    let hint = r#"w:hint="eastAsia""#;
+    // After an ideograph, after a letter.
+    assert_eq!(spaces(&[("", "移"), ("", " "), ("", "a")]), [true]);
+    assert_eq!(spaces(&[("", "移"), ("", " a")]), [true]);
+    assert_eq!(spaces(&[("", "a"), ("", " "), ("", "移")]), [false]);
+    assert_eq!(spaces(&[("", "a"), ("", " 移")]), [false]);
+    // At the start of the paragraph the text after it decides.
+    assert_eq!(spaces(&[("", "\u{a0}"), (hint, "移")]), [true]);
+    assert_eq!(spaces(&[("", " "), ("", "a"), ("", "移")]), [false]);
+}
