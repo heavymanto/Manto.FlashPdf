@@ -46,6 +46,7 @@ mod sdt;
 mod section;
 mod settings;
 mod table;
+mod theme_ink;
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -58,6 +59,7 @@ use crate::document::{DocProperties, Document, HeaderFooterPart, NoteEntry};
 use crate::error::ModelError;
 use crate::run::Revision;
 use hidden_styles::HiddenStyles;
+use theme_ink::ThemeInk;
 
 use crate::unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};
 use ooxml_pkg::{Package, PkgError, RelKind, Relationship, TargetMode};
@@ -234,7 +236,9 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     let document_rels = package.relationships(&part)?;
 
     let hidden_styles = Rc::new(HiddenStyles::read(package));
-    let mut context = ParseContext::for_body(document_rels.to_vec(), hidden_styles.clone());
+    let theme = Rc::new(ThemeInk::read(package));
+    let mut context =
+        ParseContext::for_body(document_rels.to_vec(), hidden_styles.clone(), theme.clone());
     let mut scanner = Scanner::new(xml.as_ref(), part.clone());
     let sections = body::parse_body(&mut scanner, &mut context)?;
 
@@ -258,8 +262,13 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
             // L-SDT: the part reads through its sdt shells too.
             let xml = sdt::strip_sdt(xml, name)?;
             let rels = package.relationships(name)?.to_vec();
-            let (parsed, part_context) =
-                part::parse_part(xml.as_ref(), name, rels, hidden_styles.clone())?;
+            let (parsed, part_context) = part::parse_part(
+                xml.as_ref(),
+                name,
+                rels,
+                hidden_styles.clone(),
+                theme.clone(),
+            )?;
             header_footer_parts.insert(name.to_owned(), parsed);
             context.append_reports(part_context);
         }
@@ -292,8 +301,13 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
         // L-SDT: the notes parts read through their sdt shells too.
         let xml = sdt::strip_sdt(xml, name)?;
         let rels = package.relationships(name)?.to_vec();
-        let (mut parsed, part_context) =
-            notes::parse_notes(xml.as_ref(), name, rels, hidden_styles.clone())?;
+        let (mut parsed, part_context) = notes::parse_notes(
+            xml.as_ref(),
+            name,
+            rels,
+            hidden_styles.clone(),
+            theme.clone(),
+        )?;
         if is_endnote {
             endnotes.append(&mut parsed);
         } else {
@@ -376,6 +390,8 @@ pub(crate) struct ParseContext {
     pub(crate) space_after_tw: i32,
     /// The styles that hide their text (L-STYLEHIDDEN, R-48).
     pub(crate) hidden_styles: Rc<HiddenStyles>,
+    /// What the theme draws the shapes with (L-THEMEINK, R-29).
+    pub(crate) theme: Rc<ThemeInk>,
     /// Whether the style of the open paragraph is one of them.
     pub(crate) paragraph_hidden: bool,
     /// The `w:vanish` the last `w:rPr` declared itself.
@@ -384,7 +400,11 @@ pub(crate) struct ParseContext {
 
 impl ParseContext {
     /// The context of the main document part.
-    pub(crate) fn for_body(rels: Vec<Relationship>, hidden_styles: Rc<HiddenStyles>) -> Self {
+    pub(crate) fn for_body(
+        rels: Vec<Relationship>,
+        hidden_styles: Rc<HiddenStyles>,
+        theme: Rc<ThemeInk>,
+    ) -> Self {
         Self {
             rels,
             location: "body".to_owned(),
@@ -398,6 +418,7 @@ impl ParseContext {
             toc_open: false,
             space_after_tw: 0,
             hidden_styles,
+            theme,
             paragraph_hidden: false,
             declared_vanish: None,
         }
@@ -409,6 +430,7 @@ impl ParseContext {
         rels: Vec<Relationship>,
         location: String,
         hidden_styles: Rc<HiddenStyles>,
+        theme: Rc<ThemeInk>,
     ) -> Self {
         Self {
             rels,
@@ -423,6 +445,7 @@ impl ParseContext {
             toc_open: false,
             space_after_tw: 0,
             hidden_styles,
+            theme,
             paragraph_hidden: false,
             declared_vanish: None,
         }

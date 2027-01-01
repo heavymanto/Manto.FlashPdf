@@ -106,6 +106,9 @@ fn a_color_of_the_scheme_comes_from_the_theme() {
         ink(&solid, "").0
     };
     assert_eq!(fill("accent1"), BLUE);
+    let clear = r#"<a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr>"#;
+    let clear = format!("<a:solidFill>{clear}</a:solidFill>");
+    assert_eq!(ink(&clear, STYLE), (None, DARK, 40), "a clear fill is none");
     assert_eq!(fill("bg1"), Some([0xFF, 0xFD, 0xF0]));
     assert_eq!(fill("tx1"), Some([0x10, 0x18, 0x20]));
 }
