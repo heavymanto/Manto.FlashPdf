@@ -1103,9 +1103,8 @@ pub fn assemble_document(
                 // L-HF-SLOT): the same selection decides the
                 // section's floating images below - one law, one
                 // helper.
-                let physical = (index + 1) as u32;
                 let (header_slot, footer_slot) =
-                    match page_hf_variant(section_hf, first_of_section, physical) {
+                    match page_hf_variant(section_hf, first_of_section, index) {
                         HfSlotVariant::First => {
                             (&section_hf.first_header, &section_hf.first_footer)
                         }
@@ -1892,7 +1891,7 @@ pub fn assemble_document(
             }
             if let Some(section_hf) = hf.get(page.section) {
                 let number = page_in_section[index];
-                let variant = page_hf_variant(section_hf, number == 0, (index + 1) as u32);
+                let variant = page_hf_variant(section_hf, number == 0, index);
                 let boxes = section_hf.textboxes.iter().filter(|tb| {
                     tb.variant == variant && tb.page.is_none_or(|page| page == number)
                 });
@@ -1960,18 +1959,19 @@ pub fn assemble_document(
                     // on the section's first page under `titlePg`,
                     // never without it).
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
-                        let variant = page_hf_variant(
-                            section_hf,
-                            page_in_section[index] == 0,
-                            (index + 1) as u32,
-                        );
+                        let variant =
+                            page_hf_variant(section_hf, page_in_section[index] == 0, index);
                         section_hf
                             .floating_images
                             .iter()
                             .filter(move |img| img.variant == variant)
                             .map(|img| pdf_out::RenderImage {
                                 image: img.image_index,
-                                x_tw: mantoconvert_units::Twips::new(img.x_tw),
+                                x_tw: mantoconvert_units::Twips::new(crate::mirror::part_x(
+                                    img.x_tw,
+                                    img.on_page,
+                                    index,
+                                )),
                                 y_tw: mantoconvert_units::Twips::new(img.y_tw),
                                 width_tw: mantoconvert_units::Twips::new(img.width_tw),
                                 height_tw: mantoconvert_units::Twips::new(img.height_tw),
@@ -2068,8 +2068,7 @@ pub fn assemble_document(
                         // inside this body (a lazy map would let the
                         // capture escape).
                         let page_number = page_in_section[index];
-                        let variant =
-                            page_hf_variant(section_hf, page_number == 0, (index + 1) as u32);
+                        let variant = page_hf_variant(section_hf, page_number == 0, index);
                         section_hf
                             .textboxes
                             .iter()
@@ -2106,7 +2105,9 @@ pub fn assemble_document(
                                     })
                                     .collect();
                                 pdf_out::RenderTextbox {
-                                    x_tw: mantoconvert_units::Twips::new(tb.x_tw),
+                                    x_tw: mantoconvert_units::Twips::new(crate::mirror::part_x(
+                                        tb.x_tw, tb.on_page, index,
+                                    )),
                                     y_tw: mantoconvert_units::Twips::new(tb.y_tw),
                                     width_tw: mantoconvert_units::Twips::new(tb.width_tw),
                                     height_tw: mantoconvert_units::Twips::new(tb.height_tw),
@@ -2156,16 +2157,18 @@ pub fn assemble_document(
                     .filter(|drawing| drawing.shadow.is_none())
                     .map(render_freeform)
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
-                        let variant = page_hf_variant(
-                            section_hf,
-                            page_in_section[index] == 0,
-                            (index + 1) as u32,
-                        );
+                        let variant =
+                            page_hf_variant(section_hf, page_in_section[index] == 0, index);
                         section_hf
                             .freeforms
                             .iter()
                             .filter(move |freeform| freeform.variant == variant)
-                            .map(|freeform| freeform.clone().into_render())
+                            .map(move |freeform| {
+                                let mut freeform = freeform.clone();
+                                freeform.x_tw =
+                                    crate::mirror::part_x(freeform.x_tw, freeform.on_page, index);
+                                freeform.into_render()
+                            })
                     }))
                     .collect(),
             })
@@ -3833,6 +3836,7 @@ pub(crate) fn compose_document(
     // explicit column breaks tell.
     column_runs: &crate::columns::ColumnRuns,
 ) -> Result<WalkOutput, EngineError> {
+    crate::styleref::restart();
     let mut beside: Vec<(usize, usize)> = Vec::new();
     let mut page_wraps: Vec<(usize, i32)> = Vec::new();
     // L-TALLMARGIN: the boxes aligned between the margins, with their seat.
@@ -4181,6 +4185,7 @@ pub(crate) fn compose_document(
                         html_space: HtmlSpace::of(document),
                     };
                     cell_fonts.grid_char_tw = grid_char_tw(section.grid_char_space);
+                    crate::styleref::in_body_table(true);
                     let table_index = compose_table(
                         docx_table,
                         section_index,
@@ -4210,6 +4215,7 @@ pub(crate) fn compose_document(
                         &mut cell_images,
                         &mut cell_numbering,
                     )?;
+                    crate::styleref::in_body_table(false);
                     for reason in std::mem::take(&mut cell_numbering.reasons) {
                         push_reason_once(&mut fallback_reasons, reason.feature, &reason.location);
                     }
@@ -6238,6 +6244,7 @@ pub(crate) fn compose_document(
             if resolved.snap_to_grid == Some(false) {
                 off_grid.insert(paragraphs.len());
             }
+            crate::styleref::body_paragraph(lines.len(), paragraph);
             paragraphs.push(para_flow);
             lines.push(placed_lines);
             // T22d: collect anchored images from this paragraph
@@ -6731,6 +6738,23 @@ fn render_page_number(value: u32, fmt: docx_model::PageNumFmt) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
+/// The format a `\*` switch of the field asks for, which wins over the one
+/// of the section.
+fn switched_format(instruction: &str) -> Option<docx_model::PageNumFmt> {
+    instruction.split("\\*").skip(1).find_map(|switch| {
+        let name = switch.split_whitespace().next()?;
+        let upper = name.starts_with(char::is_uppercase);
+        match name.to_ascii_lowercase().as_str() {
+            "arabic" => Some(docx_model::PageNumFmt::Decimal),
+            "roman" if upper => Some(docx_model::PageNumFmt::UpperRoman),
+            "roman" => Some(docx_model::PageNumFmt::LowerRoman),
+            "alphabetic" if upper => Some(docx_model::PageNumFmt::UpperLetter),
+            "alphabetic" => Some(docx_model::PageNumFmt::LowerLetter),
+            _ => None,
+        }
+    })
+}
+
 thread_local! {
     /// The source file name of the document under composition (the
     /// file name with its extension, verbatim): the FILENAME field's
@@ -6763,15 +6787,21 @@ impl FieldValues {
     /// The value of one placeholder instruction (law L6): the first
     /// whitespace token, case-insensitive. Anything else resolves
     /// to nothing - the parser only emits placeholders for
-    /// PAGE/NUMPAGES/FILENAME, and a `w:fldSimple` (or a
-    /// non-evaluable instruction) keeps its part unrendered through
-    /// the honest `Feature::Field` reason.
+    /// PAGE/NUMPAGES/FILENAME/STYLEREF, every other field shows its saved
+    /// result (law L-PARTCACHE, R-13).
     fn resolve(&self, instruction: &str) -> Option<String> {
         let token = instruction.split_whitespace().next()?;
         match token.to_ascii_lowercase().as_str() {
-            "page" => Some(render_page_number(self.page, self.page_fmt)),
-            "numpages" => Some(self.total_pages.to_string()),
+            "page" => {
+                let format = switched_format(instruction).unwrap_or(self.page_fmt);
+                Some(render_page_number(self.page, format))
+            }
+            "numpages" => {
+                let format = switched_format(instruction).unwrap_or_default();
+                Some(render_page_number(self.total_pages, format))
+            }
             "filename" => source_file_name(),
+            "styleref" => crate::styleref::value(instruction),
             _ => None,
         }
     }
@@ -6785,6 +6815,9 @@ impl FieldValues {
 /// anchor, every preceding paragraph contributes its line step).
 #[derive(Debug, Clone)]
 pub struct HfFloatingImage {
+    /// Whether it is anchored to the page itself, which the mirrored
+    /// margins do not move (L-MIRROR).
+    pub(crate) on_page: bool,
     /// Index into the interned image table.
     pub image_index: usize,
     /// Absolute page x, in twips.
@@ -6830,6 +6863,9 @@ pub enum HfSlotVariant {
 /// same per-page slot selection as the part's own text (L-HF-SLOT).
 #[derive(Debug, Clone)]
 pub struct HfFreeform {
+    /// Whether it is anchored to the page itself, which the mirrored
+    /// margins do not move (L-MIRROR).
+    pub(crate) on_page: bool,
     /// Absolute page x, in twips.
     pub x_tw: i32,
     /// Absolute page y (top-down), in twips.
@@ -6899,12 +6935,12 @@ impl HfFreeform {
 /// text's own T28d selection - the FIRST pair on the section's
 /// first page under `w:titlePg` (a missing first slot stays
 /// blank, never the default fallback), the EVEN pair on a
-/// physical even page under the settings flag, the default pair
-/// everywhere else.
-fn page_hf_variant(section_hf: &SectionHf, first_of_section: bool, physical: u32) -> HfSlotVariant {
+/// page of the even side under the settings flag (L-PAGESIDE), the
+/// default pair everywhere else.
+fn page_hf_variant(section_hf: &SectionHf, first_of_section: bool, page: usize) -> HfSlotVariant {
     if first_of_section && section_hf.title_page {
         HfSlotVariant::First
-    } else if section_hf.even_headers && physical.is_multiple_of(2) {
+    } else if section_hf.even_headers && crate::page_side::is_even(page) {
         HfSlotVariant::Even
     } else {
         HfSlotVariant::Default
@@ -6923,6 +6959,9 @@ fn page_hf_variant(section_hf: &SectionHf, first_of_section: bool, physical: u32
 /// the offset delta from that top).
 #[derive(Debug, Clone)]
 pub struct HfPartTextbox {
+    /// Whether it is anchored to the page itself, which the mirrored
+    /// margins do not move (L-MIRROR).
+    pub(crate) on_page: bool,
     /// Absolute page x of the box, in twips.
     pub x_tw: i32,
     /// Absolute page y (top-down) of the box, in twips.
@@ -7909,12 +7948,7 @@ fn hf_slot(
     let Some(part) = document.header_footer_parts.get(name) else {
         return Ok(HfSlot::Static(Vec::new()));
     };
-    if !part_carries_fields(part)
-        || document
-            .unsupported_features()
-            .iter()
-            .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
-    {
+    if !part_carries_fields(part) {
         let (lines, part_floats, part_textboxes, part_freeforms) = compose_hf_lines(
             kind,
             Some(name),
@@ -7978,6 +8012,9 @@ fn hf_slot(
         package,
         images,
     )?;
+    if crate::styleref::take_missed() {
+        push_reason_once(fallback_reasons, Feature::Field, name);
+    }
     // T28x-g: the floats are page-independent (absolute
     // coordinates) - the representative's copy is the one that
     // renders on every page. G3 (law L-HF-SLOT): the floats carry
@@ -8018,13 +8055,12 @@ pub(crate) fn resolve_hf_pages(
     walked: &mut WalkOutput,
 ) -> Result<(), EngineError> {
     let total_pages = u32::try_from(pages.len()).unwrap_or(u32::MAX);
-    // The pages of every section, in document order (the global
-    // number is only the fallback of the logical run below).
-    let mut section_pages: Vec<Vec<u32>> = vec![Vec::new(); walked.hf.len()];
+    crate::styleref::place(pages);
+    // The pages of every section, in document order.
+    let mut section_pages: Vec<Vec<usize>> = vec![Vec::new(); walked.hf.len()];
     for (index, page) in pages.iter().enumerate() {
-        let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
         if let Some(list) = section_pages.get_mut(page.section) {
-            list.push(number);
+            list.push(index);
         }
     }
     let mut hf = std::mem::take(&mut walked.hf);
@@ -8033,15 +8069,11 @@ pub(crate) fn resolve_hf_pages(
     // first page N, a bare one continues the run (measured: after a
     // lowerRoman start=10 section of two pages, the bare section
     // renders 12, 13). The shape is the section's own (never
-    // inherited, L-PN2).
-    let mut natural: u32 = 1;
+    // inherited, L-PN2). The blank sheets count (L-PAGESIDE).
     for (section_index, section_hf) in hf.iter_mut().enumerate() {
         let Some(section) = document.sections.get(section_index) else {
             continue;
         };
-        let base = section.page_num_start.unwrap_or(natural);
-        let count = section_pages[section_index].len() as u32;
-        natural = base.saturating_add(count);
         // T28d: every variant slot composes - the assembly picks
         // which one a page carries.
         let mut textboxes = Vec::new();
@@ -8056,9 +8088,10 @@ pub(crate) fn resolve_hf_pages(
             let HfSlot::PerPage(per_page) = slot else {
                 continue;
             };
-            for (offset, _) in section_pages[section_index].iter().enumerate() {
+            for (offset, page) in section_pages[section_index].iter().enumerate() {
+                crate::styleref::turn_to(*page);
                 let values = FieldValues {
-                    page: base.saturating_add(offset as u32),
+                    page: crate::page_side::number(*page),
                     page_fmt: section.page_num_fmt,
                     total_pages,
                 };
@@ -8110,10 +8143,9 @@ pub(crate) fn resolve_hf_pages(
 /// divergence: an image-only line carries NO descent (HF-L4 -
 /// the banner bottom sits on the anchor; the body law keeps the
 /// pilcrow's 44, both measured on their own ground, the
-/// divergence declared in the verbale). A field-carrying part
-/// whose field reason is still standing renders nothing (the
-/// parser's `Feature::Field` at the part location already carries
-/// the reason); a part with no paragraphs is blank; a referenced
+/// divergence declared in the verbale). A field without a saved
+/// result writes nothing and leaves the rest of the part (law
+/// L-PARTCACHE, R-13); a part with no paragraphs is blank; a referenced
 /// part missing from the package is the parser's documented gap.
 /// DOCX-NEW causa 3a (law L-PTAB): the positional-tab line of a
 /// header/footer part - one line segmented by the ptab chunks. The
@@ -8244,6 +8276,7 @@ impl HfTableInk {
     fn pictures(&self, left_tw: i32, top_tw: i32) -> Vec<HfFloatingImage> {
         let placed = self.1.iter().filter_map(|(shape, origin_tw)| {
             Some(HfFloatingImage {
+                on_page: false,
                 image_index: shape.image?,
                 x_tw: left_tw + shape.column_left_rel_tw + shape.position.left_tw,
                 y_tw: top_tw + origin_tw + shape.position.top_tw,
@@ -8279,6 +8312,7 @@ impl HfTableInk {
                 _ => top_tw + origin_tw,
             };
             HfPartTextbox {
+                on_page: false,
                 x_tw: origin_x + position.left_tw,
                 y_tw: origin_y + position.top_tw,
                 width_tw: position.width_tw,
@@ -8635,16 +8669,8 @@ fn compose_hf_lines(
     let Some(part) = document.header_footer_parts.get(name) else {
         return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     };
-    // T20b perimeter: a field in the part keeps it unrendered - the
-    // parser already reported `Feature::Field` at this location, so
-    // com-09/tec-09 keep their measured shape.
-    if document
-        .unsupported_features()
-        .iter()
-        .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
-    {
-        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
-    }
+    // L-PARTCACHE (R-13): a field without a value leaves the rest of the
+    // part where it is; the parser reported it.
     // T21a: a fn/en reference inside a header/footer part renders
     // nothing and says so - but the rest of the lines still compose
     // (the reference is one silent chunk). `push_reason_once`: a
@@ -9045,6 +9071,7 @@ fn compose_hf_lines(
                     docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
                 );
             let shape = HfFreeform {
+                on_page: normalized.position.h_relative == docx_model::TextboxRelative::Page,
                 x_tw: 0,
                 y_tw: 0,
                 width_tw: normalized.position.width_tw,
@@ -9269,6 +9296,7 @@ fn compose_hf_lines(
                     }
                     let page_textbox = position.v_relative == docx_model::TextboxRelative::Page;
                     let part_textbox = HfPartTextbox {
+                        on_page: textbox.position.h_relative == docx_model::TextboxRelative::Page,
                         x_tw: position.left_tw,
                         y_tw: if page_textbox { position.top_tw } else { 0 },
                         width_tw: position.width_tw,
@@ -9388,6 +9416,8 @@ fn compose_hf_lines(
                         match images.intern(package, image_ref, name, fallback_reasons)? {
                             Some(index) => {
                                 let image = HfFloatingImage {
+                                    on_page: position.horizontal.relative_from
+                                        == RelativeFrom::Page,
                                     image_index: index,
                                     x_tw,
                                     // G3 (law L-HF-PAGEREL): a
@@ -11065,6 +11095,7 @@ fn compose_table<'w>(
     if table.grid.is_empty() {
         return Ok(None);
     }
+    let titles_before = crate::styleref::noted();
     let resolution = styles.resolve_table(table);
     // T28n laws W1-W3: a top-level percentage width quantizes down
     // to whole percent (floor), takes that share of the text
@@ -11844,6 +11875,7 @@ fn compose_table<'w>(
     };
     let index = tables.len();
     tables.push(composed);
+    crate::styleref::close_table(titles_before, index);
     Ok(Some(index))
 }
 
@@ -13098,6 +13130,7 @@ fn compose_cell_paragraph(
     // reference that resolves becomes its sequence-number chunk (the
     // body law of T21b, mirrored), and the placed lines record the
     // note flows they carry for the layout's note areas.
+    crate::styleref::cell_paragraph(ctx.seat.row, ctx.seat.cell, paragraph_index, paragraph);
     let mut segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false, true);
     anchors_first(&mut segment_list);
     let cell_stops = (!ctx.rotated
@@ -15890,6 +15923,7 @@ impl Walk<'_> {
                 None => return Ok(None),
             }
         };
+        crate::styleref::numbered(self.paragraph, &text);
         // G3 (law L-MARKER-CHAIN, `TMP\g3\diag-render\verbale.md`
         // legge L5 - the T28i/T28m joint amendment): when the level
         // declares no rPr, the marker inherits from the paragraph

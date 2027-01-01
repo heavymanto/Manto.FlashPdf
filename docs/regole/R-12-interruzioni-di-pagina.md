@@ -231,3 +231,26 @@ Evidenza: `sonda599.py` (156 casi su 156, prima 58) e `sonda600.py` (102 su 112,
 - con più colonne resta la regola precedente (ADV1-C, L-KEEPCOL);
 - se in `styles.xml` manca del tutto `w:pPrDefault` e nessuno dichiara `w:widowControl`, LibreOffice non applica il controllo vedove
   (`sonda602.py`, 140 casi su 144); noi sì. È la causa dei 10 scarti della `sonda600.py`. Tra i documenti reali: L6-86 e L6-87, di una pagina.
+
+## 9. L-PAGESIDE — il lato della pagina e i fogli bianchi (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+Una sezione `oddPage` o `evenPage` comincia su un foglio dispari o pari. Il foglio bianco che serve non si stampa ma **conta**: avanza il
+numero di pagina e rovescia il lato di quelle dopo. Il lato sceglie la testata pari o dispari, gli spazi fra paragrafi di inizio pagina e i
+margini speculari:
+
+- la prima pagina del documento sta sul lato dispari, qualunque sia il suo numero;
+- poi decide la parità di `w:pgNumType w:start`, se la sezione lo dichiara e non è continua; altrimenti il lato si alterna.
+
+Evidenza: `sonda693.py`. **Differenze volute:** `NUMPAGES` conta solo le pagine stampate (LibreOffice anche i fogli bianchi); `w:start` di
+una sezione continua vale dalla pagina seguente (LibreOffice lo ignora); con `w:titlePg` una prima testata ereditata si mostra
+(LibreOffice mostra quella normale). Documenti: L4-52, L5-118, L2-25. Test: `engine/tests/page_side.rs`.
+
+## 10. L-MIRROR — i margini speculari (1 gennaio 2027, LibreOffice 26.2.7.3)
+
+Con `w:mirrorMargins` nelle impostazioni, le pagine del lato pari (L-PAGESIDE) scambiano il margine sinistro, rilegatura compresa, con il
+destro. Il testo resta largo uguale: tutta la pagina, testata e piè compresi, si sposta di `destro - sinistro`. Restano fermi gli oggetti
+ancorati alla pagina (`relativeFrom="page"`).
+
+Evidenza: `sonda695.py`, margini diversi con e senza rilegatura. Documenti: L5-118, L4-52, L4-160, L4-161. Test:
+`engine/tests/mirror_margins.rs`. **Lacuna:** i riquadri nelle celle ancorati alla pagina si spostano con la cella; `leftMargin` e
+`rightMargin` valgono ancora come `margin`.

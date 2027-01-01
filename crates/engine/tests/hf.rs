@@ -22,8 +22,8 @@
 //! observed through the public compose result - the placed lines
 //! and the fallback decision - never the walk internals.
 //!
-//! T20b renders no field-carrying part (the honest `Feature::Field`
-//! keeps com-09/tec-09 untouched); multi-line parts, first/even
+//! A field without a saved result leaves the rest of its part (R-13,
+//! law L-PARTCACHE); multi-line parts, first/even
 //! references and images in parts are honest reasons, not output.
 //!
 //! Fixture arithmetic: A4 11906 x 16838, margins 720, header/footer
@@ -411,6 +411,24 @@ fn page_fldsimple_footer_renders_per_page() {
         "the footer line renders on the anchor (7 pt run: 16838 - 360 - 28)"
     );
     assert!(has_line_at(page, 896));
+}
+
+#[test]
+fn a_field_without_a_value_leaves_the_rest_of_the_part() {
+    // L-PARTCACHE (R-13, `sonda691.py`): the text around the field and the
+    // live page number still render; the reason stays.
+    let dir = TempDir::new("hf-field-empty");
+    let footer = ftr(concat!(
+        r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr><w:t xml:space="preserve">Pagina </w:t></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+        r#"<w:r><w:instrText xml:space="preserve"> IF 1 = 2 "x" </w:instrText></w:r>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p>"#,
+    ));
+    let composed = compose(&dir, &base(&["Corpo"]).with_footer(&footer));
+    assert!(reasons(&composed).contains(&"Field@word/footer1.xml".to_string()));
+    assert!(has_line_at(&composed.document.pages[0], 16450));
 }
 
 #[test]
