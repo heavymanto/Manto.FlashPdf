@@ -499,3 +499,66 @@ fn a_box_over_the_text_does_not_stretch_its_row() {
     let shape = format!("<w:r>{}</w:r>", vml_box(place));
     assert_eq!(below("row-box", &shape), below("row-plain", ""));
 }
+
+#[test]
+fn an_empty_shape_stands_in_the_line_of_a_cell() {
+    // L-SHAPELINE in a cell (R-43, `sonda701.py`): an image to its line,
+    // in the body and in a part.
+    let shape = inline_shape(1_270_000, 635_000, 0, "");
+    let text = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+    let cell = format!("<w:p>{}<w:r>{shape}</w:r>{}</w:p>", text("a"), text("b"));
+    let table = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc>"#,
+            r#"<w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl><w:p/>"#
+        ),
+        cell
+    );
+    let footer = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="{}""#,
+            r#" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#,
+            r#" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape""#,
+            r#" xmlns:v="urn:schemas-microsoft-com:vml">{}</w:ftr>"#
+        ),
+        support::W_NS,
+        table
+    );
+    for in_footer in [false, true] {
+        let dir = TempDir::new(&format!("inlinewps-cell-{in_footer}"));
+        write_probe_font(&dir);
+        let spec = DocxSpec::a4(&["x"]).with_styles(&styles());
+        let spec = match in_footer {
+            true => spec.with_footer(&footer),
+            false => spec.with_extra_body(&table),
+        };
+        let docx = dir.write("fixture.docx", &docx_bytes(&spec));
+        let engine = Engine::new(&EngineOptions {
+            fonts: font_config(&dir),
+        })
+        .expect("the hermetic engine builds");
+        let composed = engine.compose(&docx).expect("the fixture composes");
+        assert!(matches!(
+            composed.decision,
+            engine::FallbackDecision::Convert
+        ));
+        let page = &composed.document.pages[0];
+        assert_eq!(page.textboxes.len(), 1, "{in_footer}");
+        let shape = &page.textboxes[0];
+        assert_eq!((shape.width_tw.get(), shape.height_tw.get()), (2000, 1000));
+        assert!(shape.stroke.is_some() && shape.fill.is_some());
+        let bottom_tw = shape.y_tw.get() + 1000;
+        let on_line = page
+            .lines
+            .iter()
+            .filter(|line| line.baseline_tw.get() == bottom_tw);
+        let pens = on_line.flat_map(|line| line.runs.iter().map(|run| run.x_tw.get()));
+        let pens = pens.collect::<Vec<_>>();
+        assert!(pens.iter().any(|x| *x < shape.x_tw.get()), "{pens:?}");
+        assert!(
+            pens.iter().any(|x| *x >= shape.x_tw.get() + 2000),
+            "{pens:?}"
+        );
+    }
+}
