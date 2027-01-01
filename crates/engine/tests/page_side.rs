@@ -178,4 +178,5 @@ fn the_format_switch_of_the_field_shapes_the_number() {
     assert_eq!(page(r"PAGE \* ROMAN \* MERGEFORMAT"), ["I", "II", "III"]);
     assert_eq!(page(r"PAGE \* alphabetic"), ["a", "b", "c"]);
     assert_eq!(page(r"PAGE  \* MERGEFORMAT"), ["A", "B", "C"]);
+    assert_eq!(page(r"NUMPAGES \* roman"), ["iii"; 3]);
 }

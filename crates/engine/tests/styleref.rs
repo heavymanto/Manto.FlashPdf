@@ -30,6 +30,7 @@ const STYLES: &str = concat!(
     r#"<w:aliases w:val="Titel (UBR),hh"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>"#,
     r#"<w:style w:type="paragraph" w:styleId="Mio"><w:name w:val="Mio Stile"/></w:style>"#,
     r#"<w:style w:type="paragraph" w:styleId="Dopo"><w:name w:val="Dopo"/></w:style>"#,
+    r#"<w:style w:type="paragraph" w:styleId="Cor"><w:name w:val="Cornice"/></w:style>"#,
     r#"<w:style w:type="character" w:styleId="Car"><w:name w:val="Segno"/></w:style>"#,
 );
 
@@ -70,6 +71,7 @@ fn body() -> String {
             r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{cell}</w:tc></w:tr></w:tbl>"#
         ),
         &paragraph("berschrift1", "Delta"),
+        r#"<w:p><w:pPr><w:pStyle w:val="Cor"/><w:framePr w:w="3000" w:h="400" w:hRule="exact" w:wrap="around" w:vAnchor="page" w:hAnchor="margin" w:y="12000"/></w:pPr><w:r><w:t>in cornice</w:t></w:r></w:p>"#,
         &paragraph("Dopo", "dopo"),
     ]
     .concat()
@@ -193,6 +195,12 @@ fn a_style_answers_to_every_name_word_gives_it() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_title_in_a_frame_counts_like_the_others() {
+    // `sonda694.py`: text boxes too.
+    assert_eq!(shown("STYLEREF Cornice", false), ["in cornice"; 4]);
 }
 
 #[test]
